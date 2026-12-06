@@ -12,6 +12,7 @@ export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<
 export interface Keys {
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
   take(key: string, value?: string): Promise<string | null>;
+  prune?(): Promise<number>;
 }
 
 export function lockFrom(keys: Keys): WithLock {
@@ -41,6 +42,8 @@ function grant(value: unknown): Grant {
 
 export async function accessToken(input: SecretInput & {
   provider: Entry; withLock: WithLock; refresh: (refreshToken: string) => Promise<Grant>; rejected?: string | undefined;
+  onRefreshed?: (info: { tenantId: string }) => void;
+  onRefreshFailed?: (info: { tenantId: string; version: number; error: unknown; revoked: boolean }) => void | Promise<void>;
 }): Promise<string> {
   const usable = (value: Grant, marginMs: number) => value.accessToken !== input.rejected
     && (value.expiresAt === null || Date.parse(value.expiresAt) > Date.now() + marginMs);
@@ -53,24 +56,38 @@ export async function accessToken(input: SecretInput & {
   const result = await input.withLock(`${input.provider.id}:refresh:${input.connectionId}`, leaseSeconds, async () => {
     const latest = await read();
     if (usable(latest.grant, REFRESH_MARGIN_MS)) return latest.grant.accessToken;
-    if (latest.grant.refreshToken === null) throw new GrantRevoked();
+    if (latest.grant.refreshToken === null) {
+      const error = new GrantRevoked();
+      await input.onRefreshFailed?.({ tenantId: latest.tenantId, version: latest.version, error, revoked: true });
+      throw error;
+    }
     let refreshed: Grant;
     try {
       refreshed = await input.refresh(latest.grant.refreshToken);
     } catch (error) {
-      if (!(error instanceof GrantRevoked)) throw error;
+      if (!(error instanceof GrantRevoked)) {
+        await input.onRefreshFailed?.({ tenantId: latest.tenantId, version: latest.version, error, revoked: false });
+        throw error;
+      }
       let reread = await read();
       for (let elapsed = 0; reread.version === latest.version && elapsed < REFRESH_REREAD_WINDOW_MS; elapsed += REFRESH_REREAD_INTERVAL_MS) {
         await new Promise<void>(resolve => { setTimeout(resolve, REFRESH_REREAD_INTERVAL_MS); });
         reread = await read();
       }
-      if (reread.version === latest.version) throw error;
+      if (reread.version === latest.version) {
+        await input.onRefreshFailed?.({ tenantId: latest.tenantId, version: latest.version, error, revoked: true });
+        throw error;
+      }
       if (!usable(reread.grant, 0)) throw new RefreshBusy();
       return reread.grant.accessToken;
     }
     const sealed = await input.vault.seal(latest.tenantId, input.connectionId, refreshed);
     const save = () => input.secrets.replace(input.connectionId, sealed, latest.version);
-    return await save().catch(save) ? refreshed.accessToken : winner();
+    if (await save().catch(save)) {
+      input.onRefreshed?.({ tenantId: latest.tenantId });
+      return refreshed.accessToken;
+    }
+    return winner();
   });
   return result === 'busy' ? winner() : result;
 }

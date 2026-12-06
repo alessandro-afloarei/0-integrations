@@ -16,7 +16,8 @@ async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.f
   return isText(error) ? { error, ...isText(field) && { field } } : { error: 'answer_invalid' };
 }
 
-export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>) => `${base}/connect/${encodeURIComponent(provider.id)}`;
+export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>, reconnect?: string) =>
+  `${base}/connect/${encodeURIComponent(provider.id)}${reconnect === undefined ? '' : `?reconnect=${encodeURIComponent(reconnect)}`}`;
 export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${base}/providers`, {}, fetch, Array.isArray);
 export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${base}/connections`, {}, fetch, Array.isArray);
 
@@ -66,6 +67,7 @@ export const WORDS: Readonly<Record<string, string>> = {
   denied: '{provider} didn’t grant access.',
   state_mismatch: 'This sign-in expired or was started in another tab. Start again.',
   user_mismatch: 'You’re signed in as a different person than when you started. Start again.',
+  account_mismatch: 'You signed in to a different {provider} account. Sign in to the original account to reconnect.',
   unauthenticated: 'Your session ended. Sign in again.',
   origin_refused: 'This request came from another site and was refused.',
   provider_unknown: 'This service isn’t offered here.',
@@ -80,6 +82,8 @@ export const WORDS: Readonly<Record<string, string>> = {
   'label:disconnect_keep': 'Keep',
   'label:disconnect_yes_named': 'Disconnect {provider}',
   'label:disconnect_keep_named': 'Keep {provider}',
+  'label:needs_reauth': 'Needs reconnection',
+  'label:reconnect': 'Reconnect {provider}',
   body_too_large: AGAIN, json_required: AGAIN, form_required: AGAIN, invalid_json: AGAIN, route_unknown: AGAIN, answer_invalid: AGAIN, unknown: AGAIN,
 };
 

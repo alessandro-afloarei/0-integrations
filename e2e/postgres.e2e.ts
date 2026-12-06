@@ -155,4 +155,33 @@ describe('the Postgres adapter on a real server', () => {
     release();
     expect([busy, await holding, await second(name, 60, () => Promise.resolve('second'))]).toEqual(['busy', 'first', 'second']);
   });
+
+  test('a stale setStatus waiting behind a committed reconnect replace is refused and leaves the connection active', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    const results = await behind(
+      query => postgresStore(query).connections.replace(row.id, sealed('reconnected'), 1),
+      query => postgresStore(query).connections.setStatus?.(row.id, 'needs_reauth', 'grant_revoked', 1) ?? Promise.resolve(false),
+    );
+    const after = await store.connections.get(row.id);
+    const secret = await store.connections.read(row.id);
+    expect([results, after?.status, after?.lastError, typeof after?.lastRefreshedAt, secret?.version])
+      .toEqual([[false, false], 'active', null, 'string', 2]);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId)).toBe(true);
+  });
+
+  test('prune removes expired keys, keeps live keys, and can use the keys_expires index', async () => {
+    const [expired, live] = [`prune:${randomUUID()}`, `prune:${randomUUID()}`];
+    await pool`insert into integrations.keys (key, value, expires_at) values (${expired}, 'old', now() - interval '1 second')`;
+    await keys.add(live, 'live', 60);
+    expect(await keys.prune()).toBeGreaterThanOrEqual(1);
+    expect(await pool`select key from integrations.keys where key = ${expired}`).toEqual([]);
+    expect(await keys.take(live)).toBe('live');
+
+    const plan = await holder.begin(async tx => {
+      await tx`set local enable_seqscan = off`;
+      return tx`explain (format json) delete from integrations.keys where expires_at <= statement_timestamp()`;
+    });
+    expect(JSON.stringify(plan)).toContain('keys_expires');
+  });
 });

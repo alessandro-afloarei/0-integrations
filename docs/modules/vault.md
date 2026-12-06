@@ -4,9 +4,9 @@
 
 ## Exports
 
-- **`createVault({ tenantKeys, keys })`** — Returns `{ seal, open, rewrapTenantKey }`.
+- **`createVault({ tenantKeys, keys })`** — Returns `{ seal, open, rewrapTenantKey, rewrapAllTenantKeys }`.
   - `seal` / `open` bind secrets to `(tenantId, connectionId)` using format 2 AAD (and still read format 1).
-  - `rewrapTenantKey` re-wraps a tenant's DEK under the newest KEK without touching stored secrets.
+  - `rewrapTenantKey` / `rewrapAllTenantKeys` re-wrap tenant DEKs under the newest KEK without touching stored secrets (requires `tenantKeys.list` for bulk rotation).
 - **`keySource({ 1: process.env.KEK_1, 2: process.env.KEK_2 })`** — Builds a `KeySource` from versioned 32-byte keys (standard padded base64 from `openssl rand -base64 32`, or `Uint8Array`).
   - Strict validation: rejects whitespace, trailing newlines, missing padding, base64url, or invalid version numbers (`key_version_invalid`, `key_invalid`).
   - Highest version is active for new wraps. Keep older versions configured until every tenant is rewrapped with `rewrapTenantKey`.

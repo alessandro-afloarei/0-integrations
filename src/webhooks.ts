@@ -38,7 +38,9 @@ function bodyBytes(body: unknown): Buffer | null {
 const STANDARD = (set: string): Extract<Webhook, { kind: 'hmac' }> => ({ kind: 'hmac', header: `${set}-signature`,
   signed: '{timestamp}.{body}', encoding: 'base64', secret: 'base64', part: 'v1', timestamp: { header: `${set}-timestamp` } });
 
-export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: string): boolean {
+export type WebhookSecret = string | readonly string[];
+
+export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: WebhookSecret): boolean {
   const webhook = readOnce(given, WEBHOOK_KEYS) as Webhook;
   if ('timestamp' in webhook && (webhook.timestamp as object | undefined) !== undefined) {
     webhook.timestamp = readOnce(webhook.timestamp, TIMESTAMP_KEYS) as NonNullable<typeof webhook.timestamp>;
@@ -46,6 +48,13 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const { method, url, headers } = request;
   const rawBody = bodyBytes(request.rawBody);
   if (rawBody === null) return false;
+  const secrets = (Array.isArray(secret) ? secret : [secret]).filter((candidate): candidate is string => typeof candidate === 'string');
+  if (secrets.length === 0) return false;
+  const anySecret = (check: (candidate: string) => boolean) => {
+    let matched = false;
+    for (const candidate of secrets) if (check(candidate)) matched = true;
+    return matched;
+  };
   const standard = webhook.kind === 'standard';
   const set = standard && headers.has('webhook-signature') ? 'webhook' : 'svix';
   const dedupe = webhook.deliveryId;
@@ -53,9 +62,9 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const scheme = standard ? STANDARD(set) : webhook;
   const received = headers.get(scheme.kind === 'basic' ? 'authorization' : scheme.header);
   if (!received || received.length > MAX_HEADER_BYTES) return false;
-  if (scheme.kind === 'token') return timingSafeEqual(sha256(received), sha256(secret));
-  if (scheme.kind === 'basic') return /^[^:]*:./su.test(secret) && /^basic /iu.test(received)
-    && timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(secret).toString('base64')));
+  if (scheme.kind === 'token') return anySecret(candidate => timingSafeEqual(sha256(received), sha256(candidate)));
+  if (scheme.kind === 'basic') return /^basic /iu.test(received) && anySecret(candidate => /^[^:]*:./su.test(candidate)
+    && timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(candidate).toString('base64'))));
   const [between, assign] = standard ? [' ', ','] : [scheme.kind === 'hmac' ? scheme.between ?? ',' : ',', '='];
   const pieces = received.split(between);
   const named = (name: string) => pieces.filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
@@ -85,36 +94,41 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: s
   const content = Buffer.concat([Buffer.from(standard ? `${id}.` : ''), ...signed
     .split(/(\{body\}|\{timestamp\}|\{method\}|\{url\})/).map(piece => Buffer.from(substitutions.get(piece) ?? piece))]);
   if (scheme.kind === 'ed25519') {
-    if (!/^[0-9a-f]{128}$/iu.test(received) || !/^[0-9a-f]{64}$/iu.test(secret)) return false;
-    try {
-      const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(secret, 'hex').toString('base64url') }, format: 'jwk' });
-      return verify(null, content, key, Buffer.from(received, 'hex')) && bodyTime();
-    } catch { return false; }
+    if (!/^[0-9a-f]{128}$/iu.test(received)) return false;
+    const sig = Buffer.from(received, 'hex');
+    return anySecret(candidate => {
+      if (!/^[0-9a-f]{64}$/iu.test(candidate)) return false;
+      try {
+        const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(candidate, 'hex').toString('base64url') }, format: 'jwk' });
+        return verify(null, content, key, sig);
+      } catch { return false; }
+    }) && bodyTime();
   }
   if (scheme.kind === 'publicKey') {
     const hash = /^rsa-(sha256|sha512)$/u.exec(scheme.algorithm)?.[1];
     const kid = scheme.keyId === undefined ? undefined : headers.get(scheme.keyId);
     const signature = Buffer.from(received, 'base64');
     if (hash === undefined || signature.length < 256 || signature.toString('base64') !== received || kid === null || kid === '' || (kid?.length ?? 0) > MAX_HEADER_BYTES) return false;
-    try {
-      const [jwk, ...more] = kid === undefined ? [] : (JSON.parse(secret) as { keys: JsonWebKey[] }).keys.filter(one => one.kid === kid);
-      const key = kid === undefined ? createPublicKey({ key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u
-        .exec(secret)?.[1] ?? '', 'base64'), format: 'der', type: 'spki' }) : jwk && more.length === 0 && !('d' in jwk) ? createPublicKey({ key: jwk, format: 'jwk' }) : undefined;
-      if (key?.asymmetricKeyType !== 'rsa' || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) return false;
-      return verify(hash, content, key, signature) && bodyTime();
-    } catch { return false; }
+    return anySecret(candidate => {
+      try {
+        const [jwk, ...more] = kid === undefined ? [] : (JSON.parse(candidate) as { keys: JsonWebKey[] }).keys.filter(one => one.kid === kid);
+        const key = kid === undefined ? createPublicKey({ key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u
+          .exec(candidate)?.[1] ?? '', 'base64'), format: 'der', type: 'spki' }) : jwk && more.length === 0 && !('d' in jwk) ? createPublicKey({ key: jwk, format: 'jwk' }) : undefined;
+        return key?.asymmetricKeyType === 'rsa' && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 2048 && verify(hash, content, key, signature);
+      } catch { return false; }
+    }) && bodyTime();
   }
   if ((scheme.kind as string) !== 'hmac') return false;
-  const text = standard ? secret.replace(/^whsec_/u, '') : secret;
-  const key = Buffer.from(text, scheme.secret ?? 'utf8');
-  const exact = scheme.secret === undefined
-    || key.toString(scheme.secret).replace(/=+$/u, '') === (scheme.secret === 'hex' ? text.toLowerCase() : text.replace(/=+$/u, ''));
-  if (!exact || key.every(byte => byte === 0)) return false;
-  const expected = Buffer.from((scheme.prefix ?? '') + createHmac(scheme.hash ?? 'sha256', key).update(content).digest(scheme.encoding ?? 'hex'));
-  return (scheme.part !== undefined ? named(scheme.part) : scheme.between === undefined ? [received]
-    : pieces.map(piece => piece.replace(/^[ \t]+|(?<![ \t])[ \t]+$/gu, ''))).some(candidate => {
-    const actual = Buffer.from(candidate);
-    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  const receivedCandidates = (scheme.part !== undefined ? named(scheme.part) : scheme.between === undefined ? [received]
+    : pieces.map(piece => piece.replace(/^[ \t]+|(?<![ \t])[ \t]+$/gu, ''))).map(candidate => Buffer.from(candidate));
+  return anySecret(candidate => {
+    const text = standard ? candidate.replace(/^whsec_/u, '') : candidate;
+    const key = Buffer.from(text, scheme.secret ?? 'utf8');
+    const exact = scheme.secret === undefined
+      || key.toString(scheme.secret).replace(/=+$/u, '') === (scheme.secret === 'hex' ? text.toLowerCase() : text.replace(/=+$/u, ''));
+    if (!exact || key.every(byte => byte === 0)) return false;
+    const expected = Buffer.from((scheme.prefix ?? '') + createHmac(scheme.hash ?? 'sha256', key).update(content).digest(scheme.encoding ?? 'hex'));
+    return receivedCandidates.some(actual => actual.length === expected.length && timingSafeEqual(actual, expected));
   }) && bodyTime();
 }
 
@@ -141,9 +155,11 @@ const idOf = (paths: readonly string[], value: unknown): string | null => {
   return parts.every(part => part !== null) ? parts.join(':') : null;
 };
 
-export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secret: string): Response | null {
+export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secret: WebhookSecret): Response | null {
   const challenge = webhook.challenge;
   if (challenge === undefined) return null;
+  const secrets = (Array.isArray(secret) ? secret : [secret]).filter((candidate): candidate is string => typeof candidate === 'string');
+  if (secrets.length === 0) return null;
   const { when, echo, text } = challenge;
   const { method, url, headers } = request;
   const rawBody = bodyBytes(request.rawBody);
@@ -155,7 +171,7 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
   const asked = when === undefined ? typeof echo !== 'string' : holds(when, { status: 200, headers, body });
   const safe = typeof value === 'string' ? echoable(value) && (text || typeof echo === 'string')
     : !text && typeof value === 'number' && Number.isFinite(value);
-  if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, { method, url, headers, rawBody }, secret))) return null;
+  if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, { method, url, headers, rawBody }, secrets))) return null;
   return text ? new Response(String(value), { headers: { 'content-type': 'text/plain; charset=utf-8',
     'content-length': String(String(value).length), 'x-content-type-options': 'nosniff' } }) : Response.json({ [name]: value });
 }

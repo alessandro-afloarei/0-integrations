@@ -27,13 +27,14 @@ No CSS is shipped. Pass `className` to any component and style via data attribut
 
 | Attribute | On | Values |
 |---|---|---|
-| `data-slot` | each part, and each piece holding words of its own | `connect`, `landing`, `connections`, `connection`, `confirm`, `connection-error`, `provider-form`, `field`, `field-help`, `field-error`, `consent`, `form-message` |
+| `data-slot` | each part, and each piece holding words of its own | `connect`, `landing`, `connections`, `connection`, `connection-status`, `reconnect`, `confirm`, `connection-error`, `provider-form`, `field`, `field-help`, `field-error`, `consent`, `form-message` |
 | `data-state` | `connect` | `loading`, `ready`, `failed` |
 | | `provider-form` | `idle`, `submitting`, `refused`, `connected` |
 | | `field` | `idle`, `refused` |
 | | `connections` | `loading`, `failed`, `empty`, `idle` |
 | | `connection` | `idle`, `confirming`, `removing` |
 | | `landing` | `connected`, `refused` |
+| `data-health` | `connection` | `active`, `needs_reauth` |
 | `data-provider` | `provider-form`, `connection`, `landing` | the entry's id |
 
 ## Words

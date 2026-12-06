@@ -1,19 +1,22 @@
 import type { Keys } from './credentials.js';
-import type { Connection, ConnectionStore, Sealed } from './vault.js';
+import type { Connection, ConnectionStatus, ConnectionStore, Sealed } from './vault.js';
 
 export type Query = (text: string, params: Param[]) => Promise<readonly Record<string, unknown>[]>;
 type Param = string | number | null;
 type Row = Record<string, unknown>;
 
-const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values"';
+const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", status, last_error, last_refreshed_at';
+const iso = (value: unknown): string | null => value instanceof Date ? value.toISOString() : typeof value === 'string' ? value : null;
 
 function shown(row: Row): Connection {
-  const { id, tenant_id, owner_id, provider, kind, account_id, account_name, values } = row as {
+  const { id, tenant_id, owner_id, provider, kind, account_id, account_name, values, status, last_error, last_refreshed_at } = row as {
     id: string; tenant_id: string; owner_id: string; provider: string; kind: Connection['kind'];
     account_id: string | null; account_name: string; values: Connection['values'];
+    status?: ConnectionStatus; last_error?: string | null; last_refreshed_at?: unknown;
   };
   return { id, tenantId: tenant_id, ownerId: owner_id, provider, kind,
-    account: account_id === null ? null : { id: account_id, name: account_name }, values };
+    account: account_id === null ? null : { id: account_id, name: account_name }, values,
+    status: status ?? 'active', lastError: last_error ?? null, lastRefreshedAt: iso(last_refreshed_at) };
 }
 
 export function postgresStore(query: Query): ConnectionStore {
@@ -30,7 +33,8 @@ export function postgresStore(query: Query): ConnectionStore {
         return row ? { tenantId: row.tenant_id as string, sealed: row.sealed as Sealed, version: Number(row.version) } : null;
       },
       async replace(id, sealed, expected) {
-        return await first(`update integrations.connections set sealed = $2::text::jsonb, version = version + 1, updated_at = now()
+        return await first(`update integrations.connections
+          set sealed = $2::text::jsonb, status = 'active', last_error = null, last_refreshed_at = now(), version = version + 1, updated_at = now()
           where id = $1 and version = $3::bigint returning id`, [id, JSON.stringify(sealed), expected]) !== undefined;
       },
       async insert(row) {
@@ -50,6 +54,10 @@ export function postgresStore(query: Query): ConnectionStore {
       async remove(id, tenantId, ownerId) {
         return await first('delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3 returning id', [id, tenantId, ownerId]) !== undefined;
       },
+      async setStatus(id, status, error, expected) {
+        return await first(`update integrations.connections set status = $2, last_error = $3, updated_at = now()
+          where id = $1 and ($4::bigint is null or version = $4::bigint) returning id`, [id, status, error, expected ?? null]) !== undefined;
+      },
     },
     tenantKeys: {
       async read(tenantId) {
@@ -65,11 +73,14 @@ export function postgresStore(query: Query): ConnectionStore {
         return await first(`update integrations.tenant_keys set wrapped = $2::text::jsonb, version = version + 1, updated_at = now()
           where tenant_id = $1 and version = $3::bigint returning tenant_id`, [tenantId, JSON.stringify(wrapped), expected]) !== undefined;
       },
+      async list() {
+        return (await query('select tenant_id from integrations.tenant_keys order by tenant_id', [])).map(row => row.tenant_id as string);
+      },
     },
   };
 }
 
-export function postgresKeys(query: Query): Keys {
+export function postgresKeys(query: Query): Keys & { prune(): Promise<number> } {
   return {
     async add(key, value, ttlSeconds) {
       return (await query(`insert into integrations.keys (key, value, expires_at)
@@ -81,6 +92,10 @@ export function postgresKeys(query: Query): Keys {
       const [row] = await query(`delete from integrations.keys where key = $1 and expires_at > clock_timestamp()
         and ($2::text is null or value = $2) returning value`, [key, value ?? null]);
       return row ? row.value as string : null;
+    },
+    async prune() {
+      const [row] = await query('with deleted as (delete from integrations.keys where expires_at <= statement_timestamp() returning 1) select count(*)::int as deleted from deleted', []);
+      return Number(row?.deleted ?? 0);
     },
   };
 }

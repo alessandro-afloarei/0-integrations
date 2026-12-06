@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Webhook } from './catalogue.js';
-import { ProviderHttpError } from './errors.js';
-import { errorResponse, integrations } from './handler.js';
+import { GrantRevoked, ProviderHttpError } from './errors.js';
+import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
@@ -20,6 +20,7 @@ const acme = defineProvider({
     { kind: 'key' },
   ],
   scopes: { default: ['read'] },
+  revoke: { url: 'https://acme.test/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://api.acme.test' },
   identify: { request: { path: '/me' }, id: 'id', name: 'name' },
   operations: { 'items.list': { path: '/items', result: [{ id: 'string' }] } },
@@ -69,6 +70,24 @@ describe('webhooks', () => {
     expect(eventIds(batch, { method: 'POST', url: 'https://app.test/wh', headers: new Headers(), rawBody: new TextEncoder().encode(JSON.stringify({ events: [{ id: 'e1' }, { id: 'e2' }] })) })).toEqual(['e1', 'e2']);
     expect(await readCappedBody(new Request('https://x.test', { method: 'POST', body: 'abc' }), 10)).toEqual(Buffer.from('abc'));
     expect(await readCappedBody(new Request('https://x.test', { method: 'POST', body: 'abcdef' }), 3)).toBeNull();
+  });
+
+  test('verifies rotated secret lists and rejects empty or wrong lists across schemes', async () => {
+    for (const [, scheme] of schemes) {
+      const { secret, request } = fakeDelivery(scheme, { url: 'https://app.test/wh', body: { ok: true } });
+      const req = { method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.arrayBuffer()) };
+      expect(verifyWebhook(scheme, req, ['wrong-new', secret])).toBe(true);
+      expect(verifyWebhook(scheme, req, [secret, 'wrong-old'])).toBe(true);
+      expect(verifyWebhook(scheme, req, ['wrong-1', 'wrong-2'])).toBe(false);
+      expect(verifyWebhook(scheme, req, [])).toBe(false);
+    }
+    const ch = fakeDelivery(acme.webhook, { url: 'https://app.test/wh', challenge: true });
+    const req = { method: ch.request.method, url: ch.request.url, headers: ch.request.headers, rawBody: new Uint8Array(await ch.request.arrayBuffer()) };
+    expect(challengeAnswer(acme.webhook, req, ['old-secret', ch.secret])?.status).toBe(200);
+    expect(challengeAnswer(acme.webhook, req, [])).toBeNull();
+    const unsignedHook: Webhook = { kind: 'hmac', header: 'x-sig', challenge: { echo: { query: 'challenge' }, text: true, unsigned: true } };
+    expect(challengeAnswer(unsignedHook, { method: 'GET', url: 'https://app.test/wh?challenge=hi', headers: new Headers(), rawBody: new Uint8Array() }, [])).toBeNull();
+    expect(challengeAnswer(unsignedHook, { method: 'GET', url: 'https://app.test/wh?challenge=hi', headers: new Headers(), rawBody: new Uint8Array() }, 's')?.status).toBe(200);
   });
 });
 
@@ -130,6 +149,244 @@ describe('handler, stores & testing contracts', () => {
     expect(() => errorResponse(new Error('x'))).toThrow('x');
   });
 
+  test('operational lifecycle: health/re-auth, observability events, rotated webhooks, key pruning, and KEK rotation', async () => {
+    const client = { clientId: 'cid', clientSecret: 'csec' };
+    const tokenEntry = defineProvider({
+      id: 'tok', name: 'Tok', fields: [{ name: 'apiKey', title: 'Key', secret: true }],
+      auth: [{ kind: 'token', request: { url: 'https://tok.test/oauth/token', body: { key: '{apiKey}' } } }],
+      http: { baseUrl: 'https://api.tok.test' },
+      identify: { request: { path: '/me' }, id: 'id', name: 'name' },
+      operations: { 'ping.get': { path: '/ping', result: { ok: 'boolean' } } },
+    });
+    const anonOAuth = defineProvider({
+      id: 'anon', name: 'Anon',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://anon.test/auth', tokenUrl: 'https://anon.test/token' }],
+      scopes: { default: ['read'] },
+      http: { baseUrl: 'https://{endpoint}', host: '*.anon.test' },
+      save: { endpoint: 'tokenAnswer.endpoint' },
+    });
+    const fieldedOAuth = defineProvider({
+      id: 'shop', name: 'Shop',
+      fields: [{ name: 'site', title: 'Site' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://{site}.shop.test/auth', tokenUrl: 'https://{site}.shop.test/token' }],
+      scopes: { default: ['read'] },
+      http: { baseUrl: 'https://{site}.shop.test', host: '*.shop.test' },
+    });
+    let refreshMode: 'ok' | 'transient' | 'revoked' = 'ok';
+    let tokenFail = false;
+    let acmeAccountId = 'kit-account';
+    let anonEndpoint = 'tenant-a.anon.test';
+    const baseRoutes = fakeProvider(acme, { key: 'oauth-tok', client, expiresIn: 30 });
+    const tokRoutes = fakeProvider(tokenEntry, { key: 'tok-secret' });
+    const anonRoutes = fakeProvider(anonOAuth, { key: 'anon-tok', client, expiresIn: 30, values: { endpoint: 'tenant-a.anon.test' } });
+    const shopRoutes = fakeProvider(fieldedOAuth, { key: 'shop-tok', client, expiresIn: 30, values: { site: 'my-store' } });
+    const { fetch, calls } = fakeFetch([
+      {
+        method: 'GET',
+        url: 'https://api.acme.test/me',
+        respond: () => Response.json({ id: acmeAccountId, name: 'Kit' }),
+      },
+      {
+        method: 'POST',
+        url: 'https://anon.test/token',
+        respond: () => Response.json({ access_token: 'anon-tok', token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600, endpoint: anonEndpoint }),
+      },
+      {
+        method: 'POST',
+        url: 'https://acme.test/token',
+        respond: async req => {
+          const cloned = req.clone();
+          const text = await cloned.text();
+          if (text.includes('grant_type=refresh_token')) {
+            if (refreshMode === 'transient') return Response.json({ error: 'temporarily_unavailable' }, { status: 503 });
+            if (refreshMode === 'revoked') return Response.json({ error: 'invalid_grant' }, { status: 400 });
+            return Response.json({ access_token: 'oauth-tok', token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 });
+          }
+          const matched = baseRoutes.find(r => r.method === 'POST' && typeof r.url === 'function' && r.url(new URL(req.url)));
+          return matched ? matched.respond(req) : Response.json({ error: 'missing' }, { status: 500 });
+        },
+      },
+      {
+        method: 'POST',
+        url: 'https://tok.test/oauth/token',
+        respond: async req => {
+          if (tokenFail) return Response.json({ error: 'invalid_client' }, { status: 401 });
+          const matched = tokRoutes.find(r => r.method === 'POST' && typeof r.url === 'function' && r.url(new URL(req.url)));
+          return matched ? matched.respond(req) : Response.json({ error: 'missing' }, { status: 500 });
+        },
+      },
+      ...baseRoutes,
+      ...tokRoutes,
+      ...anonRoutes,
+      ...shopRoutes,
+    ]);
+
+    const store = memoryStore();
+    const keys = memoryKeys();
+    const k1 = keyB64(), k2 = keyB64();
+    const events: IntegrationEvent[] = [];
+    let observerMode: 'ok' | 'throw' | 'reject' = 'ok';
+    const whSecret = fakeDelivery(acme.webhook, { url: 'https://app.test/api/webhooks/acme' }).secret;
+    let deliveryFail = false;
+    const owner = { tenantId: 't1', ownerId: 'u1' };
+    const otherOwner = { tenantId: 't2', ownerId: 'u2' };
+    let currentOwner = owner;
+    const makeApp = (ks = keySource({ 1: k1 }), customStore = store) => integrations({
+      entries: [acme, tokenEntry, anonOAuth, fieldedOAuth],
+      baseUrl: 'https://app.test/api',
+      store: customStore,
+      keys,
+      keySource: ks,
+      oauth: { acme: { client }, anon: { client }, shop: { client } },
+      webhooks: {
+        secrets: { acme: ['rotated-new-secret', whSecret] },
+        onDelivery: () => (deliveryFail ? Promise.reject(new ProviderHttpError('forged-secret-code' as 'unavailable', 500)) : Promise.resolve()),
+      },
+      user: () => Promise.resolve(currentOwner),
+      returnTo: '/settings',
+      onRevokeFailed: () => undefined,
+      onEvent: event => {
+        events.push(event);
+        if (observerMode === 'throw') throw new Error('observer_boom');
+        if (observerMode === 'reject') return Promise.reject(new Error('async_observer_boom'));
+      },
+      fetch,
+    });
+    expect(() => integrations({
+      entries: [acme], baseUrl: 'https://app.test/api', store, keys, keySource: keySource({ 1: k1 }), oauth: { acme: { client } },
+      webhooks: { secrets: { acme: [] }, onDelivery: () => Promise.resolve() }, user: () => Promise.resolve(owner), returnTo: '/s', onRevokeFailed: () => undefined,
+    })).toThrow('webhook_secret_invalid');
+    const app = makeApp();
+
+    const connectOAuth = async (providerId = 'acme', reconnect?: string, form?: string) => {
+      const suffix = reconnect === undefined ? '' : `?reconnect=${encodeURIComponent(reconnect)}`;
+      const headers: Record<string, string> = { origin: 'https://app.test', ...form === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded' } };
+      const start = await app.handler(new Request(`https://app.test/api/connect/${providerId}${suffix}`, { method: 'POST', headers, ...form === undefined ? {} : { body: form } }));
+      if (start.headers.get('location')?.startsWith('https://app.test/settings')) return start.headers.get('location') ?? '';
+      const cookie = (start.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+      const consent = await fetch(start.headers.get('location') ?? '');
+      const cb = await app.handler(new Request(consent.headers.get('location') ?? '', { headers: { cookie } }));
+      return cb.headers.get('location') ?? '';
+    };
+
+    const connId = new URL(await connectOAuth()).searchParams.get('connected') ?? '';
+    let listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as { id: string; status: string; lastError: string | null; lastRefreshedAt: string | null }[];
+    expect(listed[0]).toMatchObject({ id: connId, status: 'active', lastError: null, lastRefreshedAt: null });
+
+    // Sync throw and async rejection in observer must not abort token refresh or cause unhandled rejections
+    observerMode = 'throw';
+    expect(await (await app.open(acme, connId, owner))?.items.list()).toEqual([{ id: 'kit-1' }]);
+    observerMode = 'reject';
+    listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as typeof listed;
+    expect(listed[0]?.status).toBe('active');
+    expect(listed[0]?.lastRefreshedAt).toEqual(expect.any(String));
+
+    // Re-connect with short expiry, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
+    await connectOAuth();
+    observerMode = 'ok';
+    refreshMode = 'transient';
+    await expect((await app.open(acme, connId, owner))?.items.list()).rejects.toThrow(ProviderHttpError);
+    expect((await store.connections.get(connId))?.status).toBe('active');
+
+    refreshMode = 'revoked';
+    await expect((await app.open(acme, connId, owner))?.items.list()).rejects.toThrow(GrantRevoked);
+    listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as typeof listed;
+    expect(listed[0]).toMatchObject({ id: connId, status: 'needs_reauth', lastError: 'grant_revoked' });
+
+    // Targeted reconnect rejects a different account, revokes the unused grant, then heals when matching account signs in
+    refreshMode = 'ok';
+    const revokesBefore = calls.filter(c => c.url === 'https://acme.test/revoke').length;
+    acmeAccountId = 'different-account';
+    expect(await connectOAuth('acme', connId)).toContain('error=account_mismatch');
+    expect((await store.connections.get(connId))?.status).toBe('needs_reauth');
+    expect(calls.filter(c => c.url === 'https://acme.test/revoke').length).toBe(revokesBefore + 1);
+    acmeAccountId = 'kit-account';
+    const reconnectedId = new URL(await connectOAuth('acme', connId)).searchParams.get('connected') ?? '';
+    expect(reconnectedId).toBe(connId);
+    listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as typeof listed;
+    expect(listed[0]).toMatchObject({ id: connId, status: 'active', lastError: null });
+
+    // Targeted reconnect rejects stale/mismatched routing values on account-less OAuth2 (Deputy-like), then heals when matching
+    const anonId = new URL(await connectOAuth('anon')).searchParams.get('connected') ?? '';
+    expect(await app.markNeedsReauth(anonId, owner, 'grant_revoked')).toBe(true);
+    anonEndpoint = 'tenant-b.anon.test';
+    expect(await connectOAuth('anon', anonId)).toContain('error=account_mismatch');
+    expect((await store.connections.get(anonId))?.status).toBe('needs_reauth');
+    anonEndpoint = 'tenant-a.anon.test';
+    expect(new URL(await connectOAuth('anon', anonId)).searchParams.get('connected')).toBe(anonId);
+    expect((await store.connections.list(owner.tenantId, owner.ownerId)).filter(c => c.provider === 'anon')).toHaveLength(1);
+    expect((await store.connections.get(anonId))?.status).toBe('active');
+    expect(await connectOAuth('anon', 'missing-id')).toContain('error=connection_unknown');
+
+    // Fielded OAuth2 reconnect reuses stored plain values when submitted with an empty body
+    const shopId = new URL(await connectOAuth('shop', undefined, 'site=my-store')).searchParams.get('connected') ?? '';
+    expect(await app.markNeedsReauth(shopId, owner, 'grant_revoked')).toBe(true);
+    expect(new URL(await connectOAuth('shop', shopId)).searchParams.get('connected')).toBe(shopId);
+    expect((await store.connections.get(shopId))?.status).toBe('active');
+
+    // Manual markNeedsReauth validates reason, ownership, expectedVersion, and returns false on unsupported stores without reading
+    await expect(app.markNeedsReauth(connId, owner, 'arbitrary-secret' as 'reauth_required')).rejects.toThrow('reauth_reason_invalid');
+    expect(await app.markNeedsReauth(connId, otherOwner, 'reauth_required')).toBe(false);
+    expect(await app.markNeedsReauth(connId, owner, 'reauth_required', { expectedVersion: 999 })).toBe(false);
+    expect(await app.markNeedsReauth(connId, owner, 'reauth_required')).toBe(true);
+    expect((await store.connections.get(connId))?.lastError).toBe('reauth_required');
+    const noStatusConnections = { ...store.connections, get: () => Promise.reject(new Error('should_not_read')), read: () => Promise.reject(new Error('should_not_read')) };
+    delete noStatusConnections.setStatus;
+    expect(await makeApp(keySource({ 1: k1 }), { ...store, connections: noStatusConnections }).markNeedsReauth(connId, owner, 'reauth_required')).toBe(false);
+
+    // Token provider: 401 on token endpoint marks needs_reauth; status write error preserves ProviderHttpError
+    currentOwner = otherOwner;
+    const tokRes = await app.handler(new Request('https://app.test/api/connect/tok', {
+      method: 'POST', headers: { origin: 'https://app.test', 'content-type': 'application/json' },
+      body: JSON.stringify({ secret: { apiKey: 'tok-secret' } }),
+    }));
+    const { connection: tokId } = await tokRes.json() as { connection: string };
+    tokenFail = true;
+    await expect((await app.open(tokenEntry, tokId, otherOwner))?.ping.get()).rejects.toThrow(ProviderHttpError);
+    expect(await store.connections.get(tokId)).toMatchObject({ status: 'needs_reauth', lastError: 'rejected' });
+    const failingStatusStore = { ...store, connections: { ...store.connections, setStatus: () => Promise.reject(new Error('db_down_secret')) } };
+    await expect((await makeApp(keySource({ 1: k1 }), failingStatusStore).open(tokenEntry, tokId, otherOwner))?.ping.get()).rejects.toThrow(ProviderHttpError);
+    tokenFail = false;
+
+    // Webhook rotation, invalid signature, and delivery failure events
+    const ev = fakeDelivery(acme.webhook, { url: 'https://app.test/api/webhooks/acme', body: { id: 1 } });
+    expect((await app.handler(ev.request.clone())).status).toBe(200);
+    expect((await app.handler(ev.request.clone())).status).toBe(200);
+    expect((await app.handler(new Request('https://app.test/api/webhooks/acme', { method: 'POST', headers: { 'x-sig': 'bad', 'x-ts': '1' }, body: '{}' }))).status).toBe(401);
+    deliveryFail = true;
+    const ev2 = fakeDelivery(acme.webhook, { url: 'https://app.test/api/webhooks/acme', body: { id: 2 } });
+    ev2.request.headers.set('x-id', 'kit-delivery-fail');
+    await expect(app.handler(ev2.request)).rejects.toThrow(ProviderHttpError);
+    expect(events.find(event => event.type === 'webhook.failed')).toEqual({ type: 'webhook.failed', provider: 'acme', errorCode: 'unknown' });
+
+    // Expired key pruning
+    await keys.add('ephemeral:1', 'v', 1);
+    await new Promise(resolve => { setTimeout(resolve, 1100); });
+    expect(await app.pruneKeys()).toBeGreaterThanOrEqual(1);
+
+    // KEK rotation across both tenants (t1 + t2), including CAS conflict retry and unresolved conflict count
+    const rotatedApp = makeApp(keySource({ 1: k1, 2: k2 }));
+    expect(await rotatedApp.rewrapAllTenantKeys()).toEqual({ rotated: 2, skipped: 0, conflicts: 0 });
+    expect(await rotatedApp.rewrapAllTenantKeys()).toEqual({ rotated: 0, skipped: 2, conflicts: 0 });
+    const k3 = keyB64();
+    const conflictStore = { ...store, tenantKeys: { ...store.tenantKeys, replace: () => Promise.resolve(false) } };
+    expect(await makeApp(keySource({ 1: k1, 2: k2, 3: k3 }), conflictStore).rewrapAllTenantKeys()).toEqual({ rotated: 0, skipped: 0, conflicts: 2 });
+    const v2OnlyApp = makeApp(keySource({ 2: k2 }));
+    expect(await (await v2OnlyApp.open(tokenEntry, tokId, otherOwner))?.ping.get()).toEqual({ ok: true });
+
+    // Disconnect emits event
+    expect(await app.disconnect(connId, owner)).toBe(true);
+    expect(events.map(e => e.type)).toEqual(expect.arrayContaining([
+      'connection.connected', 'token.refreshed', 'token.refresh_failed', 'connection.needs_reauth',
+      'connection.status_update_failed', 'webhook.delivered', 'webhook.rejected', 'webhook.failed', 'connection.disconnected',
+    ]));
+    // Never leak secrets or raw app error messages in any observability event
+    const serialized = JSON.stringify(events);
+    for (const secret of ['oauth-tok', 'kit-refresh', 'csec', 'tok-secret', whSecret, 'rotated-new-secret', 'forged-secret-code', 'db_down_secret']) {
+      expect(serialized).not.toContain(secret);
+    }
+  }, 15_000);
+
   test('memoryStore, memoryKeys & redisKeys pass contracts', async () => {
     await checkKeys(memoryKeys());
     await checkConnectionStore(memoryStore());
@@ -159,15 +416,20 @@ describe('handler, stores & testing contracts', () => {
     expect(await rk.take('a')).toBeNull();
   });
 
-  test('postgresStore & postgresKeys (PGlite) pass contracts', async () => {
+  test('postgresStore & postgresKeys (PGlite) pass contracts and apply follow-on migration idempotently', async () => {
     type PGlite = { exec(sql: string): Promise<unknown>; query(text: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>; close(): Promise<void> };
     const pgliteMod = '@electric-sql/pglite';
     const { PGlite } = await import(/* @vite-ignore */ pgliteMod) as { PGlite: new () => PGlite };
     const db = new PGlite();
     try {
       await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
+      const migration2 = readFileSync(new URL('postgres-002.sql', import.meta.url), 'utf8');
+      await db.exec(migration2);
+      await db.exec(migration2);
       const query: Query = async (text, params) => (await db.query(text, [...params])).rows;
-      await checkKeys(postgresKeys(query));
+      const pgKeys = postgresKeys(query);
+      await checkKeys(pgKeys);
+      expect(await pgKeys.prune()).toBeGreaterThanOrEqual(0);
       await checkConnectionStore(postgresStore(query));
     } finally {
       await db.close();

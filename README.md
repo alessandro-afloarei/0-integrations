@@ -49,7 +49,7 @@ const query: Query = (text, params) => sql.unsafe(text, params);
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: postgresStore(query), // tables from 0-integrations/postgres.sql
+  store: postgresStore(query), // tables from 0-integrations/postgres.sql + postgres-002.sql
   keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
@@ -67,7 +67,7 @@ const issue = await api?.issues.get({ id: issueId });
 ```
 
 **Setup steps:**
-1. Apply `0-integrations/postgres.sql` with your migration tool ([postgres](docs/modules/postgres.md)), or use `memoryStore()` and `memoryKeys()` from [`testing`](docs/modules/testing.md) to try locally.
+1. Apply `0-integrations/postgres.sql` and `0-integrations/postgres-002.sql` with your migration tool ([postgres](docs/modules/postgres.md)), or use `memoryStore()` and `memoryKeys()` from [`testing`](docs/modules/testing.md) to try locally.
 2. Register `https://app.example.com/api/integrations/callback/linear` as your OAuth redirect URI.
 3. Start an OAuth connect with a `POST` form to `/api/integrations/connect/<id>` (include any extra fields from `GET /api/integrations/providers`, such as Shopify's `shop`):
 
