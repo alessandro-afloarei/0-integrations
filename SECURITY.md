@@ -1,23 +1,23 @@
-# Security policy
+# Security Policy
 
 ## Reporting a vulnerability
 
-Report a vulnerability privately through GitHub's private vulnerability reporting: open the repository's **Security**
-tab and choose **Report a vulnerability**. Never report one in a public issue, a pull request or a discussion.
+Report vulnerabilities **privately** via GitHub's **Security** tab → **Report a vulnerability**. Do not open a public issue, pull request, or discussion.
 
-Include the affected module and version, what an attacker can do, and the steps to reproduce it. Leave out real
-tokens, keys and anyone's personal data.
+Include:
+- Affected module and package version
+- Impact (what an attacker can do)
+- Steps to reproduce (never include real tokens, keys, or personal data)
 
 ## Supported versions
 
 | Version | Supported |
 |---|---|
-| The latest minor release | Yes |
-| Every earlier release | No |
+| Latest minor release | Yes |
+| Earlier releases | No |
 
-A fix ships in a new release of the latest minor line. Upgrade to it to get the fix.
+Fixes ship in a new release on the latest minor line.
 
-## What happens next
+## Disclosure process
 
-We aim to answer every report within 7 days. We then agree with you on a fix and a disclosure date, and credit you in
-the release notes unless you prefer otherwise.
+We aim to respond within 7 days, agree on a fix and disclosure date, and credit you in the release notes unless you prefer otherwise.

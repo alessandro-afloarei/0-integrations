@@ -1,9 +1,6 @@
 # Granola
 
-`granola` and `breakcold` are the API-key sources' modules. Their clients return the provider's own field names, since
-an app stores what they read, and answer a list one `Page` at a time: `{ items, skipped, cursor }`, where `skipped`
-holds the ids of entries the client could not read and `cursor` is null on the last page. Walk the pages with
-[`paginate`](paginate.md).
+`granolaClient({ apiKey, fetch })` (`0-integrations/granola`) reads Granola notes and transcripts using Granola's own field names.
 
-`granola/fake` exports `fakeGranola`, which returns routes that answer the calls `granolaClient` makes, from data the
-app passes. `fakeGranola` inlines every transcript, so it never answers 413.
+- **Paging:** Lists return `{ items, skipped, cursor }`; walk pages with [`paginate`](paginate.md).
+- **Fake (`0-integrations/granola/fake`):** `fakeGranola` serves caller-supplied fixture data (inlines transcripts, never returns `413`).
