@@ -41,12 +41,15 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
   useEffect(() => { mounted.current = { reads: 0 }; void refresh(); return () => { mounted.current = null; }; }, [refresh]);
   return { ...lists, base, words, landed,
     async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
-      const listed = lists.connections;
       const done = await connectKey(base, provider, data);
       if ('error' in done) return done;
-      const added = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account };
-      const isNew = (connections: readonly ListedConnection[]) => connections.every(({ id }) => id !== added.id);
-      if (isNew(listed)) setLists(previous => isNew(previous.connections) ? { ...previous, connections: [...previous.connections, added] } : previous);
+      const added: ListedConnection = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account, status: 'active', lastError: null, lastRefreshedAt: null };
+      setLists(previous => ({
+        ...previous,
+        connections: previous.connections.some(({ id }) => id === added.id)
+          ? previous.connections.map(item => (item.id === added.id ? added : item))
+          : [...previous.connections, added],
+      }));
       void refresh();
       return done;
     },
@@ -121,7 +124,7 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
   );
 }
 
-export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'>;
+export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>;
   className?: string }): ReactElement {
   const own = useRef<Focusable>(null);
   const shown = state.status !== 'ready' ? state.status : state.connections.length > 0 ? 'idle' : state.error === undefined ? 'empty' : 'failed';
@@ -141,13 +144,15 @@ export function ConnectionList({ state, className }: { state: Pick<Integrations,
   );
 }
 
-function Connection({ state, connection, name, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'>; connection: ListedConnection;
+function Connection({ state, connection, name, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>; connection: ListedConnection;
   name: string; onGone: () => void }) {
   const [step, setStep] = useState<'idle' | 'cancelled' | 'confirming' | 'removing'>('idle');
   const [error, setError] = useState<string>();
-  const provider = state.providers.find(({ id }) => id === connection.provider) ?? { name: connection.provider, kind: connection.kind };
+  const listed = state.providers.find(({ id }) => id === connection.provider);
+  const provider = listed ?? { name: connection.provider, kind: connection.kind };
   const named = { ...provider, name };
   const removing = step === 'removing';
+  const health = connection.status;
   const remove = async () => {
     setStep('removing');
     const done = await answered(() => state.disconnect(connection.id));
@@ -155,9 +160,15 @@ function Connection({ state, connection, name, onGone }: { state: Pick<Integrati
     else { setError(done.error); setStep('cancelled'); }
   };
   return (
-    <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-provider={connection.provider} aria-busy={removing || undefined}
+    <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-health={health} data-provider={connection.provider} aria-busy={removing || undefined}
       onKeyDown={event => { if (event.key === 'Escape' && step === 'confirming') setStep('cancelled'); }}>
       {named.name}
+      {health === 'needs_reauth' && <span data-slot="connection-status" role="status">{say(state.words, 'label:needs_reauth', named)}</span>}
+      {health === 'needs_reauth' && state.base !== undefined && connection.kind === 'oauth2' && listed?.kind === 'oauth2' && step !== 'confirming' && !removing && (
+        <form method="post" action={connectPath(state.base, listed, connection.id)} data-slot="reconnect">
+          <button type="submit">{say(state.words, 'label:reconnect', named)}</button>
+        </form>
+      )}
       {step === 'confirming' || removing
         ? <>
           <p data-slot="confirm">{say(state.words, 'label:disconnect_confirm', named)}</p>

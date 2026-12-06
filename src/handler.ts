@@ -1,17 +1,36 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { signInWith, type Auth, type Category, type Entry, type Field } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
-import { ProviderHttpError, SecretUnavailable } from './errors.js';
+import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, isRecord, personFields, plainFields, plainValue } from './rules.js';
-import { createVault, type Connection, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
-import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest } from './webhooks.js';
+import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
+import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
 
 export type Owner = { tenantId: string; ownerId: string };
 export type Delivery = { entry: Entry; request: WebhookRequest; events: readonly { id: string | null; duplicate: boolean }[] };
+export type ReauthReason = 'grant_revoked' | 'rejected' | 'reauth_required';
+export type IntegrationErrorCode =
+  | 'grant_revoked' | 'refresh_busy' | 'secret_unavailable'
+  | 'rejected' | 'rate_limited' | 'not_found' | 'unavailable' | 'request_failed' | 'invalid_response'
+  | 'connect_field_required' | 'connect_field_invalid' | 'value_undeclared' | 'base_value_invalid'
+  | 'base_host_refused' | 'header_value_invalid' | 'param_missing' | 'param_invalid' | 'param_group_missing'
+  | 'provider_unknown' | 'oauth_client_missing' | 'sign_in_unknown' | 'unknown';
+export type IntegrationEvent =
+  | { type: 'connection.connected'; provider: string; connectionId: string; tenantId: string; ownerId: string; kind: Auth['kind']; reconnected: boolean }
+  | { type: 'connection.disconnected'; provider: string; connectionId: string; tenantId: string; ownerId: string }
+  | { type: 'connection.needs_reauth'; provider: string; connectionId: string; tenantId: string; ownerId: string; reason: ReauthReason }
+  | { type: 'connection.status_update_failed'; provider: string; connectionId: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode }
+  | { type: 'token.refreshed'; provider: string; connectionId: string; tenantId: string }
+  | { type: 'token.refresh_failed'; provider: string; connectionId: string; tenantId: string; errorCode: IntegrationErrorCode }
+  | { type: 'webhook.rejected'; provider: string; reason: 'invalid_signature' | 'body_too_large' | 'delivery_in_progress' }
+  | { type: 'webhook.delivered'; provider: string; events: number; duplicates: number }
+  | { type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode }
+  | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
 export type IntegrationsConfig = {
   entries: readonly Entry[];
   baseUrl: string;
@@ -21,17 +40,24 @@ export type IntegrationsConfig = {
   user: (request: Request) => Promise<Owner | null>;
   returnTo: string;
   onRevokeFailed: (error: unknown) => void;
+  onEvent?: (event: IntegrationEvent) => void | Promise<void>;
   oauth?: Readonly<Record<string, { client: OAuthClient; values?: Readonly<Record<string, string>> }>>;
   appKeys?: Readonly<Record<string, string>>;
-  webhooks?: { secrets: Readonly<Record<string, string>>; onDelivery: (delivery: Delivery) => Promise<void> };
+  webhooks?: { secrets: Readonly<Record<string, WebhookSecret>>; onDelivery: (delivery: Delivery) => Promise<void> };
   fetch?: typeof fetch;
 };
 export type ListedProvider = { id: string; name: string; categories: readonly Category[]; kind: Auth['kind']; fields: readonly Field[]; help?: string | undefined };
-export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'>;
+export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'> & {
+  status: ConnectionStatus; lastError: ReauthReason | null; lastRefreshedAt: string | null;
+};
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
   open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner) => Promise<Client<E> | null>;
   disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
+  markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
+  pruneKeys: () => Promise<number>;
+  rewrapTenantKey: (tenantId: string) => Promise<boolean>;
+  rewrapAllTenantKeys: () => Promise<{ rotated: number; skipped: number; conflicts: number }>;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -41,7 +67,8 @@ const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const LEASE_SECONDS = 5 * 60;
 const REVOKE_BUDGET_MS = 10_000;
-type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string> };
+const REAUTH_REASONS = new Set<ReauthReason>(['grant_revoked', 'rejected', 'reauth_required']);
+type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string>; reconnectId?: string };
 type Kept = Partial<{ tenantId: string; sealed: Sealed }>;
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) => new Response(
@@ -61,6 +88,20 @@ const refusalOf = (error: unknown) => {
 const refusedField = (fields: readonly Field[], error: unknown) => fields.find(({ name }) =>
   ['connect_field_required', 'connect_field_invalid'].some(code => messageOf(error) === `${code}: ${name}`))?.name;
 
+const PROVIDER_ERROR_CODES = new Set<IntegrationErrorCode>(['rejected', 'rate_limited', 'not_found', 'unavailable', 'request_failed', 'invalid_response']);
+const KNOWN_ERROR_CODES = new Set<IntegrationErrorCode>([...REFUSALS, 'provider_unknown', 'oauth_client_missing', 'sign_in_unknown'] as IntegrationErrorCode[]);
+function errorCodeOf(error: unknown): IntegrationErrorCode {
+  if (error instanceof GrantRevoked) return 'grant_revoked';
+  if (error instanceof RefreshBusy) return 'refresh_busy';
+  if (error instanceof SecretUnavailable) return 'secret_unavailable';
+  if (error instanceof ProviderHttpError) return PROVIDER_ERROR_CODES.has(error.code) ? error.code : 'unknown';
+  const message = messageOf(error);
+  const code = typeof message === 'string' ? message.split(':')[0] : undefined;
+  return code !== undefined && KNOWN_ERROR_CODES.has(code as IntegrationErrorCode) ? code as IntegrationErrorCode : 'unknown';
+}
+const reauthReasonOf = (value: string | null | undefined): ReauthReason | null =>
+  value === null || value === undefined ? null : REAUTH_REASONS.has(value as ReauthReason) ? value as ReauthReason : 'reauth_required';
+
 export function errorResponse(error: unknown): Response {
   if (error instanceof ProviderHttpError) {
     const status = ({ rejected: 401, rate_limited: 429, not_found: 404 } as Record<string, number>)[error.code] ?? 502;
@@ -73,7 +114,11 @@ export function errorResponse(error: unknown): Response {
 }
 
 export function integrations(config: IntegrationsConfig): Integrations {
-  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, webhooks, fetch } = config;
+  const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, onEvent, webhooks, fetch } = config;
+  const emit = (event: IntegrationEvent) => {
+    if (!onEvent) return;
+    try { void Promise.resolve(onEvent(event)).catch(() => undefined); } catch { /* telemetry observer must not abort integration flows */ }
+  };
   const base = URL.canParse(baseUrl) ? new URL(baseUrl) : null;
   const path = base?.pathname === '/' ? '' : base?.pathname ?? '';
   if (!base || `${base.origin}${path}` !== baseUrl || path.endsWith('/')
@@ -87,6 +132,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
     + `HttpOnly; Path=/; SameSite=${formPost(entry) ? 'None' : 'Lax'}`;
   const redirectUri = (id: string) => `${baseUrl}/callback/${id}`;
   const { oauth = {}, appKeys = {}, secrets = {} } = structuredClone({ oauth: config.oauth, appKeys: config.appKeys, secrets: webhooks?.secrets });
+  for (const [id, secret] of Object.entries(secrets)) {
+    if (Array.isArray(secret) && (secret.length === 0 || secret.some(item => typeof item !== 'string'))) {
+      throw new TypeError(`webhook_secret_invalid: ${id}`);
+    }
+  }
   const onDelivery = webhooks?.onDelivery;
   const byId = new Map<string, Entry>();
   const pinned = (id: string) => oauth[id]?.values ?? {};
@@ -125,22 +175,58 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(303, undefined, { location: to.href, ...headers });
   };
 
-  async function save(owner: Owner, entry: Entry, done: Connected, retry = true): Promise<string> {
+  async function flagReauth(row: Pick<Connection, 'id' | 'provider' | 'tenantId' | 'ownerId'>, reason: ReauthReason, expected?: number): Promise<boolean> {
+    if (!connections.setStatus) return false;
+    const updated = await connections.setStatus(row.id, 'needs_reauth', reason, expected);
+    if (updated) emit({ type: 'connection.needs_reauth', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, reason });
+    return updated;
+  }
+
+  async function tryFlagReauth(row: Pick<Connection, 'id' | 'provider' | 'tenantId' | 'ownerId'>, reason: ReauthReason, expected: number): Promise<void> {
+    try { await flagReauth(row, reason, expected); }
+    catch (error) { emit({ type: 'connection.status_update_failed', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, errorCode: errorCodeOf(error) }); }
+  }
+
+  async function save(owner: Owner, entry: Entry, done: Connected, reconnectId?: string, retry = true): Promise<string | { error: 'connection_unknown' | 'account_mismatch' }> {
     const { secret, values, account } = done;
-    const id = randomUUID();
     const kind = entry.auth[0].kind;
+    if (reconnectId !== undefined) {
+      const existing = await owned(reconnectId, owner);
+      if (existing?.provider !== entry.id || existing.kind !== kind) return { error: 'connection_unknown' };
+      if ((existing.account !== null && (account === null || existing.account.id !== account.id)) || !isDeepStrictEqual(existing.values, values)) {
+        return { error: 'account_mismatch' };
+      }
+      const current = await connections.read(reconnectId);
+      if (current?.tenantId !== owner.tenantId) return { error: 'connection_unknown' };
+      if (await connections.replace(reconnectId, await vault.seal(owner.tenantId, reconnectId, secret), current.version)) {
+        emit({ type: 'connection.connected', provider: entry.id, connectionId: reconnectId, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: true });
+        return reconnectId;
+      }
+      if (!retry) throw new Error('connection_busy');
+      return save(owner, entry, done, reconnectId, false);
+    }
+    const id = randomUUID();
     const kept = await connections.insert({ id, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: entry.id, kind, account, values,
       accountKey: account === null ? null : JSON.stringify([kind, account.id, values]), sealed: await vault.seal(owner.tenantId, id, secret) });
-    if (kept.id === id) return id;
-    if (await connections.replace(kept.id, await vault.seal(owner.tenantId, kept.id, secret), kept.version)) return kept.id;
+    if (kept.id === id) {
+      emit({ type: 'connection.connected', provider: entry.id, connectionId: id, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: false });
+      return id;
+    }
+    if (await connections.replace(kept.id, await vault.seal(owner.tenantId, kept.id, secret), kept.version)) {
+      emit({ type: 'connection.connected', provider: entry.id, connectionId: kept.id, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: true });
+      return kept.id;
+    }
     if (!retry) throw new Error('connection_busy');
-    return save(owner, entry, done, false);
+    return save(owner, entry, done, undefined, false);
   }
 
   async function start(request: Request, owner: Owner, entry: Entry, formType: boolean): Promise<Response> {
     const raw = await readCappedBody(request, START_BODY_BYTES);
     if (raw === null) return answer(413, { error: 'body_too_large' });
     if (raw.byteLength > 0 && !formType) return answer(415, { error: 'form_required' });
+    const reconnectId = new URL(request.url).searchParams.get('reconnect') || undefined;
+    const existing = reconnectId === undefined ? null : await owned(reconnectId, owner);
+    if (reconnectId !== undefined && (existing?.provider !== entry.id || existing.kind !== 'oauth2')) return landing(entry, 'error', 'connection_unknown');
     const form = [...new URLSearchParams(new TextDecoder().decode(raw))];
     const names = form.map(([name]) => name);
     if (names.some(name => !fieldsOf(entry).some(field => field.name === name))) return landing(entry, 'error', 'value_undeclared');
@@ -148,16 +234,22 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (invalid !== undefined) return landing(entry, 'error', 'connect_field_invalid', {}, invalid);
     const state = randomBytes(32).toString('base64url');
     const { clientId } = clientOf(entry.id);
+    const existingPlain = existing === null ? {} : Object.fromEntries(
+      fieldsOf(entry).flatMap(({ name }) => (typeof existing.values[name] === 'string' ? [[name, existing.values[name]]] : [])),
+    );
     let begun: { url: string; codeVerifier?: string; values: Record<string, string> };
     try {
-      begun = await startConnect(entry, { clientId, redirectUri: redirectUri(entry.id), state, values: { ...Object.fromEntries(form), ...pinned(entry.id) } }) as typeof begun;
+      begun = await startConnect(entry, { clientId, redirectUri: redirectUri(entry.id), state, values: { ...existingPlain, ...Object.fromEntries(form), ...pinned(entry.id) } }) as typeof begun;
     } catch (error) {
       const code = refusalOf(error);
       if (code === undefined) throw error;
       return landing(entry, 'error', code, {}, refusedField(fieldsOf(entry), error));
     }
+    if (existing !== null && Object.entries(begun.values).some(([name, value]) => Object.hasOwn(existing.values, name) && existing.values[name] !== value)) {
+      return landing(entry, 'error', 'account_mismatch');
+    }
     const sealed = await vault.seal(owner.tenantId, `connect:${state}`,
-      { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values } satisfies Pending);
+      { provider: entry.id, ownerId: owner.ownerId, codeVerifier: begun.codeVerifier, values: begun.values, ...reconnectId !== undefined && { reconnectId } } satisfies Pending);
     await keys.add(`connect:${state}`, JSON.stringify({ tenantId: owner.tenantId, sealed }), 600);
     return answer(303, undefined, { location: begun.url, 'set-cookie': cookie(entry, state) });
   }
@@ -186,8 +278,23 @@ export function integrations(config: IntegrationsConfig): Integrations {
       done = await finishConnect(entry, { client, code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
         values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...options(entry.id) });
     } catch (error) { done = { refused: error }; }
-    for (const error of failedRevokes) onRevokeFailed(error);
-    if (!('refused' in done)) return land('connected', await save(owner, entry, done));
+    for (const error of failedRevokes) {
+      onRevokeFailed(error);
+      emit({ type: 'revoke.failed', provider: entry.id, errorCode: errorCodeOf(error) });
+    }
+    if (!('refused' in done)) {
+      const saved = await save(owner, entry, done, pending.reconnectId);
+      if (typeof saved === 'string') return land('connected', saved);
+      const [auth] = entry.auth;
+      if (auth.kind === 'oauth2' && !auth.reusesGrant && entry.revoke !== undefined) {
+        const failed = await revokeWithBudget(entry, done.values, () => Promise.resolve(done.secret as Grant));
+        if (failed) {
+          onRevokeFailed(failed.error);
+          emit({ type: 'revoke.failed', provider: entry.id, errorCode: errorCodeOf(failed.error) });
+        }
+      }
+      return land('error', saved.error);
+    }
     const refusal = done.refused instanceof ProviderHttpError ? done.refused.code : refusalOf(done.refused);
     if (refusal !== undefined) return land('error', refusal);
     throw done.refused;
@@ -196,14 +303,20 @@ export function integrations(config: IntegrationsConfig): Integrations {
   async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
-    if (!entry || !hook || secret === undefined || !onDelivery) return answer(404, { error: 'webhook_unknown' });
+    if (!entry || !hook || secret === undefined || (Array.isArray(secret) && secret.length === 0) || !onDelivery) return answer(404, { error: 'webhook_unknown' });
     const rawBody = await readCappedBody(request, MAX_BODY_BYTES);
-    if (rawBody === null) return answer(413, { error: 'body_too_large' });
+    if (rawBody === null) {
+      emit({ type: 'webhook.rejected', provider: entry.id, reason: 'body_too_large' });
+      return answer(413, { error: 'body_too_large' });
+    }
     const { pathname, search } = new URL(request.url);
     const delivery: WebhookRequest = { method: request.method, url: `${origin}${pathname}${search}`, headers: request.headers, rawBody };
     const challenge = challengeAnswer(hook, delivery, secret);
     if (challenge) { challenge.headers.set('cache-control', 'no-store'); return challenge; }
-    if (!verifyWebhook(hook, delivery, secret)) return answer(401);
+    if (!verifyWebhook(hook, delivery, secret)) {
+      emit({ type: 'webhook.rejected', provider: entry.id, reason: 'invalid_signature' });
+      return answer(401);
+    }
     const token = randomUUID();
     const claims: string[] = [];
     const fresh: string[] = [];
@@ -212,16 +325,29 @@ export function integrations(config: IntegrationsConfig): Integrations {
       for (const id of eventIds(hook, delivery) ?? [deliveryId(hook, delivery)]) {
         if (id === null || events.some(event => event.id === id)) { events.push({ id, duplicate: id !== null }); continue; }
         const hash = createHash('sha256').update(JSON.stringify([entry.id, id])).digest('base64url');
-        if (!await keys.add(`webhook:claim:${hash}`, token, LEASE_SECONDS)) return answer(503, { error: 'delivery_in_progress' });
+        if (!await keys.add(`webhook:claim:${hash}`, token, LEASE_SECONDS)) {
+          emit({ type: 'webhook.rejected', provider: entry.id, reason: 'delivery_in_progress' });
+          return answer(503, { error: 'delivery_in_progress' });
+        }
         claims.push(`webhook:claim:${hash}`);
         const done = await keys.take(`webhook:done:${hash}`) !== null;
         if (done) await keys.add(`webhook:done:${hash}`, '', WEEK_SECONDS);
         else fresh.push(`webhook:done:${hash}`);
         events.push({ id, duplicate: done });
       }
-      if (events.every(event => event.duplicate)) return answer(200);
-      await onDelivery({ entry, request: delivery, events });
+      const duplicates = events.filter(event => event.duplicate).length;
+      if (events.every(event => event.duplicate)) {
+        emit({ type: 'webhook.delivered', provider: entry.id, events: events.length, duplicates });
+        return answer(200);
+      }
+      try {
+        await onDelivery({ entry, request: delivery, events });
+      } catch (error) {
+        emit({ type: 'webhook.failed', provider: entry.id, errorCode: errorCodeOf(error) });
+        throw error;
+      }
       for (const done of fresh) await keys.add(done, '', WEEK_SECONDS);
+      emit({ type: 'webhook.delivered', provider: entry.id, events: events.length, duplicates });
       return answer(200);
     } finally {
       await Promise.allSettled(claims.map(async claim => keys.take(claim, token)));
@@ -245,7 +371,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
       const field = refusedField(entry.fields ?? [], error);
       return field === undefined ? errorResponse(error) : answer(400, { error: refusalOf(error), field });
     }
-    return answer(201, { connection: await save(owner, entry, done), account: done.account });
+    const saved = await save(owner, entry, done);
+    return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account });
   }
 
   async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null> {
@@ -258,14 +385,26 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
       const token = (rejected?: string) => accessToken({ ...stored, provider, withLock, rejected,
-        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }) });
+        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...fetch && { fetch } }),
+        onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
+        onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
+          emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
+          if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
+        } });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
     if (row.kind === 'token') {
       const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
-      const token = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
-      if (!kept || kept.version <= version) sources.set(connectionId, { version, token });
+      const baseToken = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
+      if (!kept || kept.version <= version) sources.set(connectionId, { version, token: baseToken });
+      const token = async (rejected?: string) => {
+        try { return await baseToken(rejected); }
+        catch (error) {
+          if (error instanceof ProviderHttpError && error.code === 'rejected') await tryFlagReauth(row, 'rejected', version);
+          throw error;
+        }
+      };
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
     const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];
@@ -282,13 +421,27 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
     const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
       : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
-      : provider?.revoke === undefined ? null : await revokeStored(provider, row);
+      : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, async () => (await readSecret({ connectionId: row.id, secrets: connections, vault })).value as Grant);
     const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId);
-    if (failed) onRevokeFailed(failed.error);
+    if (failed) {
+      onRevokeFailed(failed.error);
+      emit({ type: 'revoke.failed', provider: row.provider, connectionId, errorCode: errorCodeOf(failed.error) });
+    }
+    if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId });
     return removed;
   }
 
-  async function revokeStored(provider: Entry, { id, provider: providerId, values }: Connection): Promise<{ error: unknown } | null> {
+  async function markNeedsReauth(connectionId: string, owner: Owner, reason: ReauthReason = 'reauth_required',
+    options?: { expectedVersion?: number }): Promise<boolean> {
+    if (!REAUTH_REASONS.has(reason)) throw new TypeError('reauth_reason_invalid');
+    if (!connections.setStatus) return false;
+    const row = await owned(connectionId, owner);
+    if (!row) return false;
+    const expected = options?.expectedVersion ?? (await connections.read(connectionId))?.version;
+    return expected === undefined ? false : flagReauth(row, reason, expected);
+  }
+
+  async function revokeWithBudget(provider: Entry, values: Readonly<Record<string, unknown>>, loadGrant: () => Promise<Grant>): Promise<{ error: unknown } | null> {
     const budget = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<{ error: unknown }>(resolve => {
@@ -296,10 +449,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     });
     const revoke = async () => {
       let grant: Grant;
-      try { grant = (await readSecret({ connectionId: id, secrets: connections, vault })).value as Grant; }
+      try { grant = await loadGrant(); }
       catch (error) { if (error instanceof SecretUnavailable) return { error }; throw error; }
       if (budget.signal.aborted) return null;
-      try { await revokeGrant(provider, { ...grant, client: clientOf(providerId), values, ...options(providerId), signal: budget.signal }); return null; }
+      try { await revokeGrant(provider, { ...grant, client: clientOf(provider.id), values, ...options(provider.id), signal: budget.signal }); return null; }
       catch (error) { return { error }; }
     };
     try { return await Promise.race([late, revoke()]); } finally { clearTimeout(timer); }
@@ -328,9 +481,18 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });
-    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(({ id: connection, provider, kind, account }): ListedConnection =>
-      ({ id: connection, provider, kind, account })));
+    return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(
+      ({ id: connection, provider, kind, account, status = 'active', lastError = null, lastRefreshedAt = null }): ListedConnection =>
+        ({ id: connection, provider, kind, account, status, lastError: reauthReasonOf(lastError), lastRefreshedAt })));
   }
 
-  return { handler, open, disconnect };
+  return {
+    handler,
+    open,
+    disconnect,
+    markNeedsReauth,
+    pruneKeys: () => (keys.prune ? keys.prune() : Promise.resolve(0)),
+    rewrapTenantKey: tenantId => vault.rewrapTenantKey(tenantId),
+    rewrapAllTenantKeys: () => vault.rewrapAllTenantKeys(),
+  };
 }

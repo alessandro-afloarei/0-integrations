@@ -13,23 +13,30 @@ export interface TenantKeyStore {
   read(tenantId: string): Promise<{ wrapped: Sealed; version: number } | null>;
   insert(tenantId: string, wrapped: Sealed): Promise<{ wrapped: Sealed; version: number }>;
   replace(tenantId: string, wrapped: Sealed, expected: number): Promise<boolean>;
+  list?(): Promise<readonly string[]>;
 }
+export type ConnectionStatus = 'active' | 'needs_reauth';
 export type Connection = {
   id: string; tenantId: string; ownerId: string; provider: string; kind: Entry['auth'][number]['kind'];
   account: Account | null; values: Readonly<Record<string, unknown>>;
+  status?: ConnectionStatus;
+  lastError?: string | null;
+  lastRefreshedAt?: string | null;
 };
-export type NewConnection = Connection & { accountKey: string | null; sealed: Sealed };
+export type NewConnection = Omit<Connection, 'status' | 'lastError' | 'lastRefreshedAt'> & { accountKey: string | null; sealed: Sealed };
 export interface Connections extends SecretStore {
   insert(row: NewConnection): Promise<{ id: string; version: number }>;
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
   remove(id: string, tenantId: string, ownerId: string): Promise<boolean>;
+  setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }
 export type ConnectionStore = { connections: Connections; tenantKeys: TenantKeyStore };
 export type Vault = {
   seal(tenantId: string, connectionId: string, value: unknown): Promise<Sealed>;
   open(tenantId: string, connectionId: string, sealed: Sealed): Promise<unknown>;
   rewrapTenantKey(tenantId: string): Promise<boolean>;
+  rewrapAllTenantKeys(): Promise<{ rotated: number; skipped: number; conflicts: number }>;
 };
 
 type Dek = { bytes: Buffer; wrapped: Sealed; at: number };
@@ -102,6 +109,18 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
     return dek;
   }
 
+  async function rewrapTenantKey(tenantId: string): Promise<boolean> {
+    const row = await tenantKeys.read(tenantId);
+    if (!row) throw new SecretUnavailable();
+    if (row.wrapped.kekVersion === keys.current && row.wrapped.format === keys.writeFormat) return false;
+    const dek = await unwrap(tenantId, row.wrapped);
+    const wrapped = encrypt(await keys.get(keys.current), dek.bytes.toString('base64'), tenantId,
+      { kekVersion: keys.current, dekVersion: row.wrapped.dekVersion, format: keys.writeFormat });
+    const wrote = await tenantKeys.replace(tenantId, wrapped, row.version);
+    cache.delete(tenantId);
+    return wrote;
+  }
+
   return {
     async seal(tenantId, connectionId, value) {
       const dek = await load(tenantId, true);
@@ -117,16 +136,21 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
       if (dek.wrapped.dekVersion !== sealed.dekVersion) throw new SecretUnavailable();
       try { return JSON.parse(decrypt(dek.bytes, sealed, `${tenantId}:${connectionId}`)) as unknown; } catch { throw new SecretUnavailable(); }
     },
-    async rewrapTenantKey(tenantId) {
-      const row = await tenantKeys.read(tenantId);
-      if (!row) throw new SecretUnavailable();
-      if (row.wrapped.kekVersion === keys.current && row.wrapped.format === keys.writeFormat) return false;
-      const dek = await unwrap(tenantId, row.wrapped);
-      const wrapped = encrypt(await keys.get(keys.current), dek.bytes.toString('base64'), tenantId,
-        { kekVersion: keys.current, dekVersion: row.wrapped.dekVersion, format: keys.writeFormat });
-      const wrote = await tenantKeys.replace(tenantId, wrapped, row.version);
-      cache.delete(tenantId);
-      return wrote;
+    rewrapTenantKey,
+    async rewrapAllTenantKeys() {
+      if (!tenantKeys.list) throw new TypeError('tenant_key_list_unsupported');
+      let rotated = 0, skipped = 0, conflicts = 0;
+      for (const tenantId of await tenantKeys.list()) {
+        let done = false;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await rewrapTenantKey(tenantId)) { rotated += 1; done = true; break; }
+          const latest = await tenantKeys.read(tenantId);
+          if (!latest) throw new SecretUnavailable();
+          if (latest.wrapped.kekVersion === keys.current && latest.wrapped.format === keys.writeFormat) { skipped += 1; done = true; break; }
+        }
+        if (!done) conflicts += 1;
+      }
+      return { rotated, skipped, conflicts };
     },
   };
 }

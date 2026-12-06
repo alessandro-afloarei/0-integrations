@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Connect, ConnectionList, Landing, ProviderForm, useIntegrations } from './react.js';
-import { connectKey, connectPath, controlOf, disconnect, listConnections, listProviders, readLanding, wordsFor, type ListedProvider } from './screen.js';
+import { connectKey, connectPath, controlOf, disconnect, listConnections, listProviders, readLanding, wordsFor, type ListedConnection, type ListedProvider } from './screen.js';
 
 type El = { textContent: string | null; value: string; closest(s: string): El | null; querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; remove(): void; click(): void; dispatchEvent(e: object): boolean };
 const page = globalThis as unknown as {
@@ -32,7 +32,7 @@ describe('screen helpers', () => {
     const stubFetch: typeof fetch = (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith('/providers')) return Promise.resolve(Response.json([keyProvider]));
-      if (url.endsWith('/connections') && (!init?.method || init.method === 'GET')) return Promise.resolve(Response.json([{ id: 'c1', provider: 'acme', kind: 'key', account: { id: 'a1', name: 'Co' } }]));
+      if (url.endsWith('/connections') && (!init?.method || init.method === 'GET')) return Promise.resolve(Response.json([{ id: 'c1', provider: 'acme', kind: 'key', account: { id: 'a1', name: 'Co' }, status: 'active', lastError: null, lastRefreshedAt: null }]));
       if (url.endsWith('/connect/acme')) return Promise.resolve(Response.json({ connection: 'c1', account: { id: 'a1', name: 'Co' } }, { status: 201 }));
       if (url.endsWith('/connections/c1') && init?.method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }));
       return Promise.resolve(new Response(null, { status: 404 }));
@@ -55,13 +55,13 @@ describe('react components & useIntegrations', () => {
   });
 
   test('Connect mounts, loads lists, connects key provider, and disconnects', async () => {
-    let connections: { id: string; provider: string; kind: 'key'; account: { id: string; name: string } }[] = [];
+    let connections: { id: string; provider: string; kind: 'key'; account: { id: string; name: string }; status: 'active' | 'needs_reauth'; lastError: string | null; lastRefreshedAt: string | null }[] = [];
     vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith('/providers')) return Promise.resolve(Response.json([keyProvider, oauthProvider]));
       if (url.endsWith('/connections') && (!init?.method || init.method === 'GET')) return Promise.resolve(Response.json(connections));
       if (url.endsWith('/connect/acme')) {
-        connections = [{ id: 'c1', provider: 'acme', kind: 'key', account: { id: 'a1', name: 'Co' } }];
+        connections = [{ id: 'c1', provider: 'acme', kind: 'key', account: { id: 'a1', name: 'Co' }, status: 'active', lastError: null, lastRefreshedAt: null }];
         return Promise.resolve(Response.json({ connection: 'c1', account: { id: 'a1', name: 'Co' } }, { status: 201 }));
       }
       if (url.endsWith('/connections/c1') && init?.method === 'DELETE') {
@@ -95,6 +95,54 @@ describe('react components & useIntegrations', () => {
     const confirmBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Disconnect');
     await act(async () => { confirmBtn?.click(); await Promise.resolve(); });
     expect(host.textContent).toContain('Nothing is connected yet.');
+    act(() => { root.unmount(); });
+    host.remove();
+  });
+
+  test('Connect renders needs_reauth status, OAuth2 reconnect action (including fielded OAuth2), and heals on key reconnect', async () => {
+    const fieldedOAuthProvider: ListedProvider = { id: 'shop', name: 'Shop', categories: ['crm'], kind: 'oauth2', fields: [{ name: 'site', title: 'Site' }] };
+    let connections: ListedConnection[] = [
+      { id: 'c-oauth', provider: 'lin', kind: 'oauth2', account: { id: 'a1', name: 'Team' }, status: 'needs_reauth', lastError: 'grant_revoked', lastRefreshedAt: null },
+      { id: 'c-shop', provider: 'shop', kind: 'oauth2', account: { id: 'a3', name: 'Store' }, status: 'needs_reauth', lastError: 'grant_revoked', lastRefreshedAt: null },
+      { id: 'c-key', provider: 'acme', kind: 'key', account: { id: 'a2', name: 'Co' }, status: 'needs_reauth', lastError: 'rejected', lastRefreshedAt: null },
+    ];
+    vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/providers')) return Promise.resolve(Response.json([keyProvider, oauthProvider, fieldedOAuthProvider]));
+      if (url.endsWith('/connections') && (!init?.method || init.method === 'GET')) return Promise.resolve(Response.json(connections));
+      if (url.endsWith('/connect/acme')) {
+        connections = connections.map(c => (c.id === 'c-key' ? { ...c, status: 'active' as const, lastError: null } : c));
+        return Promise.resolve(Response.json({ connection: 'c-key', account: { id: 'a2', name: 'Co' } }, { status: 201 }));
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+
+    const host = page.document.createElement('div');
+    page.document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => { root.render(<Connect base="/api" />); await Promise.resolve(); });
+    expect(host.textContent).toContain('Needs reconnection');
+    expect(host.textContent).toContain('Reconnect Linear · Team');
+    expect(host.querySelector('form[data-slot="reconnect"][action="/api/connect/lin?reconnect=c-oauth"]')).not.toBeNull();
+    expect(host.querySelector('form[data-slot="reconnect"][action="/api/connect/shop?reconnect=c-shop"]')).not.toBeNull();
+    expect(host.querySelector('li[data-provider="lin"][data-health="needs_reauth"]')).not.toBeNull();
+
+    // Entering disconnect confirmation hides the reconnect action so removal and reconnect cannot race
+    const disconnectOAuth = [...host.querySelectorAll('li[data-provider="lin"] button')].find(b => b.textContent?.includes('Disconnect'));
+    await act(async () => { disconnectOAuth?.click(); await Promise.resolve(); });
+    expect(host.querySelector('li[data-provider="lin"] form[data-slot="reconnect"]')).toBeNull();
+    const keepBtn = [...host.querySelectorAll('li[data-provider="lin"] button')].find(b => b.textContent === 'Keep');
+    await act(async () => { keepBtn?.click(); await Promise.resolve(); });
+    expect(host.querySelector('li[data-provider="lin"] form[data-slot="reconnect"]')).not.toBeNull();
+
+    const input = host.querySelector('input[type="password"]');
+    const form = input?.closest('form');
+    await act(async () => {
+      if (input) input.value = 'fresh-key';
+      form?.dispatchEvent(new page.Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(host.querySelector('li[data-provider="acme"][data-health="active"]')).not.toBeNull();
     act(() => { root.unmount(); });
     host.remove();
   });

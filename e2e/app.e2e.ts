@@ -14,7 +14,7 @@ import { shipbob } from '0-integrations/catalogue/shipbob';
 import { shopify } from '0-integrations/catalogue/shopify';
 import { typeform } from '0-integrations/catalogue/typeform';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
-import { ProviderHttpError } from '0-integrations/errors';
+import { GrantRevoked, ProviderHttpError } from '0-integrations/errors';
 import type { Owner } from '0-integrations/handler';
 import { connectKey, disconnect, listConnections, listProviders, readLanding, wordsFor } from '0-integrations/screen';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
@@ -31,7 +31,7 @@ afterEach(async () => {
     // the app kept in its keys store (a connect in flight among them), in any form.
     const sent = world.seen.flatMap(call => [...new URLSearchParams(call.body), ...new URL(call.url).searchParams])
       .filter(([name]) => name === 'code' || name === 'code_verifier').map(([, value]) => value);
-    const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`)]).join('\n');
+    const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`), JSON.stringify(app.events)]).join('\n');
     for (const secret of [GOOD_KEY, 'kit-key-a', 'kit-key-b', 'kit-token', 'kit-refresh', 'kit-secret', ...sent]) {
       for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) expect(answers).not.toContain(form);
     }
@@ -162,12 +162,14 @@ test("an app whose onDelivery throws: a bare 500 and the app's own error logged;
 });
 
 test('a delivery is verified before its id is kept: a tampered one is neither handed to the app nor marks the id', async () => {
-  const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET } });
+  const app = await open([hooked], { webhookSecrets: { hooked: ['rotated-next-secret', HOOKED_SECRET] } });
   const { request } = fakeDelivery(hooked.webhook, { url: `${app.url}/integrations/webhooks/hooked`, body: { kit: true } });
   const body = await request.text();
   const post = async (sent: string) => (await app.fetch(request.url, { method: 'POST', headers: request.headers, body: sent })).status;
   const tampered = body.replace('true', 'false');
   expect([await post(tampered), await post(body), await post(body), await post(tampered), app.deliveries.length]).toEqual([401, 200, 200, 401, 1]);
+  expect(app.events.filter(event => event.type === 'webhook.rejected')).toHaveLength(2);
+  expect(app.events.filter(event => event.type === 'webhook.delivered')).toHaveLength(2);
 });
 
 test('an unknown id, a prototype key, or an entry whose webhook has no secret is 404 on every route, sending and keeping nothing', async () => {
@@ -194,7 +196,7 @@ test('the providers are the configured entries, with no value of the config, for
   expect((await app.send('GET', '/integrations/providers', undefined, { [KIT_USER]: null })).status).toBe(401);
   const [mine, theirs] = [await connectStored(app), await connectStored(app, other(app))];
   const listed: unknown = await (await app.send('GET', '/integrations/connections')).json();
-  expect([listed, mine === theirs]).toEqual([[{ id: mine, provider: 'stored', kind: 'key', account: null }], false]);
+  expect([listed, mine === theirs]).toEqual([[{ id: mine, provider: 'stored', kind: 'key', account: null, status: 'active', lastError: null, lastRefreshedAt: null }], false]);
   expect((await app.send('GET', '/integrations/connections', undefined, { [KIT_USER]: null })).status).toBe(401);
 });
 
@@ -579,3 +581,20 @@ test('the bridge sends every header of an answer back, each Set-Cookie on its ow
     expect([answer.headers.getSetCookie(), await answer.text()]).toEqual([['a=1', 'b=2'], 'kit']);
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test('a revoked OAuth 2 grant marks the connection needs_reauth, emits lifecycle events, and reconnect heals it', async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
+  const app = await open([linear]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => {
+    response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }));
+  });
+  const get = linear.operations['issues.get'];
+  await expect((await app.jobs.open(linear, connection, app.owner))?.issues.get(sampleArgs(get) as { id: string })).rejects.toThrow(GrantRevoked);
+  const degraded = await (await app.send('GET', '/integrations/connections')).json() as { id: string; status: string; lastError: string | null }[];
+  expect(degraded).toEqual([expect.objectContaining({ id: connection, status: 'needs_reauth', lastError: 'grant_revoked' })]);
+  const { connection: reconnected = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  const healed = await (await app.send('GET', '/integrations/connections')).json() as { id: string; status: string; lastError: string | null; lastRefreshedAt: string | null }[];
+  expect([reconnected, healed[0]?.status, healed[0]?.lastError, typeof healed[0]?.lastRefreshedAt]).toEqual([connection, 'active', null, 'string']);
+  expect(app.events.map(event => event.type)).toEqual(expect.arrayContaining(['connection.connected', 'token.refresh_failed', 'connection.needs_reauth']));
+}, 15_000);

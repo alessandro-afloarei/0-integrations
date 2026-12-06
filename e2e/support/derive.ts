@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, inject } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { integrations, type Delivery, type IntegrationsConfig, type Owner } from '0-integrations/handler';
+import { integrations, type Delivery, type IntegrationEvent, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
 import { ProviderForm } from '0-integrations/react';
 import { redisKeys } from '0-integrations/redis';
@@ -45,7 +45,7 @@ function storage() {
  * calling the providers through the world; `values`, the values each OAuth 2 client is registered for, when not only the
  * kit's host typed whole (every other value the person gives at the start); `appKey`, the app's own key, when not the
  * kit's; `onDelivery`, run after a delivery is recorded; `keysOnRedis`, its keys on the run's Redis when it has one. */
-export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string>>;
+export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string | readonly string[]>>;
   values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   // Each OAuth 2 entry's client, registered on the kit's host where the host is typed whole: a person never gives that one.
@@ -65,6 +65,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   // it logged, and the origin of every request URL the handler was given.
   const added: [key: string, value: string][] = [];
   const deliveries: Delivery[] = [];
+  const events: IntegrationEvent[] = [];
   const revokeFailures: unknown[] = [];
   const errors: unknown[] = [];
   const origins: string[] = [];
@@ -83,6 +84,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
       return Promise.resolve(tenantId && ownerId ? { tenantId, ownerId } : null);
     },
     onRevokeFailed: error => { revokeFailures.push(error); },
+    onEvent: event => { events.push(event); },
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };
   listener = referenceApp(config, error => { errors.push(error); });
@@ -111,7 +113,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
     return fetch(input, { ...init, headers });
   };
-  return { url, owner, base: `${url}/integrations`, page, store: config.store, keys: config.keys, keySource: config.keySource, added, deliveries, revokeFailures, errors, origins, answers, raw, fetch, send,
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keys: config.keys, keySource: config.keySource, added, deliveries, events, revokeFailures, errors, origins, answers, raw, fetch, send,
     /** `open` and `disconnect` of a second handler over the same store and keys, as a background job's would be. */
     jobs: integrations(config),
     async close() {

@@ -40,7 +40,7 @@ try {
   const modules = subpaths.filter(path => !path.endsWith('.sql'));
   write('imports.mjs', ["import { readFileSync } from 'node:fs';", "import { fileURLToPath } from 'node:url';",
     ...modules.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`),
-    ...sql.map(path => `if (!readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8').includes('create table')) throw new Error('${path} is empty');`)].join('\n'));
+    ...sql.map(path => `if (!/(?:create|alter) table/iu.test(readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8'))) throw new Error('${path} is empty');`)].join('\n'));
   run('node', ['imports.mjs']);
   // Every subpath's declarations, so one naming a package the tarball does not install fails the check.
   const named = modules.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`

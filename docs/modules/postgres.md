@@ -28,7 +28,7 @@ const keys = postgresKeys(query);
 
 ## The tables
 
-Apply `0-integrations/postgres.sql` (`node_modules/0-integrations/dist/postgres.sql`) with your own migration tool. Every statement is idempotent (`if not exists`) and lives in the `integrations` schema:
+Apply `0-integrations/postgres.sql` (`node_modules/0-integrations/dist/postgres.sql`) and then `0-integrations/postgres-002.sql` (`node_modules/0-integrations/dist/postgres-002.sql`) with your own migration tool. Existing deployments upgrading from an earlier version apply only `0-integrations/postgres-002.sql`. Every statement is idempotent (`if not exists`) and lives in the `integrations` schema:
 
 ```sql
 -- The tables of 0-integrations/postgres. Apply this file with your own migration tool: every statement is
@@ -85,10 +85,18 @@ create table if not exists integrations.keys (
 create index if not exists keys_expires on integrations.keys (expires_at);
 ```
 
+And `0-integrations/postgres-002.sql`:
+
+```sql
+alter table integrations.connections add column if not exists status text not null default 'active';
+alter table integrations.connections add column if not exists last_error text;
+alter table integrations.connections add column if not exists last_refreshed_at timestamptz;
+```
+
 ## Operations & security
 
 - **Locks:** Refresh locks use lease rows in `integrations.keys` (not Postgres advisory locks), so they work cleanly across connection poolers.
-- **Expired keys:** Expired rows are ignored automatically using `clock_timestamp()`. Reclaim space periodically with your own scheduler:
+- **Expired keys:** Expired rows are ignored automatically using `clock_timestamp()`. Reclaim space periodically by calling `await app.pruneKeys()` (or `await postgresKeys(query).prune()`), or directly in SQL:
   ```sql
   delete from integrations.keys where expires_at <= now();
   ```

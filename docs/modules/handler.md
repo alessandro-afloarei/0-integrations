@@ -17,7 +17,7 @@ const query: Query = (text, params) => sql.unsafe(text, params);
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: postgresStore(query), // tables from 0-integrations/postgres.sql
+  store: postgresStore(query), // tables from 0-integrations/postgres.sql + postgres-002.sql
   keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
@@ -54,9 +54,10 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono on Node 
 | `user` | `(req: Request) => Promise<Owner \| null>` | Yes | Returns `{ tenantId, ownerId }` or `null`. Called on every user route, never cached. | — |
 | `returnTo` | `string` | Yes | Same-origin path starting with `/` (existing query kept except `connected`, `error`, `provider`, `field`). | `return_to_invalid` |
 | `onRevokeFailed` | `(error: unknown) => void` | Yes | Called when best-effort revoke fails during cleanup or `disconnect`. | — |
+| `onEvent` | `(event: IntegrationEvent) => void \| Promise<void>` | No | Structured lifecycle observer (`connection.*`, `token.*`, `webhook.*`, `revoke.failed`) emitting allowlisted error codes only (never raw errors or secrets); sync throws and async rejections are isolated. | — |
 | `oauth` | `Record<id, { client, values? }>` | Per OAuth 2 entry | OAuth client credentials and app-pinned plain values. | `oauth_client_missing`, `oauth_value_missing` |
 | `appKeys` | `Record<id, string>` | If entry uses `{appKey}` | App-level API key issued by the provider. | — |
-| `webhooks` | `{ secrets, onDelivery }` | No | Per-entry webhook secrets and delivery callback. | — |
+| `webhooks` | `{ secrets, onDelivery }` | No | Per-entry webhook secrets (`string` or `readonly string[]` for rotation) and delivery callback. | — |
 | `fetch` | `typeof fetch` | No | Tests only. Defaults to the engine's guarded fetch for user-typed hosts. | — |
 
 ## Routes
@@ -70,7 +71,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono on Node 
 | `POST P/connect/:id` (key/token) | Same `Origin`, session, `application/json` (≤ 1 MiB) | `201 { connection, account }`; `400 { error, field? }`; `403`, `401`, `404`, `413`, `415` |
 | `GET`/`POST P/callback/:id` | State cookie | `303` to `returnTo` with `connected` or `error` + `provider` (clears cookie); `404 provider_unknown` |
 | `GET`/`POST P/webhooks/:id` | Signed delivery (≤ 1 MiB) | `200`, challenge answer, `401`, `404 webhook_unknown`, `413`, `503 delivery_in_progress` |
-| `GET P/connections` | Session | `200 [{ id, provider, kind, account }]` (oldest first); `401` |
+| `GET P/connections` | Session | `200 [{ id, provider, kind, account, status, lastError, lastRefreshedAt }]` (oldest first); `401` |
 | `DELETE P/connections/:id` | Same `Origin`, session | `204`; `404 connection_unknown`; `403`, `401` |
 
 Key/token connects accept `{ secret: { ... }, values?: { ... } }`. OAuth 2 starts accept `application/x-www-form-urlencoded` (or empty body). Duplicate `content-type` headers return `415`.
@@ -123,13 +124,16 @@ OAuth 2 providers that need a subdomain or region (like Shopify's `shop`) accept
 - **At-least-once semantics:** Keep `onDelivery` fast (under the provider's timeout and the 5-minute claim TTL).
 - **Failures:** If `onDelivery` throws, claims are released and the error rethrows. Always return a **5xx** on uncaught handler errors so the provider retries instead of dropping the delivery.
 
-## `open` and `disconnect`
+## `open`, `disconnect` & lifecycle helpers
 
 - **`open(entry, connectionId, owner)`** — Returns a typed client narrowed to the connection's sign-in kind, or `null` if missing, another user's, or another provider's. Throws `provider_unknown` / `sign_in_unknown` on config mismatch.
   - **Call per request/job, never cache globally.** Each `open` reads the connection fresh. `token` entries automatically reuse one cached `tokenSource` per connection version in memory.
-  - OAuth 2 tokens refresh automatically before expiry under `lockFrom(keys)` with compare-and-swap saves.
+  - OAuth 2 tokens refresh automatically before expiry under `lockFrom(keys)` with compare-and-swap saves. When a refresh fails with `GrantRevoked` (or a `token` entry's token request is `rejected`), the connection is marked `status: 'needs_reauth'` and `connection.needs_reauth` is emitted.
 - **`disconnect(connectionId, owner)`** — Returns `false` if missing or another user's. For OAuth 2 entries with a declared revoke, attempts best-effort revocation (10s max budget, no retries), deletes the connection, then reports any revoke/vault error to `onRevokeFailed` (without blocking deletion). Entries marked `reusesGrant` (like HubSpot) revoke the shared grant for that account.
-- **Reconnecting:** Reconnecting the same `(owner, provider, sign-in kind, account ID, plain values)` keeps the same `connectionId` and replaces its secret.
+- **`markNeedsReauth(connectionId, owner, reason?, options?)`** — Marks an owned connection `needs_reauth` using an allowlisted reason (`'grant_revoked' | 'rejected' | 'reauth_required'`, with optional `{ expectedVersion }` CAS guard).
+- **`pruneKeys()`** — Deletes expired rows from `keys` when supported (such as `postgresKeys`) and returns the deleted count.
+- **`rewrapTenantKey(tenantId)` / `rewrapAllTenantKeys()`** — Re-wraps tenant DEKs under `keySource.current` for zero-downtime KEK rotation (`rewrapAllTenantKeys` retries stale CAS misses and returns `{ rotated, skipped, conflicts }`).
+- **Reconnecting:** Reconnecting the same `(owner, provider, sign-in kind, account ID, plain values)` — or targeting an OAuth 2 row via `POST P/connect/:id?reconnect=<connectionId>` — keeps the same `connectionId`, replaces its secret, and clears `needs_reauth` back to `active`.
 
 ## The Node bridge
 

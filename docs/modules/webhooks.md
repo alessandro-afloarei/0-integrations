@@ -9,8 +9,8 @@
 | Export | Purpose |
 |---|---|
 | `readCappedBody(request, maxBytes)` | Reads raw request bytes into a `Uint8Array`, returning `null` if over `maxBytes`. |
-| `challengeAnswer(webhook, delivery, secret)` | Returns a `Response` for declared handshake challenges (verified unless `unsigned: true`), or `null`. |
-| `verifyWebhook(webhook, delivery, secret)` | Verifies signature and timestamp tolerance over raw bytes; returns `boolean`. |
+| `challengeAnswer(webhook, delivery, secret)` | Returns a `Response` for declared handshake challenges (verified unless `unsigned: true`), or `null`. `secret` accepts `string` or `readonly string[]`. |
+| `verifyWebhook(webhook, delivery, secret)` | Verifies signature and timestamp tolerance over raw bytes against one or more candidate secrets (`string \| readonly string[]` for zero-downtime rotation); returns `boolean`. |
 | `deliveryId(webhook, delivery)` | Reads the declared delivery ID (`:`-joined body paths for signed schemes, or header for `standard`/unsigned), or `null`. **Call only after `verifyWebhook` succeeds.** |
 | `eventIds(webhook, delivery)` | Returns per-event IDs in order for multi-event payloads declaring `deliveryId.each`, or `null`. |
 
