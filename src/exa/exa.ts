@@ -13,18 +13,13 @@ const searchSchema = z.object({
 });
 
 export function exaClient(input: { apiKey: string; fetch: typeof fetch }): ExaClient {
-  const http = createClient(exa, { token: () => Promise.resolve(input.apiKey), fetch: input.fetch });
+  const http = createClient(exa, { token: input.apiKey, fetch: input.fetch });
   return {
     async search(query, options) {
-      const json = { query, type: 'auto', numResults: options.numResults, contents: { text: { maxCharacters: 2000 } },
-        category: options.category };
-      // A search reads nothing it changes, so a 429 is waited out like a GET's.
+      const json = { query, type: 'auto', numResults: options.numResults, contents: { text: { maxCharacters: 2000 } }, category: options.category };
       const answer = parseAnswer(searchSchema, await http.json('/search', { method: 'POST', json, idempotent: true }));
-      return {
-        hits: answer.results.flatMap(result => (result.text
-          ? [{ url: result.url, title: result.title ?? result.url, text: result.text, publishedDate: result.publishedDate ?? null }] : [])),
-        costUsd: answer.costDollars?.total ?? 0,
-      };
+      return { hits: answer.results.flatMap(r => (r.text ? [{ url: r.url, title: r.title ?? r.url, text: r.text, publishedDate: r.publishedDate ?? null }] : [])),
+        costUsd: answer.costDollars?.total ?? 0 };
     },
   };
 }

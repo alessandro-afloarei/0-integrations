@@ -1,0 +1,102 @@
+import { expect, expectTypeOf, test } from 'vitest';
+import { defineProvider, signInWith, type Entry, type SignIn, type TypeOf } from './catalogue.js';
+import { attio } from './catalogue/attio.js';
+import { linear } from './catalogue/linear.js';
+import { notion } from './catalogue/notion.js';
+import { zoom } from './catalogue/zoom.js';
+import { client, type Client, type ProviderResponse } from './client.js';
+import { finishConnect, startConnect } from './connect.js';
+import { accessToken, type Keys, type WithLock } from './credentials.js';
+import { integrations, type Integrations, type Owner } from './handler.js';
+import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
+import { postgresKeys, postgresStore, type Query } from './postgres.js';
+import { redisKeys, type Command } from './redis.js';
+import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor } from './screen.js';
+import { sync, type Checkpoint } from './sync.js';
+import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
+import { keySource, type Vault } from './vault.js';
+import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
+
+const acme = defineProvider({
+  id: 'acme', name: 'Acme', categories: ['tasks'],
+  fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+  auth: [{ kind: 'key' }, { kind: 'oauth2', authorizeUrl: 'https://acme.test/auth', tokenUrl: 'https://acme.test/token' }],
+  http: { baseUrl: 'https://api.acme.test/v1' },
+  paging: { cursor: { kind: 'cursor', next: 'meta.next', send: { query: 'cursor' } } },
+  operations: {
+    'issues.list': { path: '/teams/{teamId}/issues', paging: 'cursor', records: 'data.items',
+      params: { teamId: { in: 'path', type: 'string', required: true }, state: { in: 'query', type: 'string', enum: ['open', 'closed'] }, limit: { in: 'query', type: 'integer' } },
+      result: { data: { items: [{ id: 'string', title: 'string', 'labels?': ['string'] }] }, meta: { 'next?': 'string' } } },
+    'issues.get': { path: '/issues/{id}', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string', raw: 'unknown' } },
+    'issues.create': { method: 'POST', path: '/issues', params: { title: { in: 'body', type: 'string', required: true }, parent: { in: 'body', type: 'string', nullable: true } }, result: { id: 'string' } },
+    'files.get': { path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: 'bytes' },
+    'files.head': { method: 'HEAD', path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { 'content-length?': 'integer' } },
+    'rooms.list': { path: '/rooms', noContent: 'null', result: [{ id: 'string' }] },
+    viewer: { graphql: 'query { viewer { id } }', result: { viewer: { id: 'string' } } },
+  },
+});
+
+type Yielded<G> = G extends AsyncGenerator<infer I, unknown> ? I : never;
+declare const api: Client<typeof acme>;
+declare const withLock: WithLock;
+declare const query: Query;
+declare const redis: Command;
+declare const owner: Owner;
+
+function checkTypes() {
+  expectTypeOf(acme.id).toEqualTypeOf<'acme'>();
+  expectTypeOf<TypeOf<{ id: 'string'; 'n?': 'integer'; tags: ['string'] }>>().branded.toEqualTypeOf<{ id: string; n?: number; tags: string[] }>();
+  expectTypeOf<SignIn<typeof acme, 'oauth2'>['auth']>().toEqualTypeOf<readonly [{ readonly kind: 'oauth2'; readonly authorizeUrl: 'https://acme.test/auth'; readonly tokenUrl: 'https://acme.test/token' }]>();
+  expectTypeOf<Yielded<ReturnType<typeof api.issues.list>>>().branded.toEqualTypeOf<{ id: string; title: string; labels?: string[] }>();
+  expectTypeOf<Awaited<ReturnType<typeof api.issues.get>>>().branded.toEqualTypeOf<{ id: string; raw: unknown } | null>();
+  expectTypeOf<Awaited<ReturnType<typeof api.issues.create>>>().branded.toEqualTypeOf<{ id: string }>();
+  expectTypeOf(api.files.get({ id: '1' })).toEqualTypeOf<Promise<Response>>();
+  expectTypeOf<Awaited<ReturnType<typeof api.files.head>>>().branded.toEqualTypeOf<{ 'content-length'?: number }>();
+  expectTypeOf<Awaited<ReturnType<typeof api.rooms.list>>>().branded.toEqualTypeOf<{ id: string }[] | null>();
+  expectTypeOf<Awaited<ReturnType<typeof api.viewer>>>().branded.toEqualTypeOf<{ viewer: { id: string } }>();
+  expectTypeOf(api.request('/x', {})).toEqualTypeOf<Promise<ProviderResponse>>();
+  expectTypeOf<Awaited<ReturnType<ReturnType<typeof client<typeof notion>>['pages']['markdown']>>>().branded.toEqualTypeOf<{ markdown: string; truncated: boolean }>();
+
+  // Compile-time rejections on invalid definitions and calls
+  // @ts-expect-error an entry needs a base URL
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'key' }], http: {} });
+  // @ts-expect-error an entry needs at least one sign-in
+  defineProvider({ id: 'bad', name: 'Bad', auth: [], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error OAuth 2 token never goes in query
+  defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'oauth2', authorizeUrl: 'https://x.test/a', tokenUrl: 'https://x.test/t', send: { query: { k: '{token}' } } }], http: { baseUrl: 'https://x.test' } });
+  // @ts-expect-error unknown sign-in kind
+  signInWith(acme, 'token');
+  // @ts-expect-error missing required param
+  void api.issues.list({});
+  // @ts-expect-error enum value must match
+  void api.issues.list({ teamId: '1', state: 'invalid' });
+
+  // Public module signatures smoke check
+  const key = signInWith(attio, 'key');
+  const oauth = signInWith(acme, 'oauth2');
+  const oauthClient: OAuthClient<typeof linear> = { clientId: 'id', clientSecret: 'sec' };
+  const grant: Grant = { accessToken: 'a', refreshToken: 'r', expiresAt: null };
+  const app: Integrations = integrations({
+    entries: [linear], baseUrl: 'https://app.test/api', store: postgresStore(query), keys: postgresKeys(query),
+    keySource: keySource({ 1: 'A'.repeat(44) }), oauth: { linear: { client: oauthClient } }, user: () => Promise.resolve(owner), returnTo: '/', onRevokeFailed: () => undefined,
+  });
+  const keys: Keys = redisKeys(redis);
+  const cp: Checkpoint | null = null;
+  return [
+    startConnect(key), finishConnect<typeof key>(key, { secret: { apiKey: 'k' } }),
+    startConnect(zoom), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
+    exchangeCode(oauth, oauthClient, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v' }),
+    refreshGrant(oauth, oauthClient, 'r'), revokeGrant(linear, { client: oauthClient, accessToken: 'a' }),
+    tokenSource(zoom, { secret: { clientSecret: 's' }, values: { accountId: 'a', clientId: 'c' } }),
+    accessToken({ vault: {} as Vault, secrets: postgresStore(query).connections, connectionId: 'c1', provider: linear, withLock, refresh: () => Promise.resolve(grant) }),
+    app.open(linear, 'c1', owner), app.disconnect('c1', owner),
+    sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: () => Promise.resolve() }),
+    verifyWebhook, challengeAnswer, deliveryId, readCappedBody, fakeProvider, fakeFetch, fakeDelivery,
+    listProviders, connectPath, connectKey, readLanding, controlOf, wordsFor, keys, {} as Vault, {} as Entry,
+  ];
+}
+
+test('public API types compile cleanly', () => {
+  expect(typeof checkTypes).toBe('function');
+  expect(acme.id).toBe('acme');
+});

@@ -9,32 +9,17 @@ const REFRESH_REREAD_WINDOW_MS = 5000;
 const REFRESH_MARGIN_MS = 15 * 60_000;
 
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
-
-/** Keys that expire, each claimed once (a lock's lease, a pending connect, a delivery seen); one past its time is
- * absent, judged by the store's own clock, never one the caller sends. A store holds keys up to 512 characters and
- * values up to 8 KiB. The library's keys begin `lock:`, `connect:` or `webhook:`; an app sharing the store keeps its
- * own off those. */
 export interface Keys {
-  /** Keeps `value` under `key` for `ttlSeconds` unless a live key is there: true when it was kept. `ttlSeconds` is a
-   * whole number of seconds, 1 or more; the library passes no other. Of two adds of one key at once, one is kept. */
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
-  /** Removes `key` and returns its value, or null when it is absent; with `value`, only when the kept value equals it.
-   * Of two takes of one key at once, one gets the value. */
   take(key: string, value?: string): Promise<string | null>;
 }
 
-/** A lease on `lock:<key>` under a token of this call's own, `'busy'` while another is live; the release removes only
- * that token. Once a lease has run out, another holder can start while the first still works. A failed `add` rejects
- * before the work; a failed release is dropped, keeping the work's outcome, and the lease expires. */
 export function lockFrom(keys: Keys): WithLock {
   return async (key, ttlSeconds, work) => {
     const token = randomUUID();
     if (!await keys.add(`lock:${key}`, token, ttlSeconds)) return 'busy';
-    try {
-      return await work();
-    } finally {
-      try { await keys.take(`lock:${key}`, token); } catch { /* the lease ends at its time */ }
-    }
+    try { return await work(); }
+    finally { try { await keys.take(`lock:${key}`, token); } catch { /* lease expires */ } }
   };
 }
 
@@ -59,20 +44,11 @@ export async function accessToken(input: SecretInput & {
 }): Promise<string> {
   const usable = (value: Grant, marginMs: number) => value.accessToken !== input.rejected
     && (value.expiresAt === null || Date.parse(value.expiresAt) > Date.now() + marginMs);
-  const read = async () => {
-    const row = await readSecret(input);
-    return { ...row, grant: grant(row.value) };
-  };
-  const winner = async () => {
-    const row = await read();
-    if (!usable(row.grant, 0)) throw new RefreshBusy();
-    return row.grant.accessToken;
-  };
+  const read = async () => { const row = await readSecret(input); return { ...row, grant: grant(row.value) }; };
+  const winner = async () => { const row = await read(); if (!usable(row.grant, 0)) throw new RefreshBusy(); return row.grant.accessToken; };
 
   const initial = await read();
   if (usable(initial.grant, REFRESH_MARGIN_MS)) return initial.grant.accessToken;
-  // The lease outlasts the token request (its timeout, never retried) by 30 s for the read, seal and save: a second
-  // caller must not spend the same refresh token while the first still waits.
   const leaseSeconds = Math.ceil((input.provider.http.timeoutMs ?? 30_000) / 1000) + 30;
   const result = await input.withLock(`${input.provider.id}:refresh:${input.connectionId}`, leaseSeconds, async () => {
     const latest = await read();
@@ -84,7 +60,6 @@ export async function accessToken(input: SecretInput & {
     } catch (error) {
       if (!(error instanceof GrantRevoked)) throw error;
       let reread = await read();
-      // Covers a lock lost to a failover while the winner is still saving.
       for (let elapsed = 0; reread.version === latest.version && elapsed < REFRESH_REREAD_WINDOW_MS; elapsed += REFRESH_REREAD_INTERVAL_MS) {
         await new Promise<void>(resolve => { setTimeout(resolve, REFRESH_REREAD_INTERVAL_MS); });
         reread = await read();
@@ -94,10 +69,8 @@ export async function accessToken(input: SecretInput & {
       return reread.grant.accessToken;
     }
     const sealed = await input.vault.seal(latest.tenantId, input.connectionId, refreshed);
-    // The provider may already have spent the old refresh token: a save that throws gets one more try.
     const save = () => input.secrets.replace(input.connectionId, sealed, latest.version);
-    if (await save().catch(save)) return refreshed.accessToken;
-    return winner();
+    return await save().catch(save) ? refreshed.accessToken : winner();
   });
   return result === 'busy' ? winner() : result;
 }

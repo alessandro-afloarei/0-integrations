@@ -1,0 +1,176 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { describe, expect, test } from 'vitest';
+import { identifyAccount } from './account.js';
+import { defineProvider, signInWith } from './catalogue.js';
+import { finishConnect, startConnect } from './connect.js';
+import { accessToken, lockFrom } from './credentials.js';
+import { GrantRevoked, SecretUnavailable } from './errors.js';
+import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
+import { fakeFetch, fakeProvider, memoryKeys, memoryLock, memoryStore } from './testing.js';
+import { createVault, keySource } from './vault.js';
+
+const keyB64 = () => randomBytes(32).toString('base64');
+
+const acme = defineProvider({
+  id: 'acme', name: 'Acme',
+  fields: [
+    { name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us' },
+    { name: 'apiKey', title: 'API key', secret: true },
+  ],
+  auth: [
+    { kind: 'oauth2', authorizeUrl: 'https://{region}.acme.test/auth', tokenUrl: 'https://{region}.acme.test/token', clientAuth: 'basic' },
+    { kind: 'key', send: { header: 'x-api-key' } },
+    { kind: 'token', fields: [{ name: 'region', title: 'Region', choices: ['us', 'eu'], default: 'us' }, { name: 'clientId', title: 'ID' }, { name: 'clientSecret', title: 'Secret', secret: true }],
+      request: { url: 'https://{region}.acme.test/oauth/token', body: { grant_type: 'client_credentials' }, basic: ['{clientId}', '{clientSecret}'] } },
+  ],
+  scopes: { default: ['read'], requireGranted: true },
+  revoke: { url: 'https://{region}.acme.test/revoke', token: ['refresh', 'access'] },
+  save: { org: 'org.id' },
+  http: { baseUrl: 'https://{region}.acme.test/v1', host: '*.acme.test' },
+  identify: { request: { path: '/me' }, id: 'id', name: 'name' },
+});
+
+describe('vault & credentials', () => {
+  test('vault seals/opens with AAD binding and supports KEK rotation via rewrap', async () => {
+    const store = memoryStore();
+    const k1 = keyB64(), k2 = keyB64();
+    const v1 = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: k1 }) });
+    const sealed = await v1.seal('t1', 'c1', { accessToken: 'tok' });
+    expect(await v1.open('t1', 'c1', sealed)).toEqual({ accessToken: 'tok' });
+    await expect(v1.open('t2', 'c1', sealed)).rejects.toThrow();
+    await expect(v1.open('t1', 'c2', sealed)).rejects.toThrow();
+    await expect(v1.open('t1', 'c1', { ...sealed, ciphertext: Buffer.from('bad').toString('base64') })).rejects.toThrow();
+    const v2 = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: k1, 2: k2 }) });
+    await v2.rewrapTenantKey('t1');
+    const v2Only = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 2: k2 }) });
+    expect(await v2Only.open('t1', 'c1', sealed)).toEqual({ accessToken: 'tok' });
+  });
+
+  test('accessToken returns live grant, refreshes expiring grant once, and maps revoked/missing errors', async () => {
+    const store = memoryStore();
+    const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: keyB64() }) });
+    const withLock = lockFrom(memoryKeys());
+    const insert = async (grant: unknown) => {
+      const id = `c-${String(Math.random())}`;
+      await store.connections.insert({ id, tenantId: 't1', ownerId: 'u1', provider: 'acme', kind: 'oauth2', account: null, values: {}, accountKey: null, sealed: await vault.seal('t1', id, grant) });
+      return id;
+    };
+    const liveId = await insert({ accessToken: 'live', refreshToken: 'r1', expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+    expect(await accessToken({ connectionId: liveId, secrets: store.connections, vault, provider: acme, withLock, refresh: () => Promise.reject(new Error('unused')) })).toBe('live');
+
+    let calls = 0;
+    const staleId = await insert({ accessToken: 'old', refreshToken: 'r1', expiresAt: new Date(Date.now() - 1000).toISOString() });
+    const refreshed = await accessToken({
+      connectionId: staleId, secrets: store.connections, vault, provider: acme, withLock,
+      refresh: () => { calls += 1; return Promise.resolve({ accessToken: 'new-tok', refreshToken: 'r2', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }); },
+    });
+    expect([refreshed, calls]).toEqual(['new-tok', 1]);
+
+    const noRefreshId = await insert({ accessToken: 'old', refreshToken: null, expiresAt: new Date(Date.now() - 1000).toISOString() });
+    await expect(accessToken({ connectionId: noRefreshId, secrets: store.connections, vault, provider: acme, withLock, refresh: () => Promise.reject(new Error('x')) }))
+      .rejects.toBeInstanceOf(GrantRevoked);
+    await expect(accessToken({ connectionId: 'missing', secrets: store.connections, vault, provider: acme, withLock, refresh: () => Promise.reject(new Error('x')) }))
+      .rejects.toBeInstanceOf(SecretUnavailable);
+  });
+});
+
+describe('oauth, connect & account', () => {
+  test('OAuth 2 PKCE authorize -> exchange -> refresh -> revoke round-trip', async () => {
+    const client = { clientId: 'cid', clientSecret: 'csec' };
+    const { fetch } = fakeFetch(fakeProvider(acme, { key: 'tok-1', values: { region: 'eu' }, client }));
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const url = authorizeUrl(acme, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: ['read'], state: 'st1', codeChallenge: challenge, values: { region: 'eu' } });
+    expect(url.href).toContain('https://eu.acme.test/auth');
+    const authRes = await fetch(url);
+    const code = new URL(authRes.headers.get('location') ?? '').searchParams.get('code') ?? '';
+    const { grant } = await exchangeCode(acme, client, { code, redirectUri: 'https://app.test/cb', codeVerifier: verifier, values: { region: 'eu' }, fetch });
+    expect(grant.accessToken).toBe('tok-1');
+    const refreshed = await refreshGrant(acme, client, grant.refreshToken ?? '', { values: { region: 'eu' }, fetch });
+    expect(refreshed.accessToken).toBe('tok-1');
+    await expect(revokeGrant(acme, { client, accessToken: grant.accessToken, refreshToken: grant.refreshToken, values: { region: 'eu' }, fetch })).resolves.toBeUndefined();
+    const acct = await identifyAccount(acme, { token: grant.accessToken, values: { region: 'eu' }, fetch });
+    expect(acct).toEqual({ account: { id: 'kit-account', name: 'kit-name' }, values: { region: 'eu', org: 'kit-org' } });
+  });
+
+  test('startConnect / finishConnect for key, token & oauth2 sign-ins', async () => {
+    const keyEntry = signInWith(acme, 'key');
+    expect((await startConnect(keyEntry)).fields.map(f => f.name)).toEqual(['region', 'apiKey']);
+    const keyFake = fakeFetch(fakeProvider(keyEntry, { key: 'k-good', values: { region: 'us' } }));
+    const keyConn = await finishConnect(keyEntry, { secret: { apiKey: 'k-good' }, values: { region: 'us' }, fetch: keyFake.fetch });
+    expect(keyConn).toMatchObject({ secret: { apiKey: 'k-good' }, account: { id: 'kit-account', name: 'kit-name' }, values: { region: 'us', org: 'kit-org' } });
+
+    const tokEntry = signInWith(acme, 'token');
+    const tokFake = fakeFetch(fakeProvider(tokEntry, { key: 'sec-1', values: { region: 'us', clientId: 'c1' } }));
+    const tokConn = await finishConnect(tokEntry, { secret: { clientSecret: 'sec-1' }, values: { region: 'us', clientId: 'c1' }, fetch: tokFake.fetch });
+    expect(tokConn).toMatchObject({ secret: { clientSecret: 'sec-1' }, account: { id: 'kit-account' } });
+    const reqTok = await requestToken(tokEntry, { secret: { clientSecret: 'sec-1' }, values: { region: 'us', clientId: 'c1' }, fetch: tokFake.fetch });
+    expect(reqTok.token).toBe('kit-token');
+    const src = tokenSource(tokEntry, { secret: { clientSecret: 'sec-1' }, values: { region: 'us', clientId: 'c1' }, fetch: tokFake.fetch });
+    expect(await src()).toBe('kit-token');
+    expect(await src('kit-token')).toBe('kit-token');
+
+    const client = { clientId: 'cid', clientSecret: 'csec' };
+    const oauthFake = fakeFetch(fakeProvider(acme, { key: 'tok-2', values: { region: 'us' }, client }));
+    const started = await startConnect(acme, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 'st1', values: { region: 'us' } });
+    const redir = await oauthFake.fetch(started.url);
+    const code = new URL(redir.headers.get('location') ?? '').searchParams.get('code') ?? '';
+    const oauthConn = await finishConnect(acme, { client, code, redirectUri: 'https://app.test/cb', codeVerifier: started.codeVerifier, values: { region: 'us' }, fetch: oauthFake.fetch, onRevokeFailed: () => undefined });
+    expect(oauthConn).toMatchObject({ secret: { accessToken: 'tok-2' }, account: { id: 'kit-account' }, values: { region: 'us', org: 'kit-org' } });
+    expect(await memoryLock()('k', 1, () => Promise.resolve('ok'))).toBe('ok');
+  });
+
+  test('regression: OAuth redirect/non-JSON errors, empty body secret, huge expires_in, DPoP & normalized extras', async () => {
+    const bodyEntry = defineProvider({
+      id: 'bodyauth', name: 'BodyAuth',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/auth', tokenUrl: 'https://b.test/token' }],
+      revoke: { url: 'https://b.test/revoke', token: ['refresh'] },
+      save: { kind: 'tokenAnswer.token_type', ttl: 'tokenAnswer.expires_in' },
+      http: { baseUrl: 'https://b.test/api' },
+    });
+    // S4: empty secret refused before dispatch for body auth
+    let sent = 0;
+    await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: '' }, 'r1', { fetch: () => { sent += 1; return Promise.resolve(new Response()); } }))
+      .rejects.toThrow('template_missing');
+    expect(sent).toBe(0);
+
+    // S2: 302 redirect, text/plain 400, or application/json-seq 400 with invalid_grant never counts as GrantRevoked or revoke success
+    const redirFetch: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 302, headers: { location: 'https://b.test/other', 'content-type': 'application/json' } }));
+    await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: redirFetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: redirFetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
+    for (const ct of ['text/plain', 'application/json-seq', 'APPLICATION/JSON', 'application/json ;charset=utf-8', 'application/json']) {
+      const badCtFetch: typeof fetch = () => Promise.resolve(new Response(new ReadableStream({ start(c) { c.error(new Error('stream broken')); } }), { status: 400, headers: { 'content-type': ct } }));
+      await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
+      await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
+    }
+
+    // S4: signed Basic revoke also rejects empty or non-string clientSecret before dispatch
+    const basicRevokeEntry = defineProvider({
+      id: 'revbasic', name: 'RevBasic',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/auth', tokenUrl: 'https://b.test/token' }],
+      revoke: { client: { url: 'https://b.test/revoke', token: 'refresh', clientAuth: 'basic', body: { token: '{token}' } } },
+      http: { baseUrl: 'https://b.test/api' },
+    });
+    let revSent = 0;
+    for (const badSecret of ['', 123 as unknown as string]) {
+      await expect(revokeGrant(basicRevokeEntry, { client: { clientId: 'cid', clientSecret: badSecret }, refreshToken: 'r1', fetch: () => { revSent += 1; return Promise.resolve(new Response()); } }))
+        .rejects.toThrow('template_missing');
+    }
+    expect(revSent).toBe(0);
+
+    // S5 & S9: out-of-range expires_in or uncoercible object -> invalid_response (never RangeError/TypeError)
+    for (const badExp of [1e20, { toString: null }]) {
+      const badExpFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't1', token_type: 'Bearer', expires_in: badExp }));
+      await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: badExpFetch }))
+        .rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+    }
+
+    // S6: DPoP accepted & lowercased to 'dpop'; omitted token_type -> 'bearer'; parseFloat normalizes string expires_in in extras
+    const dpopFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't2', token_type: 'DPoP', expires_in: '3600' }));
+    expect((await exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: dpopFetch })).extras)
+      .toMatchObject({ token_type: 'dpop', expires_in: 3600 });
+    const bareFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't3', expires_in: '60' }));
+    expect((await exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: bareFetch })).extras)
+      .toMatchObject({ token_type: 'bearer', expires_in: 60 });
+  });
+});
