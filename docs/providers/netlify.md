@@ -7,7 +7,7 @@ Generated from [`src/catalogue/netlify.ts`](../../src/catalogue/netlify.ts) by `
 - Categories: code
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.netlify.com/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
@@ -75,3 +75,9 @@ Returns an object with `id` (a string), `deploy_id?` (a string), `sha?` (a strin
 | `title` | query | a string | no |  |
 
 Returns an object with `id` (a string), `deploy_id?` (a string), `sha?` (a string), `done?` (a boolean), `error?` (a string), `created_at?` (a string).
+
+## Webhook
+
+JWT (HS256): the `x-webhook-signature` header holds the signed JWT, whose `sha256` claim holds the raw body's SHA-256 hex digest with issuer `netlify`; the secret is the shared signing secret.
+
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/netlify`.

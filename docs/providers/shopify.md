@@ -24,6 +24,7 @@ Before consenting, the person reads: “Shopify approves a public app before mer
 
 - Redirect URI to register: the handler's `baseUrl` followed by `/callback/shopify`.
 - Scopes asked: `read_products`, `read_orders`, `read_customers`.
+- Optional scope sets (`withScopes`): `inventory` (`read_locations`, `read_inventory`).
 - Refresh: a grant with a refresh token is refreshed at `https://{shop}.myshopify.com/admin/oauth/access_token`.
 - Revoke: none declared.
 

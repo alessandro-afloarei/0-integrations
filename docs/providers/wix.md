@@ -7,7 +7,7 @@ Generated from [`src/catalogue/wix.ts`](../../src/catalogue/wix.ts) by `pnpm pro
 - Categories: ecommerce
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://www.wixapis.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
@@ -90,3 +90,9 @@ Paged (`offset`), read with `for await`.
 | `id` | path | a string | yes |  |
 
 Returns an object with `contact` (an object with `id` (a string), `createdDate?` (a string), `updatedDate?` (a string), `primaryInfo?` (an object with `email?` (a string), `phone?` (a string)), `info?` (an object with `name?` (an object with `first?` (a string), `last?` (a string)))).
+
+## Webhook
+
+JWT (RS256): the raw body is the signed JWT; the secret is the provider's public key, SPKI PEM.
+
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/wix`.

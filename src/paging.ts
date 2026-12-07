@@ -125,10 +125,10 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const bound = call && digest(JSON.stringify([...call, shape, sent, path === '' ? url : base, path, { ...asked, signal: undefined }],
     (_key, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
   const param = resume?.since === undefined ? undefined : since?.param;
-  if (param !== undefined && Object.hasOwn({ ...asked.query, ...asked.json as object }, param)) throw new TypeError(`param_invalid: ${param}`);
+  if (param !== undefined && Object.hasOwn({ ...asked.query, ...(isRecord(asked.json) ? asked.json : {}) }, param)) throw new TypeError(`param_invalid: ${param}`);
   const options = param === undefined ? asked : withCursor(call?.[2].params?.[param]?.in === 'body' ? { body: param } : { query: param }, asked, resume?.since ?? '');
-  const without = (record: object | undefined) => record && Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key)));
-  const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json as object | undefined) } as RequestOptions;
+  const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
+  const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };
   const answered: Reader = noContent === undefined ? (at, sent) => http.answer(at, sent) : async (at, sent) => {
     const response = await http.request(at, sent);

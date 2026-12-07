@@ -75,7 +75,7 @@ All raw methods take a path starting with `/`, `?`, or `''` plus optional `Reque
 
 Dotted operation IDs become nested methods (`'pages.markdown'` → `api.pages.markdown(args, { signal })`). See [`docs/providers.md`](../providers.md) for every entry's operations.
 
-- **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`). Undeclared or `undefined` keys are ignored.
+- **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`). Undeclared or `undefined` keys are ignored. A single `in: 'body'` array parameter marked `whole: true` sends that array directly as the JSON request body instead of wrapping it in an object (for example Encharge `people.create`).
 - **Results:** Undeclared response keys are stripped; invalid shapes throw `invalid_response`. Supports `notFound: 'null'` (404 → `null`) and `noContent: 'null'` (204 → `null`).
 - **Uploads (`'bytes'` / `multipart`):** Pass a `Blob` or `File` (`fs.openAsBlob(path)` streams from disk). Uploads are never retried on 429/5xx/network errors; bump `timeoutMs` for large files.
 - **Downloads (`result: 'bytes'`):** Returns the unread platform `Response` (buffer with `arrayBuffer()` or stream `response.body`). Cross-origin redirects or `link` hops strip credentials/headers and use `guardedFetch` by default (or the caller's custom `fetch` when supplied).

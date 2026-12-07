@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { defineProvider } from './catalogue.js';
+import { encharge } from './catalogue/encharge.js';
 import { client } from './client.js';
 import { paginate } from './paginate.js';
 import { sync } from './sync.js';
@@ -137,5 +138,72 @@ describe('client operations, paging & sync', () => {
     const pages = await collect(paginate(c => Promise.resolve(c === undefined ? { items: [1], skipped: [], cursor: 'n' } : { items: [2], skipped: [], cursor: null })));
     expect(pages.map(p => p.items)).toEqual([[1], [2]]);
     await expect(collect(paginate(() => Promise.resolve({ items: [1], skipped: [], cursor: 'same' })))).rejects.toThrow();
+  });
+
+  test('whole JSON array request bodies send the array directly, survive paged firstPage cleanup, and reject invalid placements', async () => {
+    const { fetch, calls } = fakeFetch([
+      { method: 'POST', url: 'https://api.encharge.io/v1/people', respond: () => Response.json({ users: [{ id: 'u1', email: 'a@b.test' }, null] }) },
+    ]);
+    const api = client(encharge, { token: 'ekey', fetch });
+    expect(await api.people.create({ people: [{ email: 'a@b.test', firstName: 'Ada', trackingConsent: 'denied', customTier: 'pro' }, { userId: 'u-2', name: 'Grace' }] }))
+      .toEqual({ users: [{ id: 'u1', email: 'a@b.test' }, null] });
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual([{ email: 'a@b.test', firstName: 'Ada', trackingConsent: 'denied', customTier: 'pro' }, { userId: 'u-2', name: 'Grace' }]);
+    expect(calls[0]?.headers['content-type']).toBe('application/json');
+    await expect(api.people.create({ people: 'not-an-array' as unknown as unknown[] })).rejects.toThrow('param_invalid');
+
+    // An OAuth-only {appKey} header does not require appKey when calling ordinary resource APIs via client()
+    const oauthOnlyKey = defineProvider({
+      id: 'oauthonly', name: 'OAuthOnly',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://o.test/a', tokenUrl: 'https://o.test/t', headers: { 'x-staging': '{appKey}' } }],
+      http: { baseUrl: 'https://api.o.test' },
+      operations: { 'ping.get': { path: '/ping', result: { ok: 'boolean' } } },
+    });
+    const oFake = fakeFetch([{ method: 'GET', url: 'https://api.o.test/ping', respond: () => Response.json({ ok: true }) }]);
+    expect(await client(oauthOnlyKey, { token: 'tok', fetch: oFake.fetch }).ping.get()).toEqual({ ok: true });
+
+    // Optional whole array beside path/query/header sends array when provided and no body when omitted, and paged whole array preserves array across firstPage query cleanup
+    const batch = defineProvider({
+      id: 'batch', name: 'Batch', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.batch.test' },
+      paging: { cur: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+      operations: {
+        'rows.push': { method: 'POST', path: '/{org}/rows',
+          params: { org: { in: 'path', type: 'string', required: true }, dryRun: { in: 'query', type: 'boolean' }, trace: { in: 'header', type: 'string' },
+            rows: { in: 'body', type: [{ id: 'string' }], whole: true } },
+          result: { ok: 'boolean' } },
+        'rows.search': { method: 'POST', path: '/rows/search', paging: 'cur', records: 'items',
+          params: { init: { in: 'query', type: 'string', firstPage: true }, ids: { in: 'body', type: ['string'], whole: true, required: true } },
+          result: { items: [{ id: 'string' }], 'next?': 'string' } },
+      },
+    });
+    const batchFake = fakeFetch([
+      { method: 'POST', url: 'https://api.batch.test/acme/rows', respond: () => Response.json({ ok: true }) },
+      { method: 'POST', url: 'https://api.batch.test/rows/search', respond: req => {
+        const c = new URL(req.url).searchParams.get('cursor');
+        return Response.json(c ? { items: [{ id: '2' }] } : { items: [{ id: '1' }], next: 'p2' });
+      } },
+    ]);
+    const batchApi = client(batch, { token: 'k', fetch: batchFake.fetch });
+    await batchApi.rows.push({ org: 'acme', dryRun: true, trace: 'tr1', rows: [{ id: 'r1' }] });
+    expect([batchFake.calls[0]?.url, batchFake.calls[0]?.headers.trace, JSON.parse(batchFake.calls[0]?.body ?? '')])
+      .toEqual(['https://api.batch.test/acme/rows?dryRun=true', 'tr1', [{ id: 'r1' }]]);
+    await batchApi.rows.push({ org: 'acme' });
+    expect(batchFake.calls[1]?.body).toBe('');
+    expect(await collect(batchApi.rows.search({ init: 'yes', ids: ['x'] }))).toEqual([{ id: '1' }, { id: '2' }]);
+    const searchCalls = batchFake.calls.slice(2);
+    expect(searchCalls.map(c => [new URL(c.url).searchParams.get('init'), JSON.parse(c.body) as unknown])).toEqual([['yes', ['x']], [null, ['x']]]);
+
+    // Invalid whole placements rejected when building client()
+    const badEntries = [
+      defineProvider({ id: 'b1', name: 'B1', auth: [{ kind: 'key' }], http: { baseUrl: 'https://b.test' },
+        operations: { 'x.create': { method: 'POST', path: '/x', params: { items: { in: 'body', type: { id: 'string' }, whole: true } } } } }),
+      defineProvider({ id: 'b2', name: 'B2', auth: [{ kind: 'key' }], http: { baseUrl: 'https://b.test' },
+        operations: { 'x.create': { method: 'POST', path: '/x', params: { items: { in: 'body', type: ['string'], whole: true }, extra: { in: 'body', type: 'string' } } } } }),
+      defineProvider({ id: 'b3', name: 'B3', auth: [{ kind: 'key' }], http: { baseUrl: 'https://b.test' },
+        operations: { 'x.create': { method: 'POST', path: '/x', json: true, params: { items: { in: 'body', type: ['string'], whole: true } } } } }),
+      defineProvider({ id: 'b4', name: 'B4', auth: [{ kind: 'key' }], http: { baseUrl: 'https://b.test' },
+        paging: { p: { kind: 'cursor', next: 'next', send: { body: 'cursor' } } },
+        operations: { 'x.list': { method: 'POST', path: '/x', paging: 'p', params: { items: { in: 'body', type: ['string'], whole: true } } } } }),
+    ];
+    for (const bad of badEntries) expect(() => client(bad, { token: 'k' })).toThrow();
   });
 });

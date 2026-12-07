@@ -91,7 +91,7 @@ export async function finishConnect(entry: Entry, input: (Omit<OAuthFinish, 'cli
   if (auth.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const { code } = input;
   const client = (auth.clientAuth === 'none' ? { clientId } : { clientId, clientSecret: (app as Partial<OAuthClient>).clientSecret }) as OAuthClient;
-  const { grant, extras } = await exchangeCode(entry, client, { code, codeVerifier, redirectUri, values, fetch });
+  const { grant, extras } = await exchangeCode(entry, client, { code, codeVerifier, redirectUri, values, fetch, ...(appKey === undefined ? {} : { appKey }) });
   const named = Object.fromEntries(Object.entries(namedHosts(entry)).map(([name, path]) => [name, readPath({ tokenAnswer: extras }, path)]));
   try {
     if (Object.keys(named).some(name => plainValue(named, name) === undefined)) throw new ProviderHttpError('invalid_response', 200, 'missing_fields');

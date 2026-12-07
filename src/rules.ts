@@ -56,7 +56,9 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
 export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
   const part = param.in === 'form' && op.multipart === true;
   const whole = param.in === 'body' && paramsOf(op).filter(each => each.in === 'body').length === 1;
-  if ((param.segments !== undefined && param.in !== 'path') || (bytesIn(param.type) && (op.kind === 'read' || param.nullable !== undefined || !((part || whole) && param.type === 'bytes')))
+  if ((param.segments !== undefined && param.in !== 'path')
+    || (param.whole !== undefined && (param.in !== 'body' || !whole || !Array.isArray(param.type) || op.json !== undefined || op.multipart !== undefined || param.firstPage !== undefined))
+    || (bytesIn(param.type) && (op.kind === 'read' || param.nullable !== undefined || !((part || whole) && param.type === 'bytes')))
     || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
   const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
   if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'
@@ -96,7 +98,7 @@ export function pagedParam(op: Operation, shape: Paging): string | undefined {
   const sent = 'send' in shape ? shape.send : undefined;
   if (sent && 'query' in sent && 'path' in op && new URL(`https://a.test${op.path}`).searchParams.has(sent.query)) return sent.query;
   if (sent && 'body' in sent) {
-    if (paramsOf(op).some(param => param.in === 'form')) return sent.body;
+    if (paramsOf(op).some(param => param.in === 'form' || param.whole === true)) return sent.body;
     const [head = ''] = sent.body.split('.');
     const holder = op.params?.[head];
     if (holder?.in === 'body' && (holder.firstPage || argumentShape(op, sent.body) !== undefined || !isRecord(holder.type))) return head;
@@ -229,8 +231,14 @@ export function callbackRefused(entry: Entry): string | undefined {
     || declaredUrls(entry).slice(1).some(url => placeholders(url).includes(name)) || headed);
 }
 
+export const namesClientAppKey = (entry: Entry) => Object.values(entry.http.headers ?? {}).some(template => placeholders(template).includes('appKey'));
+export const namesOAuthAppKey = (entry: Entry) => entry.auth.some(auth => auth.kind === 'oauth2'
+  && Object.values(auth.headers ?? {}).some(template => placeholders(template).includes('appKey')));
 export const namesAppKey = (entry: Entry) => [...Object.values(entry.http.headers ?? {}), ...entry.auth.flatMap(auth => (auth.kind === 'token'
-  ? Object.values(auth.request.body) : []))].some(template => placeholders(template).includes('appKey'));
+  ? Object.values(auth.request.body) : auth.kind === 'oauth2' ? Object.values(auth.headers ?? {}) : []))].some(template => placeholders(template).includes('appKey'));
+
+export const OAUTH_FORBIDDEN_HEADERS: readonly string[] = ['authorization', 'proxy-authorization', 'cookie', 'host', 'content-type',
+  'content-length', 'transfer-encoding', 'connection', 'upgrade', 'expect', 'keep-alive', 'te', 'trailer', 'proxy-connection'];
 
 export function appKeyPlaced(entry: Entry): boolean {
   const rest = [declaredUrls(entry), entry.auth.map(auth => [auth.send, auth.kind === 'token' && auth.request.basic]), entry.identify, entry.save, entry.revoke];

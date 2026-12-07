@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { identifyAccount } from './account.js';
-import { defineProvider, signInWith } from './catalogue.js';
+import { defineProvider, signInWith, withScopes } from './catalogue.js';
+import { hubspot } from './catalogue/hubspot.js';
+import { notion } from './catalogue/notion.js';
 import { finishConnect, startConnect } from './connect.js';
 import { accessToken, lockFrom } from './credentials.js';
 import { GrantRevoked, SecretUnavailable } from './errors.js';
@@ -172,5 +174,92 @@ describe('oauth, connect & account', () => {
     const bareFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't3', expires_in: '60' }));
     expect((await exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: bareFetch })).extras)
       .toMatchObject({ token_type: 'bearer', expires_in: 60 });
+  });
+
+  test('OAuth 2 request headers travel on exchange, refresh, and revoke, and reject forbidden/invalid headers', async () => {
+    const client = { clientId: 'cid', clientSecret: 'csec' };
+    const notionFake = fakeFetch(fakeProvider(notion, { key: 'ntok', client }));
+    const started = await startConnect(notion, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 'st1' });
+    const code = new URL((await notionFake.fetch(started.url)).headers.get('location') ?? '').searchParams.get('code') ?? '';
+    const { grant } = await exchangeCode(notion, client, { code, redirectUri: 'https://app.test/cb', fetch: notionFake.fetch });
+    await refreshGrant(notion, client, grant.refreshToken ?? '', { fetch: notionFake.fetch });
+    await revokeGrant(notion, { client, accessToken: grant.accessToken, refreshToken: grant.refreshToken, fetch: notionFake.fetch });
+    const oauthPosts = notionFake.calls.filter(c => c.method === 'POST');
+    expect(oauthPosts).toHaveLength(3);
+    expect(oauthPosts.map(c => c.headers['notion-version'])).toEqual(['2026-03-11', '2026-03-11', '2026-03-11']);
+    expect(JSON.parse(oauthPosts[2]?.body ?? '')).toEqual({ token: grant.accessToken });
+    // Notion documents refresh_token: null on token responses
+    const nullRefresh = await exchangeCode(notion, client, { code: 'c', redirectUri: 'https://app.test/cb',
+      fetch: () => Promise.resolve(Response.json({ access_token: 'ntok-2', token_type: 'bearer', refresh_token: null })) });
+    expect(nullRefresh.grant).toEqual({ accessToken: 'ntok-2', refreshToken: null, expiresAt: null });
+
+    // Templated {appKey} + plain field in oauth2.headers, redacted on provider error
+    const staging = defineProvider({
+      id: 'stagingoauth', name: 'StagingOAuth',
+      fields: [{ name: 'env', title: 'Env', choices: ['live', 'sandbox'], default: 'sandbox' }],
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.staging.test/authorize', tokenUrl: 'https://auth.staging.test/token',
+        headers: { 'x-env': '{env}', 'x-staging-token': '{appKey}' } }],
+      scopes: { default: [] },
+      revoke: { url: 'https://auth.staging.test/revoke', token: ['refresh'] },
+      http: { baseUrl: 'https://api.staging.test/v1' },
+    });
+    const stagingFake = fakeFetch(fakeProvider(staging, { key: 'stok', client, values: { env: 'sandbox' } }));
+    const stStart = await startConnect(staging, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 's2', values: { env: 'sandbox' } });
+    const stCode = new URL((await stagingFake.fetch(stStart.url)).headers.get('location') ?? '').searchParams.get('code') ?? '';
+    const stGrant = (await exchangeCode(staging, client, { code: stCode, redirectUri: 'https://app.test/cb', codeVerifier: stStart.codeVerifier, values: { env: 'sandbox' }, appKey: 'kit-app-key', fetch: stagingFake.fetch })).grant;
+    await refreshGrant(staging, client, stGrant.refreshToken ?? '', { values: { env: 'sandbox' }, appKey: 'kit-app-key', fetch: stagingFake.fetch });
+    await revokeGrant(staging, { client, refreshToken: stGrant.refreshToken, values: { env: 'sandbox' }, appKey: 'kit-app-key', fetch: stagingFake.fetch });
+    expect(stagingFake.calls.filter(c => c.method === 'POST').map(c => [c.headers['x-env'], c.headers['x-staging-token']]))
+      .toEqual([['sandbox', 'kit-app-key'], ['sandbox', 'kit-app-key'], ['sandbox', 'kit-app-key']]);
+    // Provider error echoing appKey is scrubbed
+    await expect(exchangeCode(staging, client, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', values: { env: 'sandbox' }, appKey: 'secret-stage-key',
+      fetch: () => Promise.resolve(Response.json({ error: 'bad secret-stage-key' }, { status: 400 })) })).rejects.toSatisfy((e: { detail?: string }) => !(e.detail ?? '').includes('secret-stage-key'));
+    // Forbidden & invalid header names/values rejected before dispatch
+    for (const badHeader of ['authorization', 'Content-Type', 'host', 'cookie']) {
+      const bad = defineProvider({
+        id: 'badoauth', name: 'BadOAuth',
+        auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/a', tokenUrl: 'https://b.test/t', headers: { [badHeader]: 'x' } }],
+        http: { baseUrl: 'https://b.test/api' },
+      });
+      expect(() => authorizeUrl(bad, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'ch' })).toThrow('oauth_header_refused');
+    }
+    const ctrl = defineProvider({
+      id: 'ctrloauth', name: 'CtrlOAuth',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/a', tokenUrl: 'https://b.test/t', headers: { 'x-bad': 'ok\r\nevil' } }],
+      http: { baseUrl: 'https://b.test/api' },
+    });
+    expect(() => authorizeUrl(ctrl, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'ch' })).toThrow('header_value_invalid');
+  });
+
+  test('withScopes merges and deduplicates named scope sets, preserves entry immutability, and enforces requireGranted', async () => {
+    const expanded = withScopes(hubspot, ['tickets']);
+    expect(expanded.scopes.default).toEqual([...hubspot.scopes.default, 'crm.objects.tickets.read']);
+    expect(hubspot.scopes.default).not.toContain('crm.objects.tickets.read');
+    // Calling twice deduplicates and works with signInWith in either order
+    expect(withScopes(expanded, ['tickets']).scopes.default).toEqual(expanded.scopes.default);
+    expect(withScopes(signInWith(hubspot, 'oauth2'), ['tickets']).scopes.default).toEqual(expanded.scopes.default);
+    expect(signInWith(expanded, 'oauth2').scopes.default).toEqual(expanded.scopes.default);
+    expect(withScopes(hubspot, []).scopes.default).toEqual(hubspot.scopes.default);
+
+    // Enforces requireGranted & repeat:['scope'] on the expanded scopes
+    const strict = defineProvider({
+      id: 'strictscopes', name: 'StrictScopes',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://s.test/auth', tokenUrl: 'https://s.test/token', repeat: ['scope'] }],
+      scopes: { default: ['read'], sets: { write: ['write'], admin: ['read', 'admin'] }, requireGranted: true },
+      http: { baseUrl: 'https://api.s.test/v1' },
+    });
+    const withBoth = withScopes(strict, ['write', 'admin']);
+    expect(withBoth.scopes.default).toEqual(['read', 'write', 'admin']);
+    const started = await startConnect(withBoth, { clientId: 'cid', redirectUri: 'https://app.test/cb', state: 'st' });
+    expect(new URL(started.url).searchParams.get('scope')).toBe('read write admin');
+    await expect(finishConnect(withBoth, {
+      client: { clientId: 'cid', clientSecret: 'csec' }, code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: started.codeVerifier,
+      fetch: () => Promise.resolve(Response.json({ access_token: 't', token_type: 'bearer', scope: 'read write' })),
+      onRevokeFailed: () => undefined,
+    })).rejects.toMatchObject({ code: 'rejected', detail: 'scope_missing' });
+
+    // Unknown set or entry without sets throws TypeError
+    expect(() => withScopes(hubspot, ['unknown' as 'tickets'])).toThrow('scope_set_unknown');
+    expect(() => withScopes(acme, [] as never)).toThrow('scope_sets_missing');
   });
 });

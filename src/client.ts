@@ -1,10 +1,10 @@
-import type { AppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.js';
+import type { ClientAppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -100,6 +100,8 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
   const parts: [string, string | Blob][] = [];
   let file: Blob | undefined;
+  let wholeBody: unknown;
+  let hasWholeBody = false;
   const given = bare();
   for (const [name, param] of Object.entries(op.params ?? {})) {
     const value = Object.hasOwn(args, name) ? args[name] : undefined;
@@ -117,6 +119,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     given[name] = checked;
     if (param.in === 'form' && op.multipart) parts.push([name, param.type === 'bytes' ? checked as Blob : scalar ? String(checked) : JSON.stringify(checked)]);
     else if (param.type === 'bytes') file = checked as Blob;
+    else if (param.in === 'body' && param.whole) { wholeBody = checked; hasWholeBody = true; }
     else at[param.in][name] = param.in === 'body' || param.in === 'variables' ? checked
       : param.in === 'path' ? segments.map(encodeURIComponent).join('/') : String(checked);
   }
@@ -126,12 +129,13 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
-    ...(op.multipart ? { parts } : file ? { file } : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes') ? { json: at.body }
+    ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
+      : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes' && !param.whole) ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
     variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
 }
 
-export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & AppKeyOption<E>): Client<E> {
+export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
   const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options;
   if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
   const values = readValues(entry, given);
@@ -159,7 +163,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
   let read: [ClientOptions['token']] | undefined;
-  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesClientAppKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
   const xml = entry.http.xml === true;

@@ -22,6 +22,7 @@ export const saleor = defineProvider({
   identify: { request: { graphql: 'query App { app { id name } }' }, id: 'data.app.id', name: 'data.app.name' },
   errors: { detail: 'errors.0.extensions.exception.code', failed: { path: 'errors.0' }, rules: [{ when: { detail: 'PermissionDenied' }, code: 'rejected' }] },
   paging: { products: connection('products'), orders: connection('orders'), customers: connection('customers'), warehouses: connection('warehouses') },
+  webhook: { kind: 'jwt', header: 'saleor-signature', algorithm: 'rs256', detached: 'raw', keyId: true },
   operations: {
     'products.list': { docs: `${ref}/products/queries/products`, kind: 'read', paging: 'products', records: 'data.products.edges', graphql: 'query Products($first: Int!, $after: String, $channel: String) { products(first: $first, after: $after, channel: $channel) { edges { node { id name slug created updatedAt } } pageInfo { hasNextPage endCursor } } }', params: { ...first, ...channel }, result: { data: { products: { edges: [{ node: product }], pageInfo } } } },
     'products.get': { docs: `${ref}/products/queries/product`, kind: 'read', graphql: `query Product($id: ID!, $channel: String) { product(id: $id, channel: $channel) { ${productFields} } }`, params: { ...id, ...channel }, result: { data: { 'product?': product } } },

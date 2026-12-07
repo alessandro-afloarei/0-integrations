@@ -20,7 +20,7 @@ Low-level OAuth 2 and token-exchange primitives built on `oauth4webapi`, driven 
   - `'basic'`: HTTP Basic with form-encoded credentials (RFC 6749 §2.3.1).
   - `'basicRaw'`: HTTP Basic with raw credentials (refuses `:` in `clientId`).
   - `'none'`: Public client (`{ clientId }` only; PKCE is required).
-- **Encoding & params:** `json: true` sends JSON instead of form-encoded bodies. `exchangeParams` are sent on code exchange only and cannot override engine parameters.
+- **Encoding & params:** `json: true` sends JSON instead of form-encoded bodies. `exchangeParams` are sent on code exchange only and cannot override engine parameters. `headers` (on `oauth2`) sends required request headers (such as `Notion-Version` or sandbox staging tokens using `{appKey}`) on code exchange, refresh, and RFC 7009 revoke while rejecting auth, cookie, host, content-type, and framing headers.
 - **Typed `values`:** `authorizeUrl` and `exchangeCode` accept plain fields; `refreshGrant`, `revokeGrant`, and `tokenSource` accept the connection's saved `values`. Generic wrappers over `Entry` should pass `redirectUri` on refresh (required when `repeat` includes `'redirect_uri'`).
 - **Host safety:** Every OAuth URL is validated against `http.host`. User-typed hosts default `fetch` to [`guardedFetch`](client.md#the-address-guard). Code exchange, refresh, and RFC 7009 revokes never follow redirects.
 - **Error classification:**

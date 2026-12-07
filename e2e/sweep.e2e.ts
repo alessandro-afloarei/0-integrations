@@ -97,8 +97,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   const call = (id: string, args: unknown) => app.send('POST', `/calls/${entry.id}/${connection}/${id}`, args);
   /** A key or token connect through the connect screen: the form's values, the first secret field the key. */
   const connectKey = (on: App, given: Readonly<Record<string, string>>, key = GOOD_KEY) => keyConnect(on, one, { ...given, ...secretOf(one, key) });
-  // Whether the sign-in's templates name the app's own key (a header, a token request's body): then each step takes it.
-  const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body) : []))]
+  // Whether the sign-in's templates name the app's own key (a header, a token request's body, an OAuth 2 header): then each step takes it.
+  const appKeyed = [...Object.values(one.http.headers ?? {}), ...one.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body)
+    : auth.kind === 'oauth2' ? Object.values(auth.headers ?? {}) : []))]
     .some(template => template.includes('{appKey}'));
   /** A connect through another app, its OAuth 2 consent played by the world: its outcome. */
   const connectOn = async (other: App) => (kind === 'oauth2' ? outcome((await connectOAuth(other, world, one)).done, one) : connectKey(other, values));

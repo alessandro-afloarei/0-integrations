@@ -1,6 +1,8 @@
 import { expect, expectTypeOf, test } from 'vitest';
-import { defineProvider, signInWith, type Entry, type SignIn, type TypeOf } from './catalogue.js';
+import { defineProvider, signInWith, withScopes, type AppKeyOption, type Entry, type OAuthAppKeyOption, type SignIn, type TypeOf, type Webhook } from './catalogue.js';
 import { attio } from './catalogue/attio.js';
+import { encharge } from './catalogue/encharge.js';
+import { hubspot } from './catalogue/hubspot.js';
 import { linear } from './catalogue/linear.js';
 import { notion } from './catalogue/notion.js';
 import { zoom } from './catalogue/zoom.js';
@@ -56,8 +58,32 @@ function checkTypes() {
   expectTypeOf<Awaited<ReturnType<typeof api.viewer>>>().branded.toEqualTypeOf<{ viewer: { id: string } }>();
   expectTypeOf(api.request('/x', {})).toEqualTypeOf<Promise<ProviderResponse>>();
   expectTypeOf<Awaited<ReturnType<ReturnType<typeof client<typeof notion>>['pages']['markdown']>>>().branded.toEqualTypeOf<{ markdown: string; truncated: boolean }>();
+  expectTypeOf<Parameters<ReturnType<typeof client<typeof encharge>>['people']['create']>[0]>().branded.toEqualTypeOf<{ people: unknown[] }>();
+  const hubspotTickets = withScopes(hubspot, ['tickets']);
+  expectTypeOf(hubspotTickets.id).toEqualTypeOf<'hubspot'>();
+  expectTypeOf(hubspotTickets.scopes.default).toEqualTypeOf<readonly string[]>();
+  const keyedEntry = defineProvider({ id: 'ke', name: 'KE', auth: [{ kind: 'oauth2', authorizeUrl: 'https://k.test/a', tokenUrl: 'https://k.test/t', headers: { 'x-k': '{appKey}' } }], http: { baseUrl: 'https://k.test', headers: { 'x-k': '{appKey}' } } });
+  const oauthOnlyKeyed = defineProvider({ id: 'ok', name: 'OK', auth: [{ kind: 'oauth2', authorizeUrl: 'https://k.test/a', tokenUrl: 'https://k.test/t', headers: { 'x-k': '{appKey}' } }], http: { baseUrl: 'https://k.test' } });
+  const tokenOnlyKeyed = defineProvider({ id: 'tk', name: 'TK', fields: [{ name: 's', title: 'S', secret: true }], auth: [{ kind: 'token', request: { url: 'https://k.test/t', body: { s: '{s}', k: '{appKey}' } } }], http: { baseUrl: 'https://k.test' } });
+  const scopedA = defineProvider({ id: 'sa', name: 'SA', auth: [{ kind: 'oauth2', authorizeUrl: 'https://a.test/a', tokenUrl: 'https://a.test/t' }], scopes: { default: ['r'], sets: { extra: ['e'] } }, http: { baseUrl: 'https://a.test' }, operations: { 'a.get': { path: '/a', result: { a: 'string' } } } });
+  const scopedB = defineProvider({ id: 'sb', name: 'SB', auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/a', tokenUrl: 'https://b.test/t' }], scopes: { default: ['r'], sets: { extra: ['e'] } }, http: { baseUrl: 'https://b.test' }, operations: { 'b.get': { path: '/b', result: { b: 'string' } } } });
+  const unionScoped = withScopes(scopedA as typeof scopedA | typeof scopedB, ['extra']);
+  if (unionScoped.id === 'sa') expectTypeOf(unionScoped.operations['a.get'].path).toEqualTypeOf<'/a'>();
+  expectTypeOf(scopedB.id).toEqualTypeOf<'sb'>();
+  expectTypeOf(keyedEntry.id).toEqualTypeOf<'ke'>();
+  expectTypeOf<AppKeyOption<typeof keyedEntry | typeof linear>>().toEqualTypeOf<{ appKey?: string | undefined }>();
+  expectTypeOf<OAuthAppKeyOption<typeof keyedEntry | typeof linear>>().toEqualTypeOf<{ appKey?: string | undefined }>();
+  void client(oauthOnlyKeyed, { token: 't' });
+  void client(tokenOnlyKeyed, { token: 't', appKey: 'k' });
+  void client(tokenOnlyKeyed, { token: 't' });
 
   // Compile-time rejections on invalid definitions and calls
+  // @ts-expect-error header JWT webhook must bind body via detached or bodyHash
+  expectTypeOf<{ kind: 'jwt'; header: 'authorization'; algorithm: 'hs256' }>().toExtend<Webhook>();
+  // @ts-expect-error unknown scope set name
+  withScopes(hubspot, ['nonexistent']);
+  // @ts-expect-error entry has no scope sets
+  withScopes(linear, ['anything']);
   // @ts-expect-error an entry needs a base URL
   defineProvider({ id: 'bad', name: 'Bad', auth: [{ kind: 'key' }], http: {} });
   // @ts-expect-error an entry needs at least one sign-in

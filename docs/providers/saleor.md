@@ -7,7 +7,7 @@ Generated from [`src/catalogue/saleor.ts`](../../src/catalogue/saleor.ts) by `pn
 - Categories: ecommerce
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/graphql/`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
+- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
@@ -132,3 +132,9 @@ query Warehouses($first: Int!, $after: String) { warehouses(first: $first, after
 Yields each record: an object with `node` (an object with `id` (a string), `name` (a string), `slug` (a string)).
 
 Paged (`cursor`), read with `for await`.
+
+## Webhook
+
+JWT (RS256, detached payload): the `saleor-signature` header holds the signed JWT; the secret is the provider's JWKS as JSON (`{ "keys": [...] }`).
+
+The handler checks deliveries at its `baseUrl` followed by `/webhooks/saleor`.

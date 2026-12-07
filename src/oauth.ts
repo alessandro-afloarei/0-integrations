@@ -1,17 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { lookupNames } from './account.js';
-import type { AppKeyOption, Entry, Kept, Plain, Values, ValuesOption, When } from './catalogue.js';
+import type { AppKeyOption, Entry, Kept, OAuthAppKeyOption, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { refused } from './guard.js';
-import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, preflight, type ProviderResponse } from './http.js';
+import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, oauthHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
-import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, isRecord, listOf, namedHosts, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, isRecord, listOf, namedHosts, namesOAuthAppKey, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 
 export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string };
-type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch; redirectUri?: string } & ValuesOption<Kept<E>>
+type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch; redirectUri?: string } & ValuesOption<Kept<E>> & OAuthAppKeyOption<E>
   & (E['auth'][0] extends { repeat: readonly (infer R)[] } ? 'redirect_uri' extends R ? { redirectUri: string } : unknown : unknown)>
   = Partial<I> extends I ? [input?: I] : [input: I];
 type TokenInput = { secret: Readonly<Record<string, string>>; values?: Values; fetch?: typeof fetch; appKey?: string | undefined };
@@ -77,6 +77,7 @@ export function authorizeUrl<const E extends Entry>(entry: E, input: {
   const clientId = clientIdOf(entry, input.clientId);
   const url = endpoints(entry, values, clientId).authorize;
   filledHeaders(entry, values, true, clientId, 'app-key');
+  oauthHeaders(entry, values, clientId, 'app-key');
   url.searchParams.set('client_id', clientId);
   if (scopes.length > 0) url.searchParams.set('scope', scopes.join(config.scopeSeparator ?? ' '));
   url.searchParams.set('redirect_uri', redirectUri);
@@ -157,12 +158,14 @@ async function sendHttp(entry: Entry, url: string, fetch: typeof globalThis.fetc
   }
 }
 
-async function postOAuth(entry: Entry, url: URL, client: AnyClient, params: Record<string, string>, givenFetch: typeof globalThis.fetch | undefined, extraSecrets: readonly string[]) {
+async function postOAuth(entry: Entry, url: URL, client: AnyClient, params: Record<string, string>, givenFetch: typeof globalThis.fetch | undefined,
+  extraSecrets: readonly string[], values: Values = {}, appKey?: string) {
   const config = entry.auth[0] as Extract<Entry['auth'][number], { kind: 'oauth2' }>;
   const clientId = clientIdOf(entry, client.clientId);
   const secret = config.clientAuth === 'none' ? undefined : client.clientSecret ?? '';
-  const secrets = [typeof secret === 'string' ? secret : '', ...basicValues(entry, clientId, secret), ...extraSecrets];
+  const secrets = [typeof secret === 'string' ? secret : '', ...basicValues(entry, clientId, secret), ...keyForms(appKey), ...extraSecrets];
   const headers = new Headers({ accept: 'application/json', 'user-agent': '0-integrations' });
+  for (const [name, value] of oauthHeaders(entry, values, clientId, appKey)) headers.set(name, value);
   const body = { ...params };
   if (secret === undefined) body.client_id = clientId;
   else if (config.clientAuth === 'basic') headers.set('authorization', `Basic ${formBasic(clientId, secret)}`);
@@ -188,7 +191,7 @@ function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind:
   const { access_token: access, token_type: type, expires_in: rawExp, refresh_token: refresh, scope } = body;
   const allowed = ['bearer', 'dpop', ...(config.tokenTypes ?? []).map(each => each.toLowerCase())];
   if (typeof access !== 'string' || access === '' || typeof type !== 'string' || !allowed.includes(type.toLowerCase())) fail();
-  if (refresh !== undefined && (typeof refresh !== 'string' || refresh === '')) fail();
+  if (refresh !== undefined && refresh !== null && (typeof refresh !== 'string' || refresh === '')) fail();
   let expires: number | undefined;
   if (rawExp !== undefined) {
     try { expires = typeof rawExp === 'number' ? rawExp : Number.parseFloat(rawExp as string); }
@@ -214,12 +217,14 @@ const oauthError = (entry: Entry, response: ProviderResponse, secrets: readonly 
 };
 
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
-  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
+  codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>> & OAuthAppKeyOption<E>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
   const fixed = exchangeParamsOf(entry);
-  const { values, redirectUri, fetch } = input;
+  const { redirectUri, fetch } = input;
   if (typeof redirectUri !== 'string' || !redirectUri.trim()) throw new TypeError(`redirect_uri_required: ${entry.id}`);
-  const urls = endpoints(entry, readValues(entry, values));
+  const values = readValues(entry, input.values);
+  const urls = endpoints(entry, values);
   const app = idFirst(entry, client);
+  const appKey = appKeyOf(entry, input, namesOAuthAppKey(entry));
   const { codeVerifier } = input;
   if (urls.config.pkce !== false && !codeVerifier?.trim()) throw new TypeError('code_verifier_required');
   const { code } = input;
@@ -228,7 +233,7 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
   if (urls.config.repeat?.includes('scope')) params.set('scope', askedScope(entry, urls.config.scopeSeparator));
   for (const [key, value] of fixed) params.set(key, value);
   params.set('grant_type', 'authorization_code');
-  const { config, response, secrets } = await postOAuth(entry, urls.token, app, Object.fromEntries(params), fetch, [code, codeVerifier ?? '']);
+  const { config, response, secrets } = await postOAuth(entry, urls.token, app, Object.fromEntries(params), fetch, [code, codeVerifier ?? ''], values, appKey);
   const raw = await readAnswer(response, secrets);
   const answered = raw.status >= 200 && raw.status < 300 ? { ...raw, data: normalizeGrantBody(config, raw.data) } : raw;
   const refused = firstTokenError(entry, answered, secrets, config.failed);
@@ -237,14 +242,16 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
 }
 
 export async function refreshGrant<const E extends Entry>(entry: E, client: OAuthClient<E>, refreshToken: string, ...[input]: RefreshInput<E>): Promise<Grant> {
-  const { values, redirectUri, fetch } = input ?? {};
-  const urls = endpoints(entry, readValues(entry, values));
+  const { redirectUri, fetch } = input ?? {};
+  const values = readValues(entry, input?.values);
+  const urls = endpoints(entry, values);
+  const appKey = appKeyOf(entry, input ?? {}, namesOAuthAppKey(entry));
   const repeat = urls.config.repeat ?? [];
   if (repeat.includes('redirect_uri') && (typeof redirectUri !== 'string' || !redirectUri.trim())) throw new TypeError(`redirect_uri_required: ${entry.id}`);
   const params: Record<string, string> = { ...repeat.includes('scope') && { scope: askedScope(entry, urls.config.scopeSeparator) },
     ...typeof redirectUri === 'string' && repeat.includes('redirect_uri') && { redirect_uri: redirectUri },
     refresh_token: refreshToken, grant_type: 'refresh_token' };
-  const { config, response, secrets } = await postOAuth(entry, urls.refresh(), client, params, fetch, [refreshToken]);
+  const { config, response, secrets } = await postOAuth(entry, urls.refresh(), client, params, fetch, [refreshToken], values, appKey);
   const decided = unanswered(entry, response);
   if (decided) { dropBody(response); throw decided; }
   if (response.status !== 200) {
@@ -278,7 +285,8 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
       const app = idFirst(entry, client);
       const token = firstToken(revoke.token, input);
       if (token === undefined || urls.revoke === undefined) return;
-      const { response, secrets } = await postOAuth(entry, urls.revoke, app, { token }, fetch, [token]);
+      const appKey = appKeyOf(entry, input, namesOAuthAppKey(entry));
+      const { response, secrets } = await postOAuth(entry, urls.revoke, app, { token }, fetch, [token], values, appKey);
       const decided = unanswered(entry, response);
       if (decided) { dropBody(response); throw decided; }
       if (response.ok || response.status === 404) { dropBody(response); return; }
