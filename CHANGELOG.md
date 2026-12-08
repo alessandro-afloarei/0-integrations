@@ -6,9 +6,10 @@
 ## Unreleased
 
 - Breaking: Zoom's first sign-in is OAuth 2, a General app a person adds for their own account (identify reads
-  `/users/me`), with `meetings.create`, `meetings.update` and `meetings.delete`, a revoke of the access token and its
-  signed webhook, the deauthorization notice included. Its Server-to-Server token is second: an app that used `zoom`
-  whole passes `signInWith(zoom, 'token')`.
+  `/users/me`), with `meetings.list`, `meetings.get`, `recordings.list`, `meetings.create` and `meetings.update`, a
+  revoke of the access token, named scope sets `read` and `delete`, and its signed webhook, the deauthorization
+  notice included. Its Server-to-Server token is second: an app that used `zoom` whole passes
+  `signInWith(zoom, 'token')`.
 
 ## 0.15.0
 

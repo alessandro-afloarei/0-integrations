@@ -1,40 +1,51 @@
 import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
-// The OAuth 2 sign-in is a General app that each person adds for their own Zoom account (user-managed): identify names
-// that person. An admin-managed app is made the same way but reaches the account's users; the entry cannot tell the two
-// apart (the type is set on the app in the Marketplace). Until Zoom reviews and publishes the app, only members of the
-// developer's own account can add it. The Server-to-Server token, second, is the account owner's, for the account typed.
-// Writes reach people: a meeting's create, update and delete can email its alternative hosts and the host's schedulers
-// (`settings.email_notification`, `schedule_for_reminder`). A create and an update are each limited to 100 a day.
-// The webhook covers every event notification, the deauthorization notice (`app_deauthorized`) included. Zoom asks no
-// check of its timestamp and states no window; it signs no delivery id (`x-zm-request-id` is an unsigned header), so
-// an app dedupes on its own. Zoom's endpoint validation (`endpoint.url_validation`) is answered by the app itself.
+import { pathInt, queryInt } from '../catalogue-helpers.js';
+// The OAuth 2 sign-in is a General app each person adds for their own Zoom account; identify names that person.
+// The Server-to-Server token, second, is another principal: the account owner's, for the account ID typed.
 // Zoom's revoke takes the access token: "`token` | Your `access_token`."
 const meeting = { id: 'integer', 'topic?': 'string', 'start_time?': 'string', 'duration?': 'integer', 'timezone?': 'string', 'join_url?': 'string' } as const;
-const fields = {
+const listed = { ...meeting, 'uuid?': 'string', 'type?': 'integer' } as const;
+const recorded = { uuid: 'string', 'id?': 'integer', 'topic?': 'string', 'start_time?': 'string', 'duration?': 'integer', 'recording_count?': 'integer' } as const;
+const meetingFields = {
   topic: { in: 'body', type: 'string' },
   start_time: { in: 'body', type: 'string', description: 'yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`.' },
   duration: { in: 'body', type: 'integer', description: 'Minutes, from 1 to 1440.' },
   timezone: { in: 'body', type: 'string', description: 'A Zoom time zone ID for `start_time`.' },
   settings: { in: 'body', type: { 'email_notification?': 'boolean' }, description: '`email_notification: false` sends no email to alternative hosts and users with scheduling privileges; true by default.' },
 } as const;
-const ref = 'https://developers.zoom.us/docs/api/meetings/#tag/meetings';
+const dates = { from: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' }, to: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' } } as const;
+const ref = 'https://developers.zoom.us/docs/api/meetings/#tag';
 export const zoom = defineProvider({
   id: 'zoom', name: 'Zoom', docs: 'https://developers.zoom.us/docs/integrations/oauth/', categories: ['meetings'],
   auth: [
+    // The entry cannot tell a user-managed app from an admin-managed one, which reaches the account's users: the
+    // type is set on the app (https://developers.zoom.us/docs/build-flow/basic-info/app-mgmt/). Unpublished, only the
+    // developer's account adds it (https://developers.zoom.us/docs/integrations/create/), or testers through an
+    // authorization URL Zoom approves: https://developers.zoom.us/docs/distribute/app-submission/authorization-url-faq/
     { kind: 'oauth2', authorizeUrl: 'https://zoom.us/oauth/authorize', tokenUrl: 'https://zoom.us/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' }, help: 'A Zoom account may require a Marketplace admin to pre-approve the app before you can authorize it.' },
+    // Server-to-Server OAuth: https://developers.zoom.us/docs/internal-apps/s2s-oauth/
     { kind: 'token', request: { url: 'https://zoom.us/oauth/token', body: { grant_type: 'account_credentials', account_id: '{accountId}' }, basic: ['{clientId}', '{clientSecret}'] },
       fields: [{ name: 'accountId', title: 'Account ID' }, { name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
       identify: { id: '{connection.accountId}' } },
   ],
-  scopes: { default: ['meeting:write:meeting', 'meeting:update:meeting', 'meeting:delete:meeting', 'user:read:user'] },
+  // `delete`: the scope of DELETE /meetings/{meetingId}, which an app sends with the client's raw `request`.
+  scopes: { default: ['meeting:write:meeting', 'meeting:update:meeting', 'user:read:user'],
+    sets: { read: ['meeting:read:list_meetings', 'meeting:read:meeting', 'cloud_recording:read:list_user_recordings'], delete: ['meeting:delete:meeting'] } },
   revoke: { url: 'https://zoom.us/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.zoom.us/v2', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['display_name', 'email'] },
+  // Every event notification, the deauthorization notice included (https://developers.zoom.us/docs/api/webhooks/).
+  // No check of the timestamp is asked and no window stated; no delivery id is signed (`x-zm-request-id` is not), so
+  // an app dedupes on its own. The endpoint validation (`endpoint.url_validation`) is the app's to answer.
   webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-zm-request-timestamp', unchecked: true } },
+  paging: { cursor: { kind: 'cursor', next: 'next_page_token', send: { query: 'next_page_token' } } },
+  // Creates and updates can email alternative hosts and schedulers (`settings.email_notification`). They share 100 a
+  // day (UTC) per user (https://developers.zoom.us/docs/api/rate-limits/).
   operations: {
-    'meetings.create': { docs: `${ref}/POST/users/%7BuserId%7D/meetings`, method: 'POST', path: '/users/me/meetings', params: { ...fields, type: { in: 'body', type: 'integer', description: '2, a scheduled meeting, by default.' } }, result: meeting },
-    'meetings.update': { docs: `${ref}/PATCH/meetings/%7BmeetingId%7D`, method: 'PATCH', path: '/meetings/{meetingId}', params: { meetingId: pathInt, ...fields } },
-    'meetings.delete': { docs: `${ref}/DELETE/meetings/%7BmeetingId%7D`, method: 'DELETE', path: '/meetings/{meetingId}', params: { meetingId: pathInt, schedule_for_reminder: { in: 'query', type: 'boolean', description: 'false sends no email; true emails the host and alternative hosts about the cancellation.' } } },
+    'meetings.list': { docs: `${ref}/meetings/GET/users/%7BuserId%7D/meetings`, path: '/users/me/meetings', paging: 'cursor', records: 'meetings', params: { type: { in: 'query', type: 'string', enum: ['scheduled', 'live', 'upcoming', 'upcoming_meetings', 'previous_meetings'], description: 'scheduled by default.' }, ...dates, timezone: { in: 'query', type: 'string', description: 'The time zone of `from` and `to`.' }, page_size: queryInt }, result: { meetings: [listed] } },
+    'meetings.get': { docs: `${ref}/meetings/GET/meetings/%7BmeetingId%7D`, path: '/meetings/{meetingId}', params: { meetingId: pathInt }, result: meeting },
+    'recordings.list': { docs: 'https://developers.zoom.us/docs/api/meetings/', path: '/users/me/recordings', paging: 'cursor', records: 'meetings', params: { from: { in: 'query', type: 'string', description: 'yyyy-mm-dd UTC; today by default; at most a month before `to`.' }, to: dates.to, page_size: queryInt }, result: { meetings: [recorded] } },
+    'meetings.create': { docs: `${ref}/meetings/POST/users/%7BuserId%7D/meetings`, method: 'POST', path: '/users/me/meetings', params: { ...meetingFields, type: { in: 'body', type: 'integer', description: '2, a scheduled meeting, by default.' } }, result: meeting },
+    'meetings.update': { docs: `${ref}/meetings/PATCH/meetings/%7BmeetingId%7D`, method: 'PATCH', path: '/meetings/{meetingId}', params: { meetingId: pathInt, ...meetingFields } },
   },
 });
