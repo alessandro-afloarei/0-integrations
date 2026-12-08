@@ -46,7 +46,7 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
+| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
 | `type` | query | a string, one of `scheduled`, `live`, `upcoming`, `upcoming_meetings`, `previous_meetings` | no | scheduled by default. |
 | `from` | query | a string | no | yyyy-mm-dd. |
 | `to` | query | a string | no | yyyy-mm-dd. |
@@ -73,7 +73,7 @@ Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
+| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
 | `from` | query | a string | no | yyyy-mm-dd UTC; today by default; at most a month before `to`. |
 | `to` | query | a string | no | yyyy-mm-dd. |
 | `page_size` | query | an integer | no |  |
@@ -88,7 +88,7 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
+| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
 | `topic` | body | a string | no |  |
 | `start_time` | body | a string | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
 | `duration` | body | an integer | no | Minutes, from 1 to 1440. |

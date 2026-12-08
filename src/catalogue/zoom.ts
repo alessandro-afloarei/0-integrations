@@ -16,7 +16,7 @@ const meetingFields = {
 const dates = { from: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' }, to: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' } } as const;
 const ref = 'https://developers.zoom.us/docs/api/meetings/#tag';
 // https://developers.zoom.us/docs/api/using-zoom-apis/: a user-level app must use `me`, a Server-to-Server app may not.
-const user = { userId: { in: 'path', type: 'string', required: true, description: '`me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token.' } } as const;
+const user = { userId: { in: 'path', type: 'string', required: true, description: '`me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token.' } } as const;
 export const zoom = defineProvider({
   id: 'zoom', name: 'Zoom', docs: 'https://developers.zoom.us/docs/integrations/oauth/', categories: ['meetings'],
   auth: [
@@ -36,11 +36,15 @@ export const zoom = defineProvider({
   revoke: { url: 'https://zoom.us/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.zoom.us/v2', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['display_name', 'email'] },
-  // Every event notification, deauthorization included (https://developers.zoom.us/docs/api/webhooks/); the
-  // five-minute window: https://developers.zoom.us/blueprints/transcripts-to-mcp/. Only `app_deauthorized` names its
-  // instance (`payload.signature`, https://developers.zoom.us/docs/api/marketplace/events/): other events reach the
-  // app with no id. The endpoint validation (`endpoint.url_validation`) is the app's to answer.
-  webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-zm-request-timestamp' }, deliveryId: { body: ['payload.signature'] } },
+  // Every event notification, deauthorization included: https://developers.zoom.us/docs/api/webhooks/. The endpoint
+  // validation (`endpoint.url_validation`) is the app's to answer.
+  webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=',
+    // Five minutes: https://developers.zoom.us/blueprints/transcripts-to-mcp/. No page says whether a retry (5, 20 and
+    // 60 minutes later) keeps its first timestamp; if it does, the window refuses every retry.
+    timestamp: { header: 'x-zm-request-timestamp' },
+    // Only `app_deauthorized` names its instance (https://developers.zoom.us/docs/api/marketplace/events/): other
+    // events have no delivery id, so they are not deduped and may reach the app more than once.
+    deliveryId: { body: ['payload.signature'] } },
   paging: { cursor: { kind: 'cursor', next: 'next_page_token', send: { query: 'next_page_token' } } },
   // Creates and updates can email alternative hosts and schedulers (`settings.email_notification`). They share 100 a
   // day (UTC) per user (https://developers.zoom.us/docs/api/rate-limits/).
