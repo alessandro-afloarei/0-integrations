@@ -41,8 +41,9 @@ const page = await client(notion, { token: 'kit-token', fetch }).pages.markdown(
 ```ts
 // Token provider (`key` is the secret field; calls use `kit-token`):
 const values = { accountId: 'kit-account', clientId: 'kit-client' };
-const { fetch } = fakeFetch(fakeProvider(zoom, { key: 'kit-secret', values }));
-const { account } = await finishConnect(zoom, { secret: { clientSecret: 'kit-secret' }, values, fetch });
+const s2s = signInWith(zoom, 'token');
+const { fetch } = fakeFetch(fakeProvider(s2s, { key: 'kit-secret', values }));
+const { account } = await finishConnect(s2s, { secret: { clientSecret: 'kit-secret' }, values, fetch });
 ```
 
 ```ts

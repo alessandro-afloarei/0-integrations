@@ -34,12 +34,15 @@ Low-level OAuth 2 and token-exchange primitives built on `oauth4webapi`, driven 
 `tokenSource(entry, { secret, values, appKey?, fetch? })` returns a `token` function for `client()` that exchanges credentials for a short-lived token and caches it in memory:
 
 ```ts
+import { signInWith } from '0-integrations/catalogue';
 import { zoom } from '0-integrations/catalogue/zoom';
 import { client } from '0-integrations/client';
 import { tokenSource } from '0-integrations/oauth';
 
+// Zoom's Server-to-Server sign-in, second after its OAuth 2.
 // Build once per connection (outside any request handler) and reuse:
-const api = client(zoom, { token: tokenSource(zoom, { secret, values }), values });
+const s2s = signInWith(zoom, 'token');
+const api = client(s2s, { token: tokenSource(s2s, { secret, values }), values });
 
 export async function handler() {
   return api.json('/users/me'); // reuses cached token

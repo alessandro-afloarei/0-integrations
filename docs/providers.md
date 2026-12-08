@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1967 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 113, jwt 3, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
+1970 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
 Each provider links to its own page: its sign-ins, operations and webhook.
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
@@ -364,7 +364,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Zoho CRM](providers/zohocrm.md) | crm | OAuth 2 | contacts.list, contacts.get, accounts.list, deals.list | — | declared |
 | [Zoho Recruit](providers/zohorecruit.md) | hr | OAuth 2 | candidates.list, candidates.get, jobOpenings.list, jobOpenings.get, users.list, stages.list | — | declared |
 | [Zoho WorkDrive](providers/zohoworkdrive.md) | storage | OAuth 2 | teamFolders.list, files.list, files.get, versions.list, folders.create | — | declared |
-| [Zoom](providers/zoom.md) | meetings | token | — | — | declared |
+| [Zoom](providers/zoom.md) | meetings | OAuth 2, token | meetings.create, meetings.update, meetings.delete | hmac | declared |
 | [ZoomInfo](providers/zoominfo.md) | sales | token | contacts.search, contacts.get, companies.search, companies.get | — | declared |
 | [Zulip](providers/zulip.md) | chat | key | channels.list, messages.list, messages.create, users.list | — | declared |
 | [Zuora](providers/zuora.md) | finance | token | accounts.list, accounts.get, accounts.create, accounts.update, invoices.list, invoices.get, invoices.create, payments.list, payments.get, subscriptions.list, subscriptions.get, products.list | — | declared |

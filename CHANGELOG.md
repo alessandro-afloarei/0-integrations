@@ -3,6 +3,13 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
+## Unreleased
+
+- Breaking: Zoom's first sign-in is OAuth 2, a General app a person adds for their own account (identify reads
+  `/users/me`), with `meetings.create`, `meetings.update` and `meetings.delete`, a revoke of the access token and its
+  signed webhook, the deauthorization notice included. Its Server-to-Server token is second: an app that used `zoom`
+  whole passes `signInWith(zoom, 'token')`.
+
 ## 0.15.0
 
 - Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the
