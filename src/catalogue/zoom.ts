@@ -15,6 +15,8 @@ const meetingFields = {
 } as const;
 const dates = { from: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' }, to: { in: 'query', type: 'string', description: 'yyyy-mm-dd.' } } as const;
 const ref = 'https://developers.zoom.us/docs/api/meetings/#tag';
+// https://developers.zoom.us/docs/api/using-zoom-apis/: a user-level app must use `me`, a Server-to-Server app may not.
+const user = { userId: { in: 'path', type: 'string', required: true, description: '`me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token.' } } as const;
 export const zoom = defineProvider({
   id: 'zoom', name: 'Zoom', docs: 'https://developers.zoom.us/docs/integrations/oauth/', categories: ['meetings'],
   auth: [
@@ -34,18 +36,19 @@ export const zoom = defineProvider({
   revoke: { url: 'https://zoom.us/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.zoom.us/v2', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['display_name', 'email'] },
-  // Every event notification, the deauthorization notice included (https://developers.zoom.us/docs/api/webhooks/).
-  // No check of the timestamp is asked and no window stated; no delivery id is signed (`x-zm-request-id` is not), so
-  // an app dedupes on its own. The endpoint validation (`endpoint.url_validation`) is the app's to answer.
-  webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-zm-request-timestamp', unchecked: true } },
+  // Every event notification, deauthorization included (https://developers.zoom.us/docs/api/webhooks/); the
+  // five-minute window: https://developers.zoom.us/blueprints/transcripts-to-mcp/. Only `app_deauthorized` names its
+  // instance (`payload.signature`, https://developers.zoom.us/docs/api/marketplace/events/): other events reach the
+  // app with no id. The endpoint validation (`endpoint.url_validation`) is the app's to answer.
+  webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-zm-request-timestamp' }, deliveryId: { body: ['payload.signature'] } },
   paging: { cursor: { kind: 'cursor', next: 'next_page_token', send: { query: 'next_page_token' } } },
   // Creates and updates can email alternative hosts and schedulers (`settings.email_notification`). They share 100 a
   // day (UTC) per user (https://developers.zoom.us/docs/api/rate-limits/).
   operations: {
-    'meetings.list': { docs: `${ref}/meetings/GET/users/%7BuserId%7D/meetings`, path: '/users/me/meetings', paging: 'cursor', records: 'meetings', params: { type: { in: 'query', type: 'string', enum: ['scheduled', 'live', 'upcoming', 'upcoming_meetings', 'previous_meetings'], description: 'scheduled by default.' }, ...dates, timezone: { in: 'query', type: 'string', description: 'The time zone of `from` and `to`.' }, page_size: queryInt }, result: { meetings: [listed] } },
+    'meetings.list': { docs: `${ref}/meetings/GET/users/%7BuserId%7D/meetings`, path: '/users/{userId}/meetings', paging: 'cursor', records: 'meetings', params: { ...user, type: { in: 'query', type: 'string', enum: ['scheduled', 'live', 'upcoming', 'upcoming_meetings', 'previous_meetings'], description: 'scheduled by default.' }, ...dates, timezone: { in: 'query', type: 'string', description: 'The time zone of `from` and `to`.' }, page_size: queryInt }, result: { meetings: [listed] } },
     'meetings.get': { docs: `${ref}/meetings/GET/meetings/%7BmeetingId%7D`, path: '/meetings/{meetingId}', params: { meetingId: pathInt }, result: meeting },
-    'recordings.list': { docs: 'https://developers.zoom.us/docs/api/meetings/', path: '/users/me/recordings', paging: 'cursor', records: 'meetings', params: { from: { in: 'query', type: 'string', description: 'yyyy-mm-dd UTC; today by default; at most a month before `to`.' }, to: dates.to, page_size: queryInt }, result: { meetings: [recorded] } },
-    'meetings.create': { docs: `${ref}/meetings/POST/users/%7BuserId%7D/meetings`, method: 'POST', path: '/users/me/meetings', params: { ...meetingFields, type: { in: 'body', type: 'integer', description: '2, a scheduled meeting, by default.' } }, result: meeting },
+    'recordings.list': { docs: 'https://developers.zoom.us/docs/api/meetings/', path: '/users/{userId}/recordings', paging: 'cursor', records: 'meetings', params: { ...user, from: { in: 'query', type: 'string', description: 'yyyy-mm-dd UTC; today by default; at most a month before `to`.' }, to: dates.to, page_size: queryInt }, result: { meetings: [recorded] } },
+    'meetings.create': { docs: `${ref}/meetings/POST/users/%7BuserId%7D/meetings`, method: 'POST', path: '/users/{userId}/meetings', params: { ...user, ...meetingFields, type: { in: 'body', type: 'integer', description: '2, a scheduled meeting, by default.' } }, result: meeting },
     'meetings.update': { docs: `${ref}/meetings/PATCH/meetings/%7BmeetingId%7D`, method: 'PATCH', path: '/meetings/{meetingId}', params: { meetingId: pathInt, ...meetingFields } },
   },
 });

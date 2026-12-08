@@ -42,10 +42,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 ### `api.meetings.list(…)`
 
-`GET /users/me/meetings` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/GET/users/%7BuserId%7D/meetings>)
+`GET /users/{userId}/meetings` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/GET/users/%7BuserId%7D/meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
 | `type` | query | a string, one of `scheduled`, `live`, `upcoming`, `upcoming_meetings`, `previous_meetings` | no | scheduled by default. |
 | `from` | query | a string | no | yyyy-mm-dd. |
 | `to` | query | a string | no | yyyy-mm-dd. |
@@ -68,10 +69,11 @@ Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a 
 
 ### `api.recordings.list(…)`
 
-`GET /users/me/recordings` · [docs](<https://developers.zoom.us/docs/api/meetings/>)
+`GET /users/{userId}/recordings` · [docs](<https://developers.zoom.us/docs/api/meetings/>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
 | `from` | query | a string | no | yyyy-mm-dd UTC; today by default; at most a month before `to`. |
 | `to` | query | a string | no | yyyy-mm-dd. |
 | `page_size` | query | an integer | no |  |
@@ -82,10 +84,11 @@ Paged (`cursor`), read with `for await`.
 
 ### `api.meetings.create(…)`
 
-`POST /users/me/meetings` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/POST/users/%7BuserId%7D/meetings>)
+`POST /users/{userId}/meetings` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/POST/users/%7BuserId%7D/meetings>)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `userId` | path | a string | yes | `me` on the OAuth 2 sign-in; a user ID or email address on the Server-to-Server token. |
 | `topic` | body | a string | no |  |
 | `start_time` | body | a string | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
 | `duration` | body | an integer | no | Minutes, from 1 to 1440. |
@@ -113,6 +116,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 ## Webhook
 
 HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-zm-signature` header after `v0=`.
-The timestamp, in the `x-zm-request-timestamp` header, is signed, its age not compared.
+The timestamp, in the `x-zm-request-timestamp` header, is checked for age.
+Each delivery is deduped on the body's `payload.signature`.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/zoom`.
