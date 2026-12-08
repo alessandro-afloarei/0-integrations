@@ -81,6 +81,6 @@ Returns an object with `data` (an object with `couriers` (a list, each an object
 ## Webhook
 
 HMAC-SHA256 of the raw body, base64, in the `aftership-hmac-sha256` header.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/aftership`.

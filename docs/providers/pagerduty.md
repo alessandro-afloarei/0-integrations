@@ -96,6 +96,6 @@ Paged (`offset`), read with `for await`.
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-pagerduty-signature` header, any of its `v1` pieces.
-Each delivery is deduped on the body's `event.id`.
+Each delivery is deduped on the body's `event.id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/pagerduty`.

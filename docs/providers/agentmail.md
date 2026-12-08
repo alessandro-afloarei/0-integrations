@@ -99,6 +99,6 @@ Returns an object with `message_id` (a string), `thread_id` (a string).
 ## Webhook
 
 Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/agentmail`.

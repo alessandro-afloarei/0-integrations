@@ -139,6 +139,6 @@ Paged (`last`), read with `for await`.
 
 HMAC-SHA256 of `{timestamp}:{body}`, hex, in the `paddle-signature` header, any of its `h1` pieces.
 The timestamp, in the `ts` piece, is checked for age.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/paddle`.

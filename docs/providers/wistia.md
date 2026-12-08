@@ -75,6 +75,6 @@ Paged (`page`), read with `for await`.
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-wistia-signature` header.
-Each delivery is deduped on the body's `uuid`, each event of `events` on its own.
+Each delivery is deduped on the body's `uuid`, each event of `events` on its own; an event without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/wistia`.

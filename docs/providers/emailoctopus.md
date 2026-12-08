@@ -116,6 +116,6 @@ Returns an object with `id` (a string), `status?` (a string), `name?` (a string)
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `emailoctopus-signature` header after `sha256=`.
-Each delivery is deduped on the body's `id`, each event of the body on its own.
+Each delivery is deduped on the body's `id`, each event of the body on its own; an event without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/emailoctopus`.

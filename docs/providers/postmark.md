@@ -67,6 +67,6 @@ Returns an object with `To?` (a string), `SubmittedAt?` (a string), `MessageID` 
 ## Webhook
 
 HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
-Each delivery is deduped on the `x-pm-webhook-trace-id` header.
+Each delivery is deduped on the `x-pm-webhook-trace-id` header; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/postmark`.

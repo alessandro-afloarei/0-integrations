@@ -76,6 +76,6 @@ Returns an object with `id` (a string), `survey_id?` (a string), `collector_id?`
 ## Webhook
 
 HMAC-SHA1 of the raw body, base64, in the `sm-signature` header.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/surveymonkey`.

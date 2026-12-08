@@ -143,6 +143,6 @@ Paged (`nextUrl`), read with `for await`.
 ## Webhook
 
 HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
-Each delivery is deduped on the `recurly-notification-id` header.
+Each delivery is deduped on the `recurly-notification-id` header; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/recurly`.

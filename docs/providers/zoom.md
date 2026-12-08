@@ -117,6 +117,6 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-zm-signature` header after `v0=`.
 The timestamp, in the `x-zm-request-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `payload.signature`.
+Each delivery is deduped on the body's `payload.signature`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/zoom`.

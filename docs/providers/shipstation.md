@@ -114,6 +114,6 @@ Returns an object with `product_id` (an integer), `sku?` (a string), `name?` (a 
 
 RSA (rsa-sha256): the `x-shipengine-rsa-sha256-signature` header is the base64 signature of `{timestamp}.{body}`; the secret is the provider's key set as JSON (`{ "keys": [...] }`), the key used the one whose `kid` the `x-shipengine-rsa-sha256-key-id` header names.
 The timestamp, in the `x-shipengine-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `data.event_id`.
+Each delivery is deduped on the body's `data.event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/shipstation`.

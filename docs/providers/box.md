@@ -67,6 +67,6 @@ Returns an object with `total_count?` (an integer), `entries?` (a list, each an 
 
 HMAC-SHA256 of `{body}{timestamp}`, base64, in the `box-signature-primary` header.
 The timestamp, in the `box-delivery-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/box`.

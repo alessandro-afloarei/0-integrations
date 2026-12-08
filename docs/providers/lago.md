@@ -147,6 +147,6 @@ Paged (`page`), read with `for await`.
 ## Webhook
 
 Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header.
+Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/lago`.

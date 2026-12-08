@@ -52,7 +52,7 @@ Returns an object with `recording` (an object with `id` (a string), `title?` (a 
 ## Webhook
 
 Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `svix-id` header.
+Each delivery is deduped on the `svix-id` header; a delivery without it is not deduped.
 A handshake when the body's `type` is `url_verification` is answered with the body's `challenge` as text; it carries no signature.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/fellow`.

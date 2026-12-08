@@ -185,7 +185,7 @@ Returns an object with `_pagination?` (an object with `next?` (a string)), `_res
 
 HMAC-SHA256 of `{timestamp}:{body}`, base64, in the `x-front-signature` header.
 The timestamp, in the `x-front-request-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `payload.id`.
+Each delivery is deduped on the body's `payload.id`; a delivery without it is not deduped.
 A handshake when the body's `type` is `sync` is answered with the `x-front-challenge` header as text.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/front`.

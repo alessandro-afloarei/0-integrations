@@ -94,6 +94,6 @@ Returns an object with `post` (an object with `_id` (a string), `title?` (a stri
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-zernio-signature` header.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/zernio`.

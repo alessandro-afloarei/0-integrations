@@ -78,6 +78,6 @@ Returns an object with `meetingId` (a string), `roomName?` (a string), `roomUrl`
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `whereby-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/whereby`.

@@ -84,6 +84,6 @@ Returns an object with `campaignId` (a string), `title` (a string), `state` (a s
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-hub-signature-256` header after `sha256=`.
-Each delivery is deduped on the body's `reportId`.
+Each delivery is deduped on the body's `reportId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/simpletexting`.

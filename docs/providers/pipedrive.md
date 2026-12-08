@@ -134,6 +134,6 @@ Paged (`cursor`), read with `for await`.
 ## Webhook
 
 HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
-Each delivery is deduped on the body's `meta.version`, `meta.id`.
+Each delivery is deduped on the body's `meta.version`, `meta.id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/pipedrive`.
