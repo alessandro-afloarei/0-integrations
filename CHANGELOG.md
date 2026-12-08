@@ -5,12 +5,43 @@
 
 ## Unreleased
 
+## 0.16.0
+
+- Migration: apply `0-integrations/postgres-002.sql` after `0-integrations/postgres.sql`. It adds a connection's
+  health (`status`, `last_error`, `last_refreshed_at`) and leaves the first file untouched for checksummed migration
+  runners; every statement is idempotent.
+- Breaking: Notion lists OAuth 2 first (`Notion-Version` header, HTTP Basic, the access token's revoke) and its API key
+  second: a key-only app that passed `notion` whole passes `signInWith(notion, 'key')`.
 - Breaking: Zoom's first sign-in is OAuth 2, a General app a person adds for their own account (identify reads
   `/users/me`), with `meetings.list`, `meetings.get`, `recordings.list`, `meetings.create` and `meetings.update`, a
   revoke of the access token, named scope sets `read` and `delete`, and its signed webhook (five minutes old at most,
   the deauthorization notice deduped on its `payload.signature`). The user operations take `userId`: `me` on OAuth 2,
   a user ID or email on the Server-to-Server token, which is second: an app that used `zoom` whole passes
   `signInWith(zoom, 'token')`.
+- New: a connection's health. A revoked grant (`GrantRevoked`) marks an OAuth 2 connection `needs_reauth`, and a
+  refused token request marks a `token` connection; a refresh or a reconnect makes it `active` again. Connections carry
+  `status`, `lastError` (an allowlisted `ReauthReason`) and `lastRefreshedAt`, and `markNeedsReauth(connectionId,
+  owner, reason?)` sets it by hand. `POST /connect/:id?reconnect=<connectionId>` reconnects that connection, and
+  `<ConnectionList>` shows its state with a reconnect form.
+- New: `onEvent` on `integrations()`, one event per connection, token, webhook and failed revoke, carrying allowlisted
+  error codes only, never an exception or a secret; a throw or rejection in it is isolated.
+- New: webhook secrets rotate without downtime: `verifyWebhook`, `challengeAnswer` and `webhooks.secrets` take a
+  secret or a list of them (an empty list is refused).
+- New: `prune()` on `postgresKeys` and `memoryKeys`, wired as `app.pruneKeys()`, deletes expired keys through the
+  `keys_expires` index.
+- New: KEK rotation: `TenantKeyStore.list`, `vault.rewrapAllTenantKeys()` (bounded retries, answering `{ rotated,
+  skipped, conflicts }`), and `rewrapTenantKey` / `rewrapAllTenantKeys` on `integrations()`.
+- New: an OAuth 2 entry's `headers`, sent on the code exchange, the refresh and an RFC 7009 revoke (Notion's
+  `Notion-Version`); `parseGrant` takes `refresh_token: null`.
+- New: JWT and JWS signed webhooks (`kind: 'jwt'`): HS256, RS256 and ES256 over `node:crypto`, detached (RFC 7515)
+  or raw-payload (RFC 7797) signatures, the issuer, a body hash claim, a time window and a JWKS key id; a header JWT
+  must bind the body. Netlify, Saleor and Wix use it.
+- New: named scope sets: an entry's `scopes.sets` and `withScopes(entry, sets)` from `0-integrations/catalogue` ask
+  optional scopes only where an app wants them (HubSpot `tickets`, Brevo `marketing`, Shopify `inventory`).
+- New: a whole JSON array as a request body (`whole: true` on one `in: 'body'` parameter), kept across paged calls;
+  Encharge's `people.create` uses it.
+- Changed: `zod` is the only runtime dependency: `ky` and `oauth4webapi` were replaced by `fetch` and `node:crypto`.
+  Every public export, type and `dist/catalogue.json` is unchanged.
 
 ## 0.15.0
 
