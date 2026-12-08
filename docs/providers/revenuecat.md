@@ -106,6 +106,6 @@ Paged (`nextUrl`), read with `for await`.
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-revenuecat-webhook-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `event.id`.
+Each delivery is deduped on the body's `event.id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/revenuecat`.

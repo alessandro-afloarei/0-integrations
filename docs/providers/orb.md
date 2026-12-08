@@ -147,6 +147,6 @@ Paged (`cursor`), read with `for await`.
 
 HMAC-SHA256 of `v1:{timestamp}:{body}`, hex, in the `x-orb-signature` header, any of its `v1` pieces.
 The timestamp, in the `x-orb-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/orb`.

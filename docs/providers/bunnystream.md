@@ -73,6 +73,6 @@ Returns an object with `guid?` (a string), `name?` (a string), `videoCount?` (an
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-bunnystream-signature` header.
-Each delivery is deduped on the body's `EventId`.
+Each delivery is deduped on the body's `EventId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/bunnystream`.

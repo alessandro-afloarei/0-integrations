@@ -82,6 +82,6 @@ Returns an object with `newsletter` (an object with `id` (an integer), `name?` (
 
 HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-cio-signature` header.
 The timestamp, in the `x-cio-timestamp` header, is signed, its age not compared.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/customerio`.

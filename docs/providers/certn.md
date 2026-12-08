@@ -52,7 +52,7 @@ Returns an object with `id` (a string), `short_id` (a string), `group` (a string
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-signature` header.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 A handshake is answered with the `challenge` query parameter as text; it carries no signature.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/certn`.

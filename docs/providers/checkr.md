@@ -64,6 +64,6 @@ Returns an object with `id` (a string), `custom_id?` (a string), `report_ids?` (
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-checkr-signature` header.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/checkr`.

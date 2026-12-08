@@ -178,7 +178,8 @@ function webhook(entry: Entry, hook: Webhook): string[] {
     ...stamp ? [`The timestamp, in ${'header' in stamp ? `the ${code(stamp.header)} header` : 'part' in stamp
       ? `the ${code(stamp.part)} piece` : `the body's ${code(stamp.path)}`}, is ${stamp.unchecked ? 'signed, its age not compared' : 'checked for age'}.`] : [],
     ...delivery ? [`Each delivery is deduped on ${'header' in delivery ? `the ${code(delivery.header)} header` : `the body's ${delivery.body.map(code).join(', ')}${
-      delivery.each === undefined ? '' : `, each event of ${delivery.each === true ? 'the body' : code(delivery.each)} on its own`}`}.`] : [],
+      delivery.each === undefined ? '' : `, each event of ${delivery.each === true ? 'the body' : code(delivery.each)} on its own`}`}; ${
+      'body' in delivery && delivery.each !== undefined ? 'an event' : 'a delivery'} without it is not deduped.`] : [],
     ...challenge ? [`A handshake${challenge.when === undefined ? '' : ` when ${condition(challenge.when)}`} is answered with ${typeof challenge.echo === 'string' ? `the body's ${code(challenge.echo)}`
       : 'query' in challenge.echo ? `the ${code(challenge.echo.query)} query parameter` : `the ${code(challenge.echo.header)} header`}${challenge.text ? ' as text' : ''}${
       challenge.unsigned ? '; it carries no signature' : ''}.`] : [], '',

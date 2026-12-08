@@ -81,6 +81,6 @@ Returns an object with `id` (a string).
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `oncehub-signature` header, any of its `s` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`.
+Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/oncehub`.

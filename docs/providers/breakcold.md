@@ -28,6 +28,6 @@ None declared: `api.json(path)` calls the provider.
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-webhook-signature` header after `sha256=`.
 The timestamp, in the `x-webhook-timestamp` header, is signed, its age not compared.
-Each delivery is deduped on the body's `eventId`.
+Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/breakcold`.

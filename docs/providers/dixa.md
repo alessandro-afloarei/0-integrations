@@ -119,6 +119,6 @@ Paged (`nextUrl`), read with `for await`.
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-dixa-signature` header, any of its `v1` pieces; the key is the secret's hex decoding.
 The timestamp, in the `t` piece, is signed, its age not compared.
-Each delivery is deduped on the body's `event_id`.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/dixa`.

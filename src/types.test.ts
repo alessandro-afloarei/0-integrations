@@ -100,6 +100,7 @@ function checkTypes() {
   // Public module signatures smoke check
   const key = signInWith(attio, 'key');
   const oauth = signInWith(acme, 'oauth2');
+  const s2s = signInWith(zoom, 'token');
   const oauthClient: OAuthClient<typeof linear> = { clientId: 'id', clientSecret: 'sec' };
   const grant: Grant = { accessToken: 'a', refreshToken: 'r', expiresAt: null };
   const app: Integrations = integrations({
@@ -110,10 +111,10 @@ function checkTypes() {
   const cp: Checkpoint | null = null;
   return [
     startConnect(key), finishConnect<typeof key>(key, { secret: { apiKey: 'k' } }),
-    startConnect(zoom), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
+    startConnect(s2s), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
     exchangeCode(oauth, oauthClient, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v' }),
     refreshGrant(oauth, oauthClient, 'r'), revokeGrant(linear, { client: oauthClient, accessToken: 'a' }),
-    tokenSource(zoom, { secret: { clientSecret: 's' }, values: { accountId: 'a', clientId: 'c' } }),
+    tokenSource(s2s, { secret: { clientSecret: 's' }, values: { accountId: 'a', clientId: 'c' } }),
     accessToken({ vault: {} as Vault, secrets: postgresStore(query).connections, connectionId: 'c1', provider: linear, withLock, refresh: () => Promise.resolve(grant) }),
     app.open(linear, 'c1', owner), app.disconnect('c1', owner),
     sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: () => Promise.resolve() }),

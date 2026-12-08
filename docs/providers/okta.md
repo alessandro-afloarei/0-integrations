@@ -79,6 +79,6 @@ Paged (`linkHeader`), read with `for await`.
 ## Webhook
 
 The `authorization` header is the secret itself.
-Each delivery is deduped on the body's `eventId`.
+Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/okta`.

@@ -138,6 +138,6 @@ Returns an object with `id` (a string), `status?` (a string), `orderReference?` 
 ## Webhook
 
 HMAC-SHA256 of the raw body, base64, in the `x-fs-signature` header.
-Each delivery is deduped on the body's `id`, each event of `events` on its own.
+Each delivery is deduped on the body's `id`, each event of `events` on its own; an event without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/fastspring`.

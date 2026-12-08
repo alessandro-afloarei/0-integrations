@@ -109,6 +109,6 @@ Paged (`offset`), read with `for await`.
 
 HMAC-SHA256 of `{body}:{timestamp}`, base64, in the `x-simployer-signature` header.
 The timestamp, in the `x-simployer-timestamp` header, is signed, its age not compared.
-Each delivery is deduped on the body's `eventId`.
+Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/alexishr`.

@@ -126,6 +126,6 @@ Returns an object with `broadcast` (an object with `id` (an integer), `subject?`
 
 HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-kit-signature` header, any of its `v1` pieces.
 The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`, each event of `events` on its own.
+Each delivery is deduped on the body's `id`, each event of `events` on its own; an event without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/kit`.

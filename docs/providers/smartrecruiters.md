@@ -107,6 +107,6 @@ Paged (`cursor`), read with `for await`.
 ## Webhook
 
 The `x-token` header is the secret itself.
-Each delivery is deduped on the `event-id` header.
+Each delivery is deduped on the `event-id` header; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/smartrecruiters`.

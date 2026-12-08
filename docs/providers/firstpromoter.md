@@ -107,6 +107,6 @@ Paged (`page`), read with `for await`.
 ## Webhook
 
 The `x-webhook-token` header is the secret itself.
-Each delivery is deduped on the `x-event-id` header.
+Each delivery is deduped on the `x-event-id` header; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/firstpromoter`.

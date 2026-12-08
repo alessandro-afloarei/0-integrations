@@ -119,6 +119,6 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 ## Webhook
 
 HMAC-SHA256 of the raw body, hex, in the `x-unthread-signature` header.
-Each delivery is deduped on the body's `eventId`.
+Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/unthread`.
