@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
-## Unreleased
+## 0.17.0
 
 - New: a hashed endpoint challenge: `challenge.hmac` answers the echoed body value beside its hex HMAC-SHA256, keyed
   with the secret that verified the request, and a body `echo` may be a dotted path, answered under its last key.
