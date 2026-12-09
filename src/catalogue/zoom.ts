@@ -30,15 +30,19 @@ export const zoom = defineProvider({
       fields: [{ name: 'accountId', title: 'Account ID' }, { name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],
       identify: { id: '{connection.accountId}' } },
   ],
-  // `delete`: the scope of DELETE /meetings/{meetingId}, which an app sends with the client's raw `request`.
+  // `delete`: the scope of `meetings.delete`.
   scopes: { default: ['meeting:write:meeting', 'meeting:update:meeting', 'user:read:user'],
     sets: { read: ['meeting:read:list_meetings', 'meeting:read:meeting', 'cloud_recording:read:list_user_recordings'], delete: ['meeting:delete:meeting'] } },
   revoke: { url: 'https://zoom.us/oauth/revoke', token: ['access'] },
   http: { baseUrl: 'https://api.zoom.us/v2', retry: {} },
   identify: { request: { path: '/users/me' }, id: 'id', name: ['display_name', 'email'] },
   // Every event notification, deauthorization included: https://developers.zoom.us/docs/api/webhooks/. The endpoint
-  // validation (`endpoint.url_validation`) is the app's to answer.
+  // validation answers `plainToken` and `encryptedToken`, "HMAC SHA-256" of it keyed with the secret token, in hex.
   webhook: { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=',
+    challenge: { when: { path: 'event', equals: 'endpoint.url_validation' }, echo: 'payload.plainToken', hmac: 'encryptedToken' },
+    // "triggered every time a user uninstalls or deauthorizes your app", naming `user_id`, the id identify keeps:
+    // https://developers.zoom.us/docs/api/marketplace/events/
+    deauthorize: { when: { path: 'event', equals: 'app_deauthorized' }, account: 'payload.user_id' },
     // Five minutes: https://developers.zoom.us/blueprints/transcripts-to-mcp/. No page says whether a retry (5, 20 and
     // 60 minutes later) keeps its first timestamp; if it does, the window refuses every retry.
     timestamp: { header: 'x-zm-request-timestamp' },
@@ -54,5 +58,8 @@ export const zoom = defineProvider({
     'recordings.list': { docs: 'https://developers.zoom.us/docs/api/meetings/', path: '/users/{userId}/recordings', paging: 'cursor', records: 'meetings', params: { ...user, from: { in: 'query', type: 'string', description: 'yyyy-mm-dd UTC; today by default; at most a month before `to`.' }, to: dates.to, page_size: queryInt }, result: { meetings: [recorded] } },
     'meetings.create': { docs: `${ref}/meetings/POST/users/%7BuserId%7D/meetings`, method: 'POST', path: '/users/{userId}/meetings', params: { ...user, ...meetingFields, type: { in: 'body', type: 'integer', description: '2, a scheduled meeting, by default.' } }, result: meeting },
     'meetings.update': { docs: `${ref}/meetings/PATCH/meetings/%7BmeetingId%7D`, method: 'PATCH', path: '/meetings/{meetingId}', params: { meetingId: pathInt, ...meetingFields } },
+    // A 404 is "Meeting does not exist", so a meeting gone already is done. Without `occurrence_id` a recurring
+    // meeting's whole series goes.
+    'meetings.delete': { docs: `${ref}/meetings/DELETE/meetings/%7BmeetingId%7D`, method: 'DELETE', path: '/meetings/{meetingId}', notFound: 'null', params: { meetingId: pathInt, schedule_for_reminder: { in: 'query', type: 'boolean', description: '`true` emails the host and alternative hosts that the meeting was cancelled; `false` sends no email.' } } },
   },
 });

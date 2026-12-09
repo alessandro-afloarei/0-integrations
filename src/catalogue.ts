@@ -55,8 +55,10 @@ export type Webhook = (
     bodyHash: { claim: Path }; issuer?: string; toleranceSeconds?: number; keyId?: true }
   | { kind: 'token'; header: string } | { kind: 'standard' } | { kind: 'basic' }
 ) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
-  challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true }
-    | { when?: When; echo: { query: string } | { header: string }; text: true }) };
+  challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
+    | { when: When; echo: Path; text?: never; hmac: string }
+    | { when?: When; echo: { query: string } | { header: string }; text: true; hmac?: never });
+  deauthorize?: { when: When; account: Path } };
 export type Where = { query: string } | { body: Path } | { variables: string };
 type Without<K extends string> = { [P in K]?: never };
 export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)

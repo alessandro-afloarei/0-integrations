@@ -132,7 +132,8 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
       : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes' && !param.whole) ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
-    variables: at.variables, idempotent: isRead(op), ...(signal ? { signal } : {}) });
+    // A DELETE whose 404 is done is safe to send again: a retry after a first try that landed answers 404 (RFC 9110 §9.2.2).
+    variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null'), ...(signal ? { signal } : {}) });
 }
 
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {

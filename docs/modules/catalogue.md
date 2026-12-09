@@ -36,7 +36,7 @@ Only `id`, `name`, `auth`, and `http.baseUrl` are required. State only what diff
 | `revoke` | RFC 7009 `{ url, token }`, API `{ request }`, or client-authenticated `{ client }` revoke, plus `goneErrors`. |
 | `http` | `baseUrl`, `host` allowlist (`*.domain`, list, or `'*'` for user-typed hosts via [`guardedFetch`](client.md#the-address-guard)), `bases`, `headers`, `timeoutMs` (30s default), `minIntervalMs`, `retry`, `rateLimit`, `xml`. |
 | `errors` | Provider error `detail` path, revoked-grant codes, and status/body mapping rules. |
-| `webhook` | Signature scheme (`hmac`, `ed25519`, `publicKey`, `jwt`, `standard`, `token`, `basic`), `deliveryId`, and `challenge` ([`webhooks`](webhooks.md)). |
+| `webhook` | Signature scheme (`hmac`, `ed25519`, `publicKey`, `jwt`, `standard`, `token`, `basic`), `deliveryId`, `challenge`, and `deauthorize` ([`webhooks`](webhooks.md), [`handler`](handler.md#ondelivery)). |
 | `paging` | Named paging shapes: `cursor`, `page`, `offset`, `last`, `linkHeader`, `nextUrl` (sent in query, JSON body path, or GraphQL variables). |
 | `operations` | Typed reads/writes called via [`client`](client.md) (`params`, `anyOf`, `result`, `paging`, `records`, `since`, `notFound`, `noContent`, `multipart`, `whole`). |
 

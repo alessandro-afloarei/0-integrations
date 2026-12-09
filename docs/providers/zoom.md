@@ -113,10 +113,23 @@ Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a 
 
 Returns the answer as the provider sends it, or `null` when it is empty.
 
+### `api.meetings.delete(…)`
+
+`DELETE /meetings/{meetingId}` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/DELETE/meetings/%7BmeetingId%7D>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `meetingId` | path | an integer | yes |  |
+| `schedule_for_reminder` | query | a boolean | no | `true` emails the host and alternative hosts that the meeting was cancelled; `false` sends no email. |
+
+Returns the answer as the provider sends it, or `null` when it is empty, or `null` when it is not found.
+
 ## Webhook
 
 HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-zm-signature` header after `v0=`.
 The timestamp, in the `x-zm-request-timestamp` header, is checked for age.
 Each delivery is deduped on the body's `payload.signature`; a delivery without it is not deduped.
+A handshake when the body's `event` is `endpoint.url_validation` is answered with the body's `payload.plainToken` and, under `encryptedToken`, its HMAC-SHA256 keyed with the secret, hex.
+A delivery when the body's `event` is `app_deauthorized` removes every owner's OAuth 2 connection whose account id is the body's `payload.user_id`, revoking nothing, before `onDelivery`.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/zoom`.

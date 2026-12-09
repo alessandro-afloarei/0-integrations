@@ -39,6 +39,7 @@ export function memoryStore(): ConnectionStore {
       },
       get: id => Promise.resolve(rows.has(id) ? shown(rows.get(id) as Connection) : null),
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
+      withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
       remove(id, tenantId, ownerId) {
         const row = rows.get(id);
         if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId) return Promise.resolve(false);
@@ -794,6 +795,13 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     (mine[0]?.values as Record<string, unknown>).host = 'changed';
     ok(isDeepStrictEqual(shown((await connections.list(first.tenantId, first.ownerId))[0] as Connection), afterRaceShown), 'a list answered the stored rows, not copies');
 
+    if (connections.withAccount) {
+      const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
+      const theirs = new Set(stored.filter(row => row.provider === 'check' && row.account?.id === 'account').map(({ id }) => id));
+      const found = (await connections.withAccount('check', 'account')).filter(row => stored.some(({ id }) => id === row.id));
+      ok(found.every(hidden), 'withAccount answered the sealed secret, the version or the account key');
+      ok(found.length === theirs.size && found.every(row => theirs.has(row.id)), 'withAccount left out an owner\'s connection to the account, or answered another provider\'s or account\'s');
+    }
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId], [first.tenantId, `${run}:Owner`]] as const) {
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null, `a remove by another tenant or owner deleted connection ${first.id}`);
     }

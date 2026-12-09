@@ -11,7 +11,7 @@
 | `fakeDelivery(webhook, options)` | Signs a realistic webhook delivery (or challenge) matching an entry's `webhook` config. |
 | `kitValues(entry)` | Returns deterministic stand-in `values` for an entry's plain/saved fields. |
 | `memoryStore()` / `memoryKeys()` / `memoryLock()` / `openLock()` | In-memory `ConnectionStore`, `Keys` (driven by `Date.now()`), and locks for tests and local dev. |
-| `checkConnectionStore(store)` | Contract test suite for any custom `ConnectionStore` (concurrency, CAS, case sensitivity, isolation). |
+| `checkConnectionStore(store)` | Contract test suite for any custom `ConnectionStore` (concurrency, CAS, case sensitivity, isolation, and `withAccount` when the store has it). |
 | `checkKeys(keys)` | Contract test suite for any custom `Keys` (TTL, atomic `add`/`take`, lock lease behavior). |
 
 Deep provider modules also ship tailored fakes at `0-integrations/<id>/fake` (for example `fakeHubSpot`, `fakeNotion`).

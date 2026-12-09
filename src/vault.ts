@@ -28,6 +28,8 @@ export interface Connections extends SecretStore {
   insert(row: NewConnection): Promise<{ id: string; version: number }>;
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
+  /** Every owner's connections to the entry with that account id: a provider's notice names an account, no owner. */
+  withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
   remove(id: string, tenantId: string, ownerId: string): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }

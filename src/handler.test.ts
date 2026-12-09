@@ -5,6 +5,7 @@ import { defineProvider, signInWith, type Webhook } from './catalogue.js';
 import { netlify } from './catalogue/netlify.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
+import { zoom } from './catalogue/zoom.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
@@ -530,5 +531,66 @@ describe('handler, stores & testing contracts', () => {
     expect(verifyWebhook({ kind: 'jwt', header: 'x-webhook-signature', algorithm: 'hs256' } as unknown as Webhook, makeHs({ alg: 'HS256' }, { iat: now }), hsSecret)).toBe(false);
     expect(verifyWebhook({ kind: 'jwt', header: 'x-sig', algorithm: 'hs256', keyId: true, detached: true }, rawDetDelivery, hsSecret)).toBe(false);
     expect(verifyWebhook({ ...netlify.webhook, toleranceSeconds: -1 }, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, iat: now }), hsSecret)).toBe(false);
+  });
+});
+
+describe('Zoom webhook: endpoint validation and deauthorization', () => {
+  const url = 'https://app.test/api/webhooks/zoom';
+  const sealed = { ciphertext: 'AA==', iv: 'AQEBAQEBAQEBAQEB', authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 1, dekVersion: 1, format: 2 } as const;
+  const zoomApp = (secret: string | readonly string[], store = memoryStore()) => {
+    const events: IntegrationEvent[] = [];
+    const delivered: unknown[] = [];
+    const app = integrations({
+      entries: [zoom], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: keySource({ 1: keyB64() }),
+      oauth: { zoom: { client: { clientId: 'cid', clientSecret: 'csec' } } },
+      webhooks: { secrets: { zoom: secret }, onDelivery: d => { delivered.push(d); return Promise.resolve(); } },
+      user: () => Promise.resolve(null), returnTo: '/settings', onRevokeFailed: () => undefined, onEvent: event => { events.push(event); },
+      fetch: () => Promise.reject(new Error('no request leaves a deauthorization')),
+    });
+    return { app, store, events, delivered };
+  };
+
+  test('answers url_validation with the plainToken and its HMAC under the secret that signed it, and only when signed', async () => {
+    const { secret, request } = fakeDelivery(zoom.webhook, { url, challenge: true });
+    const encryptedToken = createHmac('sha256', secret).update('kit-challenge').digest('hex');
+    const { app } = zoomApp(['old-secret', secret]);
+    const answer = await app.handler(request.clone());
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ plainToken: 'kit-challenge', encryptedToken });
+    const forged = new Request(request.clone(), { headers: { ...Object.fromEntries(request.headers), 'x-zm-signature': 'v0=00' } });
+    expect((await zoomApp(secret).app.handler(forged)).status).toBe(401);
+  });
+
+  test('app_deauthorized removes every owner\'s OAuth 2 connection to that Zoom user, revokes nothing, and still delivers once', async () => {
+    const store = memoryStore();
+    const row = (id: string, ownerId: string, kind: 'oauth2' | 'token', account: string) => store.connections.insert({ id, tenantId: ownerId, ownerId,
+      provider: 'zoom', kind, account: { id: account, name: account }, values: {}, accountKey: `${kind}:${account}`, sealed });
+    await row('a', 'u1', 'oauth2', 'zoom-user');
+    await row('b', 'u2', 'oauth2', 'zoom-user');
+    await row('c', 'u3', 'oauth2', 'someone-else');
+    await row('d', 'u1', 'token', 'zoom-user');
+    const body = { event: 'app_deauthorized', payload: { user_id: 'zoom-user', account_id: 'acct', client_id: 'cid', signature: 'sig-1' } };
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body });
+    const { app, events, delivered } = zoomApp(secret, store);
+    expect((await app.handler(request.clone())).status).toBe(200);
+    expect(await store.connections.get('a')).toBeNull();
+    expect(await store.connections.get('b')).toBeNull();
+    expect(await store.connections.get('c')).not.toBeNull();
+    expect(await store.connections.get('d')).not.toBeNull();
+    expect(events.filter(event => event.type === 'connection.disconnected')).toEqual([
+      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'a', tenantId: 'u1', ownerId: 'u1' },
+      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'b', tenantId: 'u2', ownerId: 'u2' },
+    ]);
+    expect((await app.handler(request.clone())).status).toBe(200);
+    expect(delivered).toHaveLength(1);
+    const other = fakeDelivery(zoom.webhook, { url, body: { event: 'meeting.started', payload: { user_id: 'someone-else' } } });
+    expect((await app.handler(other.request)).status).toBe(200);
+    expect(await store.connections.get('c')).not.toBeNull();
+  });
+
+  test('refuses a store that cannot find connections by account once a Zoom webhook secret is set', () => {
+    const store = memoryStore();
+    delete store.connections.withAccount;
+    expect(() => zoomApp('s', store)).toThrow('store_account_lookup_missing: zoom');
   });
 });

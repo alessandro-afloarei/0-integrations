@@ -852,7 +852,8 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
   library's strict pattern, so no provider text or secret reaches an error. `allow` keeps only the listed codes. It
   checks the first code found, so a refused one hides a later path.
 - Only a call marked idempotent is retried: a GET unless the caller says `idempotent: false`, or any call the caller
-  marks `idempotent: true` (an operation of `kind: 'read'`, an idempotent DELETE), never with a caller's `signal`. It is
+  marks `idempotent: true` (an operation of `kind: 'read'`, an operation's DELETE declaring `notFound: 'null'`, whose
+  retry after a first try that landed answers the 404 it reads as done), never with a caller's `signal`. It is
   retried after a 429, an answer step 3 decides (Google's 403 `rateLimitExceeded`, Notion's 529), a 408, 500, 502, 503
   or 504, or a network failure (the connection could not be made, or was dropped before an answer), up to `retry.limit`
   retries of any of these together. Such a rate limit is retried as a 429 is; to test a rule, the body is read only when
@@ -1127,8 +1128,10 @@ type Webhook = (
   | { kind: 'standard' }
   | { kind: 'basic' }
 ) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
-  challenge?: { unsigned?: true }
-    & ({ when: When; echo: Path; text?: true } | { when?: When; echo: { query: string } | { header: string }; text: true }) };
+  challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
+    | { when: When; echo: Path; text?: never; hmac: string }
+    | { when?: When; echo: { query: string } | { header: string }; text: true; hmac?: never });
+  deauthorize?: { when: When; account: Path } };
 ```
 
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
@@ -1254,22 +1257,30 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    with no body; a request with a body is no query handshake) or a request header (Front's `x-front-challenge`). It
    answers when `when` holds (a body path needs one; a query or a header may leave it out, the value's presence then
    deciding) and the value is a string of 1 to 512 printable ASCII characters without a space, `<` or `>`, or for a
-   JSON answer also a finite number: as JSON `{ [echo]: value }` (a value read from a query or a
-   header is answered only as `text`), or with `text` as the value alone, `content-type: text/plain; charset=utf-8`, its
+   JSON answer also a finite number: as JSON `{ [name]: value }`, the name a body path's last key (a value read from
+   a query or a header is answered only as `text`), with `hmac` beside it under that key the value's HMAC-SHA256 in
+   hex, keyed with the secret's UTF-8 bytes, the secret that verified the request (Zoom's `encryptedToken`), or with
+   `text` as the value alone, `content-type: text/plain; charset=utf-8`, its
    `content-length` (Nylas refuses a chunked answer) and `x-content-type-options: nosniff`. A challenge answer changes
    nothing and holds nothing secret; an app calls it first, and verifies every other request.
+11. `deauthorize` names the delivery that says a person removed the app (Zoom's `app_deauthorized`): when `when`
+   holds for a fresh delivery, the handler removes every owner's OAuth 2 connection to the entry whose account id is the
+   body's `account`, through the store's `withAccount`, and emits `connection.disconnected` for each before
+   `onDelivery`. It revokes nothing: the provider has ended the grant. `integrations()` refuses a store without
+   `withAccount` once such an entry has a webhook secret.
 
 In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
 space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `publicKey`
 (Lexware Office, Freshchat; with `keyId`: ShipStation, ShipStation API), `token`
 (Google; on `authorization`: Krisp),
 `standard` (GitLab; Svix's names: AgentMail, Resend, Fellow, Recall.ai's older accounts), `basic` (Mailjet, Pipedrive,
-Postmark) and `challenge` (Slack, Discord; as text: Front from a header, and `unsigned`, Fellow from the body and Nylas
-from a query). Timestamps are seconds but for Zendesk and ShipStation's two (`iso8601`), Front (`epochMs`) and
+Postmark), `challenge` (Slack, Discord; with `hmac`, Zoom from a body path; as text: Front from a header, and `unsigned`,
+Fellow from the body and Nylas from a query) and `deauthorize` (Zoom). Timestamps are seconds but for Zendesk and ShipStation's two (`iso8601`), Front (`epochMs`) and
 Klaviyo (`httpDate`), and an unchecked timestamp (Qonto, Dixa, Close, Breakcold, Customer.io). A secret
 that keys nothing (one that does not decode exactly, a key of only zero bytes, or a Basic secret without a password) is
 `false`. The table test also refuses a `challenge.when` with a `status` or `detail`, a body `echo` whose `when` reads no
-body `path`, an `echo` path holding a `.`, an empty query name, a query or header `echo` without `text`, a header `echo`
+body `path`, an `echo` path with an empty segment or a prototype name, an `hmac` beside `text` or on the echoed key, a
+`deauthorize.when` reading no body `path`, an empty query name, a query or header `echo` without `text`, a header `echo`
 that is no lowercase token or that names the webhook's signature or timestamp header, a timestamp `unit` other than
 `epochMs` and `iso8601` (and `httpDate` on a header's timestamp), a header `deliveryId` on an `hmac`, `ed25519` or
 `publicKey` webhook (its signature does not cover a header, so a replay renames it), a `publicKey` `algorithm` other
@@ -1280,7 +1291,7 @@ without a `when` does not compile).
 Left as code in a module, not data: Twilio (sorted form parameters), HubSpot v3 (URI decoding), PayPal (a certificate
 chain), SendGrid (ECDSA DER), Microsoft Graph rich notifications and Jira app tokens (JWT). Not declared until a
 provider needs them: the challenges of providers not declared yet (Microsoft Graph's
-`validationToken`, Zoom's `endpoint.url_validation`, Dropbox's GET, Asana's `X-Hook-Secret`) and a default `deliveryId`
+`validationToken`, Dropbox's GET, Asana's `X-Hook-Secret`) and a default `deliveryId`
 for `standard`. Never built: a key the engine fetches itself. `verifyWebhook` stays synchronous and requests nothing;
 with a key id the app passes the set it fetched.
 
