@@ -9,7 +9,7 @@
 | Export | Purpose |
 |---|---|
 | `readCappedBody(request, maxBytes)` | Reads raw request bytes into a `Uint8Array`, returning `null` if over `maxBytes`. |
-| `challengeAnswer(webhook, delivery, secret)` | Returns a `Response` for declared handshake challenges (verified unless `unsigned: true`), or `null`. `secret` accepts `string` or `readonly string[]`. |
+| `challengeAnswer(webhook, delivery, secret)` | Returns a `Response` for declared handshake challenges (verified unless `unsigned: true`), or `null`. A body `echo` is answered under its path's last key; with `hmac`, the answer also carries that key's hex HMAC-SHA256 of the value, keyed with the secret that verified the request. `secret` accepts `string` or `readonly string[]`. |
 | `verifyWebhook(webhook, delivery, secret)` | Verifies signature and timestamp tolerance over raw bytes against one or more candidate secrets (`string \| readonly string[]` for zero-downtime rotation); returns `boolean`. |
 | `deliveryId(webhook, delivery)` | Reads the declared delivery ID (`:`-joined body paths for signed schemes, or header for `standard`/unsigned), or `null`. **Call only after `verifyWebhook` succeeds.** |
 | `eventIds(webhook, delivery)` | Returns per-event IDs in order for multi-event payloads declaring `deliveryId.each`, or `null`. |
@@ -71,6 +71,10 @@ const standard: Webhook = { kind: 'standard', deliveryId: { header: 'webhook-id'
 const challenged: Webhook = { kind: 'hmac', header: 'x-slack-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=',
   timestamp: { header: 'x-slack-request-timestamp' },
   challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } };
+// Signed JSON challenge answered with the value and its HMAC-SHA256 under the secret, hex (Zoom: `{ plainToken, encryptedToken }`)
+const hashed: Webhook = { kind: 'hmac', header: 'x-zm-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=',
+  timestamp: { header: 'x-zm-request-timestamp' },
+  challenge: { when: { path: 'event', equals: 'endpoint.url_validation' }, echo: 'payload.plainToken', hmac: 'encryptedToken' } };
 // Unsigned GET query challenge answered as plain text (Nylas)
 const queried: Webhook = { kind: 'hmac', header: 'x-nylas-signature',
   challenge: { echo: { query: 'challenge' }, text: true, unsigned: true } };

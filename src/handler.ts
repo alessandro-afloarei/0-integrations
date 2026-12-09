@@ -1,13 +1,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { signInWith, type Auth, type Category, type Entry, type Field } from './catalogue.js';
+import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
 import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, isRecord, personFields, plainFields, plainValue } from './rules.js';
+import { appPlaced, holds, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
 
@@ -148,6 +148,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const missing = entry.auth[0].kind === 'oauth2' ? plainFields(entry).find(field => field.default === undefined && !field.optional
       && (Object.hasOwn(pinned(entry.id), field.name) ? plainValue(pinned(entry.id), field.name) === undefined : entry.http.host === '*' || field.app)) : undefined;
     if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
+    if (entry.webhook?.deauthorize && Object.hasOwn(secrets, entry.id) && !store.connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
   const { connections } = store;
@@ -300,6 +301,19 @@ export function integrations(config: IntegrationsConfig): Integrations {
     throw done.refused;
   }
 
+  /** A provider's notice that a person removed the app: their grant is gone already, so nothing is revoked. */
+  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest): Promise<void> {
+    if (notice === undefined) return;
+    const body = parseJson(new TextDecoder().decode(rawBody));
+    const account = textOf(readPath(body, notice.account));
+    if (account === null || !holds(notice.when, { status: 200, headers, body })) return;
+    for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
+      if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId)) {
+        emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId });
+      }
+    }
+  }
+
   async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
@@ -341,6 +355,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
         return answer(200);
       }
       try {
+        await deauthorize(entry, hook, delivery);
         await onDelivery({ entry, request: delivery, events });
       } catch (error) {
         emit({ type: 'webhook.failed', provider: entry.id, errorCode: errorCodeOf(error) });

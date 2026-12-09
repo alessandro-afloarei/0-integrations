@@ -123,6 +123,7 @@ OAuth 2 providers that need a subdomain or region (like Shopify's `shop`) accept
 
 - **At-least-once semantics:** Keep `onDelivery` fast (under the provider's timeout and the 5-minute claim TTL).
 - **Failures:** If `onDelivery` throws, claims are released and the error rethrows. Always return a **5xx** on uncaught handler errors so the provider retries instead of dropping the delivery.
+- **Deauthorization:** Where the entry's webhook declares `deauthorize` (Zoom's `app_deauthorized`), a fresh delivery it matches first removes every owner's OAuth 2 connection to that account (`connections.withAccount`), revoking nothing since the provider ended the grant, and emits `connection.disconnected` for each; then `onDelivery` runs as for any delivery. `integrations()` throws `store_account_lookup_missing: <id>` when such an entry has a webhook secret and the store has no `withAccount`.
 
 ## `open`, `disconnect` & lifecycle helpers
 

@@ -165,7 +165,7 @@ function operation(entry: Entry, id: string, op: Operation): string[] {
 function webhook(entry: Entry, hook: Webhook): string[] {
   const signed = 'signed' in hook ? code(hook.signed) : 'the raw body';
   const stamp = 'timestamp' in hook ? hook.timestamp : undefined;
-  const challenge = hook.challenge, delivery = hook.deliveryId;
+  const challenge = hook.challenge, delivery = hook.deliveryId, deauthorize = hook.deauthorize;
   return ['## Webhook', '',
     hook.kind === 'hmac' ? `HMAC-${hook.hash === 'sha1' ? 'SHA1' : 'SHA256'} of ${signed}, ${hook.encoding ?? 'hex'}, in the ${code(hook.header)} header${
       hook.prefix === undefined ? '' : ` after ${code(hook.prefix)}`}${hook.part === undefined ? hook.between === undefined ? '' : `, any of its ${code(hook.between)}-separated pieces` : `, any of its ${code(hook.part)} pieces`}${hook.secret === undefined ? '' : `; the key is the secret's ${hook.secret} decoding`}.`
@@ -182,7 +182,10 @@ function webhook(entry: Entry, hook: Webhook): string[] {
       'body' in delivery && delivery.each !== undefined ? 'an event' : 'a delivery'} without it is not deduped.`] : [],
     ...challenge ? [`A handshake${challenge.when === undefined ? '' : ` when ${condition(challenge.when)}`} is answered with ${typeof challenge.echo === 'string' ? `the body's ${code(challenge.echo)}`
       : 'query' in challenge.echo ? `the ${code(challenge.echo.query)} query parameter` : `the ${code(challenge.echo.header)} header`}${challenge.text ? ' as text' : ''}${
-      challenge.unsigned ? '; it carries no signature' : ''}.`] : [], '',
+      challenge.hmac === undefined ? '' : ` and, under ${code(challenge.hmac)}, its HMAC-SHA256 keyed with the secret, hex`}${
+      challenge.unsigned ? '; it carries no signature' : ''}.`] : [],
+    ...deauthorize ? [`A delivery when ${condition(deauthorize.when)} removes every owner's OAuth 2 connection whose account id is the body's ${
+      code(deauthorize.account)}, revoking nothing, before ${code('onDelivery')}.`] : [], '',
     `The handler checks deliveries at its ${code('baseUrl')} followed by ${code(`/webhooks/${entry.id}`)}.`, ''];
 }
 

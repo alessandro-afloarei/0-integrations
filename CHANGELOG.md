@@ -5,6 +5,21 @@
 
 ## Unreleased
 
+- New: a hashed endpoint challenge: `challenge.hmac` answers the echoed body value beside its hex HMAC-SHA256, keyed
+  with the secret that verified the request, and a body `echo` may be a dotted path, answered under its last key.
+  Zoom's webhook answers its `endpoint.url_validation` with it (`{ plainToken, encryptedToken }`), in the handler and
+  through `challengeAnswer`.
+- New: `webhook.deauthorize`, a provider's notice that a person removed the app. A fresh delivery it matches removes
+  every owner's OAuth 2 connection to that account, revoking nothing, and emits `connection.disconnected` for each
+  before `onDelivery` runs. Zoom declares it for `app_deauthorized` (`payload.user_id`). It reads the store's new
+  optional `connections.withAccount(provider, accountId)`, which `postgresStore`, `memoryStore` and
+  `checkConnectionStore` cover; `integrations()` throws `store_account_lookup_missing: <id>` for a store without it
+  once such an entry has a webhook secret.
+- New: Zoom's `meetings.delete` (`DELETE /meetings/{meetingId}`, `schedule_for_reminder`), whose 404 answers `null`;
+  the `delete` scope set asks its scope.
+- Changed: an operation's `DELETE` that declares `notFound: 'null'` is retried as a read is (429, 5xx, a network
+  failure): a retry after a first try that landed answers the 404 it reads as done.
+
 ## 0.16.0
 
 - Migration: apply `0-integrations/postgres-002.sql` after `0-integrations/postgres.sql`. It adds a connection's

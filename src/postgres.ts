@@ -51,6 +51,9 @@ export function postgresStore(query: Query): ConnectionStore {
       async list(tenantId, ownerId) {
         return (await query(`select ${SHOWN} from integrations.connections where tenant_id = $1 and owner_id = $2 order by inserted`, [tenantId, ownerId])).map(shown);
       },
+      async withAccount(provider, accountId) {
+        return (await query(`select ${SHOWN} from integrations.connections where provider = $1 and account_id = $2 order by inserted`, [provider, accountId])).map(shown);
+      },
       async remove(id, tenantId, ownerId) {
         return await first('delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3 returning id', [id, tenantId, ownerId]) !== undefined;
       },

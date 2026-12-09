@@ -263,18 +263,22 @@ export function challengeAnswer(webhook: Webhook, request: WebhookRequest, secre
   if (challenge === undefined) return null;
   const secrets = (Array.isArray(secret) ? secret : [secret]).filter((candidate): candidate is string => typeof candidate === 'string');
   if (secrets.length === 0) return null;
-  const { when, echo, text } = challenge;
+  const { when, echo, text, hmac } = challenge;
   const { method, url, headers } = request;
   const rawBody = bodyBytes(request.rawBody);
   if (rawBody === null) return null;
   const body = decodedBody(webhook, rawBody);
-  const name = typeof echo === 'string' ? echo : 'query' in echo ? echo.query : echo.header;
+  const name = typeof echo === 'string' ? echo.slice(echo.lastIndexOf('.') + 1) : 'query' in echo ? echo.query : echo.header;
   const value = typeof echo === 'string' ? readPath(body, echo) : 'header' in echo ? headers.get(name)
     : rawBody.byteLength > 0 ? null : new URLSearchParams(/^[^#?]*\?([^#]*)/u.exec(url)?.[1]).get(name);
   const asked = when === undefined ? typeof echo !== 'string' : holds(when, { status: 200, headers, body });
   const safe = typeof value === 'string' ? echoable(value) && (text || typeof echo === 'string')
     : !text && typeof value === 'number' && Number.isFinite(value);
-  if (!asked || !safe || !(challenge.unsigned ?? verifyWebhook(webhook, { method, url, headers, rawBody }, secrets))) return null;
-  return text ? new Response(String(value), { headers: { 'content-type': 'text/plain; charset=utf-8',
-    'content-length': String(String(value).length), 'x-content-type-options': 'nosniff' } }) : Response.json({ [name]: value });
+  if (!asked || !safe) return null;
+  // A hashed answer is keyed with the secret that signed the request, so a rotation answers with the provider's own.
+  const key = challenge.unsigned ? secrets[0] : secrets.find(candidate => verifyWebhook(webhook, { method, url, headers, rawBody }, candidate));
+  if (key === undefined) return null;
+  if (text) return new Response(String(value), { headers: { 'content-type': 'text/plain; charset=utf-8',
+    'content-length': String(String(value).length), 'x-content-type-options': 'nosniff' } });
+  return Response.json({ [name]: value, ...hmac !== undefined && { [hmac]: createHmac('sha256', key).update(String(value)).digest('hex') } });
 }

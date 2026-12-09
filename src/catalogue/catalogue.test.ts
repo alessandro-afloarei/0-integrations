@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -107,6 +108,10 @@ const hmacTimestamp = z.union([timestamp.extend({ unchecked }), z.strictObject({
   { error: BODY_TIME })
   .refine(stamp => !('unchecked' in stamp) || !stamp.unchecked || (stamp.unit === undefined && stamp.toleranceSeconds === undefined),
     "an `unchecked` timestamp's age is never compared: leave out its `unit` and `toleranceSeconds`");
+/** A body place's path: no empty segment, none that names a prototype. */
+const keyPath = (path: string) => path.split('.').every(segment => segment !== '' && !['__proto__', 'constructor', 'prototype'].includes(segment));
+const bodyPathOf = (message: string) => z.string().refine(keyPath, `${message}: no empty segment, and no \`__proto__\`, \`constructor\` or \`prototype\``);
+const bodyPath = bodyPathOf('a `body` place is a dotted path of keys');
 /** What every webhook kind may declare. */
 const EACH_PATH = "a `deliveryId.each` is the events list's path (no empty segment), or `true` for a body that is the list";
 const EACH_ONE = "a `deliveryId` with `each` names one body path: `eventIds` joins several with `:`, so two lists of parts could read alike";
@@ -116,11 +121,14 @@ const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName 
   challenge: z.strictObject({ when: when.refine(item => item.equals !== undefined || item.in !== undefined, 'a `challenge.when` compares a value: give `equals` or `in`').optional(),
     echo: z.union([z.string().min(1), z.strictObject({ query: z.string().min(1, 'a challenge `query` names its parameter: give the name') }),
       z.strictObject({ header: headerName })]),
-    text: z.literal(true).optional(), unsigned: z.literal(true).optional() })
-    .refine(item => typeof item.echo === 'string' || item.text === true, 'a challenge read from a query or a header is answered as text: give `text: true`').optional() };
-/** A body place's path: no empty segment, none that names a prototype. */
-const bodyPath = z.string().refine(path => path.split('.').every(segment => segment !== '' && !['__proto__', 'constructor', 'prototype'].includes(segment)),
-  'a `body` place is a dotted path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`');
+    text: z.literal(true).optional(), unsigned: z.literal(true).optional(), hmac: z.string().regex(/^[\w-]+$/u, 'a challenge `hmac` names the answer key that carries the hash').optional() })
+    .refine(item => typeof item.echo === 'string' || item.text === true, 'a challenge read from a query or a header is answered as text: give `text: true`')
+    .refine(item => item.hmac === undefined || (typeof item.echo === 'string' && item.text === undefined), 'a hashed challenge (`hmac`) echoes a body value as JSON: leave out `text`')
+    .refine(item => item.hmac === undefined || typeof item.echo !== 'string' || item.hmac !== item.echo.slice(item.echo.lastIndexOf('.') + 1),
+      "a challenge's `hmac` key is apart from the echoed value's").optional(),
+  deauthorize: z.strictObject({ when: when.refine(item => item.path !== undefined && (item.equals !== undefined || item.in !== undefined),
+    'a `deauthorize.when` compares a body `path`: give it and `equals` or `in`'), account: bodyPathOf('a `deauthorize.account` is a dotted body path of keys') }).optional() };
+
 const where = z.union([z.strictObject({ query: z.string() }), z.strictObject({ body: bodyPath }),
   z.strictObject({ variables: z.string().min(1, 'a `variables` place names the GraphQL variable: give the name') })]);
 /** A `page` shape's count: of pages or of entries, one path to it. */
@@ -845,10 +853,10 @@ const runnable = {
     return when === undefined ? typeof echo !== 'string'
       : when.status === undefined && when.detail === undefined && (typeof echo !== 'string' || when.path !== undefined);
   },
-  // The echoed value is the body's top-level key of that name.
-  'a `webhook.challenge.echo` with no `.` (a top-level key of the body)': (entry: Entry) => {
+  // The echoed value is answered under its path's last key.
+  'a `webhook.challenge.echo` body path of keys: no empty segment, and no `__proto__`, `constructor` or `prototype`': (entry: Entry) => {
     const echo = entry.webhook?.challenge?.echo;
-    return typeof echo !== 'string' || !echo.includes('.');
+    return typeof echo !== 'string' || keyPath(echo);
   },
   // `standard` signs its id header, and `basic` and `token` sign nothing, so there a header is no weaker than the body.
   [DELIVERY_SIGNED]: (entry: Entry) => {
@@ -1112,6 +1120,8 @@ describe.each(entries)('%s', (id, entry) => {
         const answer = challengeAnswer(webhook, { method: request.method, url: request.url, headers: request.headers,
           rawBody: new Uint8Array(await request.arrayBuffer()) }, secret);
         expect(answer?.status).toBe(200);
+        const { hmac } = webhook.challenge ?? {};
+        if (hmac !== undefined) expect((await answer?.json() as Record<string, unknown>)[hmac]).toBe(createHmac('sha256', secret).update('kit-challenge').digest('hex'));
       });
     }
   }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider } from './catalogue.js';
+import { defineProvider, signInWith } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
+import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { paginate } from './paginate.js';
 import { sync } from './sync.js';
@@ -205,5 +206,24 @@ describe('client operations, paging & sync', () => {
         operations: { 'x.list': { method: 'POST', path: '/x', paging: 'p', params: { items: { in: 'body', type: ['string'], whole: true } } } } }),
     ];
     for (const bad of badEntries) expect(() => client(bad, { token: 'k' })).toThrow();
+  });
+});
+
+describe('Zoom meetings.delete', () => {
+  test('sends DELETE with its query, reads a 404 as done and retries a 503, which a landed first try answers 404', async () => {
+    const { fetch, calls } = fakeFetch([
+      { method: 'DELETE', url: /\/meetings\/1(\?|$)/u, respond: () => new Response(null, { status: 204 }) },
+      { method: 'DELETE', url: /\/meetings\/2(\?|$)/u, respond: () => Response.json({ code: 3001, message: 'Meeting does not exist: 2.' }, { status: 404 }) },
+      { method: 'DELETE', url: /\/meetings\/3(\?|$)/u, respond: sequence(
+        () => Response.json({}, { status: 503, headers: { 'retry-after': '0' } }),
+        () => Response.json({ code: 3001, message: 'Meeting does not exist: 3.' }, { status: 404 }),
+      ) },
+    ]);
+    const api = client(signInWith(zoom, 'oauth2'), { token: 't', fetch });
+    expect(await api.meetings.delete({ meetingId: 1, schedule_for_reminder: false })).toBeNull();
+    expect(calls[0]?.url).toBe('https://api.zoom.us/v2/meetings/1?schedule_for_reminder=false');
+    expect(await api.meetings.delete({ meetingId: 2 })).toBeNull();
+    expect(await api.meetings.delete({ meetingId: 3 })).toBeNull();
+    expect(calls.filter(call => call.url.includes('/meetings/3'))).toHaveLength(2);
   });
 });
