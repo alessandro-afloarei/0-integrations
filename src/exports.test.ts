@@ -2,8 +2,8 @@ import { globSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
 /** Source files that are no subpath. A new file must be exported or named here: the choice is never silent. */
-const INTERNAL = new Set(['http-response', 'retry-after', 'parse', 'shapes', 'rules', 'account', 'paging',
-  'fireflies/transcript', 'mailbox/fake', 'tier', 'http', 'guard', 'normal', 'sigv4', 'xml', 'catalogue-helpers']);
+const INTERNAL = new Set(['http-response', 'retry-after', 'parse', 'shapes', 'rules', 'account', 'paging', 'cache', 'token',
+  'fireflies/transcript', 'mailbox/fake', 'http', 'guard', 'normal', 'sigv4', 'xml', 'catalogue-helpers']);
 const target = (path: string) => ({ types: `./dist/${path}.d.ts`, default: `./dist/${path}.js` });
 
 test('package exports name every public source file and nothing else', () => {
@@ -15,8 +15,7 @@ test('package exports name every public source file and nothing else', () => {
   }));
   expected['./catalogue/*'] = target('catalogue/*');
   expected['./catalogue.json'] = './dist/catalogue.json';
-  expected['./postgres.sql'] = './dist/postgres.sql';
-  expected['./postgres-002.sql'] = './dist/postgres-002.sql';
+  for (const file of globSync('postgres*.sql', { cwd: 'src' })) expected[`./${file}`] = `./dist/${file}`;
   const { exports } = JSON.parse(readFileSync('package.json', 'utf8')) as { exports: unknown };
   expect(exports).toEqual(expected);
 });

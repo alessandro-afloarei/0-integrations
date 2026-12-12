@@ -8,7 +8,6 @@ Generated from [`src/catalogue/metabase.ts`](../../src/catalogue/metabase.ts) by
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/api`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -24,4 +23,4 @@ What the person enters is posted to `https://{host}/api/session` for a short-liv
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.

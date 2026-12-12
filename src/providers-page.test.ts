@@ -1,10 +1,9 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { signInWith, type Auth, type Entry, type Field, type Operation, type Shape, type Value, type Webhook, type When } from './catalogue.js';
-import { catalogueEntries, catalogueRecordings } from './kit.test-support.js';
+import { catalogueEntries, catalogueRecordings, replayEvidence } from './kit.test-support.js';
 import { namesAppKey, personFields, shapeAt } from './rules.js';
-import { tierOf } from './tier.js';
 
 /**
  * `docs/providers.md` and one page per entry, `docs/providers/<id>.md`, rendered from the entries alone, as this test's
@@ -12,39 +11,40 @@ import { tierOf } from './tier.js';
  * committed page is the one the entries give. A page whose entry is gone fails too, until it is deleted.
  */
 
-type Recorded = readonly { file: string; synthetic: boolean }[];
+const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { exports: Record<string, unknown> };
+const modules = new Set(Object.keys(pkg.exports).filter(path => path.endsWith('/fake')).map(path => path.slice(2, -5)));
+type Evidence = NonNullable<Awaited<ReturnType<typeof replayEvidence>>>;
 const SIGN_IN: Record<Auth['kind'], string> = { key: 'key', oauth2: 'OAuth 2', token: 'token' };
 const listed = (items: readonly string[]) => (items.length > 0 ? items.join(', ') : '—');
 
 /** One table row: the entry's link to its page, categories, every sign-in, operation ids in declared order (one that
  * reads only what changed marked `(since)`), webhook and tier. */
-function row(entry: Entry, recordings: Recorded): string {
+function row(entry: Entry): string {
+  const methods = Object.entries(entry.operations ?? {}).map(([id, op]) => op.since ? `${id} (since)` : id);
+  if (modules.has(entry.id)) methods.push(`[typed module](modules/${entry.id}.md)`);
   return `| [${entry.name}](providers/${entry.id}.md) | ${listed(entry.categories ?? [])} | ${
-    listed(entry.auth.map(auth => SIGN_IN[auth.kind]))} | ${listed(Object.entries(entry.operations ?? {}).map(([id, op]) => (op.since ? `${id} (since)` : id)))} | ${
-    entry.webhook?.kind ?? '—'} | ${tierOf(entry.id, recordings)} |`;
+    listed(entry.auth.map(auth => SIGN_IN[auth.kind]))} | ${methods.join(', ') || 'raw requests'} | ${entry.webhook?.kind ?? '—'} | declared |`;
 }
 
 /** The whole page, entries sorted by id; no date or path, so the same entries always give the same page. */
-function providersPage(entries: readonly Entry[], recordings: Recorded): string {
+function providersPage(entries: readonly Entry[], evidence: readonly Evidence[]): string {
   const sorted = [...entries].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const recorded = sorted.filter(entry => tierOf(entry.id, recordings) === 'recorded').length;
-  const operations = sorted.reduce((sum, entry) => sum + Object.keys(entry.operations ?? {}).length, 0);
+  const operations = sorted.flatMap(entry => Object.values(entry.operations ?? {}));
+  const raw = operations.filter(op => op.result === undefined).length;
   const kinds = new Map<string, number>();
   for (const { webhook } of sorted) if (webhook) kinds.set(webhook.kind, (kinds.get(webhook.kind) ?? 0) + 1);
   const webhooks = listed([...kinds].sort(([a], [b]) => (a < b ? -1 : 1)).map(([kind, count]) => `${kind} ${String(count)}`));
   return ['# Providers', '',
-    `Generated from \`src/catalogue/\` by \`pnpm providers\`: do not edit. ${String(sorted.length)} providers: ${
-      String(sorted.length - recorded)} declared, ${String(recorded)} recorded;`,
-    `${String(operations)} typed operations, \`(since)\` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: ${webhooks}. What waits is in the [waiting list](waiting-list.md).`,
-    'Each provider links to its own page: its sign-ins, operations and webhook.', '',
+    `Generated from \`src/catalogue/\` by \`pnpm providers\`. The library declares ${String(sorted.length)} providers and ${String(operations.length)} operations. ${String(raw)} operations leave the response shape to the provider.`,
+    `Links to ${String(modules.size)} typed modules appear beside catalogue operations. A \`(since)\` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).`,
+    `Test-account replays cover ${String(evidence.length)} paths. Each replay applies only to the sign-in and call on its provider page. See [tiers](../ROADMAP.md#tiers).`, '',
+    `Webhook schemes include ${webhooks}. See the [waiting list](waiting-list.md) for missing capabilities.`, '',
     '| Provider | Categories | Sign-in | Operations | Webhook | Tier |', '|---|---|---|---|---|---|',
-    ...sorted.map(entry => row(entry, recordings)), ''].join('\n');
+    ...sorted.map(row), ''].join('\n');
 }
 
 // One provider's page.
 
-const TIER: Record<'declared' | 'recorded', string> = { declared: 'the entry passes the schema and the lints',
-  recorded: 'a real sign-in and first call, captured from a real account, replay in CI' };
 /** Entry text: a code span the entry wrote is kept; outside one, each character Markdown or HTML could read as
  * syntax is escaped. */
 const esc = (text: string) => text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|[\\`*_[\]<>&~]/g, match => (match.length > 1 ? match : `\\${match}`));
@@ -114,6 +114,7 @@ function signIn(entry: Entry, auth: Auth, first: boolean): string[] {
       : `The person enters a key, sent on every call ${sent(auth.send)}: nothing to refresh or revoke.`
       : auth.kind === 'token' ? `What the person enters is posted to ${code(auth.request.url)} for a short-lived token, sent on every call ${sent(auth.send)} and asked for again when it expires or is refused; nothing is revoked.`
         : `The person consents at ${code(auth.authorizeUrl)}; the code is exchanged at ${code(auth.tokenUrl)}; the access token is sent on every call ${sent(auth.send)}.`, '',
+    ...auth.kind === 'key' && !narrowed.identify?.request ? [`The handler saves this key without a provider check and returns ${code('unverified: true')}. Check it with a provider call before relying on it.`, ''] : [],
     ...narrowed.http.baseUrl === entry.http.baseUrl ? [] : [`This sign-in calls ${code(narrowed.http.baseUrl)}.`, ''],
     ...table(['Field', 'Title', 'Entered by', 'Default', 'Choices', 'Help'], shown.map(field =>
       [code(field.name), esc(field.title), who(field), field.default === undefined ? '' : code(field.default), (field.choices ?? []).map(code).join(', '), esc(field.help ?? '')])),
@@ -184,15 +185,15 @@ function webhook(entry: Entry, hook: Webhook): string[] {
       : 'query' in challenge.echo ? `the ${code(challenge.echo.query)} query parameter` : `the ${code(challenge.echo.header)} header`}${challenge.text ? ' as text' : ''}${
       challenge.hmac === undefined ? '' : ` and, under ${code(challenge.hmac)}, its HMAC-SHA256 keyed with the secret, hex`}${
       challenge.unsigned ? '; it carries no signature' : ''}.`] : [],
-    ...deauthorize ? [`A delivery when ${condition(deauthorize.when)} removes every owner's OAuth 2 connection whose account id is the body's ${
-      code(deauthorize.account)}, revoking nothing, before ${code('onDelivery')}.`] : [], '',
+    ...deauthorize ? [`When ${condition(deauthorize.when)}, the handler removes matching OAuth 2 grants across owners before ${code('onDelivery')}. It matches the account at ${code(deauthorize.account)} and preserves grants authorized after ${
+      deauthorize.at ? `${code(deauthorize.at)} or, if absent, ` : ''}the first delivery. Retries reuse that cutoff.`] : [], '',
     `The handler checks deliveries at its ${code('baseUrl')} followed by ${code(`/webhooks/${entry.id}`)}.`, ''];
 }
 
 /** One provider's page, built from its entry alone. */
-function providerPage(entry: Entry, recordings: Recorded): string {
-  const tier = tierOf(entry.id, recordings);
+function providerPage(entry: Entry, evidence: readonly Evidence[]): string {
   const operations = Object.entries(entry.operations ?? {});
+  const specialist = modules.has(entry.id);
   const config = [`${code('entries')} takes it`, ...entry.auth.some(auth => auth.kind === 'oauth2')
     ? [`${code(`oauth${access(entry.id)}`)} holds the app's OAuth client and the ${code('values')} it pins`] : [],
     ...namesAppKey(entry) ?[`${code(`appKeys${access(entry.id)}`)} the app's own key`] : [],
@@ -202,14 +203,19 @@ function providerPage(entry: Entry, recordings: Recorded): string {
     ...entry.docs === undefined ? [] : [`- Docs: <${entry.docs}>`],
     `- Id: ${code(entry.id)}, imported from ${code(`0-integrations/catalogue/${entry.id}`)}`,
     `- Categories: ${listed(entry.categories ?? [])}`,
-    `- Tier: ${tier}, ${TIER[tier]} ([tiers](../../ROADMAP.md#tiers))`,
+    '- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))',
+    ...evidence.filter(item => item.file.startsWith(`${entry.id}.`)).map(item =>
+      `- [${code(item.provider)}](../../src/catalogue/${item.file}) replayed ${code(item.auth)} with ${code(item.operation)} on ${item.recordedAt}. ${esc(item.source)}`),
+    ...specialist ? [`- [Typed module ${code(`0-integrations/${entry.id}`)}](../modules/${entry.id}.md)`] : [],
     `- Base URL: ${code(entry.http.baseUrl)}`,
     ...Object.entries(entry.http.bases ?? {}).map(([name, url]) => `- The ${code(name)} base: ${code(url)}`),
     `- Connect: [the handler](../modules/handler.md#the-config): ${config.join('; ')}.`,
-    `- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, ${code('api')}${
-      operations.some(([, op]) => op.paging !== undefined) ? `; a paged one is read with ${code('for await')}` : ''}.`, '',
+    ...operations.length ? [`- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, ${code('api')}${
+      operations.some(([, op]) => op.paging !== undefined) ? `; a paged one is read with ${code('for await')}` : ''}.`] : [], '',
     '## Sign-in', '', ...entry.auth.flatMap((auth, index) => signIn(entry, auth, index === 0)),
-    '## Operations', '', ...operations.length === 0 ? [`None declared: ${code('api.json(path)')} calls the provider.`, '']
+    '## Operations', '', ...operations.length === 0 ? [
+      ...specialist ? [`See the [typed module](../modules/${entry.id}.md) for its methods.`, ''] : [],
+      `Use [the client](../modules/client.md) for raw requests with ${code('api.json(path)')}.`, '']
       : [`A key ending in \`?\` is optional: when the provider leaves it out or sends null, the result has no such key${
         entry.http.xml === true ? ', except a list, which is then empty' : ''}.`, '', ...operations.flatMap(([id, op]) => operation(entry, id, op))],
     ...entry.webhook ? webhook(entry, entry.webhook) : []].join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
@@ -219,15 +225,28 @@ function providerPage(entry: Entry, recordings: Recorded): string {
 const orphans = (files: readonly string[], ids: readonly string[]) => files.filter(file => !ids.some(id => file === `${id}.md`));
 
 /** Each page by its path, the index first, as the generator writes them. */
-async function generated(): Promise<[string, string][]> {
-  const entries = (await catalogueEntries()).map(([, entry]) => entry), recordings = catalogueRecordings();
-  return [['docs/providers.md', providersPage(entries, recordings)], ...entries.map(entry => [`docs/providers/${entry.id}.md`, providerPage(entry, recordings)] as [string, string])];
+const catalogue = new Map(await catalogueEntries());
+const entries = [...catalogue.values()];
+const evidence: Evidence[] = [];
+for (const recording of catalogueRecordings()) {
+  const entry = catalogue.get(recording.file.split('.')[0] ?? '');
+  if (!entry) throw new Error(`missing provider for ${recording.file}`);
+  const path = await replayEvidence(entry, recording);
+  if (path) evidence.push(path);
 }
+const pages: [string, string][] = [['docs/providers.md', providersPage(entries, evidence)],
+  ...entries.map(entry => [`docs/providers/${entry.id}.md`, providerPage(entry, evidence)] as [string, string])];
+
+test('every dedicated provider module has a guide and a matching public import', () => {
+  for (const id of modules) {
+    expect(catalogue.has(id) && Object.hasOwn(pkg.exports, `./${id}`)).toBe(true);
+    expect(pages.find(([file]) => file === `docs/providers/${id}.md`)?.[1]).toContain(`](../modules/${id}.md)`);
+  }
+});
 
 test('docs/providers.md and each docs/providers/<id>.md are the pages the entries give', async () => {
   // `pnpm providers` (`-u`) writes every page; any other run, in CI or not, fails on one missing as on one stale.
   const writing = expect.getState().snapshotState.snapshotUpdateState === 'all';
-  const pages = await generated();
   for (const [path, text] of pages) {
     if (!writing) expect(existsSync(path), `${path} is missing: run pnpm providers`).toBe(true);
     await expect(text, `${path} is out of date: run pnpm providers`).toMatchFileSnapshot(`../${path}`);
@@ -241,8 +260,8 @@ test('docs/providers.md and each docs/providers/<id>.md are the pages the entrie
 /** A page's text with its code, autolinks and link targets taken out: what Markdown reads as prose. */
 const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(?<!`)(?<!(?<!\\)(?:\\\\)*\\)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
 
-test('docs/providers.md links each page, and every relative link of the pages resolves', async () => {
-  const pages = await generated(), paths = new Set(pages.map(([path]) => path));
+test('docs/providers.md links each page, and every relative link of the pages resolves', () => {
+  const paths = new Set(pages.map(([path]) => path));
   for (const [path, text] of pages) {
     const links = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1] ?? '').filter(link => !/^(<?https?:|#)/.test(link));
     for (const link of links) {
@@ -253,9 +272,9 @@ test('docs/providers.md links each page, and every relative link of the pages re
   for (const [path] of pages.slice(1)) expect(pages[0]?.[1]).toContain(`](${path.slice('docs/'.length)})`);
 });
 
-test('no page shows undefined, an object, a template left unfilled, a secret-looking sample, raw HTML or emphasis, or a broken or empty table', async () => {
+test('no page shows undefined, an object, a template left unfilled, a secret-looking sample, raw HTML or emphasis, or a broken or empty table', () => {
   const cells = (line: string) => line.split(/(?<!\\)\|/).length;
-  for (const [file, text] of await generated()) {
+  for (const [file, text] of pages) {
     expect(text, file).not.toMatch(/undefined|\[object Object\]|\$\{|\{\{|\bNaN\b/);
     expect(text, file).not.toMatch(/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN/);
     expect(prose(text).replaceAll('<br>', ''), file).not.toMatch(/(?<!\\)[<>_*~&`]/);

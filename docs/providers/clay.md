@@ -8,7 +8,6 @@ Generated from [`src/catalogue/clay.ts`](../../src/catalogue/clay.ts) by `pnpm p
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.clay.com/public/v0`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -22,7 +21,7 @@ The person enters a key, sent on every call in the `clay-api-key` header: nothin
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.
 
 ## Webhook
 

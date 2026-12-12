@@ -2,7 +2,7 @@ import type { KitScenario } from '../kit.test-support.js';
 import { fathomClient, type FathomClient, type FathomMeeting } from './fathom.js';
 
 export const fathomScenario: KitScenario<FathomClient, FathomMeeting> = {
-  provider: 'fathom',
+  provider: 'fathom', operation: 'meetings',
   client: ({ apiKey, fetch }) => fathomClient({ apiKey, fetch, minIntervalMs: 0 }),
   identify: client => client.meetings({}),
   page: (client, { since, cursor }) => client.meetings({ createdAfter: since, cursor }),

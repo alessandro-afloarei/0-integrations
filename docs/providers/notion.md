@@ -6,6 +6,7 @@ Generated from [`src/catalogue/notion.ts`](../../src/catalogue/notion.ts) by `pn
 - Id: `notion`, imported from `0-integrations/catalogue/notion`
 - Categories: docs
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/notion`](../modules/notion.md)
 - Base URL: `https://api.notion.com/v1`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.notion` holds the app's OAuth client and the `values` it pins.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.

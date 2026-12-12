@@ -93,5 +93,5 @@ A recording at `src/catalogue/<id>.recording.json` (or `<id>.<part>.recording.js
   ```
   - For OAuth 2 entries, pass a test account's access token as `RECORD_KEY`. For dual OAuth 2 + key entries, record the key or token sign-in.
   - Provide every host placeholder value in `RECORD_VALUES` as a bare host (no `https://`).
-  - Only a live capture (`synthetic: false`) upgrades an entry's tier to `recorded`. Hand-authored recordings from docs use `synthetic: true` (tier stays `declared`). Never copy files from `.record-test-*`.
+  - Hand-authored recordings use `synthetic: true`. Test-account captures are replayed per sign-in and operation. Each entry stays `declared`. Never copy files from `.record-test-*`.
   - See [`testing`](modules/testing.md#recording-an-entry-with-no-module) for exact scrubbing, swapping, and refusal rules.

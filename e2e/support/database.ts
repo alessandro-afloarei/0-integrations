@@ -16,12 +16,19 @@ declare module 'vitest' {
 // Found by the package's own name, as an app finds it, on every run, so a run without a server proves it too. A global
 // setup runs in Vitest's module runner, which has no `import.meta.resolve`.
 const require = createRequire(import.meta.url);
-const SCHEMA = `${readFileSync(require.resolve('0-integrations/postgres.sql'), 'utf8')}\n${readFileSync(require.resolve('0-integrations/postgres-002.sql'), 'utf8')}`;
+const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql']
+  .map(file => readFileSync(require.resolve(`0-integrations/${file}`), 'utf8')).join('\n');
 
 export default async function setup(project: TestProject): Promise<(() => Promise<void>) | undefined> {
   const server = process.env.INTEGRATIONS_TEST_DATABASE_URL ?? '';
   project.provide('databaseUrl', '');
   if (server === '') return undefined;
+  const { url, drop } = await testDatabase(server);
+  project.provide('databaseUrl', url);
+  return drop;
+}
+
+export async function testDatabase(server: string) {
   const name = `integrations_e2e_${randomUUID().replaceAll('-', '')}`;
   const admin = postgres(server, { max: 1 });
   const drop = async () => {
@@ -45,6 +52,5 @@ export default async function setup(project: TestProject): Promise<(() => Promis
     await drop();
     throw error;
   }
-  project.provide('databaseUrl', url.href);
-  return drop;
+  return { url: url.href, drop };
 }

@@ -35,7 +35,7 @@ const isId = (value: unknown): value is string | number => (typeof value === 'st
   || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
 
 export async function identifyAccount(entry: Entry, input: { fetch: typeof fetch; token: string; values?: Values;
-  tokenAnswer?: Values; clientId?: string; appKey?: string | undefined }): Promise<{ account: Account | null; values: Values }> {
+  tokenAnswer?: Values; clientId?: string; appKey?: string | undefined }): Promise<{ account: Account | null; values: Values; unverified?: true }> {
   const { identify = {}, save = {} } = entry;
   const values = input.values ?? {};
   const http = createClient(entry, { token: input.token, fetch: input.fetch, values, clientId: input.clientId, appKey: input.appKey,
@@ -59,5 +59,6 @@ export async function identifyAccount(entry: Entry, input: { fetch: typeof fetch
     const found = await valueOf(value, read, entry.id, id);
     if (found !== undefined && typeof found !== 'object' && (typeof found !== 'number' || Number.isFinite(found))) saved[key] = found;
   }
-  return { account: id === undefined ? null : { id, name: typeof name === 'string' && name.trim() !== '' ? name : id }, values: { ...saved, ...values } };
+  return { account: id === undefined ? null : { id, name: typeof name === 'string' && name.trim() !== '' ? name : id },
+    values: { ...saved, ...values }, ...entry.auth[0].kind === 'key' && !answer && { unverified: true } };
 }

@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
+import { credentialCache } from './cache.js';
 import { defineProvider, signInWith, withScopes } from './catalogue.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { notion } from './catalogue/notion.js';
+import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { accessToken, lockFrom } from './credentials.js';
 import { GrantRevoked, SecretUnavailable } from './errors.js';
@@ -33,6 +35,22 @@ const acme = defineProvider({
 });
 
 describe('vault & credentials', () => {
+  test('the credential cache evicts the least recently used entry and reads never prolong its lifetime', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const cache = credentialCache<number>();
+      for (let n = 0; n < 256; n += 1) cache.set(String(n), n);
+      now.mockReturnValue(299_999);
+      expect(cache.get('0')).toBe(0);
+      cache.set('256', 256);
+      expect([cache.get('0'), cache.get('1')]).toEqual([0, undefined]);
+      now.mockReturnValue(300_000);
+      expect([cache.get('0'), cache.get('256')]).toEqual([undefined, 256]);
+      cache.delete('256');
+      expect(cache.get('256')).toBeUndefined();
+    } finally { now.mockRestore(); }
+  });
+
   test('vault seals/opens with AAD binding and supports KEK rotation via rewrap', async () => {
     const store = memoryStore();
     const k1 = keyB64(), k2 = keyB64();
@@ -60,6 +78,19 @@ describe('vault & credentials', () => {
     const liveId = await insert({ accessToken: 'live', refreshToken: 'r1', expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     expect(await accessToken({ connectionId: liveId, secrets: store.connections, vault, provider: acme, withLock, refresh: () => Promise.reject(new Error('unused')) })).toBe('live');
 
+    const expiresAt = new Date(Date.now() + 600_000).toISOString();
+    const refresh = vi.fn(() => Promise.resolve({ accessToken: 'new', refreshToken: 'rotated', expiresAt }));
+    const read = (connectionId: string, rejected?: string) =>
+      accessToken({ connectionId, secrets: store.connections, vault, provider: acme, withLock, refresh, rejected });
+    const short = await insert({ accessToken: 'short', refreshToken: null, expiresAt });
+    expect(await read(short)).toBe('short');
+    await expect(read(short, 'short')).rejects.toBeInstanceOf(GrantRevoked);
+    const renewable = await insert({ accessToken: 'short', refreshToken: 'r1', expiresAt });
+    expect(await read(renewable)).toBe('short');
+    expect(await read(renewable, 'short')).toBe('new');
+    expect(await Promise.all([read(renewable), read(renewable), read(renewable)])).toEqual(['new', 'new', 'new']);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
     let calls = 0;
     const staleId = await insert({ accessToken: 'old', refreshToken: 'r1', expiresAt: new Date(Date.now() - 1000).toISOString() });
     const refreshed = await accessToken({
@@ -77,6 +108,30 @@ describe('vault & credentials', () => {
 });
 
 describe('oauth, connect & account', () => {
+  test.each([30, '30'])('a reused client and its token source share expiry for a %j-second token', async expires_in => {
+    const entry = signInWith(acme, 'token');
+    const values = { region: 'us', clientId: 'c1' };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    let exchanges = 0;
+    try {
+      const token = tokenSource(entry, { secret: { clientSecret: 'sec' }, values,
+        fetch: () => Promise.resolve(Response.json({ access_token: `t${String(++exchanges)}`, expires_in })) });
+      const api = client(entry, { token, values, fetch: (url, init) => Promise.resolve(Response.json(new Request(url, init).headers.get('authorization'))) });
+      expect(await api.json('/me')).toBe('Bearer t1');
+      expect(await token()).toBe('t1');
+      clock.mockReturnValue(now + 29_000);
+      expect(await Promise.all([api.json('/me'), api.json('/me'), token()])).toEqual(['Bearer t2', 'Bearer t2', 't2']);
+      expect(exchanges).toBe(2);
+    } finally { clock.mockRestore(); }
+  });
+
+  test.each([0, -1, '10s', { invalid: true }, 1e100])('a token exchange never caches an invalid lifetime (%j)', async expires_in => {
+    const token = tokenSource(signInWith(acme, 'token'), { secret: { clientSecret: 'sec' }, values: { region: 'us', clientId: 'c1' },
+      fetch: () => Promise.resolve(Response.json({ access_token: 't', expires_in })) });
+    await expect(token()).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
   test('OAuth 2 PKCE authorize -> exchange -> refresh -> revoke round-trip', async () => {
     const client = { clientId: 'cid', clientSecret: 'csec' };
     const { fetch } = fakeFetch(fakeProvider(acme, { key: 'tok-1', values: { region: 'eu' }, client }));
@@ -161,13 +216,13 @@ describe('oauth, connect & account', () => {
     expect(revSent).toBe(0);
 
     // S5 & S9: out-of-range expires_in or uncoercible object -> invalid_response (never RangeError/TypeError)
-    for (const badExp of [1e20, { toString: null }]) {
+    for (const badExp of [1e20, '10seconds', -1, { toString: null }]) {
       const badExpFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't1', token_type: 'Bearer', expires_in: badExp }));
       await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: badExpFetch }))
         .rejects.toMatchObject({ code: 'invalid_response', status: 200 });
     }
 
-    // S6: DPoP accepted & lowercased to 'dpop'; omitted token_type -> 'bearer'; parseFloat normalizes string expires_in in extras
+    // S6: DPoP accepted & lowercased to 'dpop'; omitted token_type -> 'bearer'; string expires_in normalized in extras
     const dpopFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't2', token_type: 'DPoP', expires_in: '3600' }));
     expect((await exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: dpopFetch })).extras)
       .toMatchObject({ token_type: 'dpop', expires_in: 3600 });

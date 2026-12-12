@@ -9,11 +9,11 @@ import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUr
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
 import type { Connection, ConnectionStatus, ConnectionStore, NewConnection, Sealed } from './vault.js';
 
-const shown = ({ id, tenantId, ownerId, provider, kind, account, values, status = 'active', lastError = null, lastRefreshedAt = null }: Connection): Connection =>
-  structuredClone({ id, tenantId, ownerId, provider, kind, account, values, status, lastError, lastRefreshedAt });
+const shown = ({ id, tenantId, ownerId, provider, kind, account, values, unverified, status = 'active', lastError = null, lastRefreshedAt = null }: Connection): Connection =>
+  structuredClone({ id, tenantId, ownerId, provider, kind, account, values, ...unverified && { unverified }, status, lastError, lastRefreshedAt });
 
 export function memoryStore(): ConnectionStore {
-  const rows = new Map<string, NewConnection & { version: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null }>();
+  const rows = new Map<string, NewConnection & { version: number; authorizedAt: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null }>();
   const accounts = new Map<string, string>();
   const accountOf = (row: NewConnection) => (row.accountKey === null ? null : JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]));
   const tenantKeys = new Map<string, { wrapped: Sealed; version: number }>();
@@ -23,26 +23,29 @@ export function memoryStore(): ConnectionStore {
         const row = rows.get(id);
         return Promise.resolve(row ? structuredClone({ tenantId: row.tenantId, sealed: row.sealed, version: row.version }) : null);
       },
-      replace(id, sealed, expected) {
+      replace(id, sealed, expected, reconnect) {
         const row = rows.get(id);
         if (!row || row.version !== expected) return Promise.resolve(false);
-        rows.set(id, { ...row, sealed: structuredClone(sealed), status: 'active', lastError: null, lastRefreshedAt: new Date().toISOString(), version: row.version + 1 });
+        rows.set(id, { ...row, sealed: structuredClone(sealed), status: 'active', lastError: null, lastRefreshedAt: new Date().toISOString(),
+          ...reconnect && { authorizedAt: performance.timeOrigin + performance.now(), unverified: reconnect.unverified }, version: row.version + 1 });
         return Promise.resolve(true);
       },
       insert(row) {
         const account = accountOf(row);
         const kept = account === null ? undefined : rows.get(accounts.get(account) ?? '');
         if (kept) return Promise.resolve({ id: kept.id, version: kept.version });
-        rows.set(row.id, { ...structuredClone(row), version: 1, status: 'active', lastError: null, lastRefreshedAt: null });
+        rows.set(row.id, { ...structuredClone(row), version: 1, authorizedAt: performance.timeOrigin + performance.now(), status: 'active', lastError: null, lastRefreshedAt: null });
         if (account !== null) accounts.set(account, row.id);
         return Promise.resolve({ id: row.id, version: 1 });
       },
       get: id => Promise.resolve(rows.has(id) ? shown(rows.get(id) as Connection) : null),
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
       withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
-      remove(id, tenantId, ownerId) {
+      remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         const row = rows.get(id);
-        if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId) return Promise.resolve(false);
+        if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId
+          || (expectedVersion !== undefined && expectedVersion !== row.version)
+          || (authorizedBy !== undefined && (!Number.isFinite(authorizedBy) || row.authorizedAt > authorizedBy))) return Promise.resolve(false);
         rows.delete(id);
         const account = accountOf(row);
         if (account !== null) accounts.delete(account);
@@ -629,7 +632,7 @@ export function sequence(...responses: readonly (() => Response)[]): () => Respo
   };
 }
 
-export function memoryKeys(): Keys & { prune(): Promise<number> } {
+export function memoryKeys(): Required<Keys> {
   const kept = new Map<string, { value: string; until: number }>();
   const live = (key: string) => { const row = kept.get(key); if (row && row.until <= Date.now()) kept.delete(key); return kept.get(key); };
   return {
@@ -639,6 +642,7 @@ export function memoryKeys(): Keys & { prune(): Promise<number> } {
       kept.set(key, { value, until: Date.now() + ttlSeconds * 1000 });
       return Promise.resolve(true);
     },
+    get: key => Promise.resolve(live(key)?.value ?? null),
     take(key, value) {
       const row = live(key);
       if (!row || (value !== undefined && row.value !== value)) return Promise.resolve(null);
@@ -665,6 +669,7 @@ export async function checkKeys(keys: Keys): Promise<void> {
   const key = (name: string) => prefix + name;
   ok(await keys.add(key('a'), 'first', 60), 'an add of a new key was refused');
   ok(!await keys.add(key('a'), 'second', 60), 'an add over a live key was kept');
+  if (keys.get) ok(await keys.get(key('a')) === 'first', 'a read did not return the kept value');
   ok(await keys.take(key('a'), 'second') === null, 'a take with another value got the key');
   ok(await keys.take(key('a'), '') === null, 'a take of the empty value got another value');
   ok(await keys.take(key('a'), 'first') === 'first', 'a take with the kept value did not get it');
@@ -705,17 +710,20 @@ export async function checkKeys(keys: Keys): Promise<void> {
     second = lock(key('lease'), 60, async () => { entered(); await gate; return 'second'; });
     return Promise.race([secondIn, second.then(() => false)]);
   });
-  if (keys.prune) {
-    const pruned = await keys.prune();
-    ok(pruned >= 1, 'prune did not remove expired keys');
-    ok(await keys.take(key('old-prune')) === null, 'a pruned expired key was still taken');
-  }
-  ok(await keys.take(key('kept')) === 'kept', 'a key of 60 seconds was gone after one');
-  ok(await keys.take(key('old-take')) === null, 'an expired key was taken');
-  ok(await keys.add(key('old'), 'new', 60), 'an add over an expired key was refused');
-  ok(first === true, 'a lease past its time kept a second holder out');
-  ok(await lock(key('lease'), 60, () => Promise.resolve('third')) === 'busy', 'a holder whose lease had expired freed the next holder\'s');
-  open();
+  try {
+    if (keys.get) ok(await keys.get(key('old-take')) === null, 'a read returned an expired key');
+    if (keys.prune) {
+      // Another contract check or a scheduled prune can already have removed this run's expired keys.
+      const pruned = await keys.prune();
+      ok(Number.isSafeInteger(pruned) && pruned >= 0, 'prune returned an invalid count');
+      ok(await keys.take(key('old-prune')) === null, 'a pruned expired key was still taken');
+    }
+    ok(await keys.take(key('kept')) === 'kept', 'a key of 60 seconds was gone after one');
+    ok(await keys.take(key('old-take')) === null, 'an expired key was taken');
+    ok(await keys.add(key('old'), 'new', 60), 'an add over an expired key was refused');
+    ok(first === true, 'a lease past its time kept a second holder out');
+    ok(await lock(key('lease'), 60, () => Promise.resolve('third')) === 'busy', 'a holder whose lease had expired freed the next holder\'s');
+  } finally { open(); }
   ok(await second === 'second', 'the second holder did not run its work');
   await keys.take(key('old'));
 }
@@ -734,7 +742,7 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
   const hidden = (row: object) => !['sealed', 'version', 'accountKey'].some(name => name in row);
   const removeAll = () => Promise.all(inserted.map(row => connections.remove(row.id, row.tenantId, row.ownerId)));
   try {
-    const first = connection();
+    const first = connection({ unverified: true });
     const firstShown = shown(first);
     const answer = await insert(first);
     ok(answer.id === first.id, 'an insert of a new connection did not answer its own id');
@@ -763,6 +771,7 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     const afterReplace = await connections.get(first.id);
     ok(afterReplace !== null && (afterReplace.status ?? 'active') === 'active' && (afterReplace.lastError ?? null) === null, 'a replace did not clear needs_reauth status');
     const refreshedShown = shown(afterReplace);
+    ok(refreshedShown.unverified, 'an ordinary replacement lost the key check result');
     ok(!await connections.replace(first.id, sealed('stale'), answer.version), 'a replace at an old version was accepted');
     ok(isDeepStrictEqual(await connections.read(first.id), moved), 'a stale replace changed the secret');
 
@@ -771,11 +780,12 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     ok(kept.id === first.id && await connections.get(again.id) === null, 'an insert of a kept account added a row');
     ok(kept.version === moved.version, 'an insert of a kept account answered another version than its row\'s');
     ok(isDeepStrictEqual(await connections.read(first.id), moved) && isDeepStrictEqual(shown(await connections.get(first.id) as Connection), refreshedShown), 'an insert of a kept account changed its secret or its row');
-    const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version)));
+    const raced = await Promise.all(['left', 'right'].map(text => connections.replace(first.id, sealed(text), moved.version, { unverified: false })));
     const won = await connections.read(first.id);
     ok(raced.filter(Boolean).length === 1 && won !== null && won.version > moved.version && isDeepStrictEqual(won.sealed, sealed(raced[0] ? 'left' : 'right')),
       'two replaces at one version both won, or the version or the secret is not the winner\'s');
     const afterRaceShown = shown(await connections.get(first.id) as Connection);
+    ok(!afterRaceShown.unverified, 'a checked reconnect left the key unverified');
     const loose = [connection({ accountKey: null, kind: 'oauth2', account: null }), connection({ accountKey: null, kind: 'token', account: null })];
     for (const row of loose) {
       ok((await insert(row)).id === row.id, 'an insert with no account key matched a kept connection');
@@ -804,6 +814,10 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     }
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId], [first.tenantId, `${run}:Owner`]] as const) {
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null, `a remove by another tenant or owner deleted connection ${first.id}`);
+    }
+    ok(!await connections.remove(first.id, first.tenantId, first.ownerId, { expectedVersion: answer.version }), 'a stale remove deleted a replaced credential');
+    for (const authorizedBy of [0, NaN, Infinity]) {
+      ok(!await connections.remove(first.id, first.tenantId, first.ownerId, { authorizedBy }), 'an old or invalid cutoff deleted a newer grant');
     }
     ok(await connections.remove(first.id, first.tenantId, first.ownerId), 'a remove of the owner\'s connection was refused');
     ok(await connections.get(first.id) === null && await connections.read(first.id) === null, 'a removed connection was still there');

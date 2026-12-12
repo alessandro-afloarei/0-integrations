@@ -1,13 +1,15 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { credentialCache } from './cache.js';
 import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
-import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
+import { accessGrant, lockFrom, readSecret, release, type Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
-import { readCappedBody } from './http-response.js';
-import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
+import { instantMs, readCappedBody } from './http-response.js';
+import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
+import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
 
@@ -31,8 +33,9 @@ export type IntegrationEvent =
   | { type: 'webhook.delivered'; provider: string; events: number; duplicates: number }
   | { type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode }
   | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
-export type IntegrationsConfig = {
-  entries: readonly Entry[];
+type ClientConfig<E extends Entry> = { client: OAuthClient<E>; values?: Readonly<Record<string, string>> };
+export type IntegrationsConfig<Entries extends readonly Entry[] = readonly Entry[]> = {
+  entries: Entries;
   baseUrl: string;
   store: ConnectionStore;
   keys: Keys;
@@ -41,14 +44,14 @@ export type IntegrationsConfig = {
   returnTo: string;
   onRevokeFailed: (error: unknown) => void;
   onEvent?: (event: IntegrationEvent) => void | Promise<void>;
-  oauth?: Readonly<Record<string, { client: OAuthClient; values?: Readonly<Record<string, string>> }>>;
+  oauth?: { readonly [E in Entries[number] as E['id']]?: ClientConfig<E> };
   appKeys?: Readonly<Record<string, string>>;
   webhooks?: { secrets: Readonly<Record<string, WebhookSecret>>; onDelivery: (delivery: Delivery) => Promise<void> };
   fetch?: typeof fetch;
 };
 export type ListedProvider = { id: string; name: string; categories: readonly Category[]; kind: Auth['kind']; fields: readonly Field[]; help?: string | undefined };
 export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'> & {
-  status: ConnectionStatus; lastError: ReauthReason | null; lastRefreshedAt: string | null;
+  status: ConnectionStatus; lastError: ReauthReason | null; lastRefreshedAt: string | null; unverified?: true;
 };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
@@ -66,10 +69,20 @@ const UNSENDABLE = /[\u0000-\u001f\u007f\ufffd]/u;
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const LEASE_SECONDS = 5 * 60;
+const WEBHOOK_BATCH = 16;
 const REVOKE_BUDGET_MS = 10_000;
 const REAUTH_REASONS = new Set<ReauthReason>(['grant_revoked', 'rejected', 'reauth_required']);
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string>; reconnectId?: string };
 type Kept = Partial<{ tenantId: string; sealed: Sealed }>;
+
+async function inBatches<T>(items: readonly T[], work: (item: T) => Promise<unknown>) {
+  for (let i = 0; i < items.length; i += WEBHOOK_BATCH) {
+    // Let every outstanding claim finish before releasing the batch on an error.
+    const results = await Promise.allSettled(items.slice(i, i + WEBHOOK_BATCH).map(work));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+}
 
 const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) => new Response(
   body === undefined ? null : JSON.stringify(body),
@@ -113,6 +126,7 @@ export function errorResponse(error: unknown): Response {
   throw error;
 }
 
+export function integrations<const Entries extends readonly Entry[]>(config: IntegrationsConfig<Entries>): Integrations;
 export function integrations(config: IntegrationsConfig): Integrations {
   const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, onEvent, webhooks, fetch } = config;
   const emit = (event: IntegrationEvent) => {
@@ -149,6 +163,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       && (Object.hasOwn(pinned(entry.id), field.name) ? plainValue(pinned(entry.id), field.name) === undefined : entry.http.host === '*' || field.app)) : undefined;
     if (missing) throw new TypeError(`oauth_value_missing: ${entry.id} ${missing.name}`);
     if (entry.webhook?.deauthorize && Object.hasOwn(secrets, entry.id) && !store.connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${entry.id}`);
+    if ((entry.webhook?.deliveryId || entry.webhook?.deauthorize) && Object.hasOwn(secrets, entry.id) && !keys.get) throw new TypeError(`keys_get_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
   const { connections } = store;
@@ -159,7 +174,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!Object.hasOwn(oauth, id)) throw new TypeError(`oauth_client_missing: ${id}`);
     return (oauth[id] as NonNullable<typeof oauth[string]>).client;
   };
-  const sources = new Map<string, { version: number; token: (rejected?: string) => Promise<string> }>();
+  const sources = credentialCache<{ version: number; token: ReturnType<typeof exchangeSource> }>();
   const configuredEntry = (id: string) => { const entry = byId.get(id); if (entry) return entry; throw new TypeError(`provider_unknown: ${id}`); };
   const signedIn = (request: Request) => user(request).then(session => session && { tenantId: session.tenantId, ownerId: session.ownerId });
   const owned = async (id: string, owner: Owner) => {
@@ -191,6 +206,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   async function save(owner: Owner, entry: Entry, done: Connected, reconnectId?: string, retry = true): Promise<string | { error: 'connection_unknown' | 'account_mismatch' }> {
     const { secret, values, account } = done;
     const kind = entry.auth[0].kind;
+    const authorization = { unverified: done.unverified === true };
     if (reconnectId !== undefined) {
       const existing = await owned(reconnectId, owner);
       if (existing?.provider !== entry.id || existing.kind !== kind) return { error: 'connection_unknown' };
@@ -199,7 +215,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       }
       const current = await connections.read(reconnectId);
       if (current?.tenantId !== owner.tenantId) return { error: 'connection_unknown' };
-      if (await connections.replace(reconnectId, await vault.seal(owner.tenantId, reconnectId, secret), current.version)) {
+      if (await connections.replace(reconnectId, await vault.seal(owner.tenantId, reconnectId, secret), current.version, authorization)) {
         emit({ type: 'connection.connected', provider: entry.id, connectionId: reconnectId, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: true });
         return reconnectId;
       }
@@ -207,13 +223,13 @@ export function integrations(config: IntegrationsConfig): Integrations {
       return save(owner, entry, done, reconnectId, false);
     }
     const id = randomUUID();
-    const kept = await connections.insert({ id, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: entry.id, kind, account, values,
+    const kept = await connections.insert({ id, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: entry.id, kind, account, values, ...authorization,
       accountKey: account === null ? null : JSON.stringify([kind, account.id, values]), sealed: await vault.seal(owner.tenantId, id, secret) });
     if (kept.id === id) {
       emit({ type: 'connection.connected', provider: entry.id, connectionId: id, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: false });
       return id;
     }
-    if (await connections.replace(kept.id, await vault.seal(owner.tenantId, kept.id, secret), kept.version)) {
+    if (await connections.replace(kept.id, await vault.seal(owner.tenantId, kept.id, secret), kept.version, authorization)) {
       emit({ type: 'connection.connected', provider: entry.id, connectionId: kept.id, tenantId: owner.tenantId, ownerId: owner.ownerId, kind, reconnected: true });
       return kept.id;
     }
@@ -302,19 +318,30 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   /** A provider's notice that a person removed the app: their grant is gone already, so nothing is revoked. */
-  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest): Promise<void> {
+  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, receivedAt: number, deliveryKey?: string): Promise<void> {
     if (notice === undefined) return;
     const body = parseJson(new TextDecoder().decode(rawBody));
     const account = textOf(readPath(body, notice.account));
     if (account === null || !holds(notice.when, { status: 200, headers, body })) return;
+    // Cleanup and the application callback can fail independently. Keep the original cutoff even on a partial delete.
+    const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(entry.id).update(rawBody).digest('base64url')}`;
+    if (await keys.get?.(effect)) return;
+    const occurred = notice.at && readPath(body, notice.at);
+    const at = occurred === undefined ? receivedAt : instantMs(occurred);
+    if (at === undefined || at <= 0) throw new TypeError('deauthorization_time_invalid');
+    const cutoff = `${effect}:cutoff`, through = Math.min(at, receivedAt);
+    const authorizedBy = await keys.add(cutoff, String(through), WEEK_SECONDS) ? through : Number(await keys.get?.(cutoff));
+    if (!Number.isFinite(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
     for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
-      if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId)) {
+      if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy })) {
         emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId });
       }
     }
+    await keys.add(effect, '1', WEEK_SECONDS);
   }
 
   async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
+    const receivedAt = performance.timeOrigin + performance.now();
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
     if (!entry || !hook || secret === undefined || (Array.isArray(secret) && secret.length === 0) || !onDelivery) return answer(404, { error: 'webhook_unknown' });
@@ -334,20 +361,27 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const token = randomUUID();
     const claims: string[] = [];
     const fresh: string[] = [];
-    const events: { id: string | null; duplicate: boolean }[] = [];
+    const seen = new Set<string>();
+    const ids = eventIds(hook, delivery) ?? [deliveryId(hook, delivery)];
+    const events = ids.map(id => {
+      const duplicate = id !== null && seen.has(id);
+      if (id !== null) seen.add(id);
+      return { id, duplicate };
+    });
     try {
-      for (const id of eventIds(hook, delivery) ?? [deliveryId(hook, delivery)]) {
-        if (id === null || events.some(event => event.id === id)) { events.push({ id, duplicate: id !== null }); continue; }
+      await inBatches(events, async event => {
+        const { id } = event;
+        if (id === null || event.duplicate) return;
         const hash = createHash('sha256').update(JSON.stringify([entry.id, id])).digest('base64url');
-        if (!await keys.add(`webhook:claim:${hash}`, token, LEASE_SECONDS)) {
-          emit({ type: 'webhook.rejected', provider: entry.id, reason: 'delivery_in_progress' });
-          return answer(503, { error: 'delivery_in_progress' });
-        }
-        claims.push(`webhook:claim:${hash}`);
-        const done = await keys.take(`webhook:done:${hash}`) !== null;
-        if (done) await keys.add(`webhook:done:${hash}`, '', WEEK_SECONDS);
-        else fresh.push(`webhook:done:${hash}`);
-        events.push({ id, duplicate: done });
+        const claim = `webhook:claim:${hash}`;
+        if (!await keys.add(claim, token, LEASE_SECONDS)) return;
+        claims.push(claim);
+        event.duplicate = typeof await keys.get?.(`webhook:done:${hash}`) === 'string';
+        if (!event.duplicate) fresh.push(hash);
+      });
+      if (claims.length !== seen.size) {
+        emit({ type: 'webhook.rejected', provider: entry.id, reason: 'delivery_in_progress' });
+        return answer(503, { error: 'delivery_in_progress' });
       }
       const duplicates = events.filter(event => event.duplicate).length;
       if (events.every(event => event.duplicate)) {
@@ -355,17 +389,17 @@ export function integrations(config: IntegrationsConfig): Integrations {
         return answer(200);
       }
       try {
-        await deauthorize(entry, hook, delivery);
+        await deauthorize(entry, hook, delivery, receivedAt, events.length === 1 ? fresh[0] : undefined);
         await onDelivery({ entry, request: delivery, events });
       } catch (error) {
         emit({ type: 'webhook.failed', provider: entry.id, errorCode: errorCodeOf(error) });
         throw error;
       }
-      for (const done of fresh) await keys.add(done, '', WEEK_SECONDS);
+      await inBatches(fresh, async hash => keys.add(`webhook:done:${hash}`, '', WEEK_SECONDS));
       emit({ type: 'webhook.delivered', provider: entry.id, events: events.length, duplicates });
       return answer(200);
     } finally {
-      await Promise.allSettled(claims.map(async claim => keys.take(claim, token)));
+      await inBatches(claims, claim => release(keys, claim, token));
     }
   }
 
@@ -387,7 +421,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       return field === undefined ? errorResponse(error) : answer(400, { error: refusalOf(error), field });
     }
     const saved = await save(owner, entry, done);
-    return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account });
+    return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
   async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null> {
@@ -399,27 +433,24 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const { values } = row;
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
-      const token = (rejected?: string) => accessToken({ ...stored, provider, withLock, rejected,
-        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
-        onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
-        onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
-          emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
-          if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
-        } });
+      const token = managedToken(async (rejected, rejectedVersion) => {
+        const access = await accessGrant({ ...stored, provider, withLock, rejected,
+          refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
+          onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
+          onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
+            emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
+            if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
+          } }, rejectedVersion);
+        return { ...access, revoked: () => tryFlagReauth(row, 'grant_revoked', access.version) };
+      });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
     if (row.kind === 'token') {
       const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
-      const baseToken = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
-      if (!kept || kept.version <= version) sources.set(connectionId, { version, token: baseToken });
-      const token = async (rejected?: string) => {
-        try { return await baseToken(rejected); }
-        catch (error) {
-          if (error instanceof ProviderHttpError && error.code === 'rejected') await tryFlagReauth(row, 'rejected', version);
-          throw error;
-        }
-      };
+      const token = kept?.version === version ? kept.token : exchangeSource(provider,
+        { secret: value as Record<string, string>, values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
+      if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
     const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];
@@ -427,23 +458,25 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return client(provider, { token: key, values, ...options(entry.id) }) as unknown as Client<E>;
   }
 
-  async function disconnect(connectionId: string, owner: Owner): Promise<boolean> {
+  async function disconnect(connectionId: string, owner: Owner): Promise<boolean | 'changed'> {
     const row = await owned(connectionId, owner);
     if (!row) return false;
+    const kept = await connections.read(connectionId);
+    if (!kept || kept.tenantId !== owner.tenantId) return false;
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
     const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
     const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
       : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
-      : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, async () => (await readSecret({ connectionId: row.id, secrets: connections, vault })).value as Grant);
-    const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId);
+      : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
+    const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId, { expectedVersion: kept.version });
     if (failed) {
       onRevokeFailed(failed.error);
       emit({ type: 'revoke.failed', provider: row.provider, connectionId, errorCode: errorCodeOf(failed.error) });
     }
     if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId });
-    return removed;
+    return !removed && await owned(connectionId, owner) ? 'changed' : removed;
   }
 
   async function markNeedsReauth(connectionId: string, owner: Owner, reason: ReauthReason = 'reauth_required',
@@ -495,16 +528,20 @@ export function integrations(config: IntegrationsConfig): Integrations {
         kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
-    if (route === 'disconnect') return await disconnect(id ?? '', owner) ? answer(204) : answer(404, { error: 'connection_unknown' });
+    if (route === 'disconnect') {
+      const removed = await disconnect(id ?? '', owner);
+      if (removed === 'changed') return answer(409, { error: 'connection_changed' });
+      return removed ? answer(204) : answer(404, { error: 'connection_unknown' });
+    }
     return answer(200, (await connections.list(owner.tenantId, owner.ownerId)).map(
-      ({ id: connection, provider, kind, account, status = 'active', lastError = null, lastRefreshedAt = null }): ListedConnection =>
-        ({ id: connection, provider, kind, account, status, lastError: reauthReasonOf(lastError), lastRefreshedAt })));
+      ({ id: connection, provider, kind, account, unverified, status = 'active', lastError = null, lastRefreshedAt = null }): ListedConnection =>
+        ({ id: connection, provider, kind, account, ...unverified && { unverified }, status, lastError: reauthReasonOf(lastError), lastRefreshedAt })));
   }
 
   return {
     handler,
     open,
-    disconnect,
+    disconnect: async (id, owner) => await disconnect(id, owner) === true,
     markNeedsReauth,
     pruneKeys: () => (keys.prune ? keys.prune() : Promise.resolve(0)),
     rewrapTenantKey: tenantId => vault.rewrapTenantKey(tenantId),

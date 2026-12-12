@@ -3,6 +3,39 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
+## Unreleased
+
+### Upgrade
+
+- **Postgres users** should apply [postgres-003.sql](src/postgres-003.sql) after 002 and before starting the new code.
+  It adds the authorization time, a key verification flag and a partial account lookup index. See the
+  [Postgres guide](docs/modules/postgres.md) for large tables. Older key rows show as unverified until checked again.
+- **Custom stores** must [guard removal atomically](docs/modules/vault.md) by secret version and authorization time,
+  preserve the original authorization time across refreshes and store the key check result on each new authorization.
+  Webhooks with delivery IDs or deauthorization require a non-consuming [`Keys.get`](docs/modules/credentials.md).
+  Check adapters with `checkConnectionStore` and `checkKeys` before deployment.
+- **Sync workers** should upgrade together. Matching 0.17.0 checkpoints still resume, including Stripe's. Older
+  readers cannot read new checkpoints. Restart Zoho CRM list walks with `from: null` to use page tokens.
+  Restart a rejected 0.17.0 manually dated Help Scout or 7shifts checkpoint with `from: null` and the original date.
+  See [resuming a walk](docs/modules/client.md) for the next pass.
+- **Aircall** now validates `calls.transcript` and exposes `transcription.content.utterances`. Use the raw client
+  for extra response fields outside the declared shape.
+
+### Fixes and additions
+
+- Zoom deauthorization retries preserve later authorizations. Disconnect refuses a concurrent replacement
+  (`409 connection_changed` over HTTP). Slack event retries use `event_id`. Duplicate reads leave completion markers intact.
+- Short OAuth grants remain usable until the renewal window or expiry. Built-in token sources share in-flight
+  requests and respect expiry across calls. A definitive provider revocation can mark the affected grant `needs_reauth`.
+- Pagination rejects a repeated cursor before saving the page. Stripe and Zoho CRM require explicit continuation
+  flags. GitHub accepts additional Link header forms. New checkpoint digests tolerate editorial changes.
+- The handler infers public OAuth clients. Firecrawl and Unipile check keys. Exa and Granola save keys as
+  `unverified`. React preserves account names during failed refreshes and ignores late replies after disconnect or user changes.
+- Use a connected client with `slackClient` or `graphMailbox`. Slack also has typed `conversations.list` and
+  `chat.postMessage`. Provider guides link to dedicated modules and show replay evidence per scenario.
+- The [Linear sync example](examples/linear-sync/store.ts) saves records and their checkpoint together.
+  Release verification now includes adapter tests and packed consumers on Node 22, 24 and 26.
+
 ## 0.17.0
 
 - New: a hashed endpoint challenge: `challenge.hmac` answers the echoed body value beside its hex HMAC-SHA256, keyed

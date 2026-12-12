@@ -477,8 +477,8 @@ Node writes no more of an upload once a whole answer has arrived.
 
 Some pieces of this design are not in the code until a provider or a later step needs them: placeholders in `identify`'s request path, and `Size`.
 
-An entry's **tier** (`declared`, `recorded`) is not written in the entry. The build works it out: an entry with a real
-recording beside it is `recorded`. `verified` arrives with the nightly live checks.
+The machine catalogue lists every entry as `declared`. The provider guide shows replay evidence separately for
+each sign-in, operation and scenario. Only a successful replay of a real capture counts.
 
 **A connection** is one account: a *secret* (the secret fields, or the OAuth grant) and plain *values*
 (`Readonly<Record<string, unknown>>`, JSON only): the plain fields the user entered and what `save` kept. A template
@@ -662,15 +662,14 @@ type TokenRequest = { url: Template; body: Record<string, Template>; json?: true
     reading as a revoked grant: the entry's `errors.revoked` list is not read, since no grant existed. An answer whose
     body breaks while it is read, refused or not, is `unavailable`. A refused answer is read up to 10 MiB, the bound
     a call's error body is read to; a larger one is classified from its status and headers alone, with
-    no detail. A 2xx is read whole (an exchange's by oauth4webapi), with no bound. No detail holds a secret field, a body value filled from one, or the
+    no detail. A 2xx is read whole. No detail holds a secret field, a body value filled from one, or the
     Basic value sent.
     The request is sent once, never retried: it is no read of the provider's API.
   - A `token` sign-in's `basic` and a `client` revoke's `basic` are always sent raw; on OAuth 2, `'basic'` (a sign-in's
     `clientAuth`, or a `client` revoke's) form-encodes the pair first, as RFC 6749 section 2.3.1 says.
-  - `tokenSource(entry, { secret, values, fetch? })` (from `./oauth`) is the token function `client()` takes: it keeps
-    the token until it is passed back as refused or a call comes within 60 seconds of its expiry, or after it (that
-    call requests a new one; nothing renews by itself), concurrent calls share one
-    request, and a failed request is not kept. It applies no field's `default`, so an app passes it, and `client`, the
+  - `tokenSource(entry, { secret, values, fetch? })` (from `./oauth`) is the token function `client()` takes.
+    A call requests a new token after a refusal or within the last 10% of the token lifetime, capped at 60 seconds.
+    Concurrent calls share one request. A failed request can be retried. It applies no field's `default`, so an app passes it, and `client`, the
     connection's `values` as `finishConnect` returned them: required for an entry with a plain field that is not
     optional, optional with only optional fields or saved keys, empty with neither. It reads only the declared plain
     and saved values, each once, when it is built (a value it does not declare refused then, as `client()` refuses it),
@@ -765,10 +764,9 @@ is not a second sign-in.
    or token sign-in.
 8. `catalogue.json` holds the entry as declared, every sign-in in its order; the providers page's Sign-in column lists
    their kinds in that order.
-9. A recording is of the entry's key or token sign-in when it has one, else of its first (`recordedSignIn`, in the
-   test support): the recorder records it with a test account's pasted key (`RECORD_KEY`), the table test replays it,
-   and the entry is `recorded` when that sign-in is. An OAuth 2 alternative is proven by its derived fake, and by a
-   recording once the recorder learns the OAuth exchange.
+9. The recorder uses the entry's key or token sign-in when available, otherwise a supplied OAuth access token.
+   The guide identifies the credential used, the operation, the scenario, the date and the source. A supplied
+   access token demonstrates only calls made with it. An OAuth exchange needs its own evidence.
 10. An app keeps the kind it chose with the connection (the secret's shape already differs: a grant, or the key's
     fields; the handler keeps it on the connection) and narrows again for every later `client`, `refreshGrant` or
     `revokeGrant`. The engine cannot see a connection used with another narrowing (a token is a string): Outline's OAuth 2 access token used with its key's
@@ -908,20 +906,22 @@ So a failed 2xx can be a revoked grant, match a rule or be a rate limit before i
 ### `paging`
 
 ```ts
+type Continuation = { more?: Path; requireMore?: never } | { more: Path; requireMore: true };
 type Paging =
-  | { kind: 'cursor'; next: Path; more?: Path; send: Where; size?: Size }
+  | ({ kind: 'cursor'; next: Path; send: Where; size?: Size } & Continuation)
   | { kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } }
   | { kind: 'page'; send: Where; list?: Path; more?: Path; zeroBased?: true; first?: 1 /* never both */; size?: Size;
       total?: { pages: Path } | { entries: Path } }
-  | { kind: 'last'; next: Path; send: Where; list?: Path; more?: Path }
+  | ({ kind: 'last'; next: Path; send: Where; list?: Path } & Continuation)
   | { kind: 'linkHeader'; pathPrefix?: string; size?: Size; linkCursor?: true }
   | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string; linkCursor?: true };
 type Where = { query: string } | { body: Path } | { variables: string };
 type Size = { send: Where; value?: number };
 ```
 
-The engine owns the stop rules, and entries hold no stop expressions. An operation declares no parameter in the place
-a shape's `send` writes: the walk sends it.
+The engine owns the stop rules. The walk supplies the value at `send`. For `cursor` and `last`, `Continuation`
+allows an optional `more` path. Adding `requireMore: true` requires that path to hold a boolean, including on an
+empty page. A missing or malformed flag fails with `invalid_response` (`missing_fields`) before the writer runs.
 
 - `cursor`: with `more`, stop when it is falsy; a truthy `more` with a blank cursor is `invalid_response`
   (`cursor_missing`). Without `more`, a blank cursor stops. A repeated cursor is `invalid_response`. A next value
@@ -1041,18 +1041,17 @@ a shape's `send` writes: the walk sends it.
   read). A body parameter named a body cursor's first segment is `param_paged` when it is `firstPage`: dropping it
   would drop the cursor's holder.
 
-A module keeps its own public cursor and builds its own requests, and reads its next cursor through its entry's shape,
-so its stop rules are the engine's. A module whose cursor is not a provider's cursor (a page number, a restart point,
-a query) keeps its own loop. The walker is built on `paginate`: the library has one paging loop and one
-repeated-cursor guard. It yields pages, each with the value that reads on after it (`{ page, read?, seen?, first?, call? }`:
-the next value, a next link whole without a query credential, on a `total` list the count read so far, on a
-page-number, offset or last-record list digests of the page just read and of the walk's first page, and a digest of
-the entry, the operation as declared (its id, its whole object and the paging shape it names, so a value stored
-before an edit of any of them is `from_invalid`), and the first request without a credential: its base as sent, its
-path, options and arguments, and the entry's headers filled from plain values); an operation's method flattens them into
-records and the client's `walk` hands them out whole. A walk started from such a value takes only what a walk of the
-same call writes (`from_invalid` otherwise, before anything is sent), treats its first page as a later one, and
-refuses a next value equal to the one it started from, or a page equal to a stored one, before that page is handed out.
+`walk` yields whole pages. An operation's method flattens them into records. Both use `paginate`, which checks
+for repeated cursors before yielding a page, including a return to the cursor used to resume. A module with its
+own public cursor can read the provider's next cursor through its entry's paging shape.
+
+A checkpoint carries the next cursor or link without a query credential. A `total` list tracks the count read.
+Page-number, offset and last-record lists also remember digests of the first and most recent pages.
+
+The call digest covers the entry ID, operation ID and declaration, paging shape, and the first request's base,
+path, arguments, options and plain headers. It excludes credentials, documentation URLs and parameter descriptions.
+The reader also accepts matching 0.17.0 digests, which included editorial text. A mismatch raises `from_invalid`
+before the first request. Upgrade all workers together because 0.17.0 readers cannot read the new digests.
 
 #### `since`: a list bounded by modification time
 
@@ -1091,7 +1090,9 @@ list with no `since` ends with null, as before. Nothing is read from the records
 - The stored value carries `started`, the next pass's bound, on every page of a pass that has one, and `since`, the
   bound the pass sends, where it has one; a pass resumed in another process keeps both. A pass's last page gives
   `{ page: null, since, call }` with the next pass's bound, even when the pass read nothing, or null when there is
-  none. The first pass ever (`from: null`) sends no bound: it reads the whole list. Each is an instant in the form the
+  none. The first pass (`from: null`) reads the whole list unless the caller provides a starting date. Resume a
+  paused first pass with that same date. The completed checkpoint drops the manual date from its digest, so the next
+  pass uses the stored bound and the other original filters. Each is an instant in the form the
   engine writes, and any other stored value is `from_invalid` before anything is sent. Neither is a secret, and the
   value still holds no credential. The call's digest is taken before the bound is set, and binds the operation's
   declaration: a value stored before a `since` was added or edited is `from_invalid`.
@@ -1131,7 +1132,7 @@ type Webhook = (
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
     | { when: When; echo: Path; text?: never; hmac: string }
     | { when?: When; echo: { query: string } | { header: string }; text: true; hmac?: never });
-  deauthorize?: { when: When; account: Path } };
+  deauthorize?: { when: When; account: Path; at?: Path } };
 ```
 
 `verifyWebhook(entry.webhook, request, secret)` is a boolean over the raw body bytes: it never throws on a hostile
@@ -1263,11 +1264,12 @@ is null when the list is missing or is no list. `deliveryId` is null for such a 
    `text` as the value alone, `content-type: text/plain; charset=utf-8`, its
    `content-length` (Nylas refuses a chunked answer) and `x-content-type-options: nosniff`. A challenge answer changes
    nothing and holds nothing secret; an app calls it first, and verifies every other request.
-11. `deauthorize` names the delivery that says a person removed the app (Zoom's `app_deauthorized`): when `when`
-   holds for a fresh delivery, the handler removes every owner's OAuth 2 connection to the entry whose account id is the
-   body's `account`, through the store's `withAccount`, and emits `connection.disconnected` for each before
-   `onDelivery`. It revokes nothing: the provider has ended the grant. `integrations()` refuses a store without
-   `withAccount` once such an entry has a webhook secret.
+11. `deauthorize` identifies a notice that a person removed the app. For Zoom's `app_deauthorized`, `account`
+    identifies the user and `at` names the provider's signed removal time. The handler records the cutoff, capped at
+    first receipt, and removes only matching OAuth 2 authorizations through that instant across owners. Without a time
+    it uses first receipt. A refresh preserves the authorization time. Each removal emits `connection.disconnected`.
+    Cleanup completes before `onDelivery` and has its own marker so a failed callback can retry independently.
+    A configured notice requires `connections.withAccount`, atomic removal guards and `keys.get`.
 
 In the code today: `hmac` (Breakcold, Fireflies, Slack), with `hash` (Intercom), `part` (Stripe), `between` (Orb's
 space, Paddle's `;`) and `secret` (Airtable, Chatwork, Close), `ed25519` and `Send.value` (Discord, Trello), `publicKey`

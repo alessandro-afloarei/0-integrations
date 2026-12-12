@@ -231,10 +231,11 @@
     },
     "./catalogue.json": "./dist/catalogue.json",
     "./postgres.sql": "./dist/postgres.sql",
-    "./postgres-002.sql": "./dist/postgres-002.sql"
+    "./postgres-002.sql": "./dist/postgres-002.sql",
+    "./postgres-003.sql": "./dist/postgres-003.sql"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs && node -e \"const fs = require('node:fs'); fs.copyFileSync('src/postgres.sql', 'dist/postgres.sql'); fs.copyFileSync('src/postgres-002.sql', 'dist/postgres-002.sql')\"",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs && node -e \"const fs = require('node:fs'); for (const path of fs.globSync('postgres*.sql', { cwd: 'src' })) fs.copyFileSync('src/' + path, 'dist/' + path)\"",
     "check": "tsc --noEmit && eslint . --max-warnings 0 && knip && vitest run",
     "e2e": "pnpm build && tsc -p e2e && eslint --no-ignore e2e examples --max-warnings 0 && vitest run --config e2e/vitest.config.ts",
     "consumer": "node scripts/consumer.mjs",

@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -19,12 +19,14 @@ export type Exchange = { key: 'good' | 'bad'; method: string; url: string; body?
  * What a provider answered the kit's scenario. `synthetic` recordings are built from the provider's documented samples
  * (`source` names them); the others were recorded from a test account by `src/record.test.ts`.
  */
-export type Recording = { provider: string; synthetic: boolean; source: string; recordedAt: string; exchanges: Exchange[] };
+export type Recording = { provider: string; synthetic: boolean; source: string; recordedAt: string; exchanges: Exchange[];
+  auth?: 'key' | 'token' | 'access token'; operation?: string };
 
 /** The calls every provider's client must get right, written once per provider. */
 export type KitScenario<C, I> = {
   /** The recording's name: `src/catalogue/<provider>.recording.json`. */
   provider: string;
+  operation: unknown extends C ? string : keyof C & string;
   /** What the scenario names in place of the test account's own (an account id, an address): swapped when recording. */
   standIn?: string;
   client(input: { apiKey: string; fetch: typeof fetch }): C;
@@ -40,6 +42,18 @@ export type KitScenario<C, I> = {
   retriesRateLimit: boolean;
 };
 
+/** A provider may export multiple kit scenarios, such as google.mail and google.calendar. */
+export async function findScenario(name: string): Promise<KitScenario<unknown, unknown> | undefined> {
+  const [id] = name.split('.');
+  if (!id || !/^[a-z][a-z0-9]*$/u.test(id)) return;
+  const file = `src/${id}/scenario.test-support.ts`;
+  if (!existsSync(file)) return;
+  const scenarios = await import(pathToFileURL(file).href) as Record<string, unknown>;
+  return Object.values(scenarios).find((value): value is KitScenario<unknown, unknown> =>
+    typeof value === 'object' && value !== null && 'provider' in value && value.provider === name
+      && 'page' in value && typeof value.page === 'function');
+}
+
 /** Every entry in `src/catalogue/`, as `[id, entry]` sorted by id: no list to edit when one is added. */
 export async function catalogueEntries(): Promise<[string, Entry][]> {
   const files = globSync('src/catalogue/*.ts').filter(file => !file.endsWith('.test.ts')).sort();
@@ -52,8 +66,7 @@ export async function catalogueEntries(): Promise<[string, Entry][]> {
   }));
 }
 
-/** Every recording in `src/catalogue/`, by its file name: `<id>.recording.json` or `<id>.<part>.recording.json`. Read as
- * the build reads it: only `synthetic: false` is a real recording. */
+/** Every recording in `src/catalogue/`, by its file name: `<id>.recording.json` or `<id>.<part>.recording.json`. Only `synthetic: false` is a real recording. */
 export function catalogueRecordings(): (Recording & { file: string })[] {
   return globSync('src/catalogue/*.recording.json').sort().map(file => {
     const json = JSON.parse(readFileSync(file, 'utf8')) as Omit<Recording, 'synthetic'> & { synthetic?: unknown };
@@ -65,7 +78,7 @@ export const GOOD_KEY = 'kit-good-key';
 export const BAD_KEY = 'kit-bad-key';
 
 /** The sign-in a recording is of: the entry's key or token sign-in when it has one (a test account's pasted key),
- * else its first. The recorder records it, the replay replays it, and the entry is `recorded` when it is. */
+ * else its first. The kit has no authorization code exchange for a supplied access token. */
 export function recordedSignIn(entry: Entry): Entry {
   const { kind } = entry.auth.find(auth => auth.kind !== 'oauth2') ?? entry.auth[0];
   return signInWith(entry, kind);
@@ -86,7 +99,7 @@ const requestBody = async (request: Request): Promise<unknown> => {
 };
 
 /** A fetch answering from a recording: each request must match one exchange of that key, or the test names it. */
-function replay(recording: Recording, key: Exchange['key']): typeof fetch {
+export function replay(recording: Recording, key: Exchange['key']): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
     const body = await requestBody(request);
@@ -115,6 +128,34 @@ export async function replayProblem(whole: Entry, recording: Recording): Promise
   }
   const bad = await signIn(entry, BAD_KEY, counted('bad')).then(() => undefined, (error: unknown) => error);
   return bad instanceof ProviderHttpError && bad.code === 'rejected' && sent.bad <= held('bad') ? null : 'the bad key as rejected';
+}
+
+export function recordingAuth(entry: Entry) {
+  const { kind } = recordedSignIn(entry).auth[0];
+  return kind === 'oauth2' ? 'access token' : kind;
+}
+
+/** Check one capture in isolation. A sibling recording cannot supply its missing sign-in or page. */
+export async function replayEvidence(entry: Entry, recording: Recording & { file: string }) {
+  if (recording.synthetic) return null;
+  const { file, provider, source, recordedAt, auth, operation } = recording;
+  const scenario = await findScenario(provider);
+  if (file !== `${provider}.recording.json` || (scenario ? provider.split('.')[0] : provider) !== entry.id
+    || !source.trim() || instantMs(`${recordedAt}T00:00:00Z`) === undefined
+    || auth !== recordingAuth(entry) || operation !== (scenario?.operation ?? 'identity')) {
+    throw new Error(`recording metadata mismatch: ${file}`);
+  }
+  if (scenario) {
+    const client = scenario.client({ apiKey: GOOD_KEY, fetch: replay(recording, 'good') });
+    await scenario.identify(client);
+    const page = await scenario.page(client, {});
+    if (page.items.length === 0 || page.skipped.length) throw new Error(`recording has no complete first page: ${file}`);
+    await expect(scenario.identify(scenario.client({ apiKey: BAD_KEY, fetch: replay(recording, 'bad') }))).rejects.toMatchObject({ code: 'rejected' });
+  } else {
+    const problem = await replayProblem(entry, recording);
+    if (problem) throw new Error(`recording refused: the file does not replay ${problem}`);
+  }
+  return { file, provider, source, recordedAt, auth, operation };
 }
 
 /** Records every exchange a real fetch makes, as sent and answered, for `src/record.test.ts`: `scrub` makes them safe to

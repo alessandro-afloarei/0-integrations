@@ -9,10 +9,9 @@ import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
-import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayEvidence, replayProblem, signIn } from '../kit.test-support.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
-import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
@@ -127,7 +126,8 @@ const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName 
     .refine(item => item.hmac === undefined || typeof item.echo !== 'string' || item.hmac !== item.echo.slice(item.echo.lastIndexOf('.') + 1),
       "a challenge's `hmac` key is apart from the echoed value's").optional(),
   deauthorize: z.strictObject({ when: when.refine(item => item.path !== undefined && (item.equals !== undefined || item.in !== undefined),
-    'a `deauthorize.when` compares a body `path`: give it and `equals` or `in`'), account: bodyPathOf('a `deauthorize.account` is a dotted body path of keys') }).optional() };
+    'a `deauthorize.when` compares a body `path`: give it and `equals` or `in`'), account: bodyPathOf('a `deauthorize.account` is a dotted body path of keys'),
+    at: bodyPathOf('a `deauthorize.at` is the body path of an ISO 8601 date').optional() }).optional() };
 
 const where = z.union([z.strictObject({ query: z.string() }), z.strictObject({ body: bodyPath }),
   z.strictObject({ variables: z.string().min(1, 'a `variables` place names the GraphQL variable: give the name') })]);
@@ -262,7 +262,8 @@ const entrySchema = z.strictObject({
       ? 'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them' : undefined) }),
   ]).optional(),
   paging: z.record(z.string(), z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), send: where }),
+    z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), requireMore: z.literal(true).optional(), send: where })
+      .refine(shape => !shape.requireMore || shape.more !== undefined, 'requireMore needs a more path'),
     z.strictObject({ kind: z.literal('page'), send: where, list: z.string().optional(), more: z.string().optional(),
       zeroBased: z.literal(true, '`zeroBased` is `true` or left out (the first page is 1)').optional(),
       first: z.literal(1, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first").optional(), total: total.optional() })
@@ -270,7 +271,8 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional(),
       first: z.literal([0, 1], "an `offset` shape's `first` is `0` or `1`, the value its page names first").optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
-      send: where, list: z.string().optional(), more: z.string().optional() }),
+      send: where, list: z.string().optional(), more: z.string().optional(), requireMore: z.literal(true).optional() })
+      .refine(shape => !shape.requireMore || shape.more !== undefined, 'requireMore needs a more path'),
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix, linkCursor: linkCursorMark }),
     z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix, linkCursor: linkCursorMark }),
   ])).optional(),
@@ -757,8 +759,10 @@ const runnable = {
   // `json` or `then` would hide one of the client's own.
   '`operations` ids a client can hold (no empty segment, no dotted prefix of another, not json, request, paginate or then)': (entry: Entry) => clashing(Object.keys(entry.operations ?? {})) === undefined,
   // A parameter with no place in the request would be left off it silently.
-  [PLACED]: (entry: Entry, whole: Entry = entry) => operations(entry).every(op =>
-    Object.entries(op.params ?? {}).every(([name, param]) => placed(whole, op, name, param))),
+  [PLACED]: (entry: Entry, whole: Entry = entry) => operations(entry).every(op => {
+    const { params, placed } = placement(whole, op);
+    return params.every(([name, param]) => placed(name, param));
+  }),
   // The rule `client()` applies to an operation (`json_unplaced`): a GET carries no body, and one body at most.
   [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
   // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
@@ -1150,14 +1154,35 @@ describe.each(entries)('%s', (id, entry) => {
   });
 });
 
+test('parameter placement scales linearly with the number of body fields', () => {
+  function reads(count: number) {
+    let total = 0;
+    const field = { get in() { total++; return 'body' as const; }, type: 'string' } as const;
+    const params = Object.fromEntries(Array.from({ length: count }, (_, i) => [String(i), field]));
+    expect(runnable[PLACED]({ id: 'bulk', name: 'Bulk', auth: [{ kind: 'key' }], http: { baseUrl: 'https://bulk.test' },
+      operations: { create: { method: 'POST', path: '/', params } } })).toBe(true);
+    return total;
+  }
+  expect(reads(64)).toBeLessThanOrEqual(3 * reads(32));
+});
+
 test("ids are unique and the folder's entries are found", () => {
   expect(entries.length).toBeGreaterThan(0);
   expect(new Set(entries.map(([id]) => id)).size).toBe(entries.length);
 });
 
-test("catalogue.json's tier: a real recording makes its own entry recorded, no other", () => {
-  const real = [{ file: 'acme.mail.recording.json', synthetic: false }];
-  expect([tierOf('acme', real), tierOf('acme-two', real), tierOf('acm', real)]).toEqual(['recorded', 'declared', 'declared']);
+test("evidence is scoped to the replayed sign-in and operation, never inferred from a filename", async () => {
+  const entry = entries.find(([id]) => id === 'google')?.[1];
+  const mail = recordings.find(({ file }) => file === 'google.mail.recording.json');
+  if (!entry || !mail) throw new Error('missing Google mail fixture');
+  expect(await replayEvidence(entry, mail)).toBeNull();
+  const sample = { ...mail, provider: 'google.mail', synthetic: false, auth: 'access token' as const, operation: 'messages' };
+  expect(await replayEvidence(entry, sample)).toMatchObject({ auth: 'access token', operation: 'messages', provider: 'google.mail' });
+  await expect(replayEvidence(entry, { ...sample, auth: 'key' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, operation: 'events' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, exchanges: sample.exchanges.slice(0, 1) })).rejects.toThrow();
+  await expect(replayEvidence(entry, { ...sample, recordedAt: '' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, recordedAt: '2026-02-30' })).rejects.toThrow('metadata');
 });
 
 test("Discord's User-Agent names the package's own version, which Discord asks of every client", () => {

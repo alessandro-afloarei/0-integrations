@@ -7,9 +7,9 @@ export async function* paginate<T>(load: (cursor: string | undefined) => Promise
   let cursor = from;
   for (;;) {
     const page = await load(cursor);
+    if (page.cursor !== null && seen.has(page.cursor)) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
     yield page;
     if (page.cursor === null) return;
-    if (seen.has(page.cursor)) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
     seen.add(page.cursor);
     cursor = page.cursor;
   }

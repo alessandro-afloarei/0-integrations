@@ -17,7 +17,7 @@ const client: KitScenario<MailboxReader, unknown>['client'] = ({ apiKey, fetch }
   graphMailbox({ token: () => Promise.resolve(apiKey), fetch });
 
 export const graphMailScenario: KitScenario<MailboxReader, MailboxEmail> = {
-  provider: 'microsoft.mail',
+  provider: 'microsoft.mail', operation: 'messages',
   standIn: KIT_MAILBOX,
   client,
   identify: reader => reader.identify(),
@@ -31,7 +31,7 @@ export const graphMailScenario: KitScenario<MailboxReader, MailboxEmail> = {
 /** The main calendar's events. `since` starts the window, and Graph lists every event the window overlaps: one counts as
  *  read since that time by its end. */
 export const graphCalendarScenario: KitScenario<MailboxReader, MailboxEvent> = {
-  provider: 'microsoft.calendar',
+  provider: 'microsoft.calendar', operation: 'events',
   standIn: KIT_MAILBOX,
   client,
   identify: reader => reader.identify(),

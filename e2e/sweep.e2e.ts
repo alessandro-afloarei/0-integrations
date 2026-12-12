@@ -11,7 +11,7 @@ import { disconnect, listConnections } from '0-integrations/screen';
 import { sync } from '0-integrations/sync';
 import { fakeDelivery, fakeProvider, kitValues, type RecordedCall } from '0-integrations/testing';
 import { createVault } from '0-integrations/vault';
-import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
+import { answerLike, callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_APP_KEY, KIT_FILE, literalPaths, nearExpiry, NOT_RUN, openApp, outcome, postStart, sampleArgs, sampled,
   screened, secretOf, sentFor, startForm, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
@@ -158,7 +158,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([app.owner.tenantId, app.owner.ownerId, kind, one.identify?.id === undefined]);
     if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
     // The person's connections, as the connect screen reads them: this one, its account the store's.
-    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account, status: 'active', lastError: null, lastRefreshedAt: null }]]);
+    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account,
+      ...!sendsToSignIn && kind === 'key' && { unverified: true }, status: 'active', lastError: null, lastRefreshedAt: null }]]);
   });
 
   test('seals the secret in the store', async () => {
@@ -249,7 +250,7 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
   if (kind === 'oauth2' && firstOperation) {
     test('refreshes the grant on expiry, before its first call', async () => {
       const before = world.seen.length;
-      await call(firstOperation[0], sampleArgs(firstOperation[1]));
+      await nearExpiry(() => call(firstOperation[0], sampleArgs(firstOperation[1])));
       expect(world.seen.slice(before).filter(refreshes)).toHaveLength(1);
       expect((await app.store.connections.read(connection))?.version).toBe(2);
     });
@@ -261,6 +262,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       await token();
       const before = world.seen.length;
       await token();
+      expect(world.seen.length).toBe(before);
+      await nearExpiry(token);
       expect(world.seen.length).toBe(before + 1);
     });
   }

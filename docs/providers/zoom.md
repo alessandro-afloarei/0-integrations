@@ -130,6 +130,6 @@ HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-zm-signature` header afte
 The timestamp, in the `x-zm-request-timestamp` header, is checked for age.
 Each delivery is deduped on the body's `payload.signature`; a delivery without it is not deduped.
 A handshake when the body's `event` is `endpoint.url_validation` is answered with the body's `payload.plainToken` and, under `encryptedToken`, its HMAC-SHA256 keyed with the secret, hex.
-A delivery when the body's `event` is `app_deauthorized` removes every owner's OAuth 2 connection whose account id is the body's `payload.user_id`, revoking nothing, before `onDelivery`.
+When the body's `event` is `app_deauthorized`, the handler removes matching OAuth 2 grants across owners before `onDelivery`. It matches the account at `payload.user_id` and preserves grants authorized after `payload.deauthorization_time` or, if absent, the first delivery. Retries reuse that cutoff.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/zoom`.

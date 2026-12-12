@@ -8,11 +8,11 @@ For each service, it covers:
 - **Authenticated reads & writes** (typed operations, raw HTTP, pagination, resumable sync)
 - **Incoming webhooks** (signature verification, deduplication, challenge handshakes)
 
-## Where it is today (v0.15.0)
+## Where it is today
 
 - **Core engine & adapters:** `catalogue`, `connect`, `client`, `oauth`, `credentials`, `vault`, `webhooks`, `paginate`, `sync`, `errors`, `testing`, plus the Web `handler`, `postgres`, `redis`, framework-free `screen`, and unstyled `react` UI.
 - **Catalogue:** 362 declared entries in [`docs/providers.md`](docs/providers.md), each with generated docs, derived fakes, and automatic e2e sweep coverage.
-- **Deep modules:** 17 hand-written provider modules with fakes and recordings.
+- **Deep modules:** 17 hand-written provider modules with test fakes. The provider guide links each module and lists any test-account replays separately.
 - **Tooling:** `pnpm new <id>` scaffolder and live test-account recorder. Missing mechanisms live on the [waiting list](docs/waiting-list.md).
 
 ## Goals
@@ -47,8 +47,10 @@ Each layer depends only on layers below it, and every piece can be used standalo
 | Tier | What it proves |
 |---|---|
 | `declared` | Passes the entry schema, table tests, and derived-fake e2e sweep |
-| `recorded` | Real sign-in and first call captured from a live account replay in CI |
-| `verified` | Live check passes in nightly CI (drops a tier after two consecutive failures) |
+| `recorded` | A real sign-in and first business call replay for the named credential and operation. An OAuth claim requires an actual code exchange. |
+| `verified` (planned) | A live check for that path passes in nightly CI (drops a tier after two consecutive failures). |
+
+The catalogue reports `declared` for every entry. The [provider guide](docs/providers.md) lists individual replays. A supplied access token proves only the API calls it makes. An identity-only capture leaves business reads untested. The initial workflow checks for Linear, Slack, Stripe, Google Drive, Zoom and Help Scout use controlled responses. Live test-account captures are still needed.
 
 Hand-written synthetic recordings test code paths but leave an entry at `declared`.
 
@@ -58,7 +60,7 @@ Hand-written synthetic recordings test code paths but leave an entry at `declare
 |---|---|---|
 | 0 | Open-source readiness | **Done** — Apache 2.0 license, contributor docs, security policy, issue templates |
 | 1 | Entry format & generic engine | **Done (0.14.0)** — Declarative entries, inferred typed client, table tests, paging, webhooks, retries, derived fakes, recorder, scaffolder |
-| 2 | Breadth | **In progress** — 362 declared entries shipped; working toward 100+ at `recorded` or above |
+| 2 | Breadth | **In progress** — 362 declared entries shipped. Work toward 100+ providers with at least one recorded sign-in and business read. |
 | 3 | Adapters | **Done** — Web `handler`, `postgres`, and `redis` subpaths |
 | 4 | Connect screen | **Done** — Framework-free `screen` and unstyled `react` UI with DOM interaction tests |
 | 5 | Sync & deep modules | **In progress** — Resumable `sync` and `since` incremental reads done; expanding `since` entries and growing deep modules to 20–30 |

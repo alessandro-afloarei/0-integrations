@@ -58,14 +58,15 @@ export type Webhook = (
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
     | { when: When; echo: Path; text?: never; hmac: string }
     | { when?: When; echo: { query: string } | { header: string }; text: true; hmac?: never });
-  deauthorize?: { when: When; account: Path } };
+  deauthorize?: { when: When; account: Path; at?: Path } };
 export type Where = { query: string } | { body: Path } | { variables: string };
 type Without<K extends string> = { [P in K]?: never };
-export type Paging = ({ kind: 'cursor'; next: Path; more?: Path; send: Where } & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
+type Continuation = { more?: Path; requireMore?: never } | { more: Path; requireMore: true };
+export type Paging = ({ kind: 'cursor'; next: Path; send: Where } & Continuation & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
   | ({ kind: 'page'; send: Where; list?: Path; more?: Path; total?: { pages: Path } | { entries: Path } } & Without<'linkCursor'>
     & ({ zeroBased?: true } & Without<'first'> | { first?: 1 } & Without<'zeroBased'>))
   | ({ kind: 'offset'; send: Where; list?: Path; more?: Path; first?: 0 | 1; total?: { pages: Path } | { entries: Path } } & Without<'zeroBased' | 'linkCursor'>)
-  | ({ kind: 'last'; next: Path; send: Where; list?: Path; more?: Path } & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
+  | ({ kind: 'last'; next: Path; send: Where; list?: Path } & Continuation & Without<'first' | 'zeroBased' | 'total' | 'linkCursor'>)
   | ({ kind: 'linkHeader'; pathPrefix?: string } | { kind: 'nextUrl'; next: Path; more?: Path; pathPrefix?: string }) & { linkCursor?: true } & Without<'first' | 'zeroBased' | 'total'>;
 export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'bytes' | (string & {}) | boolean
   | readonly [Shape] | { readonly [key: string]: Shape };
