@@ -46,7 +46,7 @@ Every provider is a single plain-data file at `src/catalogue/<id>.ts` exporting 
    pnpm e2e
    ```
 4. **Optional — record from a test account:**
-   Capture a live replay (`synthetic: false`) to upgrade the entry's tier to `recorded` ([recording guide](docs/modules/testing.md#recording-an-entry-with-no-module)). Read the file to verify no personal data remains before committing.
+   For evidence from a test account, follow the [recording guide](docs/modules/testing.md#recording-an-entry-with-no-module). Only claim the sign-in and operation replayed. Check the file for personal data before committing.
 5. **Update changelog and open a PR:**
    Add one line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 
