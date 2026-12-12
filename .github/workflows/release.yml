@@ -5,7 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
   publish:
+    needs: verify
     # npm trusted publishing (OIDC) accepts only GitHub-hosted runners.
     runs-on: ubuntu-latest
     permissions:
@@ -20,12 +23,10 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm e2e
-      - run: pnpm consumer
       - name: Check tag matches package version
         run: |
           node --input-type=module -e 'import fs from "node:fs"; const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")); if (process.env.GITHUB_REF_NAME !== "v" + pkg.version) process.exit(1);'
+      - run: pnpm build
       # Trusted publishing (OIDC, configured on npmjs.com) needs npm 11.5.1+;
       # Node 22 bundles npm 10. The trusted publisher may only stage: the
       # version waits on npmjs.com until a maintainer approves it with 2FA.
