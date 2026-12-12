@@ -17,7 +17,7 @@ const client: KitScenario<MailboxReader, unknown>['client'] = ({ apiKey, fetch }
   googleMailbox({ token: () => Promise.resolve(apiKey), fetch });
 
 export const googleMailScenario: KitScenario<MailboxReader, MailboxEmail> = {
-  provider: 'google.mail',
+  provider: 'google.mail', operation: 'messages',
   standIn: KIT_MAILBOX,
   client,
   identify: reader => reader.identify(),
@@ -31,7 +31,7 @@ export const googleMailScenario: KitScenario<MailboxReader, MailboxEmail> = {
 /** The main calendar's events. `since` starts the window, and Google lists every event the window overlaps: one counts as
  *  read since that time by its end. */
 export const googleCalendarScenario: KitScenario<MailboxReader, MailboxEvent> = {
-  provider: 'google.calendar',
+  provider: 'google.calendar', operation: 'events',
   standIn: KIT_MAILBOX,
   client,
   identify: reader => reader.identify(),

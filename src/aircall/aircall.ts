@@ -34,7 +34,7 @@ const utteranceSchema = z.object({ start_time: z.number(), end_time: z.number(),
   user_id: z.union([z.number().int(), z.string().regex(/^\d+$/u).transform(Number)]).nullish().transform(id => id ?? undefined),
   phone_number: z.string().nullish().transform(phone => phone ?? undefined) });
 const listSchema = z.object({ calls: z.array(z.unknown()), meta: z.object({ next_page_link: z.string().nullable() }) });
-const transcriptSchema = z.object({ transcription: z.object({ content: z.object({ utterances: z.array(utteranceSchema) }) }) });
+const transcriptSchema = z.array(utteranceSchema);
 const companySchema = z.object({ company: z.object({ name: z.string() }) });
 const LISTING_CAP = 10_000;
 const CURSOR = /^(\d*):([1-9]\d*)$/u;
@@ -62,7 +62,7 @@ export function aircallClient(input: { apiId: string; apiToken: string; fetch: t
         if (error instanceof ProviderHttpError && error.status === 403) throw new ProviderHttpError('request_failed', 403, 'ai_assist_required');
         throw error;
       });
-      return answer === null ? null : parseAnswer(transcriptSchema, answer).transcription.content.utterances;
+      return answer === null ? null : parseAnswer(transcriptSchema, answer.transcription.content.utterances);
     },
   };
 }

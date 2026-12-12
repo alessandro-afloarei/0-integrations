@@ -14,6 +14,7 @@ export type Connected<E extends Entry = Entry> = E extends Entry ? {
   secret: ByKind<E, Grant, Secrets<E>>;
   values: Kept<E>;
   account: E['identify'] extends { id: Value } ? Account : Account | null;
+  unverified?: true;
 } : never;
 type ValuesIn<E extends Entry> = E extends Entry ? ValuesOption<Entered<E>> : never;
 type OAuthStart<E extends Entry = Entry> = { clientId: string; redirectUri: string; state: string } & ValuesIn<E>;

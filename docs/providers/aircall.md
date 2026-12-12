@@ -6,6 +6,7 @@ Generated from [`src/catalogue/aircall.ts`](../../src/catalogue/aircall.ts) by `
 - Id: `aircall`, imported from `0-integrations/catalogue/aircall`
 - Categories: phone
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/aircall`](../modules/aircall.md)
 - Base URL: `https://api.aircall.io/v1`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
@@ -33,4 +34,4 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 |---|---|---|---|---|
 | `callId` | path | an integer | yes |  |
 
-Returns any JSON value, or `null` when it is not found.
+Returns an object with `transcription` (an object with `id?` (an integer), `call_id?` (an integer), `call_created_at?` (a string), `type?` (a string), `content` (an object with `language?` (a string), `utterances` (a list, each an object with `start_time` (a number), `end_time` (a number), `text` (a string), `participant_type` (a string), `phone_number?` (a string), `user_id?` (any JSON value)))), or `null` when it is not found.

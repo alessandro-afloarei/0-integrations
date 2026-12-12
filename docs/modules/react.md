@@ -19,6 +19,8 @@ export default function Integrations() {
 2. Existing connections with inline disconnect confirmation.
 3. A form for each provider configured on the handler.
 
+The screen labels a key saved without a provider request as unverified. Customize `saved` and `label:unverified` in `words`. A `needs_reauth` warning takes precedence. Reconnecting a listed account keeps its name and position until a fresh list arrives.
+
 The module starts with `'use client'`, so Server Components can import `<Connect>` directly and pass plain `base` and `words` props.
 
 ## Style it

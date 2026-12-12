@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Account } from './account.js';
+import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
 import { SecretUnavailable } from './errors.js';
 
@@ -7,7 +8,7 @@ export type Sealed = { ciphertext: string; iv: string; authTag: string; kekVersi
 export type KeySource = { current: number; writeFormat: 1 | 2; get(version: number): Promise<Uint8Array> };
 export interface SecretStore {
   read(connectionId: string): Promise<{ tenantId: string; sealed: Sealed; version: number } | null>;
-  replace(connectionId: string, sealed: Sealed, expected: number): Promise<boolean>;
+  replace(connectionId: string, sealed: Sealed, expected: number, reconnect?: { unverified: boolean }): Promise<boolean>;
 }
 export interface TenantKeyStore {
   read(tenantId: string): Promise<{ wrapped: Sealed; version: number } | null>;
@@ -19,6 +20,7 @@ export type ConnectionStatus = 'active' | 'needs_reauth';
 export type Connection = {
   id: string; tenantId: string; ownerId: string; provider: string; kind: Entry['auth'][number]['kind'];
   account: Account | null; values: Readonly<Record<string, unknown>>;
+  unverified?: boolean;
   status?: ConnectionStatus;
   lastError?: string | null;
   lastRefreshedAt?: string | null;
@@ -30,7 +32,8 @@ export interface Connections extends SecretStore {
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
   /** Every owner's connections to the entry with that account id: a provider's notice names an account, no owner. */
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
-  remove(id: string, tenantId: string, ownerId: string): Promise<boolean>;
+  /** Apply the guard atomically. A token refresh changes the version but keeps the authorization time. */
+  remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }
 export type ConnectionStore = { connections: Connections; tenantKeys: TenantKeyStore };
@@ -41,7 +44,7 @@ export type Vault = {
   rewrapAllTenantKeys(): Promise<{ rotated: number; skipped: number; conflicts: number }>;
 };
 
-type Dek = { bytes: Buffer; wrapped: Sealed; at: number };
+type Dek = { bytes: Buffer; wrapped: Sealed };
 const base64 = (value: string) => Buffer.from(value, 'base64');
 
 function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Sealed, 'kekVersion' | 'dekVersion' | 'format'>): Sealed {
@@ -85,18 +88,17 @@ export function keySource(keys: Readonly<Record<number, string | Uint8Array | un
 }
 
 export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; keys: KeySource }): Vault {
-  const cache = new Map<string, Dek>();
+  const cache = credentialCache<Dek>();
 
   async function unwrap(tenantId: string, wrapped: Sealed): Promise<Dek> {
     const bytes = base64(decrypt(await keys.get(wrapped.kekVersion), wrapped, tenantId));
     if (bytes.length !== 32) throw new SecretUnavailable();
-    return { bytes, wrapped, at: Date.now() };
+    return { bytes, wrapped };
   }
 
   async function load(tenantId: string, create: boolean): Promise<Dek> {
     const cached = cache.get(tenantId);
-    cache.delete(tenantId);
-    if (cached && Date.now() - cached.at < 5 * 60_000) { cache.set(tenantId, cached); return cached; }
+    if (cached) return cached;
     let row = await tenantKeys.read(tenantId);
     if (!row && create) {
       const wrapped = encrypt(await keys.get(keys.current), randomBytes(32).toString('base64'), tenantId,
@@ -106,8 +108,6 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
     if (!row) throw new SecretUnavailable();
     const dek = await unwrap(tenantId, row.wrapped);
     cache.set(tenantId, dek);
-    const oldest = cache.keys().next().value;
-    if (cache.size > 256 && oldest !== undefined) cache.delete(oldest);
     return dek;
   }
 

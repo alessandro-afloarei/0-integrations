@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import calendarRecording from '../catalogue/microsoft.calendar.recording.json' with { type: 'json' };
 import mailRecording from '../catalogue/microsoft.mail.recording.json' with { type: 'json' };
 import { microsoft } from '../catalogue/microsoft.js';
+import { client } from '../client.js';
 import { finishConnect, startConnect } from '../connect.js';
 import { GrantRevoked } from '../errors.js';
 import { providerKit, type Recording } from '../kit.test-support.js';
@@ -14,6 +15,23 @@ import { graphCalendarScenario, graphMailScenario, KIT_CLIENT, KIT_REDIRECT, kit
 
 providerKit(graphMailScenario, { recording: mailRecording as Recording, fake: kitMicrosoft() });
 providerKit(graphCalendarScenario, { recording: calendarRecording as Recording, fake: kitMicrosoft() });
+
+test('a Graph reader uses an authenticated catalogue client and preserves the UTC event preference across pages', async () => {
+  const next = 'https://graph.microsoft.com/v1.0/me/calendarView?skiptoken=two';
+  const { fetch, calls } = fakeFetch([
+    { url: 'https://graph.microsoft.com/v1.0/me', respond: () => Response.json({ mail: 'user@example.test' }) },
+    { url: 'https://graph.microsoft.com/v1.0/me/calendars/primary/calendarView', respond: () => Response.json({ value: [], '@odata.nextLink': next }) },
+    { url: 'https://graph.microsoft.com/v1.0/me/calendarView', respond: () => Response.json({ value: [] }) },
+  ]);
+  const reader = graphMailbox(client(microsoft, { token: 'graph', fetch }));
+  const query = { start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z' };
+  const { cursor } = await reader.events('primary', query);
+  expect(cursor).toBe('/me/calendarView?skiptoken=two');
+  await reader.events('primary', { ...query, cursor: cursor ?? undefined });
+  expect(calls.at(-1)?.url).toBe(next);
+  expect(calls.filter(call => call.url.includes('calendarView')).map(call => call.headers.prefer)).toEqual(Array<string>(2).fill('outlook.timezone="UTC"'));
+  expect(calls.every(call => call.headers.authorization === 'Bearer graph')).toBe(true);
+});
 
 test('Microsoft Graph OAuth 2 PKCE sign-in, token rotation, mailbox identify, thread & cursor safety', async () => {
   const { fetch } = fakeFetch(fakeMicrosoft({ client: KIT_CLIENT, redirectUri: KIT_REDIRECT, signIn: () => KIT_MAILBOX, mailboxes: () => kitMailbox }));

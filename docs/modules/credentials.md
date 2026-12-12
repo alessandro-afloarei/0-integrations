@@ -5,7 +5,8 @@
 ## Exports
 
 - **`readSecret(...)`** — Opens a sealed API key or token secret from a `SecretStore` and `Vault`.
-- **`accessToken({ connectionId, secrets, vault, withLock, provider, refresh, rejected? })`** — Returns a valid OAuth 2 access token, refreshing proactively 15 minutes before expiry under lock `<entry id>:refresh:<connectionId>` with compare-and-swap saves.
+- **`accessToken({ connectionId, secrets, vault, withLock, provider, refresh, rejected? })`** returns the access token. For renewable grants with an issue time it refreshes in the final 10% of the lifetime, at most 15 minutes early. It uses the lock `<entry id>:refresh:<connectionId>` and compare-and-swap saves.
+  - An older grant without `issuedAt`, or one without a refresh token, stays usable until expiry or explicit rejection. A rejected or expired grant with no refresh token raises `GrantRevoked`.
   - Lock lease defaults to `http.timeoutMs + 30s` (60s default) so concurrent callers don't double-spend single-use refresh tokens.
   - On a refused refresh, re-reads for up to 5 seconds (every 500 ms) in case another caller saved a newer token before throwing `GrantRevoked`.
   - If the lock is busy and the current token is still valid, serves it; otherwise throws `RefreshBusy`.
@@ -17,6 +18,7 @@
 A `Keys` store holds short-lived string keys (up to 512 chars) and values (up to 8 KiB), judged by the store's own clock:
 
 - **`add(key, value, ttlSeconds)`** — Atomically inserts only if no live key exists (`ttlSeconds >= 1` integer).
+- **`get(key)`** returns the live string, including an empty string, or `null` for a missing or expired key. Leave its value and expiry unchanged. Required when a configured webhook uses delivery IDs or deauthorization. All bundled adapters support it.
 - **`take(key, value?)`** — Atomically deletes and returns the value (when `value` is passed, only if it matches).
 
 The library reserves key prefixes `lock:`, `connect:`, and `webhook:`. Keep your own app keys on separate prefixes if sharing the store, and verify custom stores with `checkKeys` from [`testing`](testing.md).

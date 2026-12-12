@@ -1,4 +1,4 @@
-import { existsSync, globSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'vitest';
@@ -7,7 +7,7 @@ import type { Entry, Value } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { classify } from './http-response.js';
 import { defaultFetch, filledBase } from './http.js';
-import { answerReads, BAD_KEY, GOOD_KEY, onlyRead, playScenario, recordedSignIn, recorder, replayProblem, scrub, signIn, type Exchange,
+import { answerReads, BAD_KEY, findScenario, GOOD_KEY, onlyRead, playScenario, recordedSignIn, recorder, recordingAuth, replayEvidence, scrub, signIn, type Exchange,
   type KitScenario, type Recording, type Swap, waitHeaders } from './kit.test-support.js';
 import { namesAppKey, parseJson, placeholders, readPath } from './rules.js';
 import { kitValues } from './testing.js';
@@ -22,15 +22,6 @@ import { kitValues } from './testing.js';
  */
 const provider = process.env.RECORD_PROVIDER ?? '';
 const key = process.env.RECORD_KEY ?? '';
-
-/** The kit scenario named `name`, found among every `src/<id>/scenario.test-support.ts` export by its shape. */
-async function findScenario(name: string): Promise<KitScenario<unknown, unknown> | undefined> {
-  const modules = await Promise.all(globSync('src/*/scenario.test-support.ts')
-    .map(file => import(pathToFileURL(file).href) as Promise<Record<string, unknown>>));
-  return modules.flatMap(module => Object.values(module)).find((value): value is KitScenario<unknown, unknown> =>
-    typeof value === 'object' && value !== null && 'provider' in value && value.provider === name
-      && 'page' in value && typeof value.page === 'function');
-}
 
 /** The entry `src/catalogue/<id>.ts` exports under its id. */
 async function findEntry(id: string): Promise<Entry | undefined> {
@@ -128,25 +119,22 @@ async function recordEntry(whole: Entry, secret: string, given: Readonly<Record<
       ...auth.kind === 'token' ? found([auth.request.token ?? 'access_token'], 'kit-token') : []],
     answered: [...found(identityPaths(entry.identify?.id), 'kit-account'), ...found(identityPaths(entry.identify?.name), 'kit-name'),
       ...Object.entries(entry.save ?? {}).flatMap(([name, value]) => found(identityPaths(value), `kit-${name}`))] };
-  const written = scrub(exchanges.map(kept), swaps);
-  // What dropping and swapping may have changed (a rule on a header not written, a message a rule compared): the file
-  // must pass the table test's own replay check.
-  const problem = await replayProblem(entry, { provider: entry.id, synthetic: false, source: '', recordedAt: '', exchanges: written });
-  if (problem !== null) throw new Error(`recording refused: the file does not replay ${problem}`);
-  return written;
+  return scrub(exchanges.map(kept), swaps);
 }
 
-/** A module's kit scenario of that name, else an entry with no module, recorded from a test account. */
-async function record(id: string, secret: string, given: Readonly<Record<string, string>>): Promise<Exchange[]> {
+/** Replay the exact bytes that will be written, including the first business read for a module scenario. */
+async function record(id: string, secret: string, given: Readonly<Record<string, string>>): Promise<Recording> {
   const scenario = await findScenario(id);
-  if (scenario) return recordScenario(scenario, secret);
-  // A module's recording is its kit's: a sign-in alone would replace it.
-  if (/^[a-z][a-z0-9]*$/u.test(id) && existsSync(`src/${id}/${id}.ts`)) {
+  const entry = await findEntry(scenario ? id.split('.')[0] ?? '' : id);
+  if (!entry) throw new Error(`no kit scenario or entry for ${id}`);
+  if (!scenario && existsSync(`src/${id}/${id}.ts`)) {
     throw new Error(`${id} has a module: it is recorded through a kit scenario in src/${id}/scenario.test-support.ts, and none is named ${id}`);
   }
-  const entry = await findEntry(id);
-  if (!entry) throw new Error(`no kit scenario or entry for ${id}`);
-  return recordEntry(entry, secret, given, defaultFetch(entry));
+  const exchanges = scenario ? await recordScenario(scenario, secret) : await recordEntry(entry, secret, given, defaultFetch(entry));
+  const recording: Recording = { provider: id, synthetic: false, auth: recordingAuth(entry), operation: scenario?.operation ?? 'identity',
+    source: 'Recorded from a test account by src/record.test.ts.', recordedAt: new Date().toISOString().slice(0, 10), exchanges };
+  await replayEvidence(entry, { ...recording, file: `${id}.recording.json` });
+  return recording;
 }
 
 /** `RECORD_VALUES`: a JSON object of strings. The message never quotes it: it may hold a real value. */
@@ -158,15 +146,8 @@ function recordValues(): Readonly<Record<string, string>> {
   return values as Record<string, string>;
 }
 
-/** Writes `<folder>/<provider>.recording.json`, marked as recorded from a test account; an older one is replaced. */
-function write(folder: string, name: string, exchanges: Exchange[]): string {
-  const recording: Recording = { provider: name, synthetic: false, source: 'Recorded from a test account by src/record.test.ts.',
-    recordedAt: new Date().toISOString().slice(0, 10), exchanges };
-  const file = join(folder, `${name}.recording.json`);
-  writeFileSync(file, `${JSON.stringify(recording, null, 1)}\n`);
-  return file;
-}
-
 test.runIf(provider !== '' && key !== '')(`records ${provider} from a test account`, async () => {
-  write(fileURLToPath(new URL('./catalogue/', import.meta.url)), provider, await record(provider, key, recordValues()));
+  const recording = await record(provider, key, recordValues());
+  const file = join(fileURLToPath(new URL('./catalogue/', import.meta.url)), `${provider}.recording.json`);
+  writeFileSync(file, `${JSON.stringify(recording, null, 1)}\n`);
 }, 120_000);

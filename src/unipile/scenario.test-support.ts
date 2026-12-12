@@ -9,7 +9,7 @@ const PAGE = 2;
 const client: KitScenario<UnipileClient, unknown>['client'] = ({ apiKey, fetch }) => unipileClient({ apiKey, fetch });
 
 export const unipileMailScenario: KitScenario<UnipileClient, UnipileEmail> = {
-  provider: 'unipile.mail',
+  provider: 'unipile.mail', operation: 'emails',
   standIn: KIT_ACCOUNT,
   client,
   identify: unipile => unipile.account(KIT_ACCOUNT),
@@ -22,7 +22,7 @@ export const unipileMailScenario: KitScenario<UnipileClient, UnipileEmail> = {
 
 /** The primary calendar's events. */
 export const unipileCalendarScenario: KitScenario<UnipileClient, UnipileEvent> = {
-  provider: 'unipile.calendar',
+  provider: 'unipile.calendar', operation: 'events',
   standIn: KIT_ACCOUNT,
   client,
   identify: unipile => unipile.account(KIT_ACCOUNT),

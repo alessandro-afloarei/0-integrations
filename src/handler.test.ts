@@ -1,8 +1,13 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { defineProvider, signInWith, type Webhook } from './catalogue.js';
+import { exa } from './catalogue/exa.js';
+import { firecrawl } from './catalogue/firecrawl.js';
+import { granola } from './catalogue/granola.js';
 import { netlify } from './catalogue/netlify.js';
+import { slack } from './catalogue/slack.js';
+import { unipile } from './catalogue/unipile.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
@@ -11,7 +16,7 @@ import { errorResponse, integrations, type IntegrationEvent } from './handler.js
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
-import { keySource } from './vault.js';
+import { createVault, keySource } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook } from './webhooks.js';
 
 const keyB64 = () => randomBytes(32).toString('base64');
@@ -96,6 +101,72 @@ describe('webhooks', () => {
 });
 
 describe('handler, stores & testing contracts', () => {
+  test.each([
+    [exa, null], [granola, null],
+    [signInWith(firecrawl, 'key'), 'https://api.firecrawl.dev/v2/team/credit-usage'],
+    [unipile, 'https://api.unipile.com/v2/accounts/?limit=1'],
+  ] as const)('key sign-in records whether the provider accepted the key (%s)', async (entry, url) => {
+    const store = memoryStore();
+    const baseUrl = 'https://app.test/api';
+    const owner = { tenantId: 't', ownerId: 'o' };
+    const requests: string[] = [];
+    const app = integrations({
+      entries: [entry], baseUrl, store, keys: memoryKeys(), keySource: keySource({ 1: keyB64() }),
+      user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+      fetch: (input, init) => {
+        const request = new Request(input, init);
+        requests.push(`${request.method} ${request.url}`);
+        const good = request.headers.get('authorization') === 'Bearer good' || request.headers.get('x-api-key') === 'good';
+        return Promise.resolve(good ? Response.json({ success: true }) : Response.json({}, { status: 401 }));
+      },
+    });
+    const save = (apiKey: string) => app.handler(new Request(`${baseUrl}/connect/${entry.id}`, {
+      method: 'POST', headers: { origin: 'https://app.test', 'content-type': 'application/json' }, body: JSON.stringify({ secret: { apiKey } }),
+    }));
+    if (url) {
+      expect((await save('bad')).status).toBe(401);
+      expect(await store.connections.list('t', 'o')).toEqual([]);
+    }
+    const answer = await save('good');
+    const { connection, unverified } = await answer.json() as { connection: string; unverified?: true };
+    expect([answer.status, unverified, requests]).toEqual([201, url ? undefined : true, url ? [`GET ${url}`, `GET ${url}`] : []]);
+    const listed = await (await app.handler(new Request(`${baseUrl}/connections`))).json() as { id: string; unverified?: true }[];
+    expect([listed[0]?.id, listed[0]?.unverified]).toEqual([connection, unverified]);
+  });
+
+  test.each([
+    ['missing_scope', 200], ['token_revoked', 200], ['token_revoked', 401],
+    ['reconnected', 200], ['reconnected', 401], ['refreshed', 200],
+  ] as const)('an API refusal updates only the rejected grant (%s, HTTP %i)', async (failure, status) => {
+    const owner = { tenantId: 'team', ownerId: 'user' };
+    const store = memoryStore();
+    const keys = keySource({ 1: keyB64() });
+    const vault = createVault({ tenantKeys: store.tenantKeys, keys });
+    const expired = failure === 'refreshed';
+    const sealed = await vault.seal(owner.tenantId, 'row', { accessToken: 'value',
+      refreshToken: expired ? 'refresh' : null, expiresAt: expired ? new Date(0).toISOString() : null });
+    // A custom store may advance its version by more than one.
+    const replace = store.connections.replace.bind(store.connections);
+    if (expired) store.connections.replace = async (id, value, version) =>
+      await replace(id, value, version) && replace(id, value, version + 1);
+    await store.connections.insert({ id: 'row', ...owner, provider: 'slack', kind: 'oauth2', account: null, accountKey: null, values: { domain: 'slack.com' }, sealed });
+    const app = integrations({
+      entries: [slack], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: keys,
+      oauth: { slack: { client: { clientId: 'id', clientSecret: 'secret' } } },
+      user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+      fetch: async input => {
+        if (new Request(input).url.endsWith('/oauth.v2.access')) return Response.json({ ok: true, access_token: 'fresh', expires_in: 3600 });
+        if (failure === 'reconnected') await store.connections.replace('row', sealed, 1, { unverified: false });
+        return Response.json({ ok: false, error: failure === 'missing_scope' ? failure : 'token_revoked' }, { status });
+      },
+    });
+    const api = await app.open(slack, 'row', owner);
+    await expect(api?.json('/auth.test')).rejects.toThrow(failure === 'missing_scope' ? ProviderHttpError : GrantRevoked);
+    if (expired) expect((await store.connections.read('row'))?.version).toBe(3);
+    expect(await store.connections.get('row')).toMatchObject(failure === 'token_revoked' || expired
+      ? { status: 'needs_reauth', lastError: 'grant_revoked' } : { status: 'active', lastError: null });
+  });
+
   test('integrations() OAuth 2 connect, open, webhooks & disconnect', async () => {
     const client = { clientId: 'cid', clientSecret: 'csec' };
     const keyAcme = signInWith(acme, 'key');
@@ -180,10 +251,10 @@ describe('handler, stores & testing contracts', () => {
     let tokenFail = false;
     let acmeAccountId = 'kit-account';
     let anonEndpoint = 'tenant-a.anon.test';
-    const baseRoutes = fakeProvider(acme, { key: 'oauth-tok', client, expiresIn: 30 });
+    const baseRoutes = fakeProvider(acme, { key: 'oauth-tok', client, expiresIn: 0 });
     const tokRoutes = fakeProvider(tokenEntry, { key: 'tok-secret' });
-    const anonRoutes = fakeProvider(anonOAuth, { key: 'anon-tok', client, expiresIn: 30, values: { endpoint: 'tenant-a.anon.test' } });
-    const shopRoutes = fakeProvider(fieldedOAuth, { key: 'shop-tok', client, expiresIn: 30, values: { site: 'my-store' } });
+    const anonRoutes = fakeProvider(anonOAuth, { key: 'anon-tok', client, expiresIn: 0, values: { endpoint: 'tenant-a.anon.test' } });
+    const shopRoutes = fakeProvider(fieldedOAuth, { key: 'shop-tok', client, expiresIn: 0, values: { site: 'my-store' } });
     const { fetch, calls } = fakeFetch([
       {
         method: 'GET',
@@ -285,7 +356,7 @@ describe('handler, stores & testing contracts', () => {
     expect(listed[0]?.status).toBe('active');
     expect(listed[0]?.lastRefreshedAt).toEqual(expect.any(String));
 
-    // Re-connect with short expiry, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
+    // Re-connect with an expired grant, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
     await connectOAuth();
     observerMode = 'ok';
     refreshMode = 'transient';
@@ -391,8 +462,16 @@ describe('handler, stores & testing contracts', () => {
     }
   }, 15_000);
 
+  test('checkConnectionStore catches an adapter that ignores the key check during reconnect', async () => {
+    const store = memoryStore();
+    const replace = store.connections.replace.bind(store.connections);
+    store.connections.replace = (id, value, version) => replace(id, value, version);
+    await expect(checkConnectionStore(store)).rejects.toThrow('a checked reconnect left the key unverified');
+  });
+
   test('memoryStore, memoryKeys & redisKeys pass contracts', async () => {
-    await checkKeys(memoryKeys());
+    const shared = memoryKeys();
+    await Promise.all([checkKeys(shared), checkKeys(shared)]);
     await checkConnectionStore(memoryStore());
 
     const kv = new Map<string, string>();
@@ -427,14 +506,20 @@ describe('handler, stores & testing contracts', () => {
     const db = new PGlite();
     try {
       await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
-      const migration2 = readFileSync(new URL('postgres-002.sql', import.meta.url), 'utf8');
-      await db.exec(migration2);
-      await db.exec(migration2);
+      await db.exec(`insert into integrations.connections (id, tenant_id, owner_id, provider, kind, "values", sealed)
+        values ('legacy', 'team', 'owner', 'exa', 'key', '{}', '{}')`);
+      for (const file of ['postgres-002.sql', 'postgres-003.sql']) {
+        const sql = readFileSync(new URL(file, import.meta.url), 'utf8');
+        await db.exec(sql);
+        await db.exec(sql);
+      }
       const query: Query = async (text, params) => (await db.query(text, [...params])).rows;
+      const store = postgresStore(query);
+      expect(await store.connections.get('legacy')).toMatchObject({ provider: 'exa', status: 'active', unverified: true });
       const pgKeys = postgresKeys(query);
       await checkKeys(pgKeys);
       expect(await pgKeys.prune()).toBeGreaterThanOrEqual(0);
-      await checkConnectionStore(postgresStore(query));
+      await checkConnectionStore(store);
     } finally {
       await db.close();
     }
@@ -537,13 +622,13 @@ describe('handler, stores & testing contracts', () => {
 describe('Zoom webhook: endpoint validation and deauthorization', () => {
   const url = 'https://app.test/api/webhooks/zoom';
   const sealed = { ciphertext: 'AA==', iv: 'AQEBAQEBAQEBAQEB', authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 1, dekVersion: 1, format: 2 } as const;
-  const zoomApp = (secret: string | readonly string[], store = memoryStore()) => {
+  const zoomApp = (secret: string | readonly string[], store = memoryStore(), keys = memoryKeys(), deliver = () => Promise.resolve()) => {
     const events: IntegrationEvent[] = [];
     const delivered: unknown[] = [];
     const app = integrations({
-      entries: [zoom], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: keySource({ 1: keyB64() }),
+      entries: [zoom], baseUrl: 'https://app.test/api', store, keys, keySource: keySource({ 1: keyB64() }),
       oauth: { zoom: { client: { clientId: 'cid', clientSecret: 'csec' } } },
-      webhooks: { secrets: { zoom: secret }, onDelivery: d => { delivered.push(d); return Promise.resolve(); } },
+      webhooks: { secrets: { zoom: secret }, onDelivery: d => { delivered.push(d); return deliver(); } },
       user: () => Promise.resolve(null), returnTo: '/settings', onRevokeFailed: () => undefined, onEvent: event => { events.push(event); },
       fetch: () => Promise.reject(new Error('no request leaves a deauthorization')),
     });
@@ -593,4 +678,154 @@ describe('Zoom webhook: endpoint validation and deauthorization', () => {
     delete store.connections.withAccount;
     expect(() => zoomApp('s', store)).toThrow('store_account_lookup_missing: zoom');
   });
+
+  const grant = (id: string) => ({ id, tenantId: 't', ownerId: id, provider: 'zoom', kind: 'oauth2' as const,
+    account: { id: 'user', name: 'User' }, values: {}, accountKey: 'account', sealed });
+
+  test.each(['', null, 0, '2026-02-30T00:00:00Z'])('a malformed deauthorization time (%j) cannot remove a grant', async deauthorization_time => {
+    const store = memoryStore();
+    await store.connections.insert(grant('new'));
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized',
+      payload: { user_id: 'user', deauthorization_time } } });
+    const { app, delivered } = zoomApp(secret, store);
+    await expect(app.handler(request)).rejects.toThrow('deauthorization_time_invalid');
+    expect(await store.connections.get('new')).not.toBeNull();
+    expect(delivered).toHaveLength(0);
+  });
+
+  test.each(['missing', 'future'])('a notice with a %s time protects a reconnect during the first store read', async time => {
+    const now = Date.now(), store = memoryStore(), keys = memoryKeys();
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized',
+      payload: { user_id: 'user', ...time === 'future' && { deauthorization_time: new Date(now + 1000).toISOString() } } } });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now - performance.timeOrigin);
+    try {
+      await store.connections.insert(grant('old'));
+      await store.connections.insert(grant('same-id'));
+      const get = keys.get;
+      vi.spyOn(keys, 'get').mockImplementationOnce(async key => {
+        clock.mockReturnValue(now + 0.5 - performance.timeOrigin);
+        await store.connections.replace('same-id', sealed, 1, { unverified: false });
+        return get(key);
+      });
+      const { app } = zoomApp(secret, store, keys);
+      expect((await app.handler(request)).status).toBe(200);
+      expect(await store.connections.get('old')).toBeNull();
+      expect(await store.connections.get('same-id')).toMatchObject({ status: 'active' });
+    } finally { clock.mockRestore(); }
+  });
+
+  test('a partial cleanup retries its original cutoff and never delivers before the store succeeds', async () => {
+    const now = performance.now(), store = memoryStore(), keys = memoryKeys();
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized', payload: { user_id: 'user' } } });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    try {
+      for (const id of ['one', 'two', 'three']) await store.connections.insert(grant(id));
+      const remove = store.connections.remove.bind(store.connections);
+      store.connections.remove = async (...args) => {
+        if (args[0] === 'two') {
+          clock.mockReturnValue(now + 100);
+          await store.connections.replace('two', sealed, 1, { unverified: false });
+          throw new Error('store unavailable');
+        }
+        return remove(...args);
+      };
+      const first = zoomApp(secret, store, keys);
+      await expect(first.app.handler(request.clone())).rejects.toThrow('store unavailable');
+      expect(first.delivered).toHaveLength(0);
+      expect(await store.connections.get('one')).toBeNull();
+      store.connections.remove = remove;
+      await store.connections.insert(grant('new'));
+      const next = zoomApp(secret, store, keys);
+      expect((await next.app.handler(request)).status).toBe(200);
+      expect((await store.connections.withAccount?.('zoom', 'user'))?.map(row => row.id)).toEqual(['two', 'new']);
+      expect(next.delivered).toHaveLength(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  test('a retry on a new worker reruns the callback without removing a new grant, even without an event time', async () => {
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized', payload: { user_id: 'user' } } });
+    const store = memoryStore(), keys = memoryKeys();
+    await store.connections.insert(grant('original'));
+    const first = zoomApp(secret, store, keys, () => Promise.reject(new Error('callback failed')));
+    await expect(first.app.handler(request.clone())).rejects.toThrow('callback failed');
+    expect(await store.connections.get('original')).toBeNull();
+    await store.connections.insert(grant('new'));
+    const retry = zoomApp(secret, store, keys);
+    expect((await retry.app.handler(request.clone())).status).toBe(200);
+    expect((await retry.app.handler(request)).status).toBe(200);
+    expect(retry.delivered).toHaveLength(1);
+    expect(await store.connections.get('new')).toMatchObject({ status: 'active' });
+  });
+
+  test('a delayed notice removes an old grant after refresh, but protects a later grant and a reconnect', async () => {
+    const store = memoryStore();
+    const now = Date.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now - 30_000 - performance.timeOrigin);
+    try {
+      await store.connections.insert(grant('old'));
+      await store.connections.insert(grant('same-id'));
+      clock.mockReturnValue(now - performance.timeOrigin);
+      const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized',
+        payload: { user_id: 'user', deauthorization_time: new Date(now - 10_000).toISOString() } } });
+      await store.connections.replace('old', sealed, 1);
+      await store.connections.replace('same-id', sealed, 1, { unverified: false });
+      await store.connections.insert(grant('after'));
+      const { app } = zoomApp(secret, store);
+      expect((await app.handler(request)).status).toBe(200);
+      expect((await store.connections.withAccount?.('zoom', 'user'))?.map(row => row.id)).toEqual(['same-id', 'after']);
+    } finally { clock.mockRestore(); }
+  });
+});
+
+test('Slack retries use event_id and do not rewrite a completed marker', async () => {
+  const url = 'https://app.test/api/webhooks/slack';
+  const hook: Webhook = { ...slack.webhook };
+  delete hook.deliveryId;
+  const { request, secret } = fakeDelivery(hook, {
+    url, body: { type: 'event_callback', event_id: 'Ev123', event: { type: 'app_mention' } },
+  });
+  const keys = memoryKeys();
+  const add = vi.spyOn(keys, 'add');
+  const delivered: unknown[] = [];
+  const app = integrations({
+    entries: [slack], baseUrl: 'https://app.test/api', store: memoryStore(), keys, keySource: keySource({ 1: keyB64() }),
+    oauth: { slack: { client: { clientId: 'id', clientSecret: 'secret' } } },
+    webhooks: { secrets: { slack: secret }, onDelivery: ({ events }) => { delivered.push(...events); return Promise.resolve(); } },
+    user: () => Promise.resolve(null), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  for (let n = 0; n < 3; n++) expect((await app.handler(request.clone())).status).toBe(200);
+  expect(delivered).toEqual([{ id: 'Ev123', duplicate: false }]);
+  expect(add.mock.calls.filter(([key]) => key.startsWith('webhook:done:'))).toHaveLength(1);
+});
+
+test('overlapping batches release all claims on conflict or failure and keep event order with bounded store work', async () => {
+  const entry = defineProvider({ ...acme, webhook: { kind: 'token', header: 'x-key', deliveryId: { each: true, body: ['id'] } } });
+  const keys = memoryKeys(), { get } = keys;
+  const delivered: string[][] = [];
+  let reading = 0, peak = 0;
+  keys.get = async key => {
+    peak = Math.max(peak, ++reading);
+    try { return await get(key); } finally { reading--; }
+  };
+  const send = async (...ids: string[]) => (await app.handler(new Request('https://app.test/api/webhooks/acme', {
+    method: 'POST', headers: { 'x-key': 'secret' }, body: JSON.stringify(ids.map(id => ({ id }))),
+  }))).status;
+  const app = integrations({
+    entries: [entry], baseUrl: 'https://app.test/api', store: memoryStore(), keys, keySource: keySource({ 1: keyB64() }),
+    oauth: { acme: { client: { clientId: 'id', clientSecret: 'secret' } } },
+    webhooks: { secrets: { acme: 'secret' }, onDelivery: async ({ events }) => {
+      delivered.push(events.map(({ id, duplicate }) => `${duplicate ? '-' : '+'}${id ?? ''}`));
+      if (delivered.length === 1) expect(await send('y', 'x', 'z')).toBe(503);
+    } },
+    user: () => Promise.resolve(null), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  expect(await send('x')).toBe(200);
+  const ids = Array.from({ length: 100 }, (_, i) => String(i));
+  vi.spyOn(keys, 'get').mockRejectedValueOnce(new Error('store unavailable'));
+  await expect(send(...ids)).rejects.toThrow('store unavailable');
+  expect(await send('y', 'x', 'z', 'z', ...ids)).toBe(200);
+  expect(await send(...ids)).toBe(200);
+  expect(delivered).toEqual([['+x'], ['+y', '-x', '+z', '-z', ...ids.map(id => `+${id}`)]]);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThan(ids.length);
 });

@@ -42,7 +42,7 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 Yields each record: an object with `id` (a string), `First_Name?` (a string), `Last_Name?` (a string), `Email?` (a string), `Account_Name?` (an object with `name?` (a string), `id?` (a string)), `Owner?` (an object with `name?` (a string), `id?` (a string)), `Created_Time?` (a string), `Modified_Time?` (a string).
 
-Paged (`page`), read with `for await`.
+Paged (`cursor`), read with `for await`.
 
 ### `api.contacts.get(…)`
 
@@ -66,7 +66,7 @@ Returns an object with `data` (a list, each an object with `id` (a string), `Fir
 
 Yields each record: an object with `id` (a string), `Account_Name?` (a string), `Owner?` (an object with `name?` (a string), `id?` (a string)), `Created_Time?` (a string), `Modified_Time?` (a string).
 
-Paged (`page`), read with `for await`.
+Paged (`cursor`), read with `for await`.
 
 ### `api.deals.list(…)`
 
@@ -79,4 +79,4 @@ Paged (`page`), read with `for await`.
 
 Yields each record: an object with `id` (a string), `Deal_Name?` (a string), `Stage?` (a string), `Pipeline?` (a string), `Account_Name?` (an object with `name?` (a string), `id?` (a string)), `Owner?` (an object with `name?` (a string), `id?` (a string)), `Created_Time?` (a string), `Modified_Time?` (a string).
 
-Paged (`page`), read with `for await`.
+Paged (`cursor`), read with `for await`.

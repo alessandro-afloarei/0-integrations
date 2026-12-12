@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Client } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient, type HttpClient } from '../http.js';
 import { headerValue, keptHeaders, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
@@ -62,15 +63,16 @@ function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conferenc
   return { provider, url };
 }
 
-async function graphUser(http: HttpClient): Promise<{ email: string }> {
+async function graphUser(http: Pick<HttpClient, 'json'>): Promise<{ email: string }> {
   const { mail, userPrincipalName } = parseAnswer(meSchema, await http.json('/me', { query: { $select: 'id,mail,userPrincipalName' } }));
   const email = (mail ?? userPrincipalName ?? '').trim().toLowerCase();
   if (!email.includes('@')) throw new ProviderHttpError('invalid_response', null, 'no_mailbox');
   return { email };
 }
 
-export function graphMailbox(input: { token: (rejected?: string) => Promise<string>; fetch: typeof fetch }): MailboxReader {
-  const http = createClient(microsoft, { token: input.token, fetch: input.fetch, headers: { prefer: 'outlook.timezone="UTC"' } });
+export function graphMailbox(input: Client<typeof microsoft> | { token: (rejected?: string) => Promise<string>; fetch: typeof fetch }): MailboxReader {
+  const http = 'json' in input ? input : createClient(microsoft, input);
+  const { baseUrl } = microsoft.http;
   let me: Promise<{ email: string }> | undefined;
   let folders: Promise<Map<string, string>> | undefined;
   const identify = () => (me ??= graphUser(http).catch((error: unknown) => { me = undefined; throw error; }));
@@ -80,9 +82,11 @@ export function graphMailbox(input: { token: (rejected?: string) => Promise<stri
   })).then(found => new Map(found.flatMap(entry => (entry ? [entry] : [])))).catch((error: unknown) => { folders = undefined; throw error; }));
 
   async function list(path: string, query: Record<string, string>, cursor: string | undefined) {
-    if (cursor !== undefined && ownPath(microsoft.paging.nextLink, http.baseUrl, http.baseUrl + cursor) === null) throw new TypeError('cursor_invalid');
-    const answer = parseAnswer(listSchema, await http.json(cursor ?? path, cursor === undefined ? { query } : {}));
-    return { value: answer.value, cursor: followed(microsoft.paging.nextLink, http.baseUrl, answer['@odata.nextLink']) };
+    if (cursor !== undefined && ownPath(microsoft.paging.nextLink, baseUrl, baseUrl + cursor) === null) throw new TypeError('cursor_invalid');
+    const answer = parseAnswer(listSchema, await http.json(cursor ?? path, {
+      ...cursor === undefined && { query }, headers: { prefer: 'outlook.timezone="UTC"' },
+    }));
+    return { value: answer.value, cursor: followed(microsoft.paging.nextLink, baseUrl, answer['@odata.nextLink']) };
   }
 
   async function emails(path: string, query: Record<string, string>, cursor: string | undefined): Promise<Page<MailboxEmail>> {

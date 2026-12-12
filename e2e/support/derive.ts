@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import postgres from 'postgres';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, inject } from 'vitest';
+import { expect, inject, vi } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
 import { integrations, type Delivery, type IntegrationEvent, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
@@ -19,6 +19,15 @@ import { openRedis, REDIS_URL } from './redis.js';
 import { loopbackFetch, type World } from './world.js';
 
 export const GOOD_KEY = 'kit-good-key';
+
+/** Leave two seconds on a 30-second test grant so the refresh lock's other readers can still use it. */
+export async function nearExpiry<T>(work: () => Promise<T>): Promise<T> {
+  const now = Date.now;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 28_000);
+  try { return await work(); }
+  finally { clock.mockRestore(); }
+}
+
 /** The app's own key the derived fake expects where an entry names `{appKey}`. */
 export const KIT_APP_KEY = 'kit-app-key';
 /** The header the suite's stand-in session reads; each app's person (`app.owner`) is one of a tenant of its own. */
@@ -77,6 +86,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
   const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
     keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value),
+      get: key => keys.get(prefix + key),
       ...keys.prune && { prune: () => keys.prune?.() ?? Promise.resolve(0) } },
     keySource: options.keySource ?? keySource({ 1: randomBytes(32) }),
     // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.

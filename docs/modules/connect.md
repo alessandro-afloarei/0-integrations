@@ -19,7 +19,7 @@ const { secret, values, account } = await finishConnect(aircall, { secret: { api
 
 - Reads only declared fields (`secret` for secret fields, `values` for plain fields). Missing required fields throw `connect_field_required`; invalid types or choices throw `connect_field_invalid`.
 - Applies `default` values and sets blank `optional` fields to `''`.
-- Runs `identify` to verify the key and resolve `{ id, name }` (`null` if no `identify.id` is declared).
+- Runs the entry's account lookup when available. `unverified: true` means the key was saved without a provider request, as for Exa and Granola. Check it with an appropriate call before use. A checked key can still have `account: null` when the provider supplies no stable ID.
 
 ### Token exchange (`kind: 'token'`)
 

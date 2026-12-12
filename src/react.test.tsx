@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Connect, ConnectionList, Landing, ProviderForm, useIntegrations } from './react.js';
 import { connectKey, connectPath, controlOf, disconnect, listConnections, listProviders, readLanding, wordsFor, type ListedConnection, type ListedProvider } from './screen.js';
 
-type El = { textContent: string | null; value: string; closest(s: string): El | null; querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; remove(): void; click(): void; dispatchEvent(e: object): boolean };
+type El = { textContent: string | null; value: string; focus(): void; closest(s: string): El | null; querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; remove(): void; click(): void; dispatchEvent(e: object): boolean };
 const page = globalThis as unknown as {
-  document: { body: { appendChild(el: El): void }; createElement(tag: string): El };
+  document: { activeElement: El | null; body: { appendChild(el: El): void }; createElement(tag: string): El };
   Event: new (type: string, init?: { bubbles?: boolean; cancelable?: boolean }) => object;
   IS_REACT_ACT_ENVIRONMENT: boolean;
 };
@@ -145,5 +145,126 @@ describe('react components & useIntegrations', () => {
     expect(host.querySelector('li[data-provider="acme"][data-health="active"]')).not.toBeNull();
     act(() => { root.unmount(); });
     host.remove();
+  });
+});
+
+describe('connection list races', () => {
+  const first: ListedConnection = { id: 'c1', provider: 'acme', kind: 'key', account: { id: 'a1', name: 'Co' }, status: 'active', lastError: null, lastRefreshedAt: null };
+  const second = { ...first, id: 'c2', account: { id: 'a2', name: 'Team' } };
+  const settle = (step: () => void) => act(() => { step(); return Promise.resolve(); });
+  let root: ReturnType<typeof createRoot> | undefined;
+  let host: El;
+
+  afterEach(() => {
+    act(() => { root?.unmount(); });
+    host.remove();
+  });
+
+  function Custom({ base }: { base: string }) {
+    const state = useIntegrations(base);
+    return <><ConnectionList state={state} /><ProviderForm state={state} provider={keyProvider} /></>;
+  }
+  async function mount(rows: ListedConnection[] | null, screen = <Connect base="/api" />) {
+    const pending: ((response: Response) => void)[] = [];
+    let initial = rows !== null;
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.endsWith('/providers')) return Promise.resolve(Response.json([keyProvider]));
+      if (initial && url.endsWith('/connections')) {
+        initial = false;
+        return Promise.resolve(Response.json(rows));
+      }
+      return new Promise<Response>(resolve => pending.push(resolve));
+    });
+    host = page.document.createElement('div');
+    page.document.body.appendChild(host);
+    root = createRoot(host);
+    await settle(() => root?.render(screen));
+    return pending;
+  }
+  const submit = () => settle(() => host.querySelector('form')?.dispatchEvent(new page.Event('submit', { bubbles: true, cancelable: true })));
+  async function remove() {
+    await settle(() => host.querySelector('li button')?.click());
+    await settle(() => host.querySelector('li button')?.click());
+  }
+  const names = () => [...host.querySelectorAll('li > button')].map(button => button.textContent);
+
+  test('a reconnect preserves the listed name and order when the refresh fails', async () => {
+    const pending = await mount([first, second]);
+    await submit();
+    await settle(() => pending.shift()?.(Response.json({ connection: first.id, account: { id: 'a1', name: 'Renamed' } })));
+    await settle(() => pending.shift()?.(Response.json({ error: 'network_failed' }, { status: 500 })));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(wordsFor('network_failed'));
+    expect(names()).toEqual(['Disconnect Acme · Co', 'Disconnect Acme · Team']);
+  });
+
+  test('a stale reconnect and a stale list response cannot restore a removed row', async () => {
+    const pending = await mount([first]);
+    await submit();
+    expect(host.querySelector('button[type="submit"][aria-disabled="true"]')).not.toBeNull();
+    await submit();
+    expect(pending).toHaveLength(1);
+    await remove();
+    const [connect, disconnect] = pending.splice(0);
+    await settle(() => disconnect?.(new Response(null, { status: 204 })));
+    await settle(() => connect?.(Response.json({ connection: first.id, account: first.account })));
+    expect(host.querySelector('button[type="submit"][aria-disabled]')).toBeNull();
+    expect(names()).toEqual([]);
+    expect(pending).toHaveLength(1);
+    await settle(() => pending.shift()?.(Response.json([first])));
+    expect(names()).toEqual([]);
+    expect(page.document.activeElement).toBe(host.querySelector('[data-slot="connections"]'));
+  });
+
+  test('a saved key remains usable after a failed reload and does not hide a reauth warning', async () => {
+    const pending = await mount([{ ...first, unverified: true, status: 'needs_reauth' }]);
+    await submit();
+    await settle(() => pending.shift()?.(Response.json({ connection: second.id, account: second.account, unverified: true })));
+    await settle(() => pending.shift()?.(Response.json({}, { status: 500 })));
+    expect(host.querySelector('[data-slot="form-message"]')?.textContent).toBe('Acme key saved. The provider has not verified it.');
+    expect([...host.querySelectorAll('[data-slot="connection-status"]')].map(el => el.textContent)).toEqual(['Needs reconnection', 'Key not verified']);
+    expect(names()).toEqual(['Disconnect Acme · Co', 'Disconnect Acme · Team']);
+  });
+
+  test.each([{ Screen: Connect }, { Screen: Custom }])('changing base in $Screen.name isolates pending mutations, fields and focus', async ({ Screen }) => {
+    const pending = await mount([first], <Screen base="/api" />);
+    await submit();
+    await remove();
+    await settle(() => root?.render(<Screen base="/other" />));
+    expect(names()).toEqual([]);
+    expect(pending).toHaveLength(3);
+    const [connect, disconnect, read] = pending.splice(0);
+    await settle(() => read?.(Response.json([first])));
+    const input = host.querySelector('input');
+    if (!input) throw new Error('Missing API key input');
+    input.value = 'new-key';
+    input.focus();
+    await settle(() => connect?.(Response.json({ connection: second.id, account: second.account })));
+    await settle(() => disconnect?.(new Response(null, { status: 204 })));
+    expect(names()).toEqual(['Disconnect Acme · Co']);
+    expect(host.querySelector('[data-slot="form-message"]')?.textContent).toBe('');
+    expect(input.value).toBe('new-key');
+    expect(host.querySelector('form[data-state="idle"] input')).toBe(input);
+    expect(page.document.activeElement).toBe(input);
+    expect(pending).toHaveLength(0);
+  });
+
+  test('unmounted mutations cannot start another read', async () => {
+    const pending = await mount([first]);
+    await submit();
+    await remove();
+    expect(pending).toHaveLength(2);
+    await settle(() => { root?.unmount(); root = undefined; });
+    const [connect, disconnect] = pending.splice(0);
+    await settle(() => connect?.(Response.json({ connection: first.id, account: first.account })));
+    await settle(() => disconnect?.(new Response(null, { status: 204 })));
+    expect(pending).toHaveLength(0);
+  });
+
+  test('Strict Mode ignores the earlier mount and numbers only the repeated names', async () => {
+    const pending = await mount(null, <StrictMode><Connect base="/api" /></StrictMode>);
+    expect(pending).toHaveLength(2);
+    await settle(() => pending.pop()?.(Response.json([first, second, { ...first, id: 'c3' }])));
+    await settle(() => pending.pop()?.(Response.json([first])));
+    expect(names()).toEqual(['Disconnect Acme · Co · 1', 'Disconnect Acme · Team', 'Disconnect Acme · Co · 2']);
   });
 });

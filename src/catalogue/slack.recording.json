@@ -1,0 +1,24 @@
+{
+ "provider": "slack",
+ "synthetic": true,
+ "source": "Synthetic pages based on https://docs.slack.dev/reference/methods/conversations.list/",
+ "recordedAt": "2026-12-12",
+ "auth": "access token",
+ "operation": "conversations.list",
+ "exchanges": [
+  {
+   "key": "good",
+   "method": "GET",
+   "url": "https://slack.com/api/conversations.list?types=public_channel%2Cprivate_channel&exclude_archived=true&limit=200",
+   "status": 200,
+   "response": { "ok": true, "channels": [{ "id": "C1", "name": "general", "is_private": false }], "response_metadata": { "next_cursor": "next=" } }
+  },
+  {
+   "key": "good",
+   "method": "GET",
+   "url": "https://slack.com/api/conversations.list?types=public_channel%2Cprivate_channel&exclude_archived=true&limit=200&cursor=next%3D",
+   "status": 200,
+   "response": { "ok": true, "channels": [{ "id": "G1", "name": "deals", "is_private": true }], "response_metadata": { "next_cursor": "" } }
+  }
+ ]
+}

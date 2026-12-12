@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
+import { helpscout } from './catalogue/helpscout.js';
+import { sevenshifts } from './catalogue/sevenshifts.js';
+import { stripe } from './catalogue/stripe.js';
+import { zohocrm } from './catalogue/zohocrm.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
 import { paginate } from './paginate.js';
-import { sync } from './sync.js';
+import { type Checkpoint, sync } from './sync.js';
 import { fakeFetch, memoryLock, sequence } from './testing.js';
 
 const acme = defineProvider({
@@ -135,10 +139,134 @@ describe('client operations, paging & sync', () => {
       .rejects.toThrow('until_invalid');
   });
 
+  test.each([['A', 'A'], ['A', 'B', 'A']])('a cycle starting %s, %s never delivers the offending page', async (...cursors: string[]) => {
+    let count = 0;
+    const api = client(acme, { token: 'k', fetch: () => Promise.resolve(Response.json({
+      items: [{ id: String(count) }], meta: { next: cursors[count++] },
+    })) });
+    const saved: string[] = [];
+    await expect(sync({ client: api, operation: 'items.cursor', from: null, key: 'job', lock: memoryLock(), until: Date.now() + 60_000,
+      onPage: page => { saved.push(JSON.stringify([page.records[0]?.id, page.next])); return Promise.resolve(); },
+    })).rejects.toMatchObject({ detail: 'cursor_repeated' });
+    expect(saved.map(row => JSON.parse(row) as unknown)).toMatchObject(cursors.slice(0, -1).map((page, index) => [String(index), { page }]));
+  });
+
+  test.each([undefined, null, 0, 'false', true])('Stripe rejects a malformed continuation before delivering the page (%s)', async has_more => {
+    const data = has_more === true ? [] : [{ id: 'cus_1' }];
+    const api = client(stripe, { token: 'k', fetch: () => Promise.resolve(Response.json({ data, has_more })) });
+    await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  test('Zoho CRM uses the first page token, resumes across the 2,000-record boundary and keeps the filters', async () => {
+    const sent: URLSearchParams[] = [];
+    const open = () => client(zohocrm, {
+      token: 'k', values: { accountsHost: 'accounts.zoho.com', apiDomain: 'https://www.zohoapis.com' },
+      fetch: (url, init) => {
+        sent.push(new URL(new Request(url, init).url).searchParams);
+        const n = sent.length;
+        const data = Array.from({ length: n === 11 ? 1 : 200 }, (_, i) => ({ id: String(200 * (n - 1) + i + 1) }));
+        return Promise.resolve(Response.json({ data, info: { more_records: n < 11, next_page_token: n < 11 ? `token+${String(n)}` : null } }));
+      },
+    });
+    const args = { fields: 'Last_Name', per_page: 200 };
+    const seen: string[] = [];
+    let checkpoint = '';
+    for await (const page of open().walk('contacts.list', args)) {
+      seen.push(...page.records.map(item => item.id));
+      if (sent.length === 10) { checkpoint = JSON.stringify(page.next); break; }
+    }
+    const last = await open().walk('contacts.list', args, { from: JSON.parse(checkpoint) as Checkpoint }).next();
+    expect(last.value).toMatchObject({ records: [{ id: '2001' }], done: true, next: null });
+    expect(new Set(seen).size).toBe(2000);
+    expect(sent.map(params => Object.fromEntries(params))).toEqual(Array.from({ length: 11 },
+      (_, n) => ({ fields: 'Last_Name', per_page: '200', ...n > 0 && { page_token: `token+${String(n)}` } })));
+  });
+
+  test('old checkpoints migrate on resume and editorial edits keep new checkpoints usable', async () => {
+    const fake = fakeFetch([{ url: /cursor/u, respond: sequence(
+      () => Response.json({ items: [], meta: { next: 'new' } }), () => Response.json({ items: [], meta: {} }),
+    ) }]);
+    const options = { token: 'k', fetch: fake.fetch };
+    const args = { init: 'yes' };
+    const id = 'items.cursor';
+    // Serialized by 0.17.0 for the same operation and filters.
+    const old = { page: null, since: '2025-01-01T00:00:00Z', call: 'e62aa97def1064e9' };
+    const resumed = await client(acme, options).walk(id, args, { from: old }).next();
+    const from = resumed.value?.next ?? null;
+    expect(from).toMatchObject({ page: 'new', since: old.since });
+    const op = acme.operations[id];
+    const edited = { ...acme, operations: { [id]: { ...op, docs: 'https://acme.test/docs',
+      params: { ...op.params, init: { ...op.params.init, description: 'First request only' } } } } };
+    await expect(client(edited, options).walk(id, args, { from }).next()).resolves.toMatchObject({ value: { done: true } });
+    const changed = { ...edited, paging: { cursor: { ...acme.paging.cursor, next: 'meta.after' } } };
+    await expect(client(changed, options).walk(id, args, { from }).next()).rejects.toThrow('from_invalid');
+    await expect(client(acme, options).walk(id, { init: 'other' }, { from: old }).next()).rejects.toThrow('from_invalid');
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  test.each([['modifiedSince', true], ['modified_since', true], ['modifiedSince', false], ['modified_since', false]] as const)(
+    '%s checkpoints survive restart with manual seed = %s', async (param, seeded) => {
+      const date = '2025-01-01T00:00:00Z';
+      const headers = { date: 'Wed, 01 Jan 2025 12:00:00 GMT' };
+      const customers = param === 'modifiedSince';
+      const fake = fakeFetch([{ url: /customers|time_punches/u, respond: sequence(
+        () => Response.json(customers
+          ? { _embedded: { customers: [{ id: 1 }] }, _links: { next: { href: '/v3/customers?cursor=b' } } }
+          : { data: [{ id: 1 }], meta: { cursor: { next: 'b' } } }, { headers }),
+        ...[2, 3].map(id => () => Response.json(customers ? { _embedded: { customers: [{ id }] } } : { data: [{ id }] }, { headers })),
+      ) }]);
+      const options = { token: 'k', fetch: fake.fetch };
+      const read = async (from: Checkpoint | null, seed?: string, filter = 1) => {
+        const page = customers
+          ? await client(helpscout, options).walk('customers.list', { firstName: String(filter), ...seed && { modifiedSince: seed } }, { from }).next()
+          : await client(sevenshifts, options).walk('timePunches.list', { company_id: 1, user_id: filter, ...seed && { modified_since: seed } }, { from }).next();
+        if (page.done) throw new Error('missing page');
+        return { ids: page.value.records.map(record => record.id), next: JSON.parse(JSON.stringify(page.value.next)) as Checkpoint };
+      };
+      const seed = seeded ? date : undefined;
+      const first = await read(null, seed);
+      expect(first.ids).toEqual([1]);
+      await expect(read(first.next, seeded ? undefined : date)).rejects.toThrow('from_invalid');
+      await expect(read(first.next, seed, 2)).rejects.toThrow('from_invalid');
+      const last = await read(first.next, seed);
+      expect(last.ids).toEqual([2]);
+      expect(last.next.page).toBeNull();
+      expect(last.next.since).toBeTypeOf('string');
+      await expect(read(last.next, date)).rejects.toThrow(`param_invalid: ${param}`);
+      await expect(read(last.next, undefined, 2)).rejects.toThrow('from_invalid');
+      expect((await read(last.next)).ids).toEqual([3]);
+      expect(fake.calls.map(call => new URL(call.url).searchParams.get(param))).toEqual([seed ?? null, customers ? null : seed ?? null, last.next.since]);
+    });
+
+  test('a seed alone yields the same next query as an unseeded 0.17.0 checkpoint', async () => {
+    const headers = { date: 'Wed, 01 Jan 2025 12:00:00 GMT' };
+    const fake = fakeFetch([{ url: /customers/u, respond: () => Response.json({ _embedded: { customers: [] } }, { headers }) }]);
+    const api = client(helpscout, { token: 'k', fetch: fake.fetch });
+    const first = await api.walk('customers.list', { modifiedSince: '2025-01-01' }).next();
+    const old = { page: null, call: '39d3b138e5441b63', since: '2025-01-01T11:59:58Z' };
+    for (const from of [first.value?.next ?? null, old]) await api.walk('customers.list', {}, { from }).next();
+    expect(fake.calls.map(call => new URL(call.url).searchParams.get('modifiedSince'))).toEqual(['2025-01-01', first.value?.next?.since, old.since]);
+  });
+
+  test('a body seed can be dropped on completion, while a field named docs remains bound', async () => {
+    const entry = defineProvider({ ...acme, operations: {
+      'items.list': { ...acme.operations['items.cursor'], method: 'POST', kind: 'read',
+        params: { updated: { in: 'body', type: 'string' }, docs: { in: 'body', type: 'string' } } },
+    } });
+    const fake = fakeFetch([{ url: /cursor/u, respond: () => Response.json({ items: [], meta: {} }, { headers: { date: new Date().toUTCString() } }) }]);
+    const api = client(entry, { token: 'k', fetch: fake.fetch });
+    const first = await api.walk('items.list', { updated: '2025-01-01', docs: 'a' }).next();
+    const from = first.value?.next ?? null;
+    await expect(api.walk('items.list', { docs: 'b' }, { from }).next()).rejects.toThrow('from_invalid');
+    await api.walk('items.list', { docs: 'a' }, { from }).next();
+    expect(JSON.parse(fake.calls[1]?.body ?? '')).toEqual({ docs: 'a', updated: from?.since });
+  });
+
   test('paginate yields pages until cursor is null and rejects loops', async () => {
     const pages = await collect(paginate(c => Promise.resolve(c === undefined ? { items: [1], skipped: [], cursor: 'n' } : { items: [2], skipped: [], cursor: null })));
     expect(pages.map(p => p.items)).toEqual([[1], [2]]);
-    await expect(collect(paginate(() => Promise.resolve({ items: [1], skipped: [], cursor: 'same' })))).rejects.toThrow();
+    const loop = paginate(() => Promise.resolve({ items: [1], skipped: [], cursor: 'same' }), 'same');
+    await expect(loop.next()).rejects.toMatchObject({ detail: 'cursor_repeated' });
   });
 
   test('whole JSON array request bodies send the array directly, survive paged firstPage cleanup, and reject invalid placements', async () => {

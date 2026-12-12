@@ -29,7 +29,7 @@ const gmail = client(google, {
 
 | Option | Purpose |
 |---|---|
-| `token` | String or `(rejected?: string) => Promise<string>`. Called once, and once more with the refused token after a 401 (unless the 401 matches a `rateLimit` rule or `retry.unless`). For `token` entries (Zoom, PayPal, Metabase), pass [`tokenSource`](oauth.md#a-token-entry-tokensource). Blank throws `TypeError('token_missing')`. |
+| `token` | String or `(rejected?: string) => Promise<string>`. A custom callback runs on first use and receives the refused token on a 401 unless a rate limit or `retry.unless` applies. Concurrent renewals share one request. A later refusal can renew again even when the previous renewal returned the same token. [`tokenSource`](oauth.md#a-token-entry-tokensource) and [`app.open`](handler.md) also track expiry. Blank throws `TypeError('token_missing')`. |
 | `values` | Plain connection values returned by `finishConnect` (used in URL/header templates). Not defaulted by `client`. Missing required values throw `TypeError('template_missing')`. |
 | `fetch` | Custom `fetch`. Defaults to global `fetch`, or `guardedFetch` for user-typed hosts (`http.host: '*'`). |
 | `baseUrl` | Overrides the entry's HTTPS base URL (must come from trusted app config: fixed-host entries skip `http.host` checks; templated hosts must keep the filled origin; named `http.bases` operations stay on their declared base). |
@@ -76,7 +76,7 @@ All raw methods take a path starting with `/`, `?`, or `''` plus optional `Reque
 Dotted operation IDs become nested methods (`'pages.markdown'` → `api.pages.markdown(args, { signal })`). See [`docs/providers.md`](../providers.md) for every entry's operations.
 
 - **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`). Undeclared or `undefined` keys are ignored. A single `in: 'body'` array parameter marked `whole: true` sends that array directly as the JSON request body instead of wrapping it in an object (for example Encharge `people.create`).
-- **Results:** Undeclared response keys are stripped; invalid shapes throw `invalid_response`. Supports `notFound: 'null'` (404 → `null`) and `noContent: 'null'` (204 → `null`).
+- A declared `result` keeps only listed fields and rejects an invalid shape with `invalid_response`. Without a declaration the answer is `unknown`, with `null` for an empty success. A declared `noContent: 'null'` allows an empty 204 for a typed result. A declared `notFound: 'null'` maps a 404 to `null`.
 - **Uploads (`'bytes'` / `multipart`):** Pass a `Blob` or `File` (`fs.openAsBlob(path)` streams from disk). Uploads are never retried on 429/5xx/network errors; bump `timeoutMs` for large files.
 - **Downloads (`result: 'bytes'`):** Returns the unread platform `Response` (buffer with `arrayBuffer()` or stream `response.body`). Cross-origin redirects or `link` hops strip credentials/headers and use `guardedFetch` by default (or the caller's custom `fetch` when supplied).
 - **Paged operations:** Iterate with `for await`. Malformed records are skipped and reported via `{ onSkipped }`.
@@ -117,7 +117,9 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 ```
 
 - **`next`** is an opaque JSON checkpoint bound to the entry, operation, args, and base/headers. Store it atomically with each page's records (at-least-once delivery). Pass `from: null` to start from page 1.
-- **`from_invalid`** is thrown before sending if a stored checkpoint belongs to another call or an upgraded operation definition — reset to `null` and restart.
+- **`from_invalid`** is thrown before sending if the call, paging rules or operation definition changed, including the result schema. Reset to `null` and restart. New checkpoints tolerate changes to operation documentation URLs and parameter descriptions. Checkpoints from 0.17.0 still require the original definition, including that text, until resumed.
+- A repeated cursor stops the walk before it delivers the offending page. The check covers cursors seen during this walk, including the cursor it resumed from.
+- Upgrade all readers of a shared checkpoint together. Older workers cannot read the new format. Restart Zoho CRM list walks with `from: null` to switch from page numbers to provider page tokens. Those tokens belong to the authorizing user and [expire after 24 hours](https://www.zoho.com/crm/developer/docs/api/v8/get-records.html).
 - Inside background jobs, prefer [`sync`](sync.md), which wraps `walk` with a deadline and a lease.
 
 ### A list that reads only what changed
@@ -125,5 +127,6 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 Operations declaring [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time) end a completed pass (`done: true`) with a non-null `next` checkpoint (`{ page: null, since, call }`) when a bound is available (a first pass whose first response lacks a valid HTTP `Date` header still ends with `next: null`).
 
 - Passing that checkpoint to the next run queries records modified since the stored bound. When the pass's first response includes a valid HTTP `Date` header, the next bound is updated to 1 second before the earlier of (`Date` minus request duration) and local send time, floored to whole seconds; if `Date` is missing or invalid, the previous bound is kept (a full pass stays full).
-- Do not pass the `since` parameter manually alongside a stored bound (`param_invalid`).
+- You can start with a manual date, such as Help Scout’s `modifiedSince` or 7shifts’ `modified_since`. Keep that date and all other filters unchanged when resuming an interrupted first pass. Once the pass completes with a stored bound, omit the date and keep the other filters. Passing a date alongside the stored bound raises `param_invalid`.
+- If a completed checkpoint from a manually dated 0.17.0 pass fails with `from_invalid`, restart with `from: null` and the original date.
 - Run a periodic full pass (`from: null`) to catch deletions or back-dated provider writes.

@@ -6,9 +6,9 @@ Generated from [`src/catalogue/apollo.ts`](../../src/catalogue/apollo.ts) by `pn
 - Id: `apollo`, imported from `0-integrations/catalogue/apollo`
 - Categories: sales
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/apollo`](../modules/apollo.md)
 - Base URL: `https://api.apollo.io/api/v1`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -22,4 +22,6 @@ The person enters a key, sent on every call in the `x-api-key` header: nothing t
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+See the [typed module](../modules/apollo.md) for its methods.
+
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.

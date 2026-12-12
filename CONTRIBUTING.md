@@ -16,6 +16,7 @@ pnpm consumer    # packs tarball and tests consumer imports & types
 | `pnpm check` | Typecheck, ESLint, `knip`, and Vitest (required before opening a PR). Needs no server, DB, or credentials. |
 | `pnpm e2e` | Runs `e2e/` against built subpaths (`0-integrations/*`). Set `INTEGRATIONS_TEST_DATABASE_URL` and `INTEGRATIONS_TEST_REDIS_URL` to also test Postgres and Redis. |
 | `pnpm consumer` | Packs and installs the tarball in a temp folder, verifies every subpath export, and confirms `zod` never leaks into `.d.ts`. |
+| `pnpm consumer --browser` | Also tests the README screen in Chromium against a temporary Postgres database. Set `INTEGRATIONS_TEST_DATABASE_URL` to a test server where you can create databases. The runner needs Node 22.22.3+ on 22.x or 24.8+. It installs in the temporary consumer and checks the screen and stored rows with no live credentials. |
 | `pnpm providers` | Regenerates `docs/providers.md` and `docs/providers/<id>.md` from `src/catalogue/`. |
 | `pnpm new <id>` | Scaffolds a new provider entry at `src/catalogue/<id>.ts`. |
 | `pnpm build` | Builds ESM output, declarations, and `dist/catalogue.json`. |
@@ -46,7 +47,7 @@ Every provider is a single plain-data file at `src/catalogue/<id>.ts` exporting 
    pnpm e2e
    ```
 4. **Optional — record from a test account:**
-   Capture a live replay (`synthetic: false`) to upgrade the entry's tier to `recorded` ([recording guide](docs/modules/testing.md#recording-an-entry-with-no-module)). Read the file to verify no personal data remains before committing.
+   For evidence from a test account, follow the [recording guide](docs/modules/testing.md#recording-an-entry-with-no-module). Only claim the sign-in and operation replayed. Check the file for personal data before committing.
 5. **Update changelog and open a PR:**
    Add one line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 

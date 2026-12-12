@@ -6,9 +6,10 @@ Generated from [`src/catalogue/slack.ts`](../../src/catalogue/slack.ts) by `pnpm
 - Id: `slack`, imported from `0-integrations/catalogue/slack`
 - Categories: chat
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/slack`](../modules/slack.md)
 - Base URL: `https://{domain}/api`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.slack` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
 
 ## Sign-in
 
@@ -29,12 +30,41 @@ The person consents at `https://{domain}/oauth/v2/authorize`; the code is exchan
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+
+### `api.conversations.list(…)`
+
+`GET /conversations.list` · [docs](<https://docs.slack.dev/reference/methods/conversations.list/>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `types` | query | a string | no | Comma-separated channel types, e.g. public\_channel,private\_channel. |
+| `exclude_archived` | query | a boolean | no |  |
+| `limit` | query | an integer | no |  |
+
+Yields each record: an object with `id` (a string), `name` (a string), `is_private?` (a boolean).
+
+Paged (`cursor`), read with `for await`.
+
+### `api.chat.postMessage(…)`
+
+`POST /chat.postMessage` · [docs](<https://docs.slack.dev/reference/methods/chat.postMessage/>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `channel` | body | a string | yes |  |
+| `text` | body | a string | yes |  |
+| `blocks` | body | a list, each any JSON value | no |  |
+| `unfurl_links` | body | a boolean | no |  |
+| `unfurl_media` | body | a boolean | no |  |
+
+Returns an object with `ts` (a string).
 
 ## Webhook
 
 HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-slack-signature` header after `v0=`.
 The timestamp, in the `x-slack-request-timestamp` header, is checked for age.
+Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
 A handshake when the body's `type` is `url_verification` is answered with the body's `challenge`.
 
 The handler checks deliveries at its `baseUrl` followed by `/webhooks/slack`.

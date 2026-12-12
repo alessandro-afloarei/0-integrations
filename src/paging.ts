@@ -23,7 +23,9 @@ export function nextCursor(shape: Cursor, answer: unknown, record: unknown = ans
   const cursor = value === 0 ? null : textOf(value);
   if (shape.more === undefined && (value === true || (typeof value === 'object' && value !== null))) throw new ProviderHttpError('invalid_response', null);
   if (shape.more === undefined) return cursor;
-  if (!readPath(answer, shape.more)) return null;
+  const more = readPath(answer, shape.more);
+  if ('requireMore' in shape && typeof more !== 'boolean') throw new ProviderHttpError('invalid_response', null, 'missing_fields');
+  if (!more) return null;
   if (cursor === null) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
   return cursor;
 }
@@ -47,7 +49,7 @@ export function followed(shape: Linked, baseUrl: string, next: unknown, hidden?:
 }
 
 const PARAM = /\s*;\s*([^\s;,=]+)\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*)))?/gu;
-function relNext(header: string | null): string | undefined {
+export function relNext(header: string | null): string | undefined {
   for (const [, target, params = ''] of (header ?? '').matchAll(new RegExp(`<([^>]*)>((?:${PARAM.source})*)`, 'gu'))) {
     const rel = [...params.matchAll(PARAM)].find(([, name = '']) => name.toLowerCase() === 'rel');
     if ((rel?.[2] ?? rel?.[3] ?? '').toLowerCase().split(/\s+/u).includes('next')) return target;
@@ -83,7 +85,10 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
     if (progress.seen !== undefined && (seen === progress.seen || seen === progress.first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
     progress.seen = seen;
     progress.first ??= seen;
-    if (shape.kind === 'last') return { items: [answer], skipped: [], cursor: list.length === 0 ? null : nextCursor(shape, answer, list.at(-1)) };
+    if (shape.kind === 'last') {
+      const cursor = !list.length && !shape.requireMore ? null : nextCursor(shape, answer, list.at(-1) ?? null);
+      return { items: [answer], skipped: [], cursor };
+    }
     const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
     progress.read += total && 'pages' in total ? 1 : list.length;
     if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || progress.read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
@@ -109,6 +114,11 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   return { page, read, seen, first, call, since, started };
 }
 
+function checkpointOperation(op: Operation) {
+  const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
+  return { ...op, docs: undefined, params };
+}
+
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   const since = call?.[2].since;
@@ -122,11 +132,32 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   if ('send' in shape) withCursor(shape.send, asked, 0);
   const { headers: sent, url } = http.route;
   const base = url.replace(/\/$/u, '');
-  const bound = call && digest(JSON.stringify([...call, shape, sent, path === '' ? url : base, path, { ...asked, signal: undefined }],
-    (_key, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
-  const param = resume?.since === undefined ? undefined : since?.param;
-  if (param !== undefined && Object.hasOwn({ ...asked.query, ...(isRecord(asked.json) ? asked.json : {}) }, param)) throw new TypeError(`param_invalid: ${param}`);
-  const options = param === undefined ? asked : withCursor(call?.[2].params?.[param]?.in === 'body' ? { body: param } : { query: param }, asked, resume?.since ?? '');
+  const bind = (request: RequestOptions, legacy = false) => {
+    if (!call) return undefined;
+    // 0.17.0 hashed the whole declaration, including editorial text.
+    const identity = legacy ? call : [2, call[0], call[1], checkpointOperation(call[2])];
+    const paging = legacy && 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape;
+    return digest(JSON.stringify([...identity, paging, sent, path === '' ? url : base, path, { ...request, signal: undefined }],
+      (_key, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+  };
+  const bound = bind(asked);
+  const seed = since?.param;
+  const inBody = seed !== undefined && call?.[2].params?.[seed]?.in === 'body';
+  const fields = inBody ? asked.json : asked.query;
+  let completed = bound;
+  if (seed !== undefined && isRecord(fields) && Object.hasOwn(fields, seed)) {
+    if (resume?.since !== undefined) throw new TypeError(`param_invalid: ${seed}`);
+    // Only the completed checkpoint drops the seed. Empty queries are omitted, empty JSON bodies are sent.
+    const stable = { ...asked };
+    if (inBody) stable.json = { ...fields, [seed]: undefined };
+    else {
+      const retained = Object.fromEntries(Object.entries(asked.query ?? {}).filter(([key]) => key !== seed));
+      if (Object.keys(retained).length) stable.query = retained;
+      else delete stable.query;
+    }
+    completed = bind(stable);
+  }
+  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, resume.since);
   const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };
@@ -156,13 +187,12 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     };
   const linked = shape.kind === 'linkHeader' || shape.kind === 'nextUrl';
   const link = linked && typeof resume?.page === 'string' ? ownPath(shape, base, resume.page, http.credentialQuery) : undefined;
-  if (link === null || (link !== undefined && base + link !== resume?.page) || (resume !== undefined && resume.call !== bound)) throw new TypeError('from_invalid');
+  if (link === null || (link !== undefined && base + link !== resume?.page) || (resume !== undefined && resume.call !== bound && resume.call !== bind(asked, true))) throw new TypeError('from_invalid');
   const start = linked ? link : resume?.page ?? undefined;
   const numbered = shape.kind === 'page' || shape.kind === 'offset';
   for await (const { items, cursor } of paginate(load, start)) {
-    if (cursor !== null && cursor === start) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
     const timed = { ...resume?.since !== undefined && { since: resume.since }, ...started && { started } };
-    yield { items, done: cursor === null, next: cursor === null ? started ? { page: null, ...bound !== undefined && { call: bound }, since: started } : null
+    yield { items, done: cursor === null, next: cursor === null ? started ? { page: null, ...completed !== undefined && { call: completed }, since: started } : null
       : { page: linked ? base + cursor : cursor, ...numbered && shape.total !== undefined && { read: progress.read },
         ...progress.seen !== undefined && { seen: progress.seen }, ...progress.first !== undefined && { first: progress.first }, ...bound !== undefined && { call: bound }, ...timed } };
   }

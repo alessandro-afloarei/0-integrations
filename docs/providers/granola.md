@@ -6,9 +6,9 @@ Generated from [`src/catalogue/granola.ts`](../../src/catalogue/granola.ts) by `
 - Id: `granola`, imported from `0-integrations/catalogue/granola`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/granola`](../modules/granola.md)
 - Base URL: `https://public-api.granola.ai/v1`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -16,10 +16,14 @@ Generated from [`src/catalogue/granola.ts`](../../src/catalogue/granola.ts) by `
 
 The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
 
+The handler saves this key without a provider check and returns `unverified: true`. Check it with a provider call before relying on it.
+
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiKey` | API key | the person, secret |  |  |  |
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+See the [typed module](../modules/granola.md) for its methods.
+
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.

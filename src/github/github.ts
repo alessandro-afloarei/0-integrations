@@ -4,6 +4,7 @@ import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import type { Page } from '../paginate.js';
+import { relNext } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { github } from '../catalogue/github.js';
 import { datetime, orNull } from '../shapes.js';
@@ -34,7 +35,7 @@ const issueSchema = z.object({
 });
 
 function nextPage(link: string | null): string | null {
-  const next = link === null ? undefined : /<([^>]+)>;\s*rel="next"/u.exec(link)?.[1];
+  const next = relNext(link);
   if (next === undefined) return null;
   let page: string | null = null;
   try { page = new URL(next).searchParams.get('page'); } catch { /* not a URL */ }

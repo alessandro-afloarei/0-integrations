@@ -53,20 +53,33 @@ export function argumentShape(op: Operation, path: Path): Shape | undefined {
   return path.split('.').reduce<Shape | undefined>((shape, key) => key.endsWith('?') ? undefined : own(shape, key) ?? own(shape, `${key}?`), types);
 }
 
-export function placed(entry: Entry, op: Operation, name: string, param: Param): boolean {
-  const part = param.in === 'form' && op.multipart === true;
-  const whole = param.in === 'body' && paramsOf(op).filter(each => each.in === 'body').length === 1;
-  if ((param.segments !== undefined && param.in !== 'path')
-    || (param.whole !== undefined && (param.in !== 'body' || !whole || !Array.isArray(param.type) || op.json !== undefined || op.multipart !== undefined || param.firstPage !== undefined))
-    || (bytesIn(param.type) && (op.kind === 'read' || param.nullable !== undefined || !((part || whole) && param.type === 'bytes')))
-    || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
-  const credentials = entry.auth.map(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase());
-  if (param.in === 'header') return !('graphql' in op) && param.nullable === undefined && typeof param.type !== 'object'
-    && !['content-type', 'host', ...credentials].includes(name.toLowerCase());
-  return 'graphql' in op ? param.in === 'variables'
-    : param.in !== 'variables' && (param.in !== 'path' || placeholders(op.path).includes(name))
-      && ((param.in !== 'body' && param.in !== 'form') || ((op.method ?? 'GET') !== 'GET'
-        && !paramsOf(op).some(each => each.in === (param.in === 'body' ? 'form' : 'body'))));
+export function placement(entry: Entry, op: Operation) {
+  const params = Object.entries(op.params ?? {});
+  let bodies = 0;
+  let form = false;
+  for (const [, param] of params) {
+    if (param.in === 'body') bodies++;
+    if (param.in === 'form') form = true;
+  }
+  let paths: Set<string> | undefined;
+  function placed(name: string, param: Param): boolean {
+    const part = param.in === 'form' && op.multipart === true;
+    const whole = param.in === 'body' && bodies === 1;
+    if ((param.segments !== undefined && param.in !== 'path')
+      || (param.whole !== undefined && (!whole || !Array.isArray(param.type) || op.json !== undefined || op.multipart !== undefined || param.firstPage !== undefined))
+      || (bytesIn(param.type) && (op.kind === 'read' || param.nullable !== undefined || !((part || whole) && param.type === 'bytes')))
+      || (param.in === 'form' && !part && typeof param.type === 'object')) return false;
+    if ('graphql' in op) return param.in === 'variables';
+    if (param.in === 'header') {
+      const header = name.toLowerCase();
+      return param.nullable === undefined && typeof param.type !== 'object' && header !== 'content-type' && header !== 'host'
+        && !entry.auth.some(auth => ('send' in auth && 'header' in auth.send ? auth.send.header : 'authorization').toLowerCase() === header);
+    }
+    if (param.in === 'path') return (paths ??= new Set(placeholders(op.path))).has(name);
+    if (param.in === 'body' || param.in === 'form') return (op.method ?? 'GET') !== 'GET' && (!form || bodies === 0);
+    return param.in !== 'variables';
+  }
+  return { params, placed };
 }
 
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'

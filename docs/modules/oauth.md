@@ -1,6 +1,6 @@
 # `oauth`
 
-Low-level OAuth 2 and token-exchange primitives built on `oauth4webapi`, driven by any [catalogue entry](catalogue.md).
+OAuth 2 and token exchange use the sign-in rules in each [catalogue entry](catalogue.md).
 
 ## Exports
 
@@ -29,6 +29,8 @@ Low-level OAuth 2 and token-exchange primitives built on `oauth4webapi`, driven 
   - `revokeGrant` treats `2xx`, `invalid_grant`, declared `goneErrors`, RFC 7009 `404`, and entries with no `revoke` as success. Pass `signal` to bound revoke duration.
   - Secrets, codes, and Basic headers are never echoed in error details.
 
+Expiring OAuth 2 grants include `issuedAt` in epoch milliseconds and `expiresAt` as an ISO timestamp. Preserve both when storing the grant. [Credential refresh](credentials.md) uses the issue time to avoid renewing a short grant immediately.
+
 ## A `token` entry: `tokenSource`
 
 `tokenSource(entry, { secret, values, appKey?, fetch? })` returns a `token` function for `client()` that exchanges credentials for a short-lived token and caches it in memory:
@@ -50,6 +52,6 @@ export async function handler() {
 ```
 
 - Pass the `values` returned by `finishConnect` (`tokenSource` does not apply field defaults).
-- Fetches lazily on the first call and renews within 60 seconds of `expires_in` (or on a 401 from the API).
+- Fetches on the first call, then renews on a qualifying 401 or in the last 10% of the token lifetime, at most 60 seconds early. Clients sharing this source observe the same expiry. The token exchange accepts positive seconds or a string of digits in `expires_in`. An omitted lifetime leaves the token cached until rejection.
 - Deduplicates concurrent token requests; failed requests are not cached.
 - Never retries or follows redirects; `400`/`401`/`403` throws `rejected`. The short-lived token stays in process memory while the vault stores only the long-lived `secret`.

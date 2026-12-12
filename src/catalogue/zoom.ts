@@ -42,7 +42,7 @@ export const zoom = defineProvider({
     challenge: { when: { path: 'event', equals: 'endpoint.url_validation' }, echo: 'payload.plainToken', hmac: 'encryptedToken' },
     // "triggered every time a user uninstalls or deauthorizes your app", naming `user_id`, the id identify keeps:
     // https://developers.zoom.us/docs/api/marketplace/events/
-    deauthorize: { when: { path: 'event', equals: 'app_deauthorized' }, account: 'payload.user_id' },
+    deauthorize: { when: { path: 'event', equals: 'app_deauthorized' }, account: 'payload.user_id', at: 'payload.deauthorization_time' },
     // Five minutes: https://developers.zoom.us/blueprints/transcripts-to-mcp/. No page says whether a retry (5, 20 and
     // 60 minutes later) keeps its first timestamp; if it does, the window refuses every retry.
     timestamp: { header: 'x-zm-request-timestamp' },

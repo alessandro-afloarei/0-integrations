@@ -9,7 +9,6 @@ Generated from [`src/catalogue/jira.ts`](../../src/catalogue/jira.ts) by `pnpm p
 - Base URL: `https://api.atlassian.com/ex/jira/{cloudId}`
 - The `api` base: `https://api.atlassian.com`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.jira` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -26,4 +25,4 @@ The person consents at `https://auth.atlassian.com/authorize`; the code is excha
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.

@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { GOOD_KEY, providerKit, type Recording } from '../kit.test-support.js';
 import { fakeFetch, sequence } from '../testing.js';
+import { aircall } from '../catalogue/aircall.js';
+import { client as catalogueClient } from '../client.js';
 import { aircallClient } from './aircall.js';
 import { fakeAircall, type FakeAircallCall } from './fake.js';
 import recording from '../catalogue/aircall.recording.json' with { type: 'json' };
@@ -45,6 +47,19 @@ test("drops a call's recording links, costs, comments and tags, which never reac
     'raw_digits', 'started_at', 'status', 'user']);
   expect(page.items[0]?.contact).toEqual({ id: 5443, first_name: 'Jennifer', last_name: 'Smith', company_name: 'Acme Inc.',
     emails: [{ value: 'jennifer@acme.example' }] });
+});
+
+test('the catalogue reads Aircall’s transcription envelope and rejects a malformed utterance', async () => {
+  const transcription = { id: 2, call_id: 1, content: { language: 'en', utterances } };
+  const { fetch } = fakeFetch([{ url: `${BASE}/calls/1/transcription`, respond: sequence(
+    () => Response.json({ transcription }),
+    () => Response.json({ transcription: { content: { utterances: [{ text: 10 }] } } }),
+  ) }]);
+  const api = catalogueClient(aircall, { token: 'api_token', values: { apiId: 'api_id' }, fetch });
+  const read = await api.calls.transcript({ callId: 1 });
+  expect(read?.transcription.content.utterances).toEqual(utterances);
+  expect(read).toEqual({ transcription });
+  await expect(api.calls.transcript({ callId: 1 })).rejects.toMatchObject({ code: 'invalid_response' });
 });
 
 test('reads a transcript, none while Aircall has none, and refuses a company without AI Assist', async () => {

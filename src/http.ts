@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
-import { ProviderHttpError } from './errors.js';
+import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
+import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
 
 export type RequestOptions = {
@@ -404,25 +405,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     unless.some(rule => holds(rule, { ...answer, code: codeOf(entry.errors, answer.body) }));
   const timeoutMs = input.timeoutMs ?? entry.http.timeoutMs ?? 30_000;
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
-  const tokenFn = typeof input.token === 'function' ? input.token : () => Promise.resolve(input.token as string);
+  let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
-  let cachedToken: Promise<string> | undefined;
-  const renewals = new Map<string, Promise<string>>();
-
-  const nonBlank = (value: string) => {
-    if (value.trim() === '') throw new TypeError('token_missing');
-    return value;
-  };
-  const token = () => (cachedToken ??= tokenFn().then(nonBlank).catch((error: unknown) => { cachedToken = undefined; throw error; }));
-  function renew(rejected: string): Promise<string> {
-    let renewal = renewals.get(rejected);
-    if (!renewal) {
-      renewal = tokenFn(rejected).then(nonBlank).catch((error: unknown) => { renewals.delete(rejected); cachedToken = undefined; throw error; });
-      renewals.set(rejected, renewal);
-      cachedToken = renewal;
-    }
-    return renewal;
-  }
   async function pace(signal?: AbortSignal): Promise<void> {
     const gap = Math.max(0, nextSend - Date.now());
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
@@ -626,12 +610,19 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
-    const bearer = await token();
-    const response = await sendAs(bearer);
-    if (response.status !== 401 || declaredLimit(classify(entry, response))
-      || stops({ status: 401, headers: response.headers, body: response.data })) return response;
-    const renewed = await renew(bearer);
-    return renewed === bearer ? response : sendAs(renewed);
+    const token = readToken ??= tokenReader(input.token);
+    let used = await token();
+    let response = await sendAs(used.token);
+    if (response.status === 401 && !declaredLimit(classify(entry, response))
+      && !stops({ status: 401, headers: response.headers, body: response.data })) {
+      const renewed = await token(used);
+      if (renewed.token !== used.token) {
+        used = renewed;
+        response = await sendAs(used.token);
+      }
+    }
+    if (used.revoked && entry.errors?.revoked && classify(entry, response) instanceof GrantRevoked) await used.revoked();
+    return response;
   };
 
   const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, named?: string) => {

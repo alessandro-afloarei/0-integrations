@@ -1,6 +1,17 @@
 # Slack
 
-`slackClient({ token, fetch })` (`0-integrations/slack`) lists channels and posts messages on commercial `slack.com` (hardcoded; takes no `values`).
+Use a saved connection to list channels or post messages. The specialist client uses the connection's instance and credential management.
+
+```ts
+import { slack } from '0-integrations/catalogue/slack';
+import { slackClient } from '0-integrations/slack';
+
+const api = await app.open(slack, connectionId, owner);
+if (!api) throw new Error('Connection unavailable');
+const { items, skipped, channelsCut } = await slackClient(api).channels();
+```
+
+Check `channelsCut` before treating the list as complete. For all pages use `api.conversations.list({ types: 'public_channel,private_channel' })` with `for await`. The client also exposes `api.chat.postMessage({ channel, text })`. The original `slackClient({ token, fetch })` constructor targets commercial `slack.com`.
 
 ## OAuth 2 & client
 
@@ -9,6 +20,8 @@
 - **Revoke:** Pass the connection's saved `values`: `revokeGrant(slack, { accessToken, fetch, values })` (for example `{ domain: 'slack.com' }` or `{ domain: 'slack-gov.com' }`). Already-gone tokens resolve cleanly; expired/revoked tokens on API/refresh calls throw `GrantRevoked`.
 
 ## Webhooks
+
+The handler uses the Events API's `event_id` for retries. Signed payloads without an ID still reach the callback.
 
 Use [`challengeAnswer`](webhooks.md#receiving-a-delivery) first (answers `url_verification` after checking signature), then `verifyWebhook(slack.webhook, request, signingSecret)` (`X-Slack-Signature` + 5-minute `X-Slack-Request-Timestamp`).
 

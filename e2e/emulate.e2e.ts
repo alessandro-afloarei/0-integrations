@@ -156,6 +156,9 @@ const ROWS: Readonly<Record<string, Row>> = {
     seed: at => ({ slack: { strict_scopes: true, team: { name: 'Kit', domain: 'kit' }, users: [{ name: 'dev', real_name: 'Dev', email: 'dev@example.com' }],
       oauth_apps: [{ ...oauthApp(at.redirectUris), scopes: ['chat:write', 'chat:write.public', 'channels:read', 'groups:read'] }] } }),
     account: { name: 'Kit' },
+    calls: [{ op: 'chat.postMessage', args: { channel: 'C000000001', text: 'Hello, general' }, answer: { ts: expect.any(String) as string } }],
+    disagree: { 'conversations.list': { args: { limit: 1 }, statuses: [404], app: { status: 404, error: 'not_found' },
+      reason: 'the emulator serves only POST for conversations.list, where Slack documents GET (docs.slack.dev/reference/methods/conversations.list)' } },
     not: { webhook: 'the emulator takes no event subscription URL in its seed, so it sends no event callback here' },
     unchecked: { scopes: ANY_SCOPE },
     revoke: { asks: 'GET https://slack.com/api/auth.revoke', refused: 'the emulator serves `POST /api/auth.revoke` alone, where the entry sends a GET; Slack’s auth.revoke page names '

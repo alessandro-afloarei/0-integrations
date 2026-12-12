@@ -44,5 +44,5 @@ Only `id`, `name`, `auth`, and `http.baseUrl` are required. State only what diff
 
 - **Paths** are dot-separated (`data.user.id`), trying the remaining string as a literal key first (so `@odata.nextLink` works).
 - **Templates** use `{name}` placeholders (for example `https://{host}/api/v4` or `Bot {token}`).
-- **Tiers:** `declared` (passes schema & table tests), `recorded` (replays a real test-account capture in CI), `verified` (passes live nightly checks).
+- The catalogue lists entries as `declared`. [Provider pages](../providers.md) attach test-account replays to the exact credential and operation exercised. See the [roadmap](../../ROADMAP.md#tiers) for live checks.
 - For every field rule and category template, see [`docs/entry-rules.md`](../entry-rules.md) and the [design spec](../design/entries-and-engine.md).

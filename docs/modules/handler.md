@@ -17,7 +17,7 @@ const query: Query = (text, params) => sql.unsafe(text, params);
 export const app = integrations({
   entries: [linear],
   baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: postgresStore(query), // tables from 0-integrations/postgres.sql + postgres-002.sql
+  store: postgresStore(query), // apply the three migrations in the Postgres guide first
   keys: postgresKeys(query),
   keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // openssl rand -base64 32
   oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
@@ -44,12 +44,16 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono on Node 
 
 `integrations()` copies the config once at startup. Invalid options throw a `TypeError` whose message is the error code.
 
+Pass the entries directly or keep their literal types with `as const`. TypeScript infers each OAuth client from
+its entry. Public clients such as Firecrawl accept `{ clientId }`. Confidential clients such as Linear also require
+`clientSecret`. For a separately typed config, use `IntegrationsConfig<typeof entries>`.
+
 | Field | Type | Required | Purpose | Validation errors |
 |---|---|---|---|---|
 | `entries` | `readonly Entry[]` | Yes | Offered providers (uses first sign-in; pass `signInWith(entry, 'key')` to override). | `entry_duplicate`, `app_field_unplaced` |
 | `baseUrl` | `string` | Yes | Mount origin + path (HTTPS, or HTTP on loopback; no trailing `/`, query, or fragment). | `base_url_invalid` |
 | `store` | `ConnectionStore` | Yes | Stores connections and wrapped tenant keys ([your own store](#your-own-store)). | — |
-| `keys` | `Keys` | Yes | Expiring single-use keys for pending connects, webhook dedupe, and refresh locks. | — |
+| `keys` | `Keys` | Yes | Expiring keys for pending connects, webhook dedupe, and refresh locks. Webhooks with delivery IDs or deauthorization require `get`. | `keys_get_missing` |
 | `keySource` | `KeySource` | Yes | Versioned 32-byte KEKs ([`vault`](vault.md)); must write format 2. | `key_format_unsupported` |
 | `user` | `(req: Request) => Promise<Owner \| null>` | Yes | Returns `{ tenantId, ownerId }` or `null`. Called on every user route, never cached. | — |
 | `returnTo` | `string` | Yes | Same-origin path starting with `/` (existing query kept except `connected`, `error`, `provider`, `field`). | `return_to_invalid` |
@@ -68,11 +72,13 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono on Node 
 |---|---|---|
 | `GET P/providers` | Session | `200 [{ id, name, categories, kind, fields, help? }]`; `401 unauthenticated` |
 | `POST P/connect/:id` (OAuth 2) | Same `Origin`, session, form or empty body (≤ 2 KiB) | `303` to provider consent (sets state cookie); validation errors redirect `303` to `returnTo?error=...`; `403`, `401`, `404`, `413`, `415` |
-| `POST P/connect/:id` (key/token) | Same `Origin`, session, `application/json` (≤ 1 MiB) | `201 { connection, account }`; `400 { error, field? }`; `403`, `401`, `404`, `413`, `415` |
+| `POST P/connect/:id` (key/token) | Same `Origin`, session, `application/json` (≤ 1 MiB) | `201 { connection, account, unverified? }`, `400 { error, field? }`, `403`, `401`, `404`, `413`, `415` |
 | `GET`/`POST P/callback/:id` | State cookie | `303` to `returnTo` with `connected` or `error` + `provider` (clears cookie); `404 provider_unknown` |
 | `GET`/`POST P/webhooks/:id` | Signed delivery (≤ 1 MiB) | `200`, challenge answer, `401`, `404 webhook_unknown`, `413`, `503 delivery_in_progress` |
-| `GET P/connections` | Session | `200 [{ id, provider, kind, account, status, lastError, lastRefreshedAt }]` (oldest first); `401` |
-| `DELETE P/connections/:id` | Same `Origin`, session | `204`; `404 connection_unknown`; `403`, `401` |
+| `GET P/connections` | Session | `200 [{ id, provider, kind, account, unverified?, status, lastError, lastRefreshedAt }]` (oldest first), `401` |
+| `DELETE P/connections/:id` | Same `Origin`, session | `204`, `404 connection_unknown`, `409 connection_changed`, `403`, `401` |
+
+When a provider offers no key check, the response and list carry `unverified: true`. The key is saved and available to call. The flag describes sign-in and stays until the next checked sign-in. A provider can check a key without returning a stable account ID, so `account: null` alone says nothing about verification.
 
 Key/token connects accept `{ secret: { ... }, values?: { ... } }`. OAuth 2 starts accept `application/x-www-form-urlencoded` (or empty body). Duplicate `content-type` headers return `415`.
 
@@ -104,7 +110,8 @@ Config bugs (`oauth_client_missing`, `provider_unknown`, etc.) and storage/hook 
 
 ## Values a person gives
 
-OAuth 2 providers that need a subdomain or region (like Shopify's `shop`) accept fields listed by `GET P/providers` in the start form:
+Use `GET P/providers` to find the start form fields each configured provider needs. For example, after adding
+`shopify` to `entries` and configuring `oauth.shopify`, collect the shop name without `.myshopify.com`.
 
 ```html
 <form method="post" action="/api/integrations/connect/shopify">
@@ -121,16 +128,19 @@ OAuth 2 providers that need a subdomain or region (like Shopify's `shop`) accept
 
 `onDelivery({ entry, request, events })` receives a verified webhook delivery with `{ method, url, headers, rawBody }` and `events: [{ id, duplicate }]`. Skip events with `duplicate: true`.
 
-- **At-least-once semantics:** Keep `onDelivery` fast (under the provider's timeout and the 5-minute claim TTL).
+- Use the delivery ID as an idempotency key in your own writes. A worker can stop after writing an effect and before saving a completion marker. Keep `onDelivery` within the provider timeout and five-minute claim lease. Slack Events API callbacks use `event_id`. An event without an ID remains eligible on every delivery.
+- For a batch, the callback sees the provider's order. Repetitions of an ID within that batch are duplicates. A retry reads completed IDs without deleting them or extending their seven-day expiry.
 - **Failures:** If `onDelivery` throws, claims are released and the error rethrows. Always return a **5xx** on uncaught handler errors so the provider retries instead of dropping the delivery.
-- **Deauthorization:** Where the entry's webhook declares `deauthorize` (Zoom's `app_deauthorized`), a fresh delivery it matches first removes every owner's OAuth 2 connection to that account (`connections.withAccount`), revoking nothing since the provider ended the grant, and emits `connection.disconnected` for each; then `onDelivery` runs as for any delivery. `integrations()` throws `store_account_lookup_missing: <id>` when such an entry has a webhook secret and the store has no `withAccount`.
+- Zoom's `app_deauthorized` removes OAuth 2 authorizations for the affected account across owners before calling `onDelivery`. It uses the signed `payload.deauthorization_time` when present, capped at receipt time. A malformed timestamp stops cleanup. If the timestamp is absent, only authorizations created after first receipt are protected. Retried cleanup reuses that cutoff. Successful cleanup is tracked separately so a failed callback can retry without a new account lookup. Each removal emits `connection.disconnected`.
+- A configured deauthorization webhook requires `connections.withAccount` and [atomic deletion guards](vault.md). A missing lookup throws `store_account_lookup_missing: <id>`. Let storage failures reach your HTTP error handler as 5xx responses.
 
 ## `open`, `disconnect` & lifecycle helpers
 
 - **`open(entry, connectionId, owner)`** — Returns a typed client narrowed to the connection's sign-in kind, or `null` if missing, another user's, or another provider's. Throws `provider_unknown` / `sign_in_unknown` on config mismatch.
-  - **Call per request/job, never cache globally.** Each `open` reads the connection fresh. `token` entries automatically reuse one cached `tokenSource` per connection version in memory.
-  - OAuth 2 tokens refresh automatically before expiry under `lockFrom(keys)` with compare-and-swap saves. When a refresh fails with `GrantRevoked` (or a `token` entry's token request is `rejected`), the connection is marked `status: 'needs_reauth'` and `connection.needs_reauth` is emitted.
-- **`disconnect(connectionId, owner)`** — Returns `false` if missing or another user's. For OAuth 2 entries with a declared revoke, attempts best-effort revocation (10s max budget, no retries), deletes the connection, then reports any revoke/vault error to `onRevokeFailed` (without blocking deletion). Entries marked `reusesGrant` (like HubSpot) revoke the shared grant for that account.
+  - **Call once per request or job.** Each `open` reads the connection afresh. A worker reuses token sources for the same connection version, up to 256 entries for five minutes. Already opened clients can outlive a disconnect on another worker.
+  - [OAuth 2 refresh](credentials.md) uses `lockFrom(keys)` with compare-and-swap saves. A definitive `GrantRevoked` during refresh or an API call, or a rejected token exchange, marks the matching version `needs_reauth` and emits `connection.needs_reauth`. Rate limits and missing scopes alone do not mark a grant revoked.
+  - Pass an opened client to [`slackClient`](slack.md) or [`graphMailbox`](microsoft.md) to use the provider's specialist methods with the same grant.
+- **`disconnect(connectionId, owner)`** returns `false` if the row is gone, belongs to another user, or its credentials changed during disconnect. The HTTP route reports the last case as `409 connection_changed`. Reload before deciding whether to disconnect again. OAuth 2 revocation is best effort (10 seconds, no retries). Local removal checks the version after revocation. The handler reports revoke errors through `onRevokeFailed`. Providers marked `reusesGrant`, such as HubSpot, can revoke a shared grant for that account.
 - **`markNeedsReauth(connectionId, owner, reason?, options?)`** — Marks an owned connection `needs_reauth` using an allowlisted reason (`'grant_revoked' | 'rejected' | 'reauth_required'`, with optional `{ expectedVersion }` CAS guard).
 - **`pruneKeys()`** — Deletes expired rows from `keys` when supported (such as `postgresKeys`) and returns the deleted count.
 - **`rewrapTenantKey(tenantId)` / `rewrapAllTenantKeys()`** — Re-wraps tenant DEKs under `keySource.current` for zero-downtime KEK rotation (`rewrapAllTenantKeys` retries stale CAS misses and returns `{ rotated, skipped, conflicts }`).

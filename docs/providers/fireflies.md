@@ -6,6 +6,7 @@ Generated from [`src/catalogue/fireflies.ts`](../../src/catalogue/fireflies.ts) 
 - Id: `fireflies`, imported from `0-integrations/catalogue/fireflies`
 - Categories: meetings
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/fireflies`](../modules/fireflies.md)
 - Base URL: `https://api.fireflies.ai/graphql`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
 - Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.

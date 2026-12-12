@@ -2,7 +2,7 @@
 
 # 0-integrations
 
-**Sign-in, token refresh, typed API calls, pagination, and webhooks for 360+ services — inside your own Node app.**
+**Connect to 360+ services from your own Node app.**
 
 [Providers](docs/providers.md) · [Docs](docs/README.md) · [Quickstart](#quickstart) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
@@ -12,7 +12,9 @@
 
 </div>
 
-`0-integrations` is an open-source TypeScript library that runs in-process inside your app. There is no hosted service, no proxy server, and no external account to create.
+`0-integrations` handles sign-in, token refresh, paginated API calls and webhooks in your app. The
+[provider guide](docs/providers.md) lists which services have typed methods, a dedicated module or raw requests
+only. You use your own provider accounts and keep credentials in your own storage.
 
 ## Install
 
@@ -34,50 +36,50 @@ Providers that need custom logic (rich parsing, incremental reads, or hosted sig
 
 ## Quickstart
 
-Mount one Web handler once to connect accounts, seal secrets, refresh tokens, and open typed clients:
+Connect Linear and read a team's issues. This example uses one local Node process. In your [Linear OAuth app](https://linear.app/developers/oauth-2-0-authentication), register `http://localhost:3000/api/integrations/callback/linear` as the redirect URI.
 
 ```ts
-import postgres from 'postgres'; // or pg: one line either way
+import { randomBytes } from 'node:crypto';
 import { linear } from '0-integrations/catalogue/linear';
-import { integrations } from '0-integrations/handler';
-import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
+import { integrations, type Integrations, type IntegrationsConfig, type Owner } from '0-integrations/handler';
+import type { OAuthClient } from '0-integrations/oauth';
+import { memoryKeys, memoryStore } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 
-const sql = postgres(env.DATABASE_URL);
-const query: Query = (text, params) => sql.unsafe(text, params);
+export function linearApp(user: IntegrationsConfig['user'], client: OAuthClient<typeof linear>) {
+  return integrations({
+    entries: [linear],
+    baseUrl: 'http://localhost:3000/api/integrations',
+    store: memoryStore(),
+    keys: memoryKeys(),
+    keySource: keySource({ 1: randomBytes(32) }),
+    oauth: { linear: { client } },
+    user,
+    returnTo: '/settings/integrations',
+    onRevokeFailed: () => { console.error('Linear could not revoke the grant'); },
+  });
+}
 
-export const app = integrations({
-  entries: [linear],
-  baseUrl: 'https://app.example.com/api/integrations', // where the handler is mounted
-  store: postgresStore(query), // tables from 0-integrations/postgres.sql + postgres-002.sql
-  keys: postgresKeys(query),
-  keySource: keySource({ 1: process.env.INTEGRATIONS_KEK_1 }), // openssl rand -base64 32
-  oauth: { linear: { client: { clientId: env.LINEAR_CLIENT_ID, clientSecret: env.LINEAR_CLIENT_SECRET } } },
-  user: request => session(request), // your session: { tenantId, ownerId }, or null
-  returnTo: '/settings/integrations',
-  onRevokeFailed: error => { report(error); },
-});
-
-// Next.js (app/api/integrations/[...all]/route.ts):
-export const GET = app.handler, POST = app.handler, DELETE = app.handler;
-
-// Open a typed client for the signed-in user:
-const api = await app.open(linear, connectionId, owner); // null if not theirs
-const issue = await api?.issues.get({ id: issueId });
+export async function* teamIssues(app: Integrations, owner: Owner, connectionId: string, teamId: string) {
+  const api = await app.open(linear, connectionId, owner);
+  if (!api) throw new Error('Connection unavailable');
+  yield* api.issues.list({ teamId });
+}
 ```
 
-**Setup steps:**
-1. Apply `0-integrations/postgres.sql` and `0-integrations/postgres-002.sql` with your migration tool ([postgres](docs/modules/postgres.md)), or use `memoryStore()` and `memoryKeys()` from [`testing`](docs/modules/testing.md) to try locally.
-2. Register `https://app.example.com/api/integrations/callback/linear` as your OAuth redirect URI.
-3. Start an OAuth connect with a `POST` form to `/api/integrations/connect/<id>` (include any extra fields from `GET /api/integrations/providers`, such as Shopify's `shop`):
+Create `const app = linearApp(session, { clientId, clientSecret })` once at server startup. Your `session(request)` must return a promise for the signed-in user's `{ tenantId, ownerId }` or `null`. Keep the client secret on the server. Mount `app.handler` for GET, POST and DELETE under `/api/integrations/*` ([Node example](examples/reference-app/app.ts)).
+
+Serve this form on the same origin.
 
 ```html
-<form method="post" action="/api/integrations/connect/shopify">
-  <input name="shop" required> <button>Connect Shopify</button>
+<form method="post" action="/api/integrations/connect/linear">
+  <button>Connect Linear</button>
 </form>
 ```
 
-See [`handler`](docs/modules/handler.md) for routes, security rules, pinned values, and the plain Node HTTP bridge.
+After consent, read the `connected` ID from the redirect to `/settings/integrations` with [`readLanding`](docs/modules/screen.md). On the server, pass that ID and the owner from your session to `teamIssues`. Iterate with `for await` to read every page. You can get a team ID from [`api.teams.list()`](docs/providers/linear.md).
+
+**Before deploying**, replace the in-memory stores and temporary key. They disappear on restart. The [Postgres guide](docs/modules/postgres.md) covers the three migrations and the [handler guide](docs/modules/handler.md) shows persistent storage, session binding, and providers that need extra fields, such as [Shopify](docs/providers/shopify.md).
 
 ## Connect UI
 
@@ -174,7 +176,7 @@ These 17 providers also ship a dedicated **deep module** and test fake (`0-integ
 The library bundles no database driver. You plug in three small seams:
 
 - **`ConnectionStore`** — stores connections and wrapped tenant keys (`postgresStore` or `memoryStore`).
-- **`Keys`** — expiring single-use keys for OAuth states, webhook dedupe, and refresh locks (`postgresKeys`, `redisKeys`, or `memoryKeys`).
+- **`Keys`** — expiring OAuth states, webhook completion markers, and refresh locks (`postgresKeys`, `redisKeys`, or `memoryKeys`).
 - **`KeySource`** — versioned 32-byte key-encryption keys (`keySource({ 1: kek })`).
 
 Verify any custom implementation with `checkConnectionStore` and `checkKeys` from [`testing`](docs/modules/testing.md).

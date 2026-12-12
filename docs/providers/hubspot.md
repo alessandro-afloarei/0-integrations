@@ -6,9 +6,9 @@ Generated from [`src/catalogue/hubspot.ts`](../../src/catalogue/hubspot.ts) by `
 - Id: `hubspot`, imported from `0-integrations/catalogue/hubspot`
 - Categories: crm
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/hubspot`](../modules/hubspot.md)
 - Base URL: `https://api.hubapi.com`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.hubspot` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -34,4 +34,6 @@ The person enters a key, sent on every call as a Bearer token in `authorization`
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+See the [typed module](../modules/hubspot.md) for its methods.
+
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.
