@@ -18,7 +18,7 @@ export const stripe = defineProvider({
   errors: { detail: 'error.code' },
   identify: { request: { path: '/balance' } },
   webhook: { kind: 'hmac', header: 'stripe-signature', signed: '{timestamp}.{body}', part: 'v1', timestamp: { part: 't' }, deliveryId: { body: ['id'] } },
-  paging: { after: { kind: 'last', next: 'id', send: { query: 'starting_after' }, list: 'data', more: 'has_more' } },
+  paging: { after: { kind: 'last', next: 'id', send: { query: 'starting_after' }, list: 'data', more: 'has_more', requireMore: true } },
   operations: {
     'customers.list': { docs: `${ref}/customers/list`, path: '/customers', paging: 'after', records: 'data', params: { email: { in: 'query', type: 'string', description: 'Only the customers with this exact email (case-sensitive).' }, limit }, result: { data: [customer] } },
     'customers.get': { docs: `${ref}/customers/retrieve`, path: '/customers/{id}', params: { id: pathStr }, result: customer },

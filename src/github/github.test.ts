@@ -57,6 +57,13 @@ test("reads a deleted author, a label given by name, and a pull request's missin
     labels: [{ name: 'feature' }, { name: 'bug' }], pull_request: { merged_at: null } }], skipped: ['9'], cursor: null });
 });
 
+test.each([['rel="next"', '2'], ['rel=next', '2'], ['type="application/json"; rel="next"', '2'], ['rel="prev"', null]])(
+  'reads the page from a GitHub Link with %s', async (params, cursor) => {
+    const link = `<${BASE}/user/repos?page=2>; ${params}`;
+    const fake = fakeFetch([{ url: `${BASE}/user/repos`, respond: () => Response.json([], { headers: { link } }) }]);
+    await expect(client(fake.fetch).repos()).resolves.toMatchObject({ cursor });
+  });
+
 test("follows GitHub's next link by its page, whatever its path, and refuses a cursor it did not give", async () => {
   const fake = fakeFetch(fakeGitHub({ account: () => ({ ...account, repos: [repo('b'), repo('a'), repo('c')] }) }));
   const first = await client(fake.fetch, 2).repos();

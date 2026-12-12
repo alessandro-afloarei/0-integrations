@@ -79,7 +79,7 @@ const issuesDb = (query: Query) => ({
 
 - **Deadlines (`until`):** Measured on a monotonic clock from start. No new page starts after `until`; returns `{ next, done: false }` (or `{ next, done: true }` if the last page finished). Invalid `until` throws `TypeError('until_invalid')`.
 - **Lease (`lock` + `key`):** Acquires a lease for remaining time + 4 minutes of slack. Returns `'busy'` if another run holds `key`, and always releases on exit. The lease prevents duplicate work; the revision check guarantees correctness if a slow run outlives the lease.
-- **Incremental sync (`since`):** For operations declaring [`since`](client.md#a-list-that-reads-only-what-changed), the `next` returned on `done: true` starts the next run from that pass's start time. Pass `from: null` periodically for a full pass (incremental passes do not report deletions).
+- **Incremental sync (`since`):** For operations declaring [`since`](client.md#a-list-that-reads-only-what-changed), the `next` returned on `done: true` starts the next run from that pass's start time. Keep a manual starting date through any interruptions, then omit it when the completed pass returns a stored bound. Pass `from: null` periodically for a full pass (incremental passes do not report deletions).
 - **Errors:** Provider errors (including `rate_limited` with `retryAfterMs`), `from_invalid`, and `onPage` errors propagate as-is.
 - **Storage:** Store `Checkpoint` (plain JSON) per `(connection, operation, args)`.
 

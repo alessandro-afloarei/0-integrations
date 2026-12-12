@@ -117,7 +117,9 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 ```
 
 - **`next`** is an opaque JSON checkpoint bound to the entry, operation, args, and base/headers. Store it atomically with each page's records (at-least-once delivery). Pass `from: null` to start from page 1.
-- **`from_invalid`** is thrown before sending if a stored checkpoint belongs to another call or an upgraded operation definition — reset to `null` and restart.
+- **`from_invalid`** is thrown before sending if the call, paging rules or operation definition changed, including the result schema. Reset to `null` and restart. New checkpoints tolerate changes to operation documentation URLs and parameter descriptions. Checkpoints from 0.17.0 still require the original definition, including that text, until resumed.
+- A repeated cursor stops the walk before it delivers the offending page. The check covers cursors seen during this walk, including the cursor it resumed from.
+- Upgrade all readers of a shared checkpoint together. Older workers cannot read the new format. Restart Zoho CRM list walks with `from: null` to switch from page numbers to provider page tokens. Those tokens belong to the authorizing user and [expire after 24 hours](https://www.zoho.com/crm/developer/docs/api/v8/get-records.html).
 - Inside background jobs, prefer [`sync`](sync.md), which wraps `walk` with a deadline and a lease.
 
 ### A list that reads only what changed
@@ -125,5 +127,6 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 Operations declaring [`since`](../design/entries-and-engine.md#since-a-list-bounded-by-modification-time) end a completed pass (`done: true`) with a non-null `next` checkpoint (`{ page: null, since, call }`) when a bound is available (a first pass whose first response lacks a valid HTTP `Date` header still ends with `next: null`).
 
 - Passing that checkpoint to the next run queries records modified since the stored bound. When the pass's first response includes a valid HTTP `Date` header, the next bound is updated to 1 second before the earlier of (`Date` minus request duration) and local send time, floored to whole seconds; if `Date` is missing or invalid, the previous bound is kept (a full pass stays full).
-- Do not pass the `since` parameter manually alongside a stored bound (`param_invalid`).
+- You can start with a manual date, such as Help Scout’s `modifiedSince` or 7shifts’ `modified_since`. Keep that date and all other filters unchanged when resuming an interrupted first pass. Once the pass completes with a stored bound, omit the date and keep the other filters. Passing a date alongside the stored bound raises `param_invalid`.
+- If a completed checkpoint from a manually dated 0.17.0 pass fails with `from_invalid`, restart with `from: null` and the original date.
 - Run a periodic full pass (`from: null`) to catch deletions or back-dated provider writes.

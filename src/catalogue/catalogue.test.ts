@@ -262,7 +262,8 @@ const entrySchema = z.strictObject({
       ? 'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them' : undefined) }),
   ]).optional(),
   paging: z.record(z.string(), z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), send: where }),
+    z.strictObject({ kind: z.literal('cursor'), next: z.string(), more: z.string().optional(), requireMore: z.literal(true).optional(), send: where })
+      .refine(shape => !shape.requireMore || shape.more !== undefined, 'requireMore needs a more path'),
     z.strictObject({ kind: z.literal('page'), send: where, list: z.string().optional(), more: z.string().optional(),
       zeroBased: z.literal(true, '`zeroBased` is `true` or left out (the first page is 1)').optional(),
       first: z.literal(1, "a `page` shape's `first` is `1`: a walk counted from 0 sends nothing first").optional(), total: total.optional() })
@@ -270,7 +271,8 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('offset'), send: where, list: z.string().optional(), more: z.string().optional(),
       first: z.literal([0, 1], "an `offset` shape's `first` is `0` or `1`, the value its page names first").optional(), total: total.optional() }),
     z.strictObject({ kind: z.literal('last'), next: z.string().min(1, "a `last` shape's `next` is the key of the last record that holds the next value: give it one"),
-      send: where, list: z.string().optional(), more: z.string().optional() }),
+      send: where, list: z.string().optional(), more: z.string().optional(), requireMore: z.literal(true).optional() })
+      .refine(shape => !shape.requireMore || shape.more !== undefined, 'requireMore needs a more path'),
     z.strictObject({ kind: z.literal('linkHeader'), pathPrefix, linkCursor: linkCursorMark }),
     z.strictObject({ kind: z.literal('nextUrl'), next: z.string(), more: z.string().optional(), pathPrefix, linkCursor: linkCursorMark }),
   ])).optional(),

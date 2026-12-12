@@ -1,8 +1,10 @@
 // Walks over real bodies: where a walk stops, what it sends, and what a page it cannot read does.
 import type { ServerResponse } from 'node:http';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
+import { sync, type Checkpoint } from '0-integrations/sync';
+import { memoryLock } from '0-integrations/testing';
 import { openWorld, type World } from '../support/world.js';
 
 let world: World;
@@ -188,4 +190,29 @@ test('a next value that is an object is invalid_response after the pages before 
   await expect((async () => { for await (const account of client(accounts, { token: 'k', fetch: world.fetch }).accounts.list()) seen.push(account); })())
     .rejects.toMatchObject({ code: 'invalid_response' });
   expect([seen, world.seen.map(call => new URL(call.url).search)]).toEqual([[{ id: 'a' }], ['', '?cursor=c2']]);
+});
+
+test('sync rejects a loop even at its deadline, then resumes from the last saved page', async () => {
+  const stale = body('{"next":"A","data":[{"id":"stale"}]}');
+  world.script(any, body('{"next":"A","data":[{"id":"a"}]}'), body('{"next":"B","data":[{"id":"b"}]}'),
+    (request, response) => {
+      vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 120_000);
+      stale(request, response);
+    }, body('{"next":"B","data":[{"id":"repeat"}]}'), body('{"data":[{"id":"c"}]}'));
+  const saved: [string | undefined, Checkpoint | null][] = [];
+  const run = () => sync({ client: client(accounts, { token: 'k', fetch: world.fetch }), operation: 'accounts.list',
+    lock: memoryLock(), key: 'accounts', until: Date.now() + 60_000, from: saved.at(-1)?.[1] ?? null,
+    onPage: page => {
+      saved.push([page.records[0]?.id, JSON.parse(JSON.stringify(page.next)) as Checkpoint | null]);
+      return Promise.resolve();
+    } });
+  try {
+    await expect(run()).rejects.toMatchObject({ detail: 'cursor_repeated' });
+  } finally {
+    vi.restoreAllMocks();
+  }
+  await expect(run()).rejects.toMatchObject({ detail: 'cursor_repeated' });
+  await expect(run()).resolves.toEqual({ done: true, next: null });
+  expect(saved.map(([id, next]) => [id, next?.page ?? null])).toEqual([['a', 'A'], ['b', 'B'], ['c', null]]);
+  expect(world.seen.map(call => new URL(call.url).search)).toEqual(['', '?cursor=A', '?cursor=B', '?cursor=B', '?cursor=B']);
 });
