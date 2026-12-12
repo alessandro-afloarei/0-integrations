@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { slack } from '../catalogue/slack.js';
+import recording from '../catalogue/slack.recording.json' with { type: 'json' };
 import { client } from '../client.js';
+import { GOOD_KEY, replay, type Recording } from '../kit.test-support.js';
 import { revokeGrant } from '../oauth.js';
 import { fakeFetch } from '../testing.js';
 import { fakeSlack } from './fake.js';
@@ -35,6 +37,11 @@ test('the catalogue and Slack helpers share the selected workspace, continue pas
   const all = [];
   for await (const channel of api.conversations.list()) all.push(channel.id);
   expect(all).toEqual(['1', '3', '4', '5', '6']);
+});
+
+test('Slack replays the documented list parameters and an encoded cursor', async () => {
+  const api = slackClient({ token: GOOD_KEY, fetch: replay(recording as Recording, 'good') });
+  expect(await api.channels()).toEqual({ items: [data.channels[1], data.channels[0]], skipped: [], channelsCut: false });
 });
 
 test('Slack client lists channels, posts messages, maps HTTP-200 errors, and revokes', async () => {
