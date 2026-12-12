@@ -10,7 +10,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
@@ -757,8 +757,10 @@ const runnable = {
   // `json` or `then` would hide one of the client's own.
   '`operations` ids a client can hold (no empty segment, no dotted prefix of another, not json, request, paginate or then)': (entry: Entry) => clashing(Object.keys(entry.operations ?? {})) === undefined,
   // A parameter with no place in the request would be left off it silently.
-  [PLACED]: (entry: Entry, whole: Entry = entry) => operations(entry).every(op =>
-    Object.entries(op.params ?? {}).every(([name, param]) => placed(whole, op, name, param))),
+  [PLACED]: (entry: Entry, whole: Entry = entry) => operations(entry).every(op => {
+    const { params, placed } = placement(whole, op);
+    return params.every(([name, param]) => placed(name, param));
+  }),
   // The rule `client()` applies to an operation (`json_unplaced`): a GET carries no body, and one body at most.
   [JSON_PLACED]: (entry: Entry) => [...operations(entry), ...calls(entry)].every(call => !call || jsonPlaced(call)),
   // The rule `client()` applies (`bytes_unplaced`): a download is a Response, never parsed, paged or nested.
@@ -1148,6 +1150,18 @@ describe.each(entries)('%s', (id, entry) => {
   test('replays its sign-ins: the key to an account where the entry names an id, the bad key rejected', async () => {
     expect(await replayProblem(entry, recording)).toBeNull();
   });
+});
+
+test('parameter placement scales linearly with the number of body fields', () => {
+  function reads(count: number) {
+    let total = 0;
+    const field = { get in() { total++; return 'body' as const; }, type: 'string' } as const;
+    const params = Object.fromEntries(Array.from({ length: count }, (_, i) => [String(i), field]));
+    expect(runnable[PLACED]({ id: 'bulk', name: 'Bulk', auth: [{ kind: 'key' }], http: { baseUrl: 'https://bulk.test' },
+      operations: { create: { method: 'POST', path: '/', params } } })).toBe(true);
+    return total;
+  }
+  expect(reads(64)).toBeLessThanOrEqual(3 * reads(32));
 });
 
 test("ids are unique and the folder's entries are found", () => {

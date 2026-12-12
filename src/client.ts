@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placed, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -148,8 +148,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   for (const [id, op] of operations) {
     bases.set(id, callBase(entry, op).baseUrl);
     if (!headPlaced(op)) refuse(`head_unplaced: ${id}`);
-    for (const [name, param] of Object.entries(op.params ?? {})) {
-      if (!placed(entry, op, name, param)) refuse(`param_unplaced: ${id} ${name}`);
+    const { params, placed } = placement(entry, op);
+    for (const [name, param] of params) {
+      if (!placed(name, param)) refuse(`param_unplaced: ${id} ${name}`);
       if (!firstPagePlaced(entry, op, param)) refuse(`param_first_unplaced: ${id} ${name}`);
     }
     if (!jsonPlaced(op)) refuse(`json_unplaced: ${id}`);
