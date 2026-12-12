@@ -134,7 +134,10 @@ describe('handler, stores & testing contracts', () => {
     expect([listed[0]?.id, listed[0]?.unverified]).toEqual([connection, unverified]);
   });
 
-  test.each(['missing_scope', 'token_revoked', 'reconnected', 'refreshed'])('an API refusal updates only the rejected grant (%s)', async failure => {
+  test.each([
+    ['missing_scope', 200], ['token_revoked', 200], ['token_revoked', 401],
+    ['reconnected', 200], ['reconnected', 401], ['refreshed', 200],
+  ] as const)('an API refusal updates only the rejected grant (%s, HTTP %i)', async (failure, status) => {
     const owner = { tenantId: 'team', ownerId: 'user' };
     const store = memoryStore();
     const keys = keySource({ 1: keyB64() });
@@ -154,7 +157,7 @@ describe('handler, stores & testing contracts', () => {
       fetch: async input => {
         if (new Request(input).url.endsWith('/oauth.v2.access')) return Response.json({ ok: true, access_token: 'fresh', expires_in: 3600 });
         if (failure === 'reconnected') await store.connections.replace('row', sealed, 1, { unverified: false });
-        return Response.json({ ok: false, error: failure === 'missing_scope' ? failure : 'token_revoked' });
+        return Response.json({ ok: false, error: failure === 'missing_scope' ? failure : 'token_revoked' }, { status });
       },
     });
     const api = await app.open(slack, 'row', owner);
@@ -690,10 +693,31 @@ describe('Zoom webhook: endpoint validation and deauthorization', () => {
     expect(delivered).toHaveLength(0);
   });
 
-  test('a partial cleanup retries its original cutoff and never delivers before the store succeeds', async () => {
+  test.each(['missing', 'future'])('a notice with a %s time protects a reconnect during the first store read', async time => {
     const now = Date.now(), store = memoryStore(), keys = memoryKeys();
+    const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized',
+      payload: { user_id: 'user', ...time === 'future' && { deauthorization_time: new Date(now + 1000).toISOString() } } } });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now - performance.timeOrigin);
+    try {
+      await store.connections.insert(grant('old'));
+      await store.connections.insert(grant('same-id'));
+      const get = keys.get;
+      vi.spyOn(keys, 'get').mockImplementationOnce(async key => {
+        clock.mockReturnValue(now + 0.5 - performance.timeOrigin);
+        await store.connections.replace('same-id', sealed, 1, { unverified: false });
+        return get(key);
+      });
+      const { app } = zoomApp(secret, store, keys);
+      expect((await app.handler(request)).status).toBe(200);
+      expect(await store.connections.get('old')).toBeNull();
+      expect(await store.connections.get('same-id')).toMatchObject({ status: 'active' });
+    } finally { clock.mockRestore(); }
+  });
+
+  test('a partial cleanup retries its original cutoff and never delivers before the store succeeds', async () => {
+    const now = performance.now(), store = memoryStore(), keys = memoryKeys();
     const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized', payload: { user_id: 'user' } } });
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
     try {
       for (const id of ['one', 'two', 'three']) await store.connections.insert(grant(id));
       const remove = store.connections.remove.bind(store.connections);
@@ -736,11 +760,11 @@ describe('Zoom webhook: endpoint validation and deauthorization', () => {
   test('a delayed notice removes an old grant after refresh, but protects a later grant and a reconnect', async () => {
     const store = memoryStore();
     const now = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now - 30_000);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now - 30_000 - performance.timeOrigin);
     try {
       await store.connections.insert(grant('old'));
       await store.connections.insert(grant('same-id'));
-      clock.mockReturnValue(now);
+      clock.mockReturnValue(now - performance.timeOrigin);
       const { request, secret } = fakeDelivery(zoom.webhook, { url, body: { event: 'app_deauthorized',
         payload: { user_id: 'user', deauthorization_time: new Date(now - 10_000).toISOString() } } });
       await store.connections.replace('old', sealed, 1);

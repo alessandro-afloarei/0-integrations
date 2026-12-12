@@ -156,14 +156,23 @@ describe('the Postgres adapter on a real server', () => {
     expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: Date.now() - 30_000 })).toBe(true);
   });
 
+  test('a deauthorization cutoff distinguishes authorizations within the same millisecond', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    await pool`update integrations.connections set authorized_at = '2026-01-01T00:00:00.000500Z' where id = ${row.id}`;
+    const at = Date.parse('2026-01-01T00:00:00Z');
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: at + 0.25 })).toBe(false);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: at + 0.5 })).toBe(true);
+  });
+
   test('a disconnect and an old deauthorization waiting on a reconnect both leave the new grant intact', async () => {
     const row = connection();
     await store.connections.insert(row);
-    const [{ cutoff } = {}] = await pool`update integrations.connections set authorized_at = clock_timestamp() - interval '1 minute'
-      where id = ${row.id} returning extract(epoch from authorized_at) * 1000 as cutoff`;
+    const cutoff = new Date(Date.now() - 60_000);
+    await pool`update integrations.connections set authorized_at = ${cutoff} where id = ${row.id}`;
     const removed = await behind(query => postgresStore(query).connections.replace(row.id, sealed('new'), 1, { unverified: false }),
       (query, at) => postgresStore(query).connections.remove(row.id, row.tenantId, row.ownerId,
-        at === 0 ? { expectedVersion: 1 } : { authorizedBy: Math.floor(Number(cutoff)) }));
+        at === 0 ? { expectedVersion: 1 } : { authorizedBy: cutoff.getTime() }));
     expect([removed, (await store.connections.read(row.id))?.sealed]).toEqual([[false, false], sealed('new')]);
     expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { expectedVersion: 2 })).toBe(true);
   });

@@ -67,8 +67,9 @@ export async function accessToken(input: AccessInput): Promise<string> {
 }
 
 /** @internal */
-export async function accessGrant(input: AccessInput) {
-  const usable = (value: ReturnType<typeof access>, at = value.refreshAt) => value.token !== input.rejected && at > Date.now();
+export async function accessGrant(input: AccessInput, rejectedVersion?: number) {
+  const usable = (value: ReturnType<typeof access>, at = value.refreshAt) =>
+    at > Date.now() && (value.token !== input.rejected || (rejectedVersion !== undefined && value.version !== rejectedVersion));
   const read = async () => {
     const { value, version, tenantId } = await readSecret(input);
     const saved = grant(value);

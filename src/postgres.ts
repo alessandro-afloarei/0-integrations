@@ -60,8 +60,8 @@ export function postgresStore(query: Query): ConnectionStore {
       async remove(id, tenantId, ownerId, guard) {
         return await first(`delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3
           and ($4::bigint is null or version = $4)
-          and ($5::timestamptz is null or date_trunc('milliseconds', coalesce(authorized_at, updated_at)) <= $5) returning id`,
-        [id, tenantId, ownerId, guard?.expectedVersion ?? null, guard?.authorizedBy === undefined ? null : new Date(guard.authorizedBy).toISOString()]) !== undefined;
+          and ($5::numeric is null or extract(epoch from coalesce(authorized_at, updated_at)) * 1000 <= $5) returning id`,
+        [id, tenantId, ownerId, guard?.expectedVersion ?? null, guard?.authorizedBy ?? null]) !== undefined;
       },
       async setStatus(id, status, error, expected) {
         return await first(`update integrations.connections set status = $2, last_error = $3,

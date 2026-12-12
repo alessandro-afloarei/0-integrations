@@ -318,7 +318,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   /** A provider's notice that a person removed the app: their grant is gone already, so nothing is revoked. */
-  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, deliveryKey?: string): Promise<void> {
+  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, receivedAt: number, deliveryKey?: string): Promise<void> {
     if (notice === undefined) return;
     const body = parseJson(new TextDecoder().decode(rawBody));
     const account = textOf(readPath(body, notice.account));
@@ -327,11 +327,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(entry.id).update(rawBody).digest('base64url')}`;
     if (await keys.get?.(effect)) return;
     const occurred = notice.at && readPath(body, notice.at);
-    const at = occurred === undefined ? Date.now() : instantMs(occurred);
+    const at = occurred === undefined ? receivedAt : instantMs(occurred);
     if (at === undefined || at <= 0) throw new TypeError('deauthorization_time_invalid');
-    const cutoff = `${effect}:cutoff`, through = Math.min(at, Date.now());
+    const cutoff = `${effect}:cutoff`, through = Math.min(at, receivedAt);
     const authorizedBy = await keys.add(cutoff, String(through), WEEK_SECONDS) ? through : Number(await keys.get?.(cutoff));
-    if (!Number.isSafeInteger(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
+    if (!Number.isFinite(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
     for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
       if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy })) {
         emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId });
@@ -341,6 +341,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
+    const receivedAt = performance.timeOrigin + performance.now();
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
     if (!entry || !hook || secret === undefined || (Array.isArray(secret) && secret.length === 0) || !onDelivery) return answer(404, { error: 'webhook_unknown' });
@@ -388,7 +389,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
         return answer(200);
       }
       try {
-        await deauthorize(entry, hook, delivery, events.length === 1 ? fresh[0] : undefined);
+        await deauthorize(entry, hook, delivery, receivedAt, events.length === 1 ? fresh[0] : undefined);
         await onDelivery({ entry, request: delivery, events });
       } catch (error) {
         emit({ type: 'webhook.failed', provider: entry.id, errorCode: errorCodeOf(error) });
@@ -432,14 +433,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const { values } = row;
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
-      const token = managedToken(async rejected => {
+      const token = managedToken(async (rejected, rejectedVersion) => {
         const access = await accessGrant({ ...stored, provider, withLock, rejected,
           refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
           onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
           onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
             emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
             if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
-          } });
+          } }, rejectedVersion);
         return { ...access, revoked: () => tryFlagReauth(row, 'grant_revoked', access.version) };
       });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;

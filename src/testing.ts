@@ -27,14 +27,14 @@ export function memoryStore(): ConnectionStore {
         const row = rows.get(id);
         if (!row || row.version !== expected) return Promise.resolve(false);
         rows.set(id, { ...row, sealed: structuredClone(sealed), status: 'active', lastError: null, lastRefreshedAt: new Date().toISOString(),
-          ...reconnect && { authorizedAt: Date.now(), unverified: reconnect.unverified }, version: row.version + 1 });
+          ...reconnect && { authorizedAt: performance.timeOrigin + performance.now(), unverified: reconnect.unverified }, version: row.version + 1 });
         return Promise.resolve(true);
       },
       insert(row) {
         const account = accountOf(row);
         const kept = account === null ? undefined : rows.get(accounts.get(account) ?? '');
         if (kept) return Promise.resolve({ id: kept.id, version: kept.version });
-        rows.set(row.id, { ...structuredClone(row), version: 1, authorizedAt: Date.now(), status: 'active', lastError: null, lastRefreshedAt: null });
+        rows.set(row.id, { ...structuredClone(row), version: 1, authorizedAt: performance.timeOrigin + performance.now(), status: 'active', lastError: null, lastRefreshedAt: null });
         if (account !== null) accounts.set(account, row.id);
         return Promise.resolve({ id: row.id, version: 1 });
       },

@@ -1,5 +1,6 @@
 type Source = (rejected?: string) => Promise<string>;
-type Access = { token: string; refreshAt?: number; revoked?: () => Promise<void> };
+type Access = { token: string; version?: number; refreshAt?: number; revoked?: () => Promise<void> };
+type Load = (rejected?: string, version?: number) => Promise<Access>;
 type Read = (rejected?: Access | string) => Promise<Access>;
 
 // Keep the public string callback. Clients sharing a built-in source also share its expiry and in-flight request.
@@ -9,7 +10,7 @@ export function refreshAt(expiresAt: number, issuedAt: number, margin: number): 
   return expiresAt - Math.min(margin, Math.max(0, expiresAt - issuedAt) / 10);
 }
 
-function cached(load: (rejected?: string) => Promise<Access>): Read {
+function cached(load: Load): Read {
   let pending: Promise<Access> | undefined;
   let current: Access | undefined;
   return rejected => {
@@ -17,9 +18,9 @@ function cached(load: (rejected?: string) => Promise<Access>): Read {
     if (current && current !== rejected && current.token !== rejected && (current.refreshAt === undefined || Date.now() < current.refreshAt)) {
       return Promise.resolve(current);
     }
-    const refused = typeof rejected === 'string' ? rejected : rejected?.token;
+    const refused = typeof rejected === 'string' ? { token: rejected } : rejected;
     current = undefined;
-    pending = load(refused).then(access => {
+    pending = load(refused?.token, refused?.version).then(access => {
       if (access.token.trim() === '') throw new TypeError('token_missing');
       current = access;
       return access;
@@ -28,7 +29,7 @@ function cached(load: (rejected?: string) => Promise<Access>): Read {
   };
 }
 
-export function managedToken(load: (rejected?: string) => Promise<Access>): Source {
+export function managedToken(load: Load): Source {
   const read = cached(load);
   const token: Source = async rejected => (await read(rejected)).token;
   readers.set(token, read);
