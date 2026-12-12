@@ -41,11 +41,11 @@ export function memoryStore(): ConnectionStore {
       get: id => Promise.resolve(rows.has(id) ? shown(rows.get(id) as Connection) : null),
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
       withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
-      remove(id, tenantId, ownerId, guard) {
+      remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         const row = rows.get(id);
         if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId
-          || (guard?.expectedVersion !== undefined && guard.expectedVersion !== row.version)
-          || (guard?.authorizedBy !== undefined && row.authorizedAt > guard.authorizedBy)) return Promise.resolve(false);
+          || (expectedVersion !== undefined && expectedVersion !== row.version)
+          || (authorizedBy !== undefined && (!Number.isFinite(authorizedBy) || row.authorizedAt > authorizedBy))) return Promise.resolve(false);
         rows.delete(id);
         const account = accountOf(row);
         if (account !== null) accounts.delete(account);
@@ -816,7 +816,9 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null, `a remove by another tenant or owner deleted connection ${first.id}`);
     }
     ok(!await connections.remove(first.id, first.tenantId, first.ownerId, { expectedVersion: answer.version }), 'a stale remove deleted a replaced credential');
-    ok(!await connections.remove(first.id, first.tenantId, first.ownerId, { authorizedBy: 0 }), 'an old notice deleted a newer grant');
+    for (const authorizedBy of [0, NaN, Infinity]) {
+      ok(!await connections.remove(first.id, first.tenantId, first.ownerId, { authorizedBy }), 'an old or invalid cutoff deleted a newer grant');
+    }
     ok(await connections.remove(first.id, first.tenantId, first.ownerId), 'a remove of the owner\'s connection was refused');
     ok(await connections.get(first.id) === null && await connections.read(first.id) === null, 'a removed connection was still there');
     ok(!await connections.remove(first.id, first.tenantId, first.ownerId), 'a connection was removed twice');

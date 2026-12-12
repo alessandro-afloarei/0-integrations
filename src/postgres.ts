@@ -57,11 +57,12 @@ export function postgresStore(query: Query): ConnectionStore {
       async withAccount(provider, accountId) {
         return (await query(`select ${SHOWN} from integrations.connections where provider = $1 and account_id = $2 order by inserted`, [provider, accountId])).map(shown);
       },
-      async remove(id, tenantId, ownerId, guard) {
+      async remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
+        if (authorizedBy !== undefined && !Number.isFinite(authorizedBy)) return false;
         return await first(`delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3
           and ($4::bigint is null or version = $4)
           and ($5::numeric is null or extract(epoch from coalesce(authorized_at, updated_at)) * 1000 <= $5) returning id`,
-        [id, tenantId, ownerId, guard?.expectedVersion ?? null, guard?.authorizedBy ?? null]) !== undefined;
+        [id, tenantId, ownerId, expectedVersion ?? null, authorizedBy ?? null]) !== undefined;
       },
       async setStatus(id, status, error, expected) {
         return await first(`update integrations.connections set status = $2, last_error = $3,
