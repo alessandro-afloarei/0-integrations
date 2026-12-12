@@ -6,10 +6,10 @@ Generated from [`src/catalogue/google.ts`](../../src/catalogue/google.ts) by `pn
 - Id: `google`, imported from `0-integrations/catalogue/google`
 - Categories: mail, calendar
 - Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- [Typed module `0-integrations/google`](../modules/google.md)
 - Base URL: `https://gmail.googleapis.com/gmail/v1`
 - The `calendar` base: `https://www.googleapis.com/calendar/v3`
 - Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.google` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
 
 ## Sign-in
 
@@ -26,7 +26,9 @@ Before consenting, the person reads: “Google's consent screen lets you untick 
 
 ## Operations
 
-None declared: `api.json(path)` calls the provider.
+See the [typed module](../modules/google.md) for its methods.
+
+Use [the client](../modules/client.md) for raw requests with `api.json(path)`.
 
 ## Webhook
 

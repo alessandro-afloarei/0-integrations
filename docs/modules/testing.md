@@ -12,7 +12,7 @@
 | `kitValues(entry)` | Returns deterministic stand-in `values` for an entry's plain/saved fields. |
 | `memoryStore()` / `memoryKeys()` / `memoryLock()` / `openLock()` | In-memory `ConnectionStore`, `Keys` (driven by `Date.now()`), and locks for tests and local dev. |
 | `checkConnectionStore(store)` | Contract test suite for any custom `ConnectionStore` (concurrency, CAS, case sensitivity, isolation, and `withAccount` when the store has it). |
-| `checkKeys(keys)` | Contract test suite for any custom `Keys` (TTL, atomic `add`/`take`, lock lease behavior). |
+| `checkKeys(keys)` | Contract checks for TTL, atomic `add`/`take`, non-consuming `get` when supplied, and lock leases. |
 
 Deep provider modules also ship tailored fakes at `0-integrations/<id>/fake` (for example `fakeHubSpot`, `fakeNotion`).
 
@@ -75,6 +75,10 @@ Run `checkConnectionStore(store)` and `checkKeys(keys)` against your own Postgre
 - **`pnpm consumer`** — Packs the tarball, installs it in a temporary folder outside the repo, imports every subpath, and verifies types (confirming `zod` never appears in `.d.ts`).
 - **Emulator cross-check (`e2e/emulate.e2e.ts`)** — Cross-checks supported entries (GitHub, Linear, Stripe, Slack, Okta, Vercel, Resend, Google, Microsoft, S3) against the pinned `emulate` dev dependency. Provider docs win on disagreements; passes do not change entry tiers.
 
+## Workflow checks
+
+The [app suite](../../e2e/app.e2e.ts) checks saved connections with controlled responses for Slack, Stripe, Google Drive, Zoom, Help Scout and Microsoft Graph. The [Postgres suite](../../e2e/postgres.e2e.ts) connects Linear and checks the [example writer](../../examples/linear-sync/store.ts) against persisted issues and checkpoints. These tests run without live accounts.
+
 ## The provider kit
 
 Deep provider modules run `providerKit(scenario, { recording, fake })` (for paged providers) or `lookupKit(scenario, { recording, fake })` (for credit-spending lookup providers) from `src/kit.test-support.ts`. Running the same scenario on both the recording and the fake keeps fakes faithful to provider responses.
@@ -89,9 +93,11 @@ printf 'Key: ' && read -rs RECORD_KEY && \
 
 Pass `RECORD_ACCOUNT` for scenarios that define a stand-in account (for example `google.mail`, `microsoft.mail`, `unipile.mail`). **Unlike the entry recorder below, `providerKit` scenario recordings keep full provider responses (including mailbox contents)** — record only from a small test account and manually review/scrub the file before committing.
 
+The recorder saves the credential kind, operation, scenario, capture date and source. The provider guide replays each real capture on its own. For a module, the first page must contain records with no skips and the identity check must reject a bad key. Supplying an OAuth access token exercises API access only. An OAuth sign-in claim requires a separate replay of the actual authorization code exchange.
+
 ## Recording an entry with no module
 
-Capture a real sign-in (`synthetic: false`, upgrading the entry to `recorded`) without putting secrets in shell history:
+The entry recorder captures an identity check only. Run it with a test-account key and keep the secret out of shell history.
 
 ```sh
 printf 'Key: ' && read -rs RECORD_KEY && \

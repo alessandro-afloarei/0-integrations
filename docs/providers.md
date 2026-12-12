@@ -1,8 +1,10 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`: do not edit. 362 providers: 362 declared, 0 recorded;
-1973 typed operations, `(since)` on one that [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed); webhooks: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, token 20. What waits is in the [waiting list](waiting-list.md).
-Each provider links to its own page: its sign-ins, operations and webhook.
+Generated from `src/catalogue/` by `pnpm providers`. The library declares 362 providers and 1975 operations. 62 operations leave the response shape to the provider.
+Links to 17 typed modules appear beside catalogue operations. A `(since)` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).
+Test-account replays cover 0 paths. Each replay applies only to the sign-in and call on its provider page. See [tiers](../ROADMAP.md#tiers).
+
+Webhook schemes include basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, token 20. See the [waiting list](waiting-list.md) for missing capabilities.
 
 | Provider | Categories | Sign-in | Operations | Webhook | Tier |
 |---|---|---|---|---|---|
@@ -12,19 +14,19 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [AfterShip](providers/aftership.md) | ecommerce | OAuth 2, key | trackings.list, trackings.get, couriers.list | hmac | declared |
 | [AgentMail](providers/agentmail.md) | mail | key | messages.list, messages.get, inboxes.list, drafts.create, messages.create | standard | declared |
 | [Agile CRM](providers/agilecrm.md) | crm | key | contacts.list, contacts.search, contacts.get, contacts.create, contacts.update, companies.list, deals.list | — | declared |
-| [Aircall](providers/aircall.md) | phone | key | calls.transcript | — | declared |
+| [Aircall](providers/aircall.md) | phone | key | calls.transcript, [typed module](modules/aircall.md) | — | declared |
 | [Airtable](providers/airtable.md) | tasks | OAuth 2, key | records.list, records.get, records.create, records.update, bases.list | hmac | declared |
 | [AlexisHR](providers/alexishr.md) | hr | key | employees.list, employees.get, departments.list, offices.list, leaves.list, leaves.get, leaveTypes.list | hmac | declared |
 | [Allegro](providers/allegro.md) | ecommerce | OAuth 2 | checkoutForms.list, checkoutForms.get, offers.list | — | declared |
 | [Amazon S3](providers/amazons3.md) | storage | key | objects.list, objects.get, objects.download | — | declared |
 | [Anrok](providers/anrok.md) | finance | key | customers.list, customers.get, customers.create, transactions.list, transactions.get, products.list, productTaxCategories.list | — | declared |
 | [api.video](providers/apivideo.md) | storage | key | videos.list, videos.get, videos.create | hmac | declared |
-| [Apollo](providers/apollo.md) | sales | key | — | — | declared |
+| [Apollo](providers/apollo.md) | sales | key | [typed module](modules/apollo.md) | — | declared |
 | [Asana](providers/asana.md) | tasks | OAuth 2, key | tasks.list, tasks.get, tasks.create, tasks.update, projects.list | — | declared |
 | [Ashby](providers/ashby.md) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, applications.list, interviewPlans.list, interviewStages.list, users.list, notes.create | hmac | declared |
 | [Atlas](providers/atlas.md) | support | key | conversations.list, conversations.get, conversations.update, messages.list, messages.create, customers.list | — | declared |
 | [Attentive](providers/attentive.md) | marketing | OAuth 2, key | subscriptions.create, users.create, events.create | hmac | declared |
-| [Attio](providers/attio.md) | crm | OAuth 2, key | — | — | declared |
+| [Attio](providers/attio.md) | crm | OAuth 2, key | [typed module](modules/attio.md) | — | declared |
 | [Avalara AvaTax](providers/avalara.md) | finance | key | companies.list, customers.list, customers.get, transactions.list, transactions.get, items.list, taxCodes.list | — | declared |
 | [Avoma](providers/avoma.md) | meetings | key | meetings.list, meetings.get, transcriptions.get | hmac | declared |
 | [AWeber](providers/aweber.md) | marketing | OAuth 2 | lists.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, broadcasts.list, broadcasts.get | — | declared |
@@ -43,7 +45,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Braintree](providers/braintree.md) | finance | key | customers.search, customers.get, customers.create, customers.update, transactions.search, transactions.get, subscriptions.search, subscriptions.get, plans.list | — | declared |
 | [Brandfolder](providers/brandfolder.md) | storage | key | brandfolders.list, sections.list, sections.create, assets.list, assets.get | — | declared |
 | [Braze](providers/braze.md) | marketing | key | segments.list, users.search, users.create, campaigns.list, campaigns.get | — | declared |
-| [Breakcold](providers/breakcold.md) | crm | key | — | hmac | declared |
+| [Breakcold](providers/breakcold.md) | crm | key | [typed module](modules/breakcold.md) | hmac | declared |
 | [Breezy HR](providers/breezyhr.md) | hr | key | companies.list, positions.list, positions.get, candidates.list, candidates.get, candidates.create, notes.create | hmac | declared |
 | [Brevo](providers/brevo.md) | mail | OAuth 2, key, token | emails.list, emails.get, domains.list, emails.create | token | declared |
 | [Brex](providers/brex.md) | finance | OAuth 2, key | accounts.list, accounts.get, transactions.list, cards.list, users.list, vendors.list, vendors.get, vendors.create | standard | declared |
@@ -67,7 +69,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Checkr](providers/checkr.md) | hr | OAuth 2, key | candidates.list, candidates.get | hmac | declared |
 | [Circleback](providers/circleback.md) | meetings | key | meetings.list, meetings.search, meetings.get, transcripts.get | hmac | declared |
 | [CircleCI](providers/circleci.md) | code | key | runs.list, runs.get, runs.create, projects.list | hmac | declared |
-| [Clay](providers/clay.md) | sales | key | — | hmac | declared |
+| [Clay](providers/clay.md) | sales | key | raw requests | hmac | declared |
 | [ClickUp](providers/clickup.md) | tasks | OAuth 2, key | tasks.list, tasks.get, tasks.create, tasks.update, lists.list | hmac | declared |
 | [Clockify](providers/clockify.md) | hr | key | workspaces.list, users.list, projects.list, clients.list, timeEntries.list, timeEntries.get, timeEntries.create, timeOffRequests.list, timeOffPolicies.list, assignments.list | — | declared |
 | [Close](providers/close.md) | crm | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, contacts.search, leads.list, opportunities.list | hmac | declared |
@@ -92,7 +94,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Deputy](providers/deputy.md) | hr | OAuth 2, key | employees.list, timesheets.list, timesheets.get, rosters.list, leaveRequests.list, leaveRequests.get, leaveRequests.create, leaveRules.list, locations.list | — | declared |
 | [DevRev](providers/devrev.md) | support | key | works.list, works.get, works.create, works.update, timelineEntries.list, timelineEntries.create, revUsers.list | — | declared |
 | [DigitalOcean Spaces](providers/digitaloceanspaces.md) | storage | key | objects.list, objects.get, objects.download | — | declared |
-| [Discord](providers/discord.md) | chat | key | — | ed25519 | declared |
+| [Discord](providers/discord.md) | chat | key | raw requests | ed25519 | declared |
 | [Dixa](providers/dixa.md) | support | key | conversations.search, conversations.get, conversations.create, messages.list, messages.create, notes.create, endUsers.list | hmac | declared |
 | [Donorbox](providers/donorbox.md) | finance | key | donors.list, donations.list, plans.list | — | declared |
 | [Drift](providers/drift.md) | support | OAuth 2, key | conversations.list, conversations.get, conversations.create, messages.list, messages.create | token | declared |
@@ -106,16 +108,16 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Employment Hero](providers/employmenthero.md) | hr | OAuth 2 | organisations.list, employees.list, employees.get, teams.list, workLocations.list, leaveRequests.list, leaveRequests.get, leaveCategories.list | — | declared |
 | [Encharge](providers/encharge.md) | marketing | key | segments.list, people.list, people.get, people.create | — | declared |
 | [Everhour](providers/everhour.md) | hr | OAuth 2, key | users.list, projects.list, clients.list, timeRecords.list, assignments.list, timeOffTypes.list | — | declared |
-| [Exa](providers/exa.md) | search | key | — | — | declared |
+| [Exa](providers/exa.md) | search | key | [typed module](modules/exa.md) | — | declared |
 | [Factorial](providers/factorial.md) | hr | OAuth 2, key | employees.list, employees.get, teams.list, locations.list, leaves.list, leaves.get, leaveTypes.list | token | declared |
 | [FastSpring](providers/fastspring.md) | finance | key | accounts.list, accounts.get, accounts.create, accounts.update, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list, invoices.get | hmac | declared |
-| [Fathom](providers/fathom.md) | meetings | key | — | — | declared |
+| [Fathom](providers/fathom.md) | meetings | key | [typed module](modules/fathom.md) | — | declared |
 | [Fatture in Cloud](providers/fattureincloud.md) | finance | OAuth 2, key | clients.list, clients.get, clients.create, invoices.list, invoices.get, expenses.list, expenses.get, products.list, vatTypes.list | — | declared |
 | [Fellow](providers/fellow.md) | meetings | key | recordings.list, recordings.get | standard | declared |
-| [Figma](providers/figma.md) | design | OAuth 2, key | — | — | declared |
+| [Figma](providers/figma.md) | design | OAuth 2, key | raw requests | — | declared |
 | [Files.com](providers/filescom.md) | storage | key | files.get, folders.create, files.download | — | declared |
-| [Firecrawl](providers/firecrawl.md) | search | OAuth 2, key | — | — | declared |
-| [Fireflies](providers/fireflies.md) | meetings | key | user | hmac | declared |
+| [Firecrawl](providers/firecrawl.md) | search | OAuth 2, key | [typed module](modules/firecrawl.md) | — | declared |
+| [Fireflies](providers/fireflies.md) | meetings | key | user, [typed module](modules/fireflies.md) | hmac | declared |
 | [FirstPromoter](providers/firstpromoter.md) | marketing | key | campaigns.list, promoters.list, promoters.get, referrals.list, commissions.list, payouts.list | token | declared |
 | [Flodesk](providers/flodesk.md) | marketing | OAuth 2, key | segments.list, subscribers.list, subscribers.get, subscribers.create | — | declared |
 | [Flutterwave](providers/flutterwave.md) | finance | token | customers.list, customers.search, customers.get, customers.create, charges.list, charges.get, refunds.list, refunds.get, settlements.list, settlements.get | hmac | declared |
@@ -133,19 +135,19 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [GetResponse](providers/getresponse.md) | marketing | OAuth 2, key | campaigns.list, contacts.list, contacts.get, contacts.create, contacts.update, newsletters.list, newsletters.get | — | declared |
 | [Gist](providers/gist.md) | support | OAuth 2, key | conversations.list, conversations.search, conversations.get, conversations.update, messages.list, messages.create, contacts.list | token | declared |
 | [GitBook](providers/gitbook.md) | docs | key | pages.list, pages.get, spaces.list | — | declared |
-| [GitHub](providers/github.md) | code | OAuth 2, key | — | — | declared |
-| [GitLab](providers/gitlab.md) | code | OAuth 2, key | — | standard | declared |
+| [GitHub](providers/github.md) | code | OAuth 2, key | [typed module](modules/github.md) | — | declared |
+| [GitLab](providers/gitlab.md) | code | OAuth 2, key | raw requests | standard | declared |
 | [Givebutter](providers/givebutter.md) | finance | key | contacts.list, contacts.get, contacts.create, transactions.list, transactions.get, plans.list, plans.get, payouts.list, payouts.get | — | declared |
 | [Gladly](providers/gladly.md) | support | key | conversations.list, conversations.get, conversations.update, conversationItems.list, replies.create, notes.create, customers.search, inboxes.list | basic | declared |
 | [GoCardless](providers/gocardless.md) | finance | OAuth 2, key | customers.list, customers.get, payments.list, payments.get, subscriptions.list, subscriptions.get, refunds.list, refunds.get, payouts.list, payouts.get | hmac | declared |
 | [Gong](providers/gong.md) | meetings | key | calls.list, calls.get, transcripts.list | — | declared |
-| [Google](providers/google.md) | mail, calendar | OAuth 2 | — | token | declared |
+| [Google](providers/google.md) | mail, calendar | OAuth 2 | [typed module](modules/google.md) | token | declared |
 | [Google Cloud Storage](providers/googlecloudstorage.md) | storage | OAuth 2 | buckets.list, objects.list, objects.get, objects.download, objects.create | — | declared |
 | [Google Drive](providers/googledrive.md) | storage | OAuth 2 | files.get, revisions.list, quota.get, folders.create, files.create, files.download | — | declared |
 | [Google Meet](providers/googlemeet.md) | meetings | OAuth 2 | conferenceRecords.list, conferenceRecords.get, recordings.list | — | declared |
 | [GoTo Meeting](providers/gotomeeting.md) | meetings | OAuth 2 | meetings.list, meetings.get, meetings.create, meetings.update | — | declared |
 | [Grain](providers/grain.md) | meetings | OAuth 2, key | recordings.list, recordings.get, transcripts.get | — | declared |
-| [Granola](providers/granola.md) | meetings | key | — | — | declared |
+| [Granola](providers/granola.md) | meetings | key | [typed module](modules/granola.md) | — | declared |
 | [Greenhouse](providers/greenhouse.md) | hr | OAuth 2, token | jobs.list, candidates.list, applications.list, jobInterviewStages.list, users.list, notes.create | hmac | declared |
 | [Groove](providers/groove.md) | support | key | tickets.list, tickets.get, tickets.create, tickets.update, messages.list, messages.create, customers.list | — | declared |
 | [Guru](providers/guru.md) | docs | key | cards.search, cards.get, cards.create, cards.update, collections.list | — | declared |
@@ -161,7 +163,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Holded](providers/holded.md) | finance | key | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, accounts.list, purchases.list, purchases.get, products.list, taxes.list | hmac | declared |
 | [Homebase](providers/homebase.md) | hr | key | locations.list, employees.list, shifts.list, timecards.list, timecards.get | — | declared |
 | [Honeybadger](providers/honeybadger.md) | monitoring | key | faults.list, faults.get, faults.update, projects.list | token | declared |
-| [HubSpot](providers/hubspot.md) | crm | OAuth 2, key | — | — | declared |
+| [HubSpot](providers/hubspot.md) | crm | OAuth 2, key | [typed module](modules/hubspot.md) | — | declared |
 | [Hubstaff](providers/hubstaff.md) | hr | key | organizations.list, members.list, projects.list, clients.list, timeOffRequests.list, timeOffRequests.get, timeOffPolicies.list, attendanceShifts.list | hmac | declared |
 | [Humaans](providers/humaans.md) | hr | key | people.list, people.get, orgUnits.list, locations.list, timeAway.list, timeAway.get, timeAwayTypes.list | standard | declared |
 | [Hunter](providers/hunter.md) | sales | key | people.search, people.get, companies.search, companies.get | — | declared |
@@ -174,7 +176,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Invoice Ninja](providers/invoiceninja.md) | finance | key | clients.list, clients.get, clients.create, invoices.list, invoices.get, products.list, taxRates.list, expenses.list, expenses.get | — | declared |
 | [Iterable](providers/iterable.md) | marketing | key | lists.list, users.get, users.create, subscriptions.create, events.create, campaigns.list, campaigns.get, campaigns.create | token | declared |
 | [Jiminny](providers/jiminny.md) | meetings | key | activities.list, activities.get, transcriptions.get | — | declared |
-| [Jira](providers/jira.md) | tasks | OAuth 2 | — | — | declared |
+| [Jira](providers/jira.md) | tasks | OAuth 2 | raw requests | — | declared |
 | [Jira Service Management](providers/jiraservicemanagement.md) | support | OAuth 2 | requests.list, requests.get, comments.list | — | declared |
 | [Jotform](providers/jotform.md) | marketing | key | forms.list, forms.get, submissions.list, submissions.get | — | declared |
 | [JumpCloud](providers/jumpcloud.md) | hr | key | systemUsers.list, systemUsers.get, userGroups.list | — | declared |
@@ -201,7 +203,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Loop Returns](providers/loopreturns.md) | ecommerce | key | returns.list, returns.get | hmac | declared |
 | [Loops](providers/loops.md) | marketing | key | lists.list, contacts.get, contacts.create, contacts.update, campaigns.list, campaigns.get, campaigns.create, events.create | standard | declared |
 | [Loyverse](providers/loyverse.md) | ecommerce | OAuth 2, key | items.list, items.get, receipts.list, receipts.get, customers.list, customers.get, stores.list, inventoryLevels.list | hmac | declared |
-| [Lusha](providers/lusha.md) | sales | key | — | — | declared |
+| [Lusha](providers/lusha.md) | sales | key | [typed module](modules/lusha.md) | — | declared |
 | [Mailchimp](providers/mailchimp.md) | marketing | OAuth 2, key | lists.list, members.list, members.get, members.create, members.update, campaigns.list, campaigns.get, campaigns.create | hmac | declared |
 | [MailerLite](providers/mailerlite.md) | marketing | key | groups.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.get, campaigns.create | hmac | declared |
 | [Mailgun](providers/mailgun.md) | mail | key | domains.list, events.list, messages.get, messages.create | — | declared |
@@ -213,16 +215,16 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Mercado Libre](providers/mercadolibre.md) | ecommerce | OAuth 2 | orders.search, orders.get, items.search, items.get | — | declared |
 | [Mercado Pago](providers/mercadopago.md) | finance | OAuth 2, key | customers.search, customers.get, customers.create, payments.search, payments.get, preapprovals.search, plans.search, preapprovals.get | — | declared |
 | [Mercury](providers/mercury.md) | finance | key | accounts.list, accounts.get, transactions.list, transactions.get, cards.list, users.list, vendors.list, vendors.get | hmac | declared |
-| [Metabase](providers/metabase.md) | analytics | token | — | — | declared |
-| [Metabase (API key)](providers/metabasekey.md) | analytics | key | — | — | declared |
-| [Microsoft](providers/microsoft.md) | mail, calendar | OAuth 2 | — | — | declared |
+| [Metabase](providers/metabase.md) | analytics | token | raw requests | — | declared |
+| [Metabase (API key)](providers/metabasekey.md) | analytics | key | raw requests | — | declared |
+| [Microsoft](providers/microsoft.md) | mail, calendar | OAuth 2 | [typed module](modules/microsoft.md) | — | declared |
 | [Missive](providers/missive.md) | mail, support | key | conversations.list, conversations.get, sharedLabels.list, drafts.create, messages.create, conversations.update, messages.list, contacts.list | hmac | declared |
 | [Mollie](providers/mollie.md) | finance | OAuth 2, key | customers.list, customers.get, customers.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, payments.list, payments.get, subscriptions.list, subscriptions.get | — | declared |
 | [monday.com](providers/monday.md) | tasks | OAuth 2, key | items.list, items.get, items.create, items.update, boards.list | — | declared |
 | [Moneybird](providers/moneybird.md) | finance | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | hmac | declared |
 | [Mux](providers/mux.md) | storage | key | assets.list, assets.get, assets.create, uploads.create | hmac | declared |
 | [Netlify](providers/netlify.md) | code | key | sites.list, builds.list, builds.get, builds.create | jwt | declared |
-| [Notion](providers/notion.md) | docs | OAuth 2, key | pages.markdown | — | declared |
+| [Notion](providers/notion.md) | docs | OAuth 2, key | pages.markdown, [typed module](modules/notion.md) | — | declared |
 | [Nutshell](providers/nutshell.md) | crm | key | contacts.list, contacts.get, contacts.create, accounts.list, leads.list | — | declared |
 | [Nylas](providers/nylas.md) | mail, calendar | OAuth 2 | messages.list, messages.get, folders.list, drafts.create, messages.create, calendars.list, events.list, events.get, events.create, events.update | hmac | declared |
 | [Exact Officient](providers/officient.md) | hr | OAuth 2, key | people.list, teams.list, calendarRequests.list, calendarRequests.get, eventTypes.list | — | declared |
@@ -287,7 +289,7 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Sender.net](providers/sender.md) | marketing | key | groups.list, subscribers.list, subscribers.get, subscribers.create, subscribers.update, campaigns.list, campaigns.get | hmac | declared |
 | [Twilio SendGrid](providers/sendgrid.md) | mail, marketing | key | messages.search, messages.get, domains.list, emails.create, lists.list, contacts.search, contacts.get, contacts.create, singleSends.list, singleSends.get | — | declared |
 | [Sentry](providers/sentry.md) | monitoring | key | issues.list, issues.get, issues.update, projects.list | hmac | declared |
-| [SerpApi](providers/serpapi.md) | search | key | — | — | declared |
+| [SerpApi](providers/serpapi.md) | search | key | raw requests | — | declared |
 | [sevdesk](providers/sevdesk.md) | finance | key | contacts.list, contacts.get, contacts.create, invoices.list, invoices.get, accounts.list, vouchers.list, vouchers.get, parts.list | — | declared |
 | [7shifts](providers/sevenshifts.md) | hr | key | companies.list, users.list, timePunches.list (since), timePunches.get, shifts.list, timeOff.list, timeOff.get | — | declared |
 | [ShipBob](providers/shipbob.md) | ecommerce | OAuth 2, key | orders.list, orders.get, products.list, products.get, inventory.list, locations.list, returns.list, returns.get | standard | declared |
@@ -299,9 +301,9 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Short.io](providers/shortio.md) | marketing | key | domains.list, links.list, links.get, links.create | — | declared |
 | [SimpleTexting](providers/simpletexting.md) | marketing | key | contactLists.list, contacts.list, contacts.get, campaigns.list, campaigns.get | hmac | declared |
 | [Skio](providers/skio.md) | ecommerce | key | subscriptions.list, subscriptions.get, orders.list, orders.get, customers.list, products.list, products.get | — | declared |
-| [Slack](providers/slack.md) | chat | OAuth 2 | — | hmac | declared |
+| [Slack](providers/slack.md) | chat | OAuth 2 | conversations.list, chat.postMessage, [typed module](modules/slack.md) | hmac | declared |
 | [Slite](providers/slite.md) | docs | key | notes.list, notes.get, notes.create, notes.update | — | declared |
-| [Smartlead](providers/smartlead.md) | sales | key | — | standard | declared |
+| [Smartlead](providers/smartlead.md) | sales | key | raw requests | standard | declared |
 | [SmartRecruiters](providers/smartrecruiters.md) | hr | key, token | candidates.list, candidates.get, jobs.list, jobs.get, hiringProcesses.list, users.list | token | declared |
 | [Smartsheet](providers/smartsheet.md) | tasks | key | rows.list, rows.get, rows.create, rows.update, sheets.list | — | declared |
 | [Snov.io](providers/snovio.md) | sales | token | campaigns.list, lists.list, prospects.list, prospects.get, prospects.create, people.get | — | declared |
@@ -332,12 +334,12 @@ Each provider links to its own page: its sign-ins, operations and webhook.
 | [Todoist](providers/todoist.md) | tasks | OAuth 2, key | tasks.list, tasks.get, tasks.create, tasks.update, projects.list | hmac | declared |
 | [Toggl Track](providers/toggl.md) | hr | key | workspaces.list, users.list, projects.list, clients.list, timeEntries.list, timeEntries.get, timeEntries.create | hmac | declared |
 | [Transloadit](providers/transloadit.md) | storage | OAuth 2, token | assets.list, assets.get, folders.list | — | declared |
-| [Trello](providers/trello.md) | tasks | OAuth 2, key | — | — | declared |
+| [Trello](providers/trello.md) | tasks | OAuth 2, key | raw requests | — | declared |
 | [Trengo](providers/trengo.md) | support | key | tickets.list, tickets.get, tickets.create, messages.list, messages.create, contacts.list | — | declared |
 | [TriNet](providers/trinet.md) | hr | OAuth 2 | people.list, people.get, departments.list, locations.list, vacationRequests.list, vacationRequests.get, vacationTypes.list | hmac | declared |
 | [Typeform](providers/typeform.md) | marketing | OAuth 2, key | forms.list, forms.get, responses.list | hmac | declared |
 | [Typefully](providers/typefully.md) | marketing | key | socialSets.list, drafts.list, drafts.get, drafts.create, drafts.update | hmac | declared |
-| [Unipile](providers/unipile.md) | mail, calendar | key | — | — | declared |
+| [Unipile](providers/unipile.md) | mail, calendar | key | [typed module](modules/unipile.md) | — | declared |
 | [Unthread](providers/unthread.md) | support | key | conversations.list, conversations.get, conversations.create, conversations.update, messages.list, messages.create | hmac | declared |
 | [Userlike](providers/userlike.md) | support | key | conversations.list, conversations.get, messages.list, contacts.list | — | declared |
 | [Vendure](providers/vendure.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | — | declared |

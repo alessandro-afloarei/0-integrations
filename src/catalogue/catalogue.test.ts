@@ -9,10 +9,9 @@ import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
-import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayProblem, signIn } from '../kit.test-support.js';
+import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayEvidence, replayProblem, signIn } from '../kit.test-support.js';
 import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
-import { tierOf } from '../tier.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
 const entries = await catalogueEntries();
@@ -1172,9 +1171,18 @@ test("ids are unique and the folder's entries are found", () => {
   expect(new Set(entries.map(([id]) => id)).size).toBe(entries.length);
 });
 
-test("catalogue.json's tier: a real recording makes its own entry recorded, no other", () => {
-  const real = [{ file: 'acme.mail.recording.json', synthetic: false }];
-  expect([tierOf('acme', real), tierOf('acme-two', real), tierOf('acm', real)]).toEqual(['recorded', 'declared', 'declared']);
+test("evidence is scoped to the replayed sign-in and operation, never inferred from a filename", async () => {
+  const entry = entries.find(([id]) => id === 'google')?.[1];
+  const mail = recordings.find(({ file }) => file === 'google.mail.recording.json');
+  if (!entry || !mail) throw new Error('missing Google mail fixture');
+  expect(await replayEvidence(entry, mail)).toBeNull();
+  const sample = { ...mail, provider: 'google.mail', synthetic: false, auth: 'access token' as const, operation: 'messages' };
+  expect(await replayEvidence(entry, sample)).toMatchObject({ auth: 'access token', operation: 'messages', provider: 'google.mail' });
+  await expect(replayEvidence(entry, { ...sample, auth: 'key' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, operation: 'events' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, exchanges: sample.exchanges.slice(0, 1) })).rejects.toThrow();
+  await expect(replayEvidence(entry, { ...sample, recordedAt: '' })).rejects.toThrow('metadata');
+  await expect(replayEvidence(entry, { ...sample, recordedAt: '2026-02-30' })).rejects.toThrow('metadata');
 });
 
 test("Discord's User-Agent names the package's own version, which Discord asks of every client", () => {
