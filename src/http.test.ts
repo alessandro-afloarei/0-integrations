@@ -159,6 +159,29 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect([a, b, refreshes]).toEqual([{ ok: true }, { ok: true }, 1]);
   });
 
+  test('a same-value renewal can be retried on a later 401 and old requests use the latest credential', async () => {
+    const renewals: string[] = [];
+    let resume: () => void = () => { throw new Error('missing delayed request'); };
+    const later = new Promise<Response>(resolve => { resume = () => { resolve(new Response(null, { status: 401 })); }; });
+    const http = createClient(baseEntry, {
+      token: rejected => {
+        if (rejected) renewals.push(rejected);
+        return Promise.resolve(renewals.length < 2 ? 'initial' : 'fresh');
+      },
+      fetch: (url, init) => {
+        const request = new Request(url, init);
+        if (request.headers.get('authorization') === 'Bearer fresh') return Promise.resolve(Response.json(true));
+        if (request.url.endsWith('/slow')) return later;
+        return Promise.resolve(new Response(null, { status: 401 }));
+      },
+    });
+    const slow = http.request('/slow');
+    const first = await http.request('/one');
+    const second = await http.request('/two');
+    resume();
+    expect([first.status, second.status, (await slow).status, renewals]).toEqual([401, 200, 200, ['initial', 'initial']]);
+  });
+
   test('downloads follow cross-origin redirects bare and refuse leaked credentials', async () => {
     const fileEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', headers: { 'x-ver': '1' } } });
     const foreignCalls: Request[] = [];

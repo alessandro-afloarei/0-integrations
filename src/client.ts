@@ -164,10 +164,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const { clientId } = options;
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
-  let read: [ClientOptions['token']] | undefined;
   const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesClientAppKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
-    token: (...rejected) => { const [token] = read ??= [options.token]; return typeof token === 'function' ? token(...rejected) : Promise.resolve(token ?? ''); } });
+    get token() { return options.token ?? ''; } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
   const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => AsyncGenerator<Walked<unknown>>>();

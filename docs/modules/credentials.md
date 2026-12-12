@@ -5,7 +5,8 @@
 ## Exports
 
 - **`readSecret(...)`** — Opens a sealed API key or token secret from a `SecretStore` and `Vault`.
-- **`accessToken({ connectionId, secrets, vault, withLock, provider, refresh, rejected? })`** — Returns a valid OAuth 2 access token, refreshing proactively 15 minutes before expiry under lock `<entry id>:refresh:<connectionId>` with compare-and-swap saves.
+- **`accessToken({ connectionId, secrets, vault, withLock, provider, refresh, rejected? })`** returns the access token. For renewable grants with an issue time it refreshes in the final 10% of the lifetime, at most 15 minutes early. It uses the lock `<entry id>:refresh:<connectionId>` and compare-and-swap saves.
+  - An older grant without `issuedAt`, or one without a refresh token, stays usable until expiry or explicit rejection. A rejected or expired grant with no refresh token raises `GrantRevoked`.
   - Lock lease defaults to `http.timeoutMs + 30s` (60s default) so concurrent callers don't double-spend single-use refresh tokens.
   - On a refused refresh, re-reads for up to 5 seconds (every 500 ms) in case another caller saved a newer token before throwing `GrantRevoked`.
   - If the lock is busy and the current token is still valid, serves it; otherwise throws `RefreshBusy`.

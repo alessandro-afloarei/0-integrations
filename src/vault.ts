@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { Account } from './account.js';
+import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
 import { SecretUnavailable } from './errors.js';
 
@@ -41,7 +42,7 @@ export type Vault = {
   rewrapAllTenantKeys(): Promise<{ rotated: number; skipped: number; conflicts: number }>;
 };
 
-type Dek = { bytes: Buffer; wrapped: Sealed; at: number };
+type Dek = { bytes: Buffer; wrapped: Sealed };
 const base64 = (value: string) => Buffer.from(value, 'base64');
 
 function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Sealed, 'kekVersion' | 'dekVersion' | 'format'>): Sealed {
@@ -85,18 +86,17 @@ export function keySource(keys: Readonly<Record<number, string | Uint8Array | un
 }
 
 export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; keys: KeySource }): Vault {
-  const cache = new Map<string, Dek>();
+  const cache = credentialCache<Dek>();
 
   async function unwrap(tenantId: string, wrapped: Sealed): Promise<Dek> {
     const bytes = base64(decrypt(await keys.get(wrapped.kekVersion), wrapped, tenantId));
     if (bytes.length !== 32) throw new SecretUnavailable();
-    return { bytes, wrapped, at: Date.now() };
+    return { bytes, wrapped };
   }
 
   async function load(tenantId: string, create: boolean): Promise<Dek> {
     const cached = cache.get(tenantId);
-    cache.delete(tenantId);
-    if (cached && Date.now() - cached.at < 5 * 60_000) { cache.set(tenantId, cached); return cached; }
+    if (cached) return cached;
     let row = await tenantKeys.read(tenantId);
     if (!row && create) {
       const wrapped = encrypt(await keys.get(keys.current), randomBytes(32).toString('base64'), tenantId,
@@ -106,8 +106,6 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
     if (!row) throw new SecretUnavailable();
     const dek = await unwrap(tenantId, row.wrapped);
     cache.set(tenantId, dek);
-    const oldest = cache.keys().next().value;
-    if (cache.size > 256 && oldest !== undefined) cache.delete(oldest);
     return dek;
   }
 

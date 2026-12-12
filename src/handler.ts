@@ -1,13 +1,15 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { credentialCache } from './cache.js';
 import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
-import { accessToken, lockFrom, readSecret, type Keys } from './credentials.js';
+import { accessGrant, lockFrom, readSecret, type Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { readCappedBody } from './http-response.js';
-import { refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
+import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
+import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
 
@@ -31,8 +33,9 @@ export type IntegrationEvent =
   | { type: 'webhook.delivered'; provider: string; events: number; duplicates: number }
   | { type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode }
   | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
-export type IntegrationsConfig = {
-  entries: readonly Entry[];
+type ClientConfig<E extends Entry> = { client: OAuthClient<E>; values?: Readonly<Record<string, string>> };
+export type IntegrationsConfig<Entries extends readonly Entry[] = readonly Entry[]> = {
+  entries: Entries;
   baseUrl: string;
   store: ConnectionStore;
   keys: Keys;
@@ -41,7 +44,7 @@ export type IntegrationsConfig = {
   returnTo: string;
   onRevokeFailed: (error: unknown) => void;
   onEvent?: (event: IntegrationEvent) => void | Promise<void>;
-  oauth?: Readonly<Record<string, { client: OAuthClient; values?: Readonly<Record<string, string>> }>>;
+  oauth?: { readonly [E in Entries[number] as E['id']]?: ClientConfig<E> };
   appKeys?: Readonly<Record<string, string>>;
   webhooks?: { secrets: Readonly<Record<string, WebhookSecret>>; onDelivery: (delivery: Delivery) => Promise<void> };
   fetch?: typeof fetch;
@@ -113,6 +116,7 @@ export function errorResponse(error: unknown): Response {
   throw error;
 }
 
+export function integrations<const Entries extends readonly Entry[]>(config: IntegrationsConfig<Entries>): Integrations;
 export function integrations(config: IntegrationsConfig): Integrations {
   const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, onEvent, webhooks, fetch } = config;
   const emit = (event: IntegrationEvent) => {
@@ -159,7 +163,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!Object.hasOwn(oauth, id)) throw new TypeError(`oauth_client_missing: ${id}`);
     return (oauth[id] as NonNullable<typeof oauth[string]>).client;
   };
-  const sources = new Map<string, { version: number; token: (rejected?: string) => Promise<string> }>();
+  const sources = credentialCache<{ version: number; token: ReturnType<typeof exchangeSource> }>();
   const configuredEntry = (id: string) => { const entry = byId.get(id); if (entry) return entry; throw new TypeError(`provider_unknown: ${id}`); };
   const signedIn = (request: Request) => user(request).then(session => session && { tenantId: session.tenantId, ownerId: session.ownerId });
   const owned = async (id: string, owner: Owner) => {
@@ -399,27 +403,24 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const { values } = row;
     if (row.kind === 'oauth2') {
       const app = clientOf(entry.id);
-      const token = (rejected?: string) => accessToken({ ...stored, provider, withLock, rejected,
-        refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
-        onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
-        onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
-          emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
-          if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
-        } });
+      const token = managedToken(async rejected => {
+        const access = await accessGrant({ ...stored, provider, withLock, rejected,
+          refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(entry.id), ...options(entry.id) }),
+          onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: entry.id, connectionId, tenantId }); },
+          onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
+            emit({ type: 'token.refresh_failed', provider: entry.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
+            if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
+          } });
+        return { ...access, revoked: () => tryFlagReauth(row, 'grant_revoked', access.version) };
+      });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
     if (row.kind === 'token') {
       const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
-      const baseToken = kept?.version === version ? kept.token : tokenSource(provider, { secret: value as Record<string, string>, values, ...options(entry.id) });
-      if (!kept || kept.version <= version) sources.set(connectionId, { version, token: baseToken });
-      const token = async (rejected?: string) => {
-        try { return await baseToken(rejected); }
-        catch (error) {
-          if (error instanceof ProviderHttpError && error.code === 'rejected') await tryFlagReauth(row, 'rejected', version);
-          throw error;
-        }
-      };
+      const token = kept?.version === version ? kept.token : exchangeSource(provider,
+        { secret: value as Record<string, string>, values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
+      if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
     const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];

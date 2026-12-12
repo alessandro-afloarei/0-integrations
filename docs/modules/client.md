@@ -29,7 +29,7 @@ const gmail = client(google, {
 
 | Option | Purpose |
 |---|---|
-| `token` | String or `(rejected?: string) => Promise<string>`. Called once, and once more with the refused token after a 401 (unless the 401 matches a `rateLimit` rule or `retry.unless`). For `token` entries (Zoom, PayPal, Metabase), pass [`tokenSource`](oauth.md#a-token-entry-tokensource). Blank throws `TypeError('token_missing')`. |
+| `token` | String or `(rejected?: string) => Promise<string>`. A custom callback runs on first use and receives the refused token on a 401 unless a rate limit or `retry.unless` applies. Concurrent renewals share one request. A later refusal can renew again even when the previous renewal returned the same token. [`tokenSource`](oauth.md#a-token-entry-tokensource) and [`app.open`](handler.md) also track expiry. Blank throws `TypeError('token_missing')`. |
 | `values` | Plain connection values returned by `finishConnect` (used in URL/header templates). Not defaulted by `client`. Missing required values throw `TypeError('template_missing')`. |
 | `fetch` | Custom `fetch`. Defaults to global `fetch`, or `guardedFetch` for user-typed hosts (`http.host: '*'`). |
 | `baseUrl` | Overrides the entry's HTTPS base URL (must come from trusted app config: fixed-host entries skip `http.host` checks; templated hosts must keep the filled origin; named `http.bases` operations stay on their declared base). |

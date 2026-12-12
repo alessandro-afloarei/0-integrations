@@ -6,8 +6,9 @@ import { refused } from './guard.js';
 import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, oauthHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, isRecord, listOf, namedHosts, namesOAuthAppKey, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { managedToken, refreshAt } from './token.js';
 
-export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null };
+export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null; issuedAt?: number };
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string };
@@ -184,6 +185,15 @@ function normalizeGrantBody(config: Extract<Entry['auth'][number], { kind: 'oaut
   return out;
 }
 
+function lifetime(raw: unknown, status: number) {
+  if (raw === undefined) return null;
+  const seconds = typeof raw === 'string' && /^\d+$/u.test(raw) ? Number(raw) : raw;
+  if (typeof seconds !== 'number' || seconds < 0) throw new ProviderHttpError('invalid_response', status);
+  const issuedAt = Date.now(), expiresAt = new Date(issuedAt + seconds * 1000);
+  if (Number.isNaN(expiresAt.getTime())) throw new ProviderHttpError('invalid_response', status);
+  return { seconds, issuedAt, expiresAt };
+}
+
 function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind: 'oauth2' }>, { status, data }: ProviderResponse, fallback: string | null) {
   const fail = (): never => { throw new ProviderHttpError('invalid_response', status); };
   if (status !== 200 || !isRecord(data)) fail();
@@ -192,19 +202,12 @@ function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind:
   const allowed = ['bearer', 'dpop', ...(config.tokenTypes ?? []).map(each => each.toLowerCase())];
   if (typeof access !== 'string' || access === '' || typeof type !== 'string' || !allowed.includes(type.toLowerCase())) fail();
   if (refresh !== undefined && refresh !== null && (typeof refresh !== 'string' || refresh === '')) fail();
-  let expires: number | undefined;
-  if (rawExp !== undefined) {
-    try { expires = typeof rawExp === 'number' ? rawExp : Number.parseFloat(rawExp as string); }
-    catch { fail(); }
-  }
-  if (expires !== undefined && (!Number.isFinite(expires) || expires < 0)) fail();
   if (scope !== undefined && typeof scope !== 'string') fail();
-  const expiry = expires === undefined ? null : new Date(Date.now() + expires * 1000);
-  if (expiry !== null && Number.isNaN(expiry.getTime())) fail();
-  const normalized: Record<string, unknown> = { ...body, token_type: (type as string).toLowerCase(), ...(expires === undefined ? {} : { expires_in: expires }) };
+  const expiry = lifetime(rawExp, status);
+  const normalized = { ...body, token_type: (type as string).toLowerCase(), ...expiry && { expires_in: expiry.seconds } };
   return {
     grant: { accessToken: access as string, refreshToken: (refresh as string | undefined) ?? fallback,
-      expiresAt: expiry === null ? null : expiry.toISOString() },
+      expiresAt: expiry?.expiresAt.toISOString() ?? null, ...expiry && { issuedAt: expiry.issuedAt } },
     extras: tokenAnswerOf(entry, normalized),
   };
 }
@@ -377,27 +380,26 @@ export async function requestToken(entry: Entry, input: TokenInput): Promise<{ t
   if (error) throw error;
   const token = readPath(response.data, request.token ?? 'access_token');
   if (typeof token !== 'string' || token.trim() === '') throw new ProviderHttpError('invalid_response', response.status, 'missing_fields');
-  const life = readPath(response.data, 'expires_in');
-  return { token, expiresAt: typeof life === 'number' && Number.isFinite(life) && life > 0 ? Date.now() + life * 1000 : null,
-    extras: tokenAnswerOf(entry, response.data) };
+  const expiry = lifetime(readPath(response.data, 'expires_in'), response.status);
+  if (expiry?.seconds === 0) throw new ProviderHttpError('invalid_response', response.status);
+  return { token, expiresAt: expiry?.expiresAt.getTime() ?? null, extras: tokenAnswerOf(entry, response.data) };
 }
 
 export function tokenSource<const E extends Entry>(entry: E, input: Omit<TokenInput, 'values' | 'appKey'> & ValuesOption<Kept<E>> & AppKeyOption<E>): (rejected?: string) => Promise<string> {
-  let kept: Promise<{ token: string; expiresAt: number | null }> | undefined;
-  let settled = false;
+  return exchangeSource(entry, input);
+}
+
+/** @internal */
+export function exchangeSource(entry: Entry, input: TokenInput, onRejected?: () => Promise<void>) {
   const fixed = { values: readValues(entry, input.values), get secret() { return input.secret; }, get fetch() { return input.fetch; },
     get appKey() { return input.appKey; } } as TokenInput;
-  const request = () => {
-    settled = false;
-    const pending = requestToken(entry, fixed).then(answer => { if (kept === pending) settled = true; return answer; },
-      (error: unknown) => { if (kept === pending) kept = undefined; throw error; });
-    return (kept = pending);
-  };
-  return async rejected => {
-    const fresh = kept === undefined || !settled;
-    const held = kept ?? request();
-    const { token, expiresAt } = await held;
-    if (token !== rejected && (fresh || expiresAt === null || expiresAt - Date.now() > 60_000)) return token;
-    return (await (kept === held ? request() : kept ?? request())).token;
-  };
+  return managedToken(async () => {
+    try {
+      const { token, expiresAt } = await requestToken(entry, fixed);
+      return expiresAt === null ? { token } : { token, refreshAt: refreshAt(expiresAt, Date.now(), 60_000) };
+    } catch (error) {
+      if (error instanceof ProviderHttpError && error.code === 'rejected') await onRejected?.();
+      throw error;
+    }
+  });
 }

@@ -1,10 +1,15 @@
 import { expect, expectTypeOf, test } from 'vitest';
 import { defineProvider, signInWith, withScopes, type AppKeyOption, type Entry, type OAuthAppKeyOption, type SignIn, type TypeOf, type Webhook } from './catalogue.js';
 import { attio } from './catalogue/attio.js';
+import { brevo } from './catalogue/brevo.js';
 import { encharge } from './catalogue/encharge.js';
+import { everhour } from './catalogue/everhour.js';
+import { firecrawl } from './catalogue/firecrawl.js';
+import { grain } from './catalogue/grain.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { linear } from './catalogue/linear.js';
 import { notion } from './catalogue/notion.js';
+import { zernio } from './catalogue/zernio.js';
 import { zoom } from './catalogue/zoom.js';
 import { client, type Client, type ProviderResponse } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
@@ -103,10 +108,15 @@ function checkTypes() {
   const s2s = signInWith(zoom, 'token');
   const oauthClient: OAuthClient<typeof linear> = { clientId: 'id', clientSecret: 'sec' };
   const grant: Grant = { accessToken: 'a', refreshToken: 'r', expiresAt: null };
+  const setup = { baseUrl: 'https://app.test/api', store: postgresStore(query), keys: postgresKeys(query),
+    keySource: keySource({ 1: 'A'.repeat(44) }), user: () => Promise.resolve(owner), returnTo: '/', onRevokeFailed: () => undefined };
+  const publicClient = { client: { clientId: 'public' } };
   const app: Integrations = integrations({
-    entries: [linear], baseUrl: 'https://app.test/api', store: postgresStore(query), keys: postgresKeys(query),
-    keySource: keySource({ 1: 'A'.repeat(44) }), oauth: { linear: { client: oauthClient } }, user: () => Promise.resolve(owner), returnTo: '/', onRevokeFailed: () => undefined,
+    ...setup, entries: [linear, brevo, everhour, firecrawl, grain, zernio],
+    oauth: { linear: { client: oauthClient }, brevo: publicClient, everhour: publicClient, firecrawl: publicClient, grain: publicClient, zernio: publicClient },
   });
+  // @ts-expect-error a public sign-in alongside Linear does not make the Linear client public
+  integrations({ ...setup, entries: [brevo, linear], oauth: { brevo: publicClient, linear: publicClient } });
   const keys: Keys = redisKeys(redis);
   const cp: Checkpoint | null = null;
   return [

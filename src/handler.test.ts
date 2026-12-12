@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Webhook } from './catalogue.js';
 import { netlify } from './catalogue/netlify.js';
+import { slack } from './catalogue/slack.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
@@ -11,7 +12,7 @@ import { errorResponse, integrations, type IntegrationEvent } from './handler.js
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
-import { keySource } from './vault.js';
+import { createVault, keySource } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook } from './webhooks.js';
 
 const keyB64 = () => randomBytes(32).toString('base64');
@@ -96,6 +97,36 @@ describe('webhooks', () => {
 });
 
 describe('handler, stores & testing contracts', () => {
+  test.each(['missing_scope', 'token_revoked', 'reconnected', 'refreshed'])('an API refusal updates only the rejected grant (%s)', async failure => {
+    const owner = { tenantId: 'team', ownerId: 'user' };
+    const store = memoryStore();
+    const keys = keySource({ 1: keyB64() });
+    const vault = createVault({ tenantKeys: store.tenantKeys, keys });
+    const expired = failure === 'refreshed';
+    const sealed = await vault.seal(owner.tenantId, 'row', { accessToken: 'value',
+      refreshToken: expired ? 'refresh' : null, expiresAt: expired ? new Date(0).toISOString() : null });
+    // A custom store may advance its version by more than one.
+    const replace = store.connections.replace.bind(store.connections);
+    if (expired) store.connections.replace = async (id, value, version) =>
+      await replace(id, value, version) && replace(id, value, version + 1);
+    await store.connections.insert({ id: 'row', ...owner, provider: 'slack', kind: 'oauth2', account: null, accountKey: null, values: { domain: 'slack.com' }, sealed });
+    const app = integrations({
+      entries: [slack], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: keys,
+      oauth: { slack: { client: { clientId: 'id', clientSecret: 'secret' } } },
+      user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+      fetch: async input => {
+        if (new Request(input).url.endsWith('/oauth.v2.access')) return Response.json({ ok: true, access_token: 'fresh', expires_in: 3600 });
+        if (failure === 'reconnected') await store.connections.replace('row', sealed, 1);
+        return Response.json({ ok: false, error: failure === 'missing_scope' ? failure : 'token_revoked' });
+      },
+    });
+    const api = await app.open(slack, 'row', owner);
+    await expect(api?.json('/auth.test')).rejects.toThrow(failure === 'missing_scope' ? ProviderHttpError : GrantRevoked);
+    if (expired) expect((await store.connections.read('row'))?.version).toBe(3);
+    expect(await store.connections.get('row')).toMatchObject(failure === 'token_revoked' || expired
+      ? { status: 'needs_reauth', lastError: 'grant_revoked' } : { status: 'active', lastError: null });
+  });
+
   test('integrations() OAuth 2 connect, open, webhooks & disconnect', async () => {
     const client = { clientId: 'cid', clientSecret: 'csec' };
     const keyAcme = signInWith(acme, 'key');
@@ -180,10 +211,10 @@ describe('handler, stores & testing contracts', () => {
     let tokenFail = false;
     let acmeAccountId = 'kit-account';
     let anonEndpoint = 'tenant-a.anon.test';
-    const baseRoutes = fakeProvider(acme, { key: 'oauth-tok', client, expiresIn: 30 });
+    const baseRoutes = fakeProvider(acme, { key: 'oauth-tok', client, expiresIn: 0 });
     const tokRoutes = fakeProvider(tokenEntry, { key: 'tok-secret' });
-    const anonRoutes = fakeProvider(anonOAuth, { key: 'anon-tok', client, expiresIn: 30, values: { endpoint: 'tenant-a.anon.test' } });
-    const shopRoutes = fakeProvider(fieldedOAuth, { key: 'shop-tok', client, expiresIn: 30, values: { site: 'my-store' } });
+    const anonRoutes = fakeProvider(anonOAuth, { key: 'anon-tok', client, expiresIn: 0, values: { endpoint: 'tenant-a.anon.test' } });
+    const shopRoutes = fakeProvider(fieldedOAuth, { key: 'shop-tok', client, expiresIn: 0, values: { site: 'my-store' } });
     const { fetch, calls } = fakeFetch([
       {
         method: 'GET',
@@ -285,7 +316,7 @@ describe('handler, stores & testing contracts', () => {
     expect(listed[0]?.status).toBe('active');
     expect(listed[0]?.lastRefreshedAt).toEqual(expect.any(String));
 
-    // Re-connect with short expiry, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
+    // Re-connect with an expired grant, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
     await connectOAuth();
     observerMode = 'ok';
     refreshMode = 'transient';

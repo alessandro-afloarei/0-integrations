@@ -31,7 +31,7 @@ import { connectKey, disconnect, listConnections, listProviders, readLanding, wo
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { bridge } from '../examples/reference-app/app.js';
-import { callBack, connectOAuth, GOOD_KEY, KIT_USER, listedRow, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { callBack, connectOAuth, GOOD_KEY, KIT_USER, listedRow, nearExpiry, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -297,7 +297,7 @@ test('three calls at once on an expiring grant, each opening the connection, ref
   const get = linear.operations['issues.get'];
   const sent = sentFor(get);
   // The first refresh is held until the two other calls, finding the lock taken, have called on the grant still held;
-  // it then answers a grant that lives past the 15-minute refresh margin, so no call refreshes again. The wait ends at
+  // it then answers a fresh grant, so no call refreshes again. The wait ends at
   // 2 s, failing the held call, or once the response closes (a failed test's sockets), so no timer outlives the test.
   world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => void (async () => {
     const until = Date.now() + 2000;
@@ -307,7 +307,7 @@ test('three calls at once on an expiring grant, each opening the connection, ref
     response.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 }));
   })());
-  const calls = await Promise.all([1, 2, 3].map(() => app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))));
+  const calls = await nearExpiry(() => Promise.all([1, 2, 3].map(() => app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get)))));
   expect([calls.map(call => call.status), asked('grant_type=refresh_token')]).toEqual([[200, 200, 200], 1]);
 });
 
@@ -494,7 +494,7 @@ test("a store failing during an OAuth 2 refresh inside the call is the app's 500
   // A TypeError whose whole message is one lowercase word, as a credential may be: never answered.
   const down = new TypeError('lowercasecredential123');
   vi.spyOn(app.store.connections, 'replace').mockRejectedValue(down);
-  const failed = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get));
+  const failed = await nearExpiry(() => app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get)));
   expect([failed.status, await failed.text(), app.errors, asked('grant_type=refresh_token')]).toEqual([500, '', [down], 1]);
 });
 
@@ -602,7 +602,9 @@ test('a revoked OAuth 2 grant marks the connection needs_reauth, emits lifecycle
     response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }));
   });
   const get = linear.operations['issues.get'];
-  await expect((await app.jobs.open(linear, connection, app.owner))?.issues.get(sampleArgs(get) as { id: string })).rejects.toThrow(GrantRevoked);
+  const api = await app.jobs.open(linear, connection, app.owner);
+  if (!api) throw new Error('missing Linear connection');
+  await expect(nearExpiry(() => api.issues.get(sampleArgs(get) as { id: string }))).rejects.toThrow(GrantRevoked);
   const degraded = await (await app.send('GET', '/integrations/connections')).json() as { id: string; status: string; lastError: string | null }[];
   expect(degraded).toEqual([expect.objectContaining({ id: connection, status: 'needs_reauth', lastError: 'grant_revoked' })]);
   const { connection: reconnected = '' } = await outcome((await connectOAuth(app, world, linear)).done);
@@ -743,9 +745,9 @@ test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (
     },
   });
 
-  // 1. Notion OAuth 2: exchange, refresh (triggered by expiresIn: 30 on call), and revoke all carry Notion-Version: 2026-03-11
+  // 1. Notion OAuth 2: exchange, refresh, and revoke all carry Notion-Version: 2026-03-11
   const { connection: notionId = '' } = await outcome((await connectOAuth(app, world, notion)).done, notion);
-  expect((await app.send('POST', `/calls/notion/${notionId}/pages.markdown`, { pageId: 'p1' })).status).toBe(200);
+  expect((await nearExpiry(() => app.send('POST', `/calls/notion/${notionId}/pages.markdown`, { pageId: 'p1' }))).status).toBe(200);
   expect((await app.send('DELETE', `/integrations/connections/${notionId}`)).status).toBe(204);
   const notionOAuth = world.seen.filter(c => /\/v1\/oauth\/(?:token|revoke)$/u.test(new URL(c.url).pathname));
   expect(notionOAuth.length).toBe(3);
