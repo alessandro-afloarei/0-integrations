@@ -17,10 +17,11 @@ const answered = async <T,>(request: () => Promise<T>): Promise<T | Refused> => 
 };
 
 export function useIntegrations(base: string, { words = {} }: { words?: Words } = {}) {
-  const [lists, setLists] = useState<{ status: 'loading' | 'ready' | 'failed'; error?: string; providers: readonly ListedProvider[];
-    connections: readonly ListedConnection[] }>({ status: 'loading', providers: [], connections: [] });
+  const [lists, setLists] = useState<{ base: string; status: 'loading' | 'ready' | 'failed'; error?: string; providers: readonly ListedProvider[];
+    connections: readonly ListedConnection[] }>({ base, status: 'loading', providers: [], connections: [] });
+  if (lists.base !== base) setLists({ base, status: 'loading', providers: [], connections: [] });
   const [landed, setLanded] = useState<ReturnType<typeof readLanding>>(null);
-  const mounted = useRef<{ reads: number } | null>(null);
+  const mounted = useRef<{ reads: number; removed: Set<string> } | null>(null);
   const refresh = useCallback(async () => {
     const own = mounted.current;
     if (own === null) return;
@@ -30,7 +31,7 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     if ('error' in providers || 'error' in connections) {
       const { error } = 'error' in providers ? providers : connections as Refused;
       setLists(previous => ({ ...previous, status: previous.status === 'ready' ? 'ready' : 'failed', error }));
-    } else setLists({ status: 'ready', providers, connections });
+    } else setLists({ base, status: 'ready', providers, connections: connections.filter(({ id }) => !own.removed.has(id)) });
   }, [base]);
   useEffect(() => {
     const landing = readLanding(location.href);
@@ -38,24 +39,35 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
     history.replaceState(history.state, '', landing.url);
     setLanded(landing);
   }, []);
-  useEffect(() => { mounted.current = { reads: 0 }; void refresh(); return () => { mounted.current = null; }; }, [refresh]);
-  return { ...lists, base, words, landed,
+  useEffect(() => {
+    // Removed IDs are never reused, but stale reads and reconnects can still return them.
+    mounted.current = { reads: 0, removed: new Set() };
+    void refresh();
+    return () => { mounted.current = null; };
+  }, [refresh]);
+  return { ...lists, words, landed,
     async connect(provider: ListedProvider, data: Readonly<Record<string, string>>) {
+      const own = mounted.current;
       const done = await connectKey(base, provider, data);
-      if ('error' in done) return done;
-      const added: ListedConnection = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account, status: 'active', lastError: null, lastRefreshedAt: null };
+      if ('error' in done || own === null || mounted.current !== own) return done;
+      if (own.removed.has(done.connection)) return { error: 'connection_unknown' };
+      const added: ListedConnection = { id: done.connection, provider: provider.id, kind: provider.kind, account: done.account,
+        ...done.unverified && { unverified: true }, status: 'active', lastError: null, lastRefreshedAt: null };
       setLists(previous => ({
         ...previous,
         connections: previous.connections.some(({ id }) => id === added.id)
-          ? previous.connections.map(item => (item.id === added.id ? added : item))
+          ? previous.connections.map(item => (item.id === added.id ? { ...added, account: item.account } : item))
           : [...previous.connections, added],
       }));
       void refresh();
       return done;
     },
     async disconnect(id: string) {
+      const own = mounted.current;
       const done = await removeConnection(base, id);
       if ('error' in done && done.error !== 'connection_unknown') return done;
+      if (own === null || mounted.current !== own) return done;
+      own.removed.add(id);
       setLists(previous => ({ ...previous, connections: previous.connections.filter(connection => connection.id !== id) }));
       void refresh();
       return done;
@@ -63,20 +75,27 @@ export function useIntegrations(base: string, { words = {} }: { words?: Words } 
 }
 type Integrations = ReturnType<typeof useIntegrations>;
 
-export function ProviderForm({ state, provider, className }: { state: Pick<Integrations, 'base' | 'words' | 'landed' | 'connect'>;
-  provider: ListedProvider; className?: string }): ReactElement {
+type ProviderFormProps = { state: Pick<Integrations, 'base' | 'words' | 'landed' | 'connect'>;
+  provider: ListedProvider; className?: string };
+
+export function ProviderForm(props: ProviderFormProps): ReactElement {
+  return <ProviderFormForBase key={props.state.base} {...props} />;
+}
+
+function ProviderFormForBase({ state, provider, className }: ProviderFormProps): ReactElement {
   const id = useId();
   const form = useRef<Form>(null);
   const sending = useRef(false);
-  const [outcome, setOutcome] = useState<{ state: 'idle' | 'submitting' | 'connected' } | ({ state: 'refused' } & Refused)>({ state: 'idle' });
+  const [outcome, setOutcome] = useState<{ state: 'idle' | 'submitting' | 'connected'; unverified?: true } | ({ state: 'refused' } & Refused)>({ state: 'idle' });
   const { landed } = state;
   const refused: Refused | undefined = outcome.state === 'refused' ? outcome
     : landed?.provider === provider.id && landed.error !== undefined ? { error: landed.error, ...landed.field !== undefined && { field: landed.field } } : undefined;
   const invalid = refused && (provider.fields.find(field => field.name === refused.field)
     ?? (refused.error === 'rejected' && provider.kind !== 'oauth2' ? provider.fields.find(field => field.secret === true) : undefined));
-  const message = outcome.state === 'connected' ? say(state.words, 'connected', provider)
+  const message = outcome.state === 'connected' ? say(state.words, outcome.unverified ? 'saved' : 'connected', provider)
     : outcome.state === 'refused' && invalid === undefined ? say(state.words, outcome.error, provider) : undefined;
   useEffect(() => {
+    if (outcome.state === 'refused' && outcome.error === 'connection_unknown') return;
     if (outcome.state === 'refused' || outcome.state === 'connected') form.current?.querySelector('[aria-invalid="true"], [data-slot="form-message"]')?.focus();
   }, [outcome]);
   async function submit(event: SyntheticEvent) {
@@ -89,14 +108,15 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
     const done = await answered(() => state.connect(provider, data));
     sending.current = false;
     if ('error' in done) setOutcome({ state: 'refused', ...done });
-    else { sent.reset(); setOutcome({ state: 'connected' }); }
+    else { sent.reset(); setOutcome({ state: 'connected', ...done.unverified && { unverified: true } }); }
   }
   const consent = provider.help === undefined ? undefined : `${id}-consent`;
   const status = outcome.state === 'idle' && refused ? 'refused' : outcome.state;
+  const submitting = outcome.state === 'submitting';
   return (
     <form ref={form} method="post" action={connectPath(state.base, provider)} className={className} data-slot="provider-form" data-state={status}
-      data-provider={provider.id} aria-busy={outcome.state === 'submitting' || undefined} onSubmit={provider.kind === 'oauth2' ? undefined : event => void submit(event)}>
-      <fieldset disabled={outcome.state === 'submitting'}>
+      data-provider={provider.id} aria-busy={submitting || undefined} onSubmit={provider.kind === 'oauth2' ? undefined : event => void submit(event)}>
+      <fieldset disabled={submitting}>
         <legend>{provider.name}</legend>
         {provider.fields.map((field, index) => {
           const control = controlOf(field);
@@ -119,40 +139,52 @@ export function ProviderForm({ state, provider, className }: { state: Pick<Integ
       </fieldset>
       {consent !== undefined && <p id={consent} data-slot="consent">{provider.help}</p>}
       {provider.kind !== 'oauth2' && <p data-slot="form-message" role="status" tabIndex={-1}>{message}</p>}
-      <button type="submit" aria-describedby={consent}>{say(state.words, 'label:connect', provider)}</button>
+      <button type="submit" aria-disabled={submitting || undefined} aria-describedby={consent}>{say(state.words, 'label:connect', provider)}</button>
     </form>
   );
 }
 
-export function ConnectionList({ state, className }: { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>;
-  className?: string }): ReactElement {
+type ConnectionListProps = { state: Pick<Integrations, 'status' | 'error' | 'words' | 'providers' | 'connections' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>;
+  className?: string };
+
+export function ConnectionList(props: ConnectionListProps): ReactElement {
+  return <ConnectionListForBase key={props.state.base} {...props} />;
+}
+
+function ConnectionListForBase({ state, className }: ConnectionListProps): ReactElement {
   const own = useRef<Focusable>(null);
   const shown = state.status !== 'ready' ? state.status : state.connections.length > 0 ? 'idle' : state.error === undefined ? 'empty' : 'failed';
   const line = { loading: 'label:loading', empty: 'label:no_connections' };
-  const names = state.connections.map(({ provider, account }) =>
-    [state.providers.find(({ id }) => id === provider)?.name ?? provider, ...account === null ? [] : [account.name]].join(' · '));
-  const placed = names.map((name, index) => names.indexOf(name) === names.lastIndexOf(name) ? name
-    : `${name} · ${String(names.slice(0, index + 1).filter(other => other === name).length)}`);
+  const providers = new Map(state.providers.map(provider => [provider.id, provider]));
+  const counts = new Map<string, number>();
+  const rows = state.connections.map(connection => {
+    const listed = providers.get(connection.provider);
+    const provider = listed?.name ?? connection.provider;
+    const name = connection.account === null ? provider : `${provider} · ${connection.account.name}`;
+    const position = (counts.get(name) ?? 0) + 1;
+    counts.set(name, position);
+    return { connection, listed, name, position };
+  });
   return (
     <div ref={own} tabIndex={-1} className={className} data-slot="connections" data-state={shown}>
       {shown === 'idle'
-        ? <ul>{state.connections.map((connection, index) => <Connection key={connection.id} state={state} connection={connection}
-          name={placed[index] ?? connection.provider} onGone={() => own.current?.focus()} />)}</ul>
+        ? <ul>{rows.map(({ connection, listed, name, position }) => <Connection key={connection.id} state={state} connection={connection}
+          listed={listed} name={counts.get(name) === 1 ? name : `${name} · ${String(position)}`} onGone={() => own.current?.focus()} />)}</ul>
         : shown !== 'failed' && <p role="status">{say(state.words, line[shown])}</p>}
       {state.status !== 'loading' && <p role="alert">{(shown === 'failed' || state.error !== undefined) && say(state.words, state.error ?? 'unknown')}</p>}
     </div>
   );
 }
 
-function Connection({ state, connection, name, onGone }: { state: Pick<Integrations, 'words' | 'providers' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>; connection: ListedConnection;
-  name: string; onGone: () => void }) {
+function Connection({ state, connection, listed, name, onGone }: { state: Pick<Integrations, 'words' | 'disconnect'> & Partial<Pick<Integrations, 'base'>>; connection: ListedConnection;
+  listed: ListedProvider | undefined; name: string; onGone: () => void }) {
   const [step, setStep] = useState<'idle' | 'cancelled' | 'confirming' | 'removing'>('idle');
   const [error, setError] = useState<string>();
-  const listed = state.providers.find(({ id }) => id === connection.provider);
   const provider = listed ?? { name: connection.provider, kind: connection.kind };
   const named = { ...provider, name };
   const removing = step === 'removing';
   const health = connection.status;
+  const status = health === 'needs_reauth' ? 'label:needs_reauth' : connection.unverified ? 'label:unverified' : undefined;
   const remove = async () => {
     setStep('removing');
     const done = await answered(() => state.disconnect(connection.id));
@@ -163,7 +195,7 @@ function Connection({ state, connection, name, onGone }: { state: Pick<Integrati
     <li data-slot="connection" data-state={step === 'cancelled' ? 'idle' : step} data-health={health} data-provider={connection.provider} aria-busy={removing || undefined}
       onKeyDown={event => { if (event.key === 'Escape' && step === 'confirming') setStep('cancelled'); }}>
       {named.name}
-      {health === 'needs_reauth' && <span data-slot="connection-status" role="status">{say(state.words, 'label:needs_reauth', named)}</span>}
+      {status !== undefined && <span data-slot="connection-status" role="status">{say(state.words, status, named)}</span>}
       {health === 'needs_reauth' && state.base !== undefined && connection.kind === 'oauth2' && listed?.kind === 'oauth2' && step !== 'confirming' && !removing && (
         <form method="post" action={connectPath(state.base, listed, connection.id)} data-slot="reconnect">
           <button type="submit">{say(state.words, 'label:reconnect', named)}</button>
