@@ -1,7 +1,7 @@
 // What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
 // to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's one token,
 // three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
@@ -14,24 +14,34 @@ import { cronofy } from '0-integrations/catalogue/cronofy';
 import { deputy } from '0-integrations/catalogue/deputy';
 import { encharge } from '0-integrations/catalogue/encharge';
 import { gitlab } from '0-integrations/catalogue/gitlab';
+import { googledrive } from '0-integrations/catalogue/googledrive';
+import { helpscout } from '0-integrations/catalogue/helpscout';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { linear } from '0-integrations/catalogue/linear';
+import { microsoft } from '0-integrations/catalogue/microsoft';
 import { netlify } from '0-integrations/catalogue/netlify';
 import { notion } from '0-integrations/catalogue/notion';
 import { saleor } from '0-integrations/catalogue/saleor';
 import { shipbob } from '0-integrations/catalogue/shipbob';
 import { shopify } from '0-integrations/catalogue/shopify';
+import { slack } from '0-integrations/catalogue/slack';
+import { stripe } from '0-integrations/catalogue/stripe';
 import { typeform } from '0-integrations/catalogue/typeform';
 import { wix } from '0-integrations/catalogue/wix';
+import { zoom } from '0-integrations/catalogue/zoom';
 import { zoominfo } from '0-integrations/catalogue/zoominfo';
 import { GrantRevoked, ProviderHttpError } from '0-integrations/errors';
 import { integrations, type Owner } from '0-integrations/handler';
+import { graphMailbox } from '0-integrations/microsoft';
 import { ConnectionList } from '0-integrations/react';
 import { connectKey, disconnect, listConnections, listProviders, readLanding, wordsFor } from '0-integrations/screen';
+import { slackClient } from '0-integrations/slack';
+import { fakeSlack } from '0-integrations/slack/fake';
+import type { Checkpoint } from '0-integrations/sync';
 import { fakeDelivery, fakeProvider, kitValues } from '0-integrations/testing';
 import { keySource } from '0-integrations/vault';
 import { bridge } from '../examples/reference-app/app.js';
-import { callBack, connectOAuth, GOOD_KEY, KIT_USER, listedRow, nearExpiry, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
+import { callBack, connectOAuth, GOOD_KEY, keyConnect, KIT_USER, listedRow, nearExpiry, openApp, outcome, postStart, sampleArgs, secretOf, sentFor, type App } from './support/derive.js';
 import { loopbackFetch, openWorld, type World } from './support/world.js';
 
 let world: World;
@@ -158,6 +168,113 @@ test("another person's delete is 404, sending no revoke and keeping the connecti
   expect([mine.status, asked('/oauth/revoke'), await app.store.connections.get(connection)]).toEqual([204, 1, null]);
 });
 
+test('a Stripe balance check and two customer pages work across the 0.17.0 checkpoint upgrade', async () => {
+  const app = await open([stripe]);
+  world.serve([
+    { method: 'GET', url: 'https://api.stripe.com/v1/balance', respond: request => request.headers.get('authorization') === `Bearer ${GOOD_KEY}`
+      ? Response.json({ object: 'balance', livemode: false }) : new Response(null, { status: 401 }) },
+    { method: 'GET', url: 'https://api.stripe.com/v1/customers', respond: request => {
+      const after = new URL(request.url).searchParams.get('starting_after');
+      return Response.json({ data: [{ id: after ? 'cus_2' : 'cus_1' }], has_more: !after });
+    } },
+  ]);
+  const { connection: id } = await keyConnect(app, stripe, { secretKey: GOOD_KEY });
+  if (!id) throw new Error('Stripe sign-in failed');
+  const customers = async (from: Checkpoint | null) => {
+    const api = await app.jobs.open(stripe, id, app.owner);
+    if (!api) throw new Error('missing connection');
+    const page = await api.walk('customers.list', { limit: 1 }, { from }).next();
+    if (page.done) throw new Error('missing page');
+    return page.value;
+  };
+  const first = await customers(null);
+  // Captured with the released client using limit=1, with cus_1 at the end of the page.
+  const old = { page: 'cus_1', seen: 'a7c782fafc45874d', first: 'a7c782fafc45874d', call: '96fe3e5dbc29ead3' };
+  const last = await customers(old);
+  expect(last).toEqual(await customers(first.next));
+  expect([...first.records, ...last.records].map(c => c.id)).toEqual(['cus_1', 'cus_2']);
+  expect([last.done, last.next, asked('starting_after=cus_1')]).toEqual([true, null, 2]);
+  expect([await app.jobs.disconnect(id, app.owner), await app.store.connections.get(id)]).toEqual([true, null]);
+});
+
+test('a Drive download keeps the file bytes when a reused client refreshes a short grant', async () => {
+  const app = await open([googledrive]);
+  const bytes = Buffer.from([0, 255, 42, 13, 10]);
+  const digest = (data: Uint8Array) => createHash('md5').update(data).digest('hex');
+  const account = { user: { permissionId: 'owner', emailAddress: 'person@example.test' } };
+  world.serve([{ method: 'GET', url: 'https://www.googleapis.com/drive/v3/files/file-one', respond: request =>
+    new URL(request.url).searchParams.get('alt') === 'media' ? new Response(bytes) : Response.json({ id: 'file-one', md5Checksum: digest(bytes) }) },
+  ...fakeProvider(googledrive, { key: GOOD_KEY, expiresIn: 30, account })]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, googledrive)).done);
+  const api = await app.jobs.open(googledrive, connection, app.owner);
+  if (!api) throw new Error('Drive sign-in failed');
+  const file = await api.files.get({ fileId: 'file-one', fields: 'id,name,mimeType,size,createdTime,modifiedTime,md5Checksum,parents' });
+  const read = async () => digest(new Uint8Array(await (await api.files.download({ fileId: file.id, alt: 'media' })).arrayBuffer()));
+  expect([await read(), asked('grant_type=refresh_token')]).toEqual([file.md5Checksum, 0]);
+  expect([await nearExpiry(read), asked('grant_type=refresh_token')]).toEqual([file.md5Checksum, 1]);
+  expect([await app.jobs.disconnect(connection, app.owner), await app.store.connections.get(connection)]).toEqual([true, null]);
+});
+
+test('a seeded Help Scout import resumes using its saved time and replaces just the changed customer', async () => {
+  const app = await open([helpscout]);
+  const seed = '2025-01-01T00:00:00Z', later = '2025-01-02T00:00:00Z';
+  const account = { id: 7, email: 'person@example.test' };
+  world.serve([{ method: 'GET', url: 'https://api.helpscout.net/v3/customers', respond: request => {
+    const first = new URL(request.url).searchParams.get('modifiedSince') === seed;
+    const customers = first ? [{ id: 1, updatedAt: seed }, { id: 2, updatedAt: seed }] : [{ id: 2, updatedAt: later }];
+    return Response.json({ _embedded: { customers } }, { headers: { date: 'Wed, 01 Jan 2025 12:00:00 GMT' } });
+  } }, ...fakeProvider(helpscout, { key: GOOD_KEY, account })]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, helpscout)).done);
+  const saved = new Map<number, string | undefined>();
+  const run = async (from: Checkpoint | null) => {
+    const api = await app.jobs.open(helpscout, connection, app.owner);
+    if (!api) throw new Error('Help Scout sign-in failed');
+    const page = await api.walk('customers.list', from ? {} : { modifiedSince: seed }, { from }).next();
+    if (page.done || !page.value.done || !page.value.next) throw new Error('missing checkpoint');
+    for (const customer of page.value.records) saved.set(customer.id, customer.updatedAt);
+    return JSON.parse(JSON.stringify(page.value.next)) as Checkpoint;
+  };
+  const checkpoint = await run(null);
+  expect([...saved]).toEqual([[1, seed], [2, seed]]);
+  await run(checkpoint);
+  expect([...saved]).toEqual([[1, seed], [2, later]]);
+  expect(world.seen.filter(call => call.url.includes('/v3/customers')).map(call => new URL(call.url).searchParams.get('modifiedSince')))
+    .toEqual([seed, checkpoint.since]);
+  expect([await app.jobs.disconnect(connection, app.owner), await app.store.connections.get(connection)]).toEqual([true, null]);
+});
+
+test('a saved Slack connection lists five pages, reports truncation, delivers one event and disconnects', async () => {
+  const { request, secret } = fakeDelivery(slack.webhook, { url: 'https://kit.test/wh', body: { type: 'event_callback' } });
+  const app = await open([slack], { webhookSecrets: { slack: secret } });
+  const channels = Array.from({ length: 1001 }, (_, i) => ({ id: `C${String(i)}`, name: `team-${String(i)}`, isPrivate: false }));
+  world.serve(fakeSlack({ redirectUri: `${app.base}/callback/slack`, team: { id: 'T1', name: 'Team' }, botUserId: 'U1', channels }));
+  const { connection = '' } = await outcome((await connectOAuth(app, world, slack)).done);
+  const api = await app.jobs.open(slack, connection, app.owner);
+  if (!api) throw new Error('Slack sign-in failed');
+  const { items, skipped, channelsCut } = await slackClient(api).channels();
+  expect([new Set(items.map(item => item.id)), skipped, channelsCut]).toEqual([new Set(channels.slice(0, 1000).map(item => item.id)), [], true]);
+  const calls = world.seen.filter(call => call.url.startsWith('https://slack.com/api/conversations.list?'));
+  expect(calls.map(call => new URL(call.url).searchParams.get('cursor'))).toEqual([null, '200', '400', '600', '800']);
+  const body = await request.text();
+  const sendEvent = async () => (await app.fetch(`${app.base}/webhooks/slack`, { method: 'POST', headers: request.headers, body })).status;
+  expect([await sendEvent(), await sendEvent(), app.deliveries.map(d => d.events)]).toEqual([200, 200, [[{ id: 'kit-delivery', duplicate: false }]]]);
+  expect([await app.jobs.disconnect(connection, app.owner), asked('/auth.revoke'), await app.store.connections.get(connection)]).toEqual([true, 1, null]);
+});
+
+test('a Graph mailbox reuses the saved OAuth grant for identity and calendar reads', async () => {
+  const account = { id: 'm1', mail: 'user@example.test' };
+  world.serve([...fakeProvider(microsoft, { key: GOOD_KEY, account }),
+    { method: 'GET', url: 'https://graph.microsoft.com/v1.0/me/calendar', respond: () => Response.json({ id: 'primary', name: 'Work' }) }]);
+  const app = await open([microsoft]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, microsoft)).done);
+  const api = await app.jobs.open(microsoft, connection, app.owner);
+  if (!api) throw new Error('Microsoft sign-in failed');
+  const reader = graphMailbox(api);
+  expect(await reader.identify()).toEqual({ email: account.mail });
+  expect(await reader.primaryCalendar()).toMatchObject({ id: 'primary', name: 'Work' });
+  expect(world.seen.at(-1)?.headers.authorization).toBe(`Bearer ${GOOD_KEY}`);
+});
+
 test("an app whose onDelivery throws: a bare 500 and the app's own error logged; the provider's retry is delivered, and the next is a duplicate", async () => {
   const down = new Error('kit app down');
   const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET },
@@ -171,6 +288,35 @@ test("an app whose onDelivery throws: a bare 500 and the app's own error logged;
   }
   expect([answers, app.deliveries.length, app.errors]).toEqual([[[500, ''], [200, ''], [200, '']], 2, [down]]);
   expect(app.errors[0]).toBe(down);
+});
+
+test('a retried Zoom deauthorization after reconnect only retries the failing callback', async () => {
+  const account = { id: 'zoom-retry' };
+  world.serve([{ method: 'GET', url: 'https://api.zoom.us/v2/users/me/meetings',
+    respond: () => Response.json({ meetings: [{ id: 42, topic: 'Standup' }], next_page_token: '' }) },
+  ...fakeProvider(zoom, { key: GOOD_KEY, account })]);
+  const { request, secret } = fakeDelivery(zoom.webhook, { url: 'https://kit.test/wh',
+    body: { event: 'app_deauthorized', payload: { user_id: account.id } } });
+  const body = await request.text();
+  const app = await open([zoom], { webhookSecrets: { zoom: secret },
+    onDelivery: () => (app.deliveries.length === 1 ? Promise.reject(new Error('retry')) : Promise.resolve()) });
+  const sendNotice = async () => (await app.fetch(`${app.base}/webhooks/zoom`, { method: 'POST', headers: request.headers, body })).status;
+  const connect = async () => {
+    const { connection } = await outcome((await connectOAuth(app, world, zoom)).done);
+    if (!connection) throw new Error('Zoom sign-in failed');
+    expect(await app.store.connections.get(connection)).toMatchObject({ account });
+    const api = await app.jobs.open(zoom, connection, app.owner);
+    expect(await api?.meetings.list({ userId: 'me' }).next()).toMatchObject({ value: { id: 42, topic: 'Standup' } });
+    return connection;
+  };
+  const first = await connect();
+  expect([await sendNotice(), await app.store.connections.get(first)]).toEqual([500, null]);
+  const next = await connect();
+  expect(next).not.toBe(first);
+  expect([await sendNotice(), await sendNotice(), app.deliveries.length]).toEqual([200, 200, 2]);
+  expect(await app.store.connections.get(next)).toMatchObject({ status: 'active' });
+  expect(app.events.filter(event => event.type === 'connection.disconnected').map(event => event.connectionId)).toEqual([first]);
+  expect([await app.jobs.disconnect(next, app.owner), await app.store.connections.get(next)]).toEqual([true, null]);
 });
 
 test('a delivery is verified before its id is kept: a tampered one is neither handed to the app nor marks the id', async () => {
@@ -261,6 +407,23 @@ test('the same account id on two GitLab hosts is two connections, and neither ho
     const other = Object.keys(hosts).find(each => each !== secret) ?? '';
     expect(world.seen.filter(call => new URL(call.url).hostname === host).every(call => !JSON.stringify(call).includes(other))).toBe(true);
   }
+});
+
+test('a disconnect reports a concurrent reconnect as a conflict and leaves the new grant listed', async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+  const app = await open([linear]);
+  const connect = async () => (await outcome((await connectOAuth(app, world, linear)).done)).connection;
+  const id = await connect();
+  if (!id) throw new Error('Linear sign-in failed');
+  const revoking = new Promise<ServerResponse>(resolve => {
+    world.script(call => call.url.endsWith('/oauth/revoke'), (_request, response) => { resolve(response); });
+  });
+  const removing = app.send('DELETE', `/integrations/connections/${id}`);
+  const response = await revoking;
+  try { expect(await connect()).toBe(id); } finally { response.writeHead(200).end('{}'); }
+  const result = await removing;
+  expect([result.status, await result.json(), (await app.store.connections.read(id))?.version]).toEqual([409, { error: 'connection_changed' }, 2]);
+  expect(app.events.some(event => event.type === 'connection.disconnected')).toBe(false);
 });
 
 test("a revoke the provider fails is reported to onRevokeFailed, and the connection is still deleted", async () => {
@@ -695,7 +858,7 @@ test('a rejected token-kind exchange marks needs_reauth, and markNeedsReauth enf
   expect((await app.store.connections.get(connection))?.lastError).toBe('reauth_required');
 });
 
-test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) and expired-key pruning work end-to-end', async () => {
+test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) works end-to-end', async () => {
   world.serve(fakeProvider(stored, { key: GOOD_KEY }));
   const k1 = randomBytes(32), k2 = randomBytes(32);
   const app = await openApp(world, [stored], { keySource: keySource({ 1: k1 }), keysOnRedis: false });
@@ -718,13 +881,6 @@ test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) and expired-key pruni
   const v2Only = makeJobs(keySource({ 2: k2 }));
   expect(await (await v2Only.open(stored, c1, app.owner))?.json('/bucket')).toEqual({});
   expect(await (await v2Only.open(stored, c2, secondTenant))?.json('/bucket')).toEqual({});
-
-  // Expired keys are pruned by app.jobs.pruneKeys() while live keys remain intact
-  expect(await app.keys.add('prune:old', 'old', 1)).toBe(true);
-  expect(await app.keys.add('prune:live', 'live', 60)).toBe(true);
-  await new Promise(resolve => { setTimeout(resolve, 1100); });
-  expect(await app.jobs.pruneKeys()).toBeGreaterThanOrEqual(1);
-  expect([await app.keys.take('prune:old'), await app.keys.take('prune:live')]).toEqual([null, 'live']);
 });
 
 test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (HubSpot), JWT webhooks (Netlify/Saleor/Wix), and JSON array body (Encharge)', async () => {

@@ -4,12 +4,19 @@
 // it began, which is where read committed differs from one connection, every time rather than by chance. It holds at
 // most five connections (the pool's two, the holder's and each racer's), every app of the other files two.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import postgres from 'postgres';
 import { afterAll, describe, expect, inject, test } from 'vitest';
+import { linear } from '0-integrations/catalogue/linear';
 import { lockFrom } from '0-integrations/credentials';
 import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
-import { checkConnectionStore, checkKeys } from '0-integrations/testing';
+import { sync } from '0-integrations/sync';
+import { checkConnectionStore, checkKeys, fakeProvider } from '0-integrations/testing';
 import type { NewConnection, Sealed } from '0-integrations/vault';
+import { issuesDb } from '../examples/linear-sync/store.js';
+import { connectOAuth, GOOD_KEY, openApp, outcome } from './support/derive.js';
+import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
 const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
@@ -62,7 +69,52 @@ describe('the Postgres adapter on a real server', () => {
   });
 
   test('the keys keep the keys contract, the lock included', async () => {
-    await checkKeys(keys);
+    await Promise.all([checkKeys(keys), checkKeys(keys)]);
+  });
+
+  test('the Linear example resumes from the last committed page and rejects an overtaken writer', async () => {
+    const world = await openWorld();
+    const app = await openApp(world, [linear]);
+    try {
+      world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+      const { connection: id } = await outcome((await connectOAuth(app, world, linear)).done);
+      if (!id) throw new Error('Linear sign-in failed');
+      await pool.unsafe(readFileSync('examples/linear-sync/schema.sql', 'utf8'));
+      await pool`insert into linear_syncs (connection_id) values (${id})`;
+      const db = issuesDb(queryOf(pool));
+      const stale = await db.issues(id);
+      const issue = (id: string, title: string) => ({ id, title, url: 'https://example.test/issue', team: { id: 'team' },
+        state: { id: 'new', name: 'New' }, createdAt: '2026-01-01', updatedAt: '2026-02-01' });
+      const page = (node: unknown, cursor: string | null) => (_request: unknown, response: ServerResponse) => {
+        const pageInfo = { hasNextPage: cursor !== null, endCursor: cursor };
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: { issues: { nodes: [node], pageInfo } } }));
+      };
+      world.script(call => call.body.includes('query Issues'),
+        page(issue('1', 'current'), 'A'), page(issue('2', 'second'), 'B'), page(issue('1', 'stale'), 'A'),
+        page(issue('1', 'stale'), 'B'), page({ id: 'bad' }, 'C'), page(issue('3', 'last'), null));
+      const run = async () => {
+        const api = await app.jobs.open(linear, id, app.owner);
+        if (!api) throw new Error('missing connection');
+        const writer = await db.issues(id);
+        return sync({ client: api, operation: 'issues.list', args: { teamId: 'team' }, from: writer.next, onPage: writer.save,
+          key: id, lock: lockFrom(keys), until: Date.now() + 30_000 });
+      };
+      const state = async () => [...await pool`select revision, issues_next->>'page' as cursor, id, data->>'title' as title,
+        data->'team'->>'id' as team from linear_syncs join issues using (connection_id) where connection_id = ${id} order by id`];
+      await expect(run()).rejects.toMatchObject({ detail: 'cursor_repeated' });
+      await expect(stale.reset()).rejects.toThrow('sync_overtaken');
+      await expect(run()).rejects.toMatchObject({ detail: 'cursor_repeated' });
+      await expect(run()).rejects.toThrow('incomplete_page');
+      const items = [{ id: '1', title: 'current' }, { id: '2', title: 'second' }];
+      expect(await state()).toEqual(items.map(item => ({ ...item, revision: 2, cursor: 'B', team: 'team' })));
+      await expect(run()).resolves.toEqual({ done: true, next: null });
+      expect(await state()).toEqual([...items, { id: '3', title: 'last' }].map(item => ({ ...item, revision: 3, cursor: null, team: 'team' })));
+      const calls = world.seen.filter(call => call.body.includes('query Issues')).map(call => JSON.parse(call.body) as { query: string; variables: unknown });
+      expect(calls.every(call => call.query.includes('team: { id: { eq: $teamId } }'))).toBe(true);
+      expect(calls.map(call => call.variables)).toEqual([undefined, 'A', 'B', 'B', 'B', 'B'].map(after => ({ teamId: 'team', ...after && { after } })));
+      expect(await app.jobs.disconnect(id, app.owner)).toBe(true);
+      expect(await app.store.connections.get(id)).toBeNull();
+    } finally { await Promise.all([app.close(), world.close()]); }
   });
 
   test('two tenant-key inserts behind an uncommitted one both answer the committed key, its version untouched', async () => {
@@ -93,6 +145,27 @@ describe('the Postgres adapter on a real server', () => {
     const read = await store.connections.read(row.id);
     expect([won.filter(Boolean).length, read?.version, read?.sealed]).toEqual([1, 2, sealed(`racer ${String(won.indexOf(true))}`)]);
     expect(await store.connections.remove(row.id, row.tenantId, row.ownerId)).toBe(true);
+  });
+
+  test('status updates preserve the last known authorization cutoff on an older row', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    await pool`update integrations.connections set authorized_at = null, updated_at = clock_timestamp() - interval '1 minute'
+      where id = ${row.id}`;
+    await store.connections.setStatus?.(row.id, 'needs_reauth', 'grant_revoked');
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: Date.now() - 30_000 })).toBe(true);
+  });
+
+  test('a disconnect and an old deauthorization waiting on a reconnect both leave the new grant intact', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    const [{ cutoff } = {}] = await pool`update integrations.connections set authorized_at = clock_timestamp() - interval '1 minute'
+      where id = ${row.id} returning extract(epoch from authorized_at) * 1000 as cutoff`;
+    const removed = await behind(query => postgresStore(query).connections.replace(row.id, sealed('new'), 1, { unverified: false }),
+      (query, at) => postgresStore(query).connections.remove(row.id, row.tenantId, row.ownerId,
+        at === 0 ? { expectedVersion: 1 } : { authorizedBy: Math.floor(Number(cutoff)) }));
+    expect([removed, (await store.connections.read(row.id))?.sealed]).toEqual([[false, false], sealed('new')]);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { expectedVersion: 2 })).toBe(true);
   });
 
   test('of two adds over an expired key behind a lock on it, exactly one is kept', async () => {
@@ -172,11 +245,15 @@ describe('the Postgres adapter on a real server', () => {
 
   test('prune removes expired keys, keeps live keys, and can use the keys_expires index', async () => {
     const [expired, live] = [`prune:${randomUUID()}`, `prune:${randomUUID()}`];
-    await pool`insert into integrations.keys (key, value, expires_at) values (${expired}, 'old', now() - interval '1 second')`;
-    await keys.add(live, 'live', 60);
-    expect(await keys.prune()).toBeGreaterThanOrEqual(1);
-    expect(await pool`select key from integrations.keys where key = ${expired}`).toEqual([]);
-    expect(await keys.take(live)).toBe('live');
+    // Keep this expired row invisible to the other workers pruning the same table.
+    await pool.begin(async tx => {
+      const local = postgresKeys(queryOf(tx));
+      await tx`insert into integrations.keys (key, value, expires_at) values (${expired}, 'old', now() - interval '1 second')`;
+      await local.add(live, 'live', 60);
+      expect(await local.prune()).toBeGreaterThanOrEqual(1);
+      expect(await tx`select key from integrations.keys where key = ${expired}`).toEqual([]);
+      expect(await local.take(live)).toBe('live');
+    });
 
     const plan = await holder.begin(async tx => {
       await tx`set local enable_seqscan = off`;

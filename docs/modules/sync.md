@@ -31,49 +31,15 @@ Why a revision instead of comparing `next`? When a list finishes, `next` returns
 - **At-least-once delivery:** Upsert records by provider ID. Never swallow a failed write in `onPage`.
 - **Resetting on `from_invalid`:** Use the same revision-checked conditional write to reset `next` to `'null'`.
 
-Reference Postgres tables and store (tested against PGlite in `src/docs.types.test.ts`):
-
-```sql
-create table linear_syncs (connection_id text primary key, issues_next jsonb not null default 'null',
-  revision integer not null default 0);
-create table issues (connection_id text, id text, data jsonb not null, primary key (connection_id, id));
-```
+The [Linear example](../../examples/linear-sync/store.ts) implements this write with a single Postgres statement. Apply [its schema](../../examples/linear-sync/schema.sql) and insert a row in `linear_syncs` for each connection before the first run. The example tracks one team per connection. For multiple teams, include the team ID in both primary keys, the lease key and the writer's queries.
 
 ```ts
-import type { Query } from '0-integrations/postgres';
-import type { Checkpoint } from '0-integrations/sync';
+import { issuesDb } from './examples/linear-sync/store.js';
 
-type Page = { records: unknown[]; next: Checkpoint | null };
-
-const issuesDb = (query: Query) => ({
-  /** One run's view of a connection's row, read as the run starts: the value to read from, and the run's writes. */
-  async issues(connectionId: string) {
-    const [row] = await query('select issues_next::text as next, revision from linear_syncs where connection_id = $1', [connectionId]);
-    if (typeof row?.next !== 'string') throw new Error('sync_row_missing');
-    let revision = Number(row.revision);
-    /** Runs a write that holds this run's revision as $2. Until it is known to have landed the run holds -1, which no
-     * row has: a run whose write failed writes nothing more. */
-    const write = async (text: string, params: string[]) => {
-      const held = revision;
-      revision = -1;
-      const written = await query(text, [connectionId, held, ...params]);
-      if (written.length === 0) throw new Error('sync_overtaken'); // another run wrote since: this one stops
-      revision = held + 1;
-    };
-    return {
-      next: JSON.parse(row.next) as Checkpoint | null,
-      save: ({ records, next }: Page) => write(`with moved as (update linear_syncs set issues_next = $3::text::jsonb,
-          revision = revision + 1 where connection_id = $1 and revision = $2 returning connection_id),
-        kept as (insert into issues (connection_id, id, data)
-          select $1, issue->>'id', issue from moved, jsonb_array_elements($4::text::jsonb) issue
-          on conflict (connection_id, id) do update set data = excluded.data)
-        select connection_id from moved`, [JSON.stringify(next), JSON.stringify(records)]),
-      reset: () => write(`update linear_syncs set issues_next = 'null', revision = revision + 1
-        where connection_id = $1 and revision = $2 returning connection_id`, []), // the next run reads from the start
-    };
-  },
-});
+const db = issuesDb(query); // the same Query you pass to postgresStore
 ```
+
+The example refuses a page with skipped records before moving its checkpoint. The [Postgres test](../../e2e/postgres.e2e.ts) checks the stored records and revision after retries, interrupted reads and an overlapping writer.
 
 ## Behavior & limits
 
