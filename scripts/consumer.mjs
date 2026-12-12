@@ -1,6 +1,6 @@
 // Check the tarball without React first, then with the minimum and current React versions.
 import { execFileSync } from 'node:child_process';
-import { globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -118,6 +118,29 @@ assert.ok(consent.searchParams.get('state'));
   // return type is one every version has (`ReactElement`).
   const jsx = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /\bJSX\./u.test(readFileSync(join(installed, file), 'utf8')));
   if (jsx.length > 0) throw new Error(`these declaration files name React's JSX namespace, which React 18.2's types lack: ${jsx.join(', ')}`);
+  if (process.argv.includes('--browser')) {
+    const server = process.env.INTEGRATIONS_TEST_DATABASE_URL;
+    if (!server) throw new Error('The browser tests require INTEGRATIONS_TEST_DATABASE_URL');
+    const { testDatabase } = await import('../e2e/support/database.ts');
+    // The runner's types import its optional AI peer, even for deterministic browser tests.
+    add(`react-dom@${version('react-dom')}`, `postgres@${version('postgres')}`,
+      'e2e@0.26.1', '@e2e-dev/web@0.17.2', 'esbuild@0.28.2', 'ai@7.0.186', '@types/json-schema@7.0.15');
+    cpSync(join(root, 'scripts/browser'), dir, { recursive: true });
+    cpSync(join(root, 'examples/reference-app/app.ts'), join(dir, 'app.ts'));
+    const strict = ['--strict', '--module', 'nodenext', '--target', 'es2024'];
+    // The reference server uses Node's RequestInit.duplex. The browser test needs DOM types.
+    run(tsc, [...strict, '--lib', 'es2024', '--types', 'node', '--declaration', '--outDir', 'tests', 'app.ts']);
+    write('mount.js', `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';
+      import Screen from './screen.js'; createRoot(document.body).render(createElement(Screen));`);
+    run(join(dir, 'node_modules/.bin/esbuild'), ['mount.js', '--bundle', '--minify', '--outfile=bundle.js']);
+    run(tsc, [...strict, '--noEmit', 'e2e.config.ts', 'tests/connect.e2e.ts']);
+    const { url, drop } = await testDatabase(server);
+    try {
+      execFileSync(join(dir, 'node_modules/.bin/e2e'), ['run', '--retries', '0', '--reporter', 'list'], {
+        cwd: dir, stdio: 'inherit', env: { ...process.env, E2E_TELEMETRY_DISABLED: '1', INTEGRATIONS_TEST_DATABASE_URL: url },
+      });
+    } finally { await drop(); }
+  }
   console.log(`consumer: ${process.version}, ${subpaths.length} subpaths, server-only Linear redirect, React 18.2.0 and ${version('react')} passed`);
 } finally {
   rmSync(dir, { recursive: true, force: true });

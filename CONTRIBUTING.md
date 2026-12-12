@@ -16,6 +16,7 @@ pnpm consumer    # packs tarball and tests consumer imports & types
 | `pnpm check` | Typecheck, ESLint, `knip`, and Vitest (required before opening a PR). Needs no server, DB, or credentials. |
 | `pnpm e2e` | Runs `e2e/` against built subpaths (`0-integrations/*`). Set `INTEGRATIONS_TEST_DATABASE_URL` and `INTEGRATIONS_TEST_REDIS_URL` to also test Postgres and Redis. |
 | `pnpm consumer` | Packs and installs the tarball in a temp folder, verifies every subpath export, and confirms `zod` never leaks into `.d.ts`. |
+| `pnpm consumer --browser` | Also tests the README screen in Chromium against a temporary Postgres database. Set `INTEGRATIONS_TEST_DATABASE_URL` to a test server where you can create databases. The runner needs Node 22.22.3+ on 22.x or 24.8+. It installs in the temporary consumer and checks the screen and stored rows with no live credentials. |
 | `pnpm providers` | Regenerates `docs/providers.md` and `docs/providers/<id>.md` from `src/catalogue/`. |
 | `pnpm new <id>` | Scaffolds a new provider entry at `src/catalogue/<id>.ts`. |
 | `pnpm build` | Builds ESM output, declarations, and `dist/catalogue.json`. |
