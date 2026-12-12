@@ -23,6 +23,12 @@ export default async function setup(project: TestProject): Promise<(() => Promis
   const server = process.env.INTEGRATIONS_TEST_DATABASE_URL ?? '';
   project.provide('databaseUrl', '');
   if (server === '') return undefined;
+  const { url, drop } = await testDatabase(server);
+  project.provide('databaseUrl', url);
+  return drop;
+}
+
+export async function testDatabase(server: string) {
   const name = `integrations_e2e_${randomUUID().replaceAll('-', '')}`;
   const admin = postgres(server, { max: 1 });
   const drop = async () => {
@@ -46,6 +52,5 @@ export default async function setup(project: TestProject): Promise<(() => Promis
     await drop();
     throw error;
   }
-  project.provide('databaseUrl', url.href);
-  return drop;
+  return { url: url.href, drop };
 }
