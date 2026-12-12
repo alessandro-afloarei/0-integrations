@@ -2,6 +2,18 @@
 
 `graphMailbox({ token, fetch })` (`0-integrations/microsoft`) implements [`MailboxReader`](mailbox.md) over Outlook mail and calendar via Microsoft Graph.
 
+Reuse a saved connection for identity, mail and calendar calls within a request or job.
+
+```ts
+import { microsoft } from '0-integrations/catalogue/microsoft';
+import { graphMailbox } from '0-integrations/microsoft';
+
+const api = await app.open(microsoft, connectionId, owner);
+if (!api) throw new Error('Connection unavailable');
+const reader = graphMailbox(api);
+const calendar = await reader.primaryCalendar();
+```
+
 ## Notes
 
 - **Scopes:** `microsoft.scopes.default` requests `offline_access User.Read Mail.Read Calendars.Read`.

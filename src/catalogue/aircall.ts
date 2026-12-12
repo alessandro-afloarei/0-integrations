@@ -7,6 +7,12 @@ export const aircall = defineProvider({
   http: { baseUrl: 'https://api.aircall.io/v1', retry: { defaultWaitMs: 60000 } },
   identify: { request: { path: '/company' }, id: '{connection.apiId}', name: 'company.name' },
   operations: {
-    'calls.transcript': { docs: 'https://developers.aircall.io/api-references#retrieve-a-transcription', path: '/calls/{callId}/transcription', params: { callId: pathInt }, result: 'unknown', notFound: 'null' },
+    'calls.transcript': {
+      docs: 'https://developers.aircall.io/api-references#retrieve-a-transcription', path: '/calls/{callId}/transcription',
+      params: { callId: pathInt }, notFound: 'null',
+      result: { transcription: { 'id?': 'integer', 'call_id?': 'integer', 'call_created_at?': 'string', 'type?': 'string',
+        content: { 'language?': 'string', utterances: [{ start_time: 'number', end_time: 'number', text: 'string',
+          participant_type: 'string', 'phone_number?': 'string', 'user_id?': 'unknown' }] } } },
+    },
   },
 });
