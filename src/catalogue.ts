@@ -58,7 +58,7 @@ export type Webhook = (
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
     | { when: When; echo: Path; text?: never; hmac: string }
     | { when?: When; echo: { query: string } | { header: string }; text: true; hmac?: never });
-  deauthorize?: { when: When; account: Path } };
+  deauthorize?: { when: When; account: Path; at?: Path } };
 export type Where = { query: string } | { body: Path } | { variables: string };
 type Without<K extends string> = { [P in K]?: never };
 type Continuation = { more?: Path; requireMore?: never } | { more: Path; requireMore: true };

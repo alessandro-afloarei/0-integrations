@@ -8,12 +8,14 @@
 |---|---|
 | `listProviders(base, fetch?)` | `GET /providers` → `ListedProvider[]` |
 | `listConnections(base, fetch?)` | `GET /connections` → `ListedConnection[]` |
-| `connectKey(base, provider, data, fetch?)` | Submits a key/token connect (`POST /connect/:id`) → `{ connection, account }` |
+| `connectKey(base, provider, data, fetch?)` | Submits a key/token connect (`POST /connect/:id`) → `{ connection, account, unverified? }` |
 | `disconnect(base, id, fetch?)` | `DELETE /connections/:id` → `{ gone: true }` |
 | `readLanding(url)` | Parses `connected`/`error`/`provider`/`field` from `location.href` and returns a cleaned `url` (or `null`) |
 | `controlOf(field)` | Maps a `ListedField` to input props (`type`: `text`/`password`/`select`, `required`, `options`, `selected`, `placeholder`) |
 | `connectPath(base, provider)` | Returns the `POST` form `action` URL for an OAuth 2 connect |
 | `WORDS`, `wordsFor(code, options?)` | Resolves user-facing messages and UI labels with `{provider}` interpolation |
+
+Show saved keys with `unverified: true` as awaiting a check. On `connection_changed` during disconnect, keep the row and reload the list. A newer credential may have replaced the one the user saw.
 
 Fetch functions never throw on HTTP/network errors: they return `{ error, field? }` (`network_failed`, `answer_invalid`, or the handler's error code) and refuse redirects. The page must be on the handler's origin (`Origin` check).
 

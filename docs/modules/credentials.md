@@ -18,6 +18,7 @@
 A `Keys` store holds short-lived string keys (up to 512 chars) and values (up to 8 KiB), judged by the store's own clock:
 
 - **`add(key, value, ttlSeconds)`** — Atomically inserts only if no live key exists (`ttlSeconds >= 1` integer).
+- **`get(key)`** returns the live string, including an empty string, or `null` for a missing or expired key. Leave its value and expiry unchanged. Required when a configured webhook uses delivery IDs or deauthorization. All bundled adapters support it.
 - **`take(key, value?)`** — Atomically deletes and returns the value (when `value` is passed, only if it matches).
 
 The library reserves key prefixes `lock:`, `connect:`, and `webhook:`. Keep your own app keys on separate prefixes if sharing the store, and verify custom stores with `checkKeys` from [`testing`](testing.md).

@@ -86,6 +86,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
   const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
     keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value),
+      get: key => keys.get(prefix + key),
       ...keys.prune && { prune: () => keys.prune?.() ?? Promise.resolve(0) } },
     keySource: options.keySource ?? keySource({ 1: randomBytes(32) }),
     // The suite's stand-in for an app's session: a header it sets, `tenant:owner`. A real app reads its own sign-in.

@@ -5,7 +5,7 @@ export type Query = (text: string, params: Param[]) => Promise<readonly Record<s
 type Param = string | number | null;
 type Row = Record<string, unknown>;
 
-const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", status, last_error, last_refreshed_at';
+const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", status, last_error, last_refreshed_at, unverified';
 const iso = (value: unknown): string | null => value instanceof Date ? value.toISOString() : typeof value === 'string' ? value : null;
 
 function shown(row: Row): Connection {
@@ -16,6 +16,7 @@ function shown(row: Row): Connection {
   };
   return { id, tenantId: tenant_id, ownerId: owner_id, provider, kind,
     account: account_id === null ? null : { id: account_id, name: account_name }, values,
+    ...kind === 'key' && row.unverified !== false && { unverified: true },
     status: status ?? 'active', lastError: last_error ?? null, lastRefreshedAt: iso(last_refreshed_at) };
 }
 
@@ -32,19 +33,21 @@ export function postgresStore(query: Query): ConnectionStore {
         const row = await first('select tenant_id, sealed, version from integrations.connections where id = $1', [id]);
         return row ? { tenantId: row.tenant_id as string, sealed: row.sealed as Sealed, version: Number(row.version) } : null;
       },
-      async replace(id, sealed, expected) {
+      async replace(id, sealed, expected, reconnect) {
         return await first(`update integrations.connections
-          set sealed = $2::text::jsonb, status = 'active', last_error = null, last_refreshed_at = now(), version = version + 1, updated_at = now()
-          where id = $1 and version = $3::bigint returning id`, [id, JSON.stringify(sealed), expected]) !== undefined;
+          set sealed = $2::text::jsonb, status = 'active', last_error = null, last_refreshed_at = now(), version = version + 1, updated_at = now(),
+            authorized_at = case when $4::text is null then coalesce(authorized_at, updated_at) else clock_timestamp() end,
+            unverified = coalesce($4::text::boolean, unverified)
+          where id = $1 and version = $3::bigint returning id`, [id, JSON.stringify(sealed), expected, reconnect ? String(reconnect.unverified) : null]) !== undefined;
       },
       async insert(row) {
         const { id, version } = await kept(`insert into integrations.connections
-          (id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", account_key, sealed)
-          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10::text::jsonb)
+          (id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", account_key, sealed, unverified)
+          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10::text::jsonb, $11::text::boolean)
           on conflict (tenant_id, owner_id, provider, account_key) where account_key is not null
           do update set tenant_id = excluded.tenant_id returning id, version`,
         [row.id, row.tenantId, row.ownerId, row.provider, row.kind, row.account?.id ?? null, row.account?.name ?? null,
-          JSON.stringify(row.values), row.accountKey, JSON.stringify(row.sealed)]);
+          JSON.stringify(row.values), row.accountKey, JSON.stringify(row.sealed), String(row.unverified === true)]);
         return { id: id as string, version: Number(version) };
       },
       async get(id) { const row = await first(`select ${SHOWN} from integrations.connections where id = $1`, [id]); return row ? shown(row) : null; },
@@ -54,11 +57,15 @@ export function postgresStore(query: Query): ConnectionStore {
       async withAccount(provider, accountId) {
         return (await query(`select ${SHOWN} from integrations.connections where provider = $1 and account_id = $2 order by inserted`, [provider, accountId])).map(shown);
       },
-      async remove(id, tenantId, ownerId) {
-        return await first('delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3 returning id', [id, tenantId, ownerId]) !== undefined;
+      async remove(id, tenantId, ownerId, guard) {
+        return await first(`delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3
+          and ($4::bigint is null or version = $4)
+          and ($5::timestamptz is null or date_trunc('milliseconds', coalesce(authorized_at, updated_at)) <= $5) returning id`,
+        [id, tenantId, ownerId, guard?.expectedVersion ?? null, guard?.authorizedBy === undefined ? null : new Date(guard.authorizedBy).toISOString()]) !== undefined;
       },
       async setStatus(id, status, error, expected) {
-        return await first(`update integrations.connections set status = $2, last_error = $3, updated_at = now()
+        return await first(`update integrations.connections set status = $2, last_error = $3,
+          authorized_at = coalesce(authorized_at, updated_at), updated_at = now()
           where id = $1 and ($4::bigint is null or version = $4::bigint) returning id`, [id, status, error, expected ?? null]) !== undefined;
       },
     },
@@ -83,13 +90,17 @@ export function postgresStore(query: Query): ConnectionStore {
   };
 }
 
-export function postgresKeys(query: Query): Keys & { prune(): Promise<number> } {
+export function postgresKeys(query: Query): Required<Keys> {
   return {
     async add(key, value, ttlSeconds) {
       return (await query(`insert into integrations.keys (key, value, expires_at)
         values ($1, $2, clock_timestamp() + $3::integer * interval '1 second')
         on conflict (key) do update set value = excluded.value, expires_at = clock_timestamp() + $3::integer * interval '1 second'
         where integrations.keys.expires_at <= clock_timestamp() returning key`, [key, value, ttlSeconds])).length > 0;
+    },
+    async get(key) {
+      const [row] = await query('select value from integrations.keys where key = $1 and expires_at > clock_timestamp()', [key]);
+      return row ? row.value as string : null;
     },
     async take(key, value) {
       const [row] = await query(`delete from integrations.keys where key = $1 and expires_at > clock_timestamp()

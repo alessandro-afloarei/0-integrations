@@ -24,7 +24,7 @@ export const listConnections = (base: string, fetch = globalThis.fetch) => ask<L
 export function connectKey(base: string, provider: ListedProvider, data: Readonly<Record<string, string>>, fetch = globalThis.fetch) {
   const part = (secret: boolean) => Object.fromEntries(provider.fields.filter(field => (field.secret === true) === secret && Object.hasOwn(data, field.name))
     .map(({ name }) => [name, data[name]]));
-  return ask<{ connection: string; account: ListedConnection['account'] }>(connectPath(base, provider),
+  return ask<{ connection: string; account: ListedConnection['account']; unverified?: true }>(connectPath(base, provider),
     { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: part(true), values: part(false) }) }, fetch,
     body => isText((body as { connection?: unknown } | null | undefined)?.connection));
 }
@@ -52,6 +52,8 @@ const AGAIN = 'Something went wrong. Reload the page and try again.';
 const LATER = '{provider} didn’t answer as expected. Try again later.';
 export const WORDS: Readonly<Record<string, string>> = {
   connected: '{provider} is connected.',
+  saved: '{provider} key saved. The provider has not verified it.',
+  'label:unverified': 'Key not verified',
   connect_field_required: 'Fill in this field.',
   connect_field_invalid: 'This value isn’t one {provider} accepts.',
   value_undeclared: 'The form sent a value {provider} doesn’t take. Reload the page and try again.',
@@ -72,6 +74,7 @@ export const WORDS: Readonly<Record<string, string>> = {
   origin_refused: 'This request came from another site and was refused.',
   provider_unknown: 'This service isn’t offered here.',
   connection_unknown: 'This connection is already gone.',
+  connection_changed: 'This connection changed. Refresh the list before disconnecting it.',
   network_failed: 'Couldn’t reach the server. Try again in a moment.',
   'label:loading': 'Loading…',
   'label:connect': 'Connect {provider}',

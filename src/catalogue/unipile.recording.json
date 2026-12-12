@@ -1,0 +1,22 @@
+{
+ "provider": "unipile",
+ "synthetic": true,
+ "source": "Synthetic status-only key check for https://developer.unipile.com/v2.0/reference/listaccounts. The check discards the account list.",
+ "recordedAt": "2026-12-12",
+ "exchanges": [
+  {
+   "key": "good",
+   "method": "GET",
+   "url": "https://api.unipile.com/v2/accounts/?limit=1",
+   "status": 200,
+   "response": {}
+  },
+  {
+   "key": "bad",
+   "method": "GET",
+   "url": "https://api.unipile.com/v2/accounts/?limit=1",
+   "status": 401,
+   "response": { "type": "api/missing_authorization" }
+  }
+ ]
+}

@@ -12,8 +12,15 @@ const REFRESH_MARGIN_MS = 15 * 60_000;
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
 export interface Keys {
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
+  /** Non-consuming read of a live value, required for webhook delivery IDs and deauthorization. */
+  get?(key: string): Promise<string | null>;
   take(key: string, value?: string): Promise<string | null>;
   prune?(): Promise<number>;
+}
+
+/** @internal A failed release delays the next holder only until the lease expires. */
+export async function release(keys: Keys, key: string, token: string): Promise<void> {
+  try { await keys.take(key, token); } catch { /* lease expires */ }
 }
 
 export function lockFrom(keys: Keys): WithLock {
@@ -21,7 +28,7 @@ export function lockFrom(keys: Keys): WithLock {
     const token = randomUUID();
     if (!await keys.add(`lock:${key}`, token, ttlSeconds)) return 'busy';
     try { return await work(); }
-    finally { try { await keys.take(`lock:${key}`, token); } catch { /* lease expires */ } }
+    finally { await release(keys, `lock:${key}`, token); }
   };
 }
 

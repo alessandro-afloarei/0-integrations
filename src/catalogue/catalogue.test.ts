@@ -127,7 +127,8 @@ const webhookParts = { deliveryId: z.union([z.strictObject({ header: headerName 
     .refine(item => item.hmac === undefined || typeof item.echo !== 'string' || item.hmac !== item.echo.slice(item.echo.lastIndexOf('.') + 1),
       "a challenge's `hmac` key is apart from the echoed value's").optional(),
   deauthorize: z.strictObject({ when: when.refine(item => item.path !== undefined && (item.equals !== undefined || item.in !== undefined),
-    'a `deauthorize.when` compares a body `path`: give it and `equals` or `in`'), account: bodyPathOf('a `deauthorize.account` is a dotted body path of keys') }).optional() };
+    'a `deauthorize.when` compares a body `path`: give it and `equals` or `in`'), account: bodyPathOf('a `deauthorize.account` is a dotted body path of keys'),
+    at: bodyPathOf('a `deauthorize.at` is the body path of an ISO 8601 date').optional() }).optional() };
 
 const where = z.union([z.strictObject({ query: z.string() }), z.strictObject({ body: bodyPath }),
   z.strictObject({ variables: z.string().min(1, 'a `variables` place names the GraphQL variable: give the name') })]);

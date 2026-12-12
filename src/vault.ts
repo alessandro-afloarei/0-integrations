@@ -8,7 +8,7 @@ export type Sealed = { ciphertext: string; iv: string; authTag: string; kekVersi
 export type KeySource = { current: number; writeFormat: 1 | 2; get(version: number): Promise<Uint8Array> };
 export interface SecretStore {
   read(connectionId: string): Promise<{ tenantId: string; sealed: Sealed; version: number } | null>;
-  replace(connectionId: string, sealed: Sealed, expected: number): Promise<boolean>;
+  replace(connectionId: string, sealed: Sealed, expected: number, reconnect?: { unverified: boolean }): Promise<boolean>;
 }
 export interface TenantKeyStore {
   read(tenantId: string): Promise<{ wrapped: Sealed; version: number } | null>;
@@ -20,6 +20,7 @@ export type ConnectionStatus = 'active' | 'needs_reauth';
 export type Connection = {
   id: string; tenantId: string; ownerId: string; provider: string; kind: Entry['auth'][number]['kind'];
   account: Account | null; values: Readonly<Record<string, unknown>>;
+  unverified?: boolean;
   status?: ConnectionStatus;
   lastError?: string | null;
   lastRefreshedAt?: string | null;
@@ -31,7 +32,8 @@ export interface Connections extends SecretStore {
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
   /** Every owner's connections to the entry with that account id: a provider's notice names an account, no owner. */
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
-  remove(id: string, tenantId: string, ownerId: string): Promise<boolean>;
+  /** Apply the guard atomically. A token refresh changes the version but keeps the authorization time. */
+  remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }
 export type ConnectionStore = { connections: Connections; tenantKeys: TenantKeyStore };

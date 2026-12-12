@@ -158,7 +158,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
     expect([row?.tenantId, row?.ownerId, row?.kind, row?.account === null]).toEqual([app.owner.tenantId, app.owner.ownerId, kind, one.identify?.id === undefined]);
     if (kind !== 'oauth2') expect(answer.account).toEqual(row?.account);
     // The person's connections, as the connect screen reads them: this one, its account the store's.
-    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account, status: 'active', lastError: null, lastRefreshedAt: null }]]);
+    expect(screened(app, await listConnections(app.base, app.page))).toEqual([200, [{ id: connection, provider: entry.id, kind, account: row?.account,
+      ...!sendsToSignIn && kind === 'key' && { unverified: true }, status: 'active', lastError: null, lastRefreshedAt: null }]]);
   });
 
   test('seals the secret in the store', async () => {

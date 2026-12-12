@@ -27,7 +27,7 @@ const keys = redisKeys(command);
 ## Notes & production settings
 
 - **Prefix:** Keys are prefixed with `integrations:` by default (`lock:...`, `connect:...`, `webhook:...`). Pass a custom second argument to override.
-- **Atomicity:** Uses `SET key value NX EX seconds` for `add` and a single-key Lua `EVAL` script for atomic read-and-delete `take`. Unexpected/buffer replies throw `redis_reply_unexpected`.
+- The adapter uses `SET key value NX EX seconds` for `add`, `GET` for non-consuming reads, and single-key Lua `EVAL` for atomic read-and-delete `take`. Unexpected replies, including buffers, throw `redis_reply_unexpected`.
 - **Memory, persistence & failover:** Use `maxmemory-policy noeviction` (evicting keys drops active locks, dedupe records, and pending connects) and enable persistence if restarts must keep them. Always target a primary, never a replica. Because Redis replicates asynchronously, a primary failover to a replica can still lose an active lease, dedupe marker, or pending OAuth state (`state_mismatch`); for OAuth token refresh, `accessToken`'s re-read and CAS cover a lost lock.
 - **Error logging:** Scrub command arguments before logging client errors (they can hold lock tokens or connect states).
 - **Testing:** Verify your server with `checkKeys(redisKeys(command))` from [`testing`](testing.md).

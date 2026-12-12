@@ -17,6 +17,8 @@
 
 - `tenantKeys` is a `TenantKeyStore`; `connections` extends `SecretStore` with `insert`, `get`, `list`, and `remove`.
 - `insert` deduplicates on `(tenantId, ownerId, provider, accountKey)` when `accountKey` is non-null, preserving the existing `connectionId` on reconnect.
+- Store the authorization time at insert. A successful `replace(id, sealed, expected, { unverified })` records a new authorization time and the key check result. A refresh omits the fourth argument and preserves both. Every successful replacement advances the secret version.
+- `remove(id, tenantId, ownerId, guard?)` checks ownership and both optional guards atomically with deletion. Reject a version different from `guard.expectedVersion` or an authorization newer than `guard.authorizedBy` (epoch milliseconds). Return `false` on any mismatch.
 - `get` and `list` never return `sealed`, `version`, or `accountKey`. `list` returns one owner's connections oldest-first; all IDs are **case-sensitive**.
-- Optional `withAccount(provider, accountId)` returns every owner's connections to that provider account, for a deauthorization notice, which names an account and no owner. The handler requires it for an entry whose webhook declares `deauthorize`.
+- Optional `withAccount(provider, accountId)` returns every owner's connections to that provider account. The handler requires it for an entry whose webhook declares `deauthorize`. Custom stores must enforce the deletion guards even when the row changed after lookup.
 - Use [`postgresStore`](postgres.md), [`memoryStore`](testing.md), or verify a custom store with `checkConnectionStore`.

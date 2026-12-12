@@ -24,5 +24,7 @@ export const slack = defineProvider({
       result: { ts: 'string' },
     },
   },
-  webhook: { kind: 'hmac', header: 'x-slack-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-slack-request-timestamp' }, challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } },
+  // The Events API assigns one globally unique event_id across retries: https://docs.slack.dev/apis/events-api/
+  webhook: { kind: 'hmac', header: 'x-slack-signature', signed: 'v0:{timestamp}:{body}', prefix: 'v0=', timestamp: { header: 'x-slack-request-timestamp' },
+    deliveryId: { body: ['event_id'] }, challenge: { when: { path: 'type', equals: 'url_verification' }, echo: 'challenge' } },
 });
