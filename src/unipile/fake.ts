@@ -2,21 +2,32 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { unipile } from '../catalogue/unipile.js';
 import type { Route } from '../testing.js';
-import type { LinkedInCompany, LinkedInPost, UnipileCalendar, UnipileEmail, UnipileEmailAddress, UnipileEvent, UnipileEventTime, UnipileSignInProvider } from './unipile.js';
+import type { LinkedInCompany, LinkedInPost, UnipileCalendar, UnipileChat, UnipileEmail, UnipileEmailAddress, UnipileEvent, UnipileEventTime,
+  UnipileMessage, UnipileParticipant, UnipilePost, UnipilePostComment, UnipilePostReaction, UnipileProfile, UnipileSignInProvider, UnipileUser } from './unipile.js';
 
-const PROVIDERS = ['linkedin', 'google', 'outlook'] as const;
+const PROVIDERS = ['linkedin', 'whatsapp', 'google', 'outlook'] as const;
 const linkRequest = z.object({ state: z.string(), redirect_uri: z.string(), expires_on: z.string(),
   providers: z.array(z.enum(PROVIDERS)).min(1).optional(), account_id: z.string().optional(),
   config: z.record(z.string(), z.object({ oauth_scope: z.array(z.string()).min(1) })).optional() });
 type SignIn = { state: string; providers: readonly UnipileSignInProvider[]; scopes: Record<string, string[]> };
 type HostedConsent = { consentUrl: string; redirectUris: readonly string[]; accountId: (signIn: SignIn) => string | Promise<string> };
 type Mailbox = { emails: readonly UnipileEmail[]; calendars: readonly UnipileCalendar[]; events: readonly UnipileEvent[] };
-type Account = { createdAt: string; provider?: string; email?: string | null; scopes?: readonly string[] };
+type Account = { createdAt: string; provider?: string; userId?: string; email?: string | null; scopes?: readonly string[] };
+type Chat = UnipileChat & { messages?: readonly UnipileMessage[]; participants?: readonly UnipileParticipant[] };
+type Activity = {
+  chats?: readonly Chat[]; profiles?: readonly UnipileProfile[];
+  ownPosts?: readonly (UnipilePost & { comments?: readonly UnipilePostComment[]; reactions?: readonly UnipilePostReaction[] })[];
+};
 
 const failure = (status: number, type: string, title: string) => Response.json({ object: 'Error', title, type, status }, { status });
 const notFound = () => failure(404, 'api/resource_not_found', 'Not Found');
 const invalid = () => failure(400, 'api/invalid_parameters', 'Bad Request');
 const wirePerson = (person: UnipileEmailAddress) => ({ email: person.identifier, display_name: person.display_name });
+const wireUser = (user: UnipileUser) => ({ object: 'User', ...user });
+const wireChat = (chat: Chat) => ({ ...chat, object: 'Chat', messages: undefined, participants: undefined, user: chat.user ? wireUser(chat.user) : undefined });
+const lastMessage = (chat: Chat) => chat.last_message_timestamp === null ? Number.MIN_SAFE_INTEGER : Date.parse(chat.last_message_timestamp);
+const wireMessage = ({ is_forwarded, ...message }: UnipileMessage) => ({ ...message, object: 'Message', sender: message.sender ? wireUser(message.sender) : undefined,
+  forwarded: is_forwarded ? { object: 'ForwardedMessage', attachments: [] } : undefined });
 const wireTime = (time: UnipileEventTime) => ('date' in time ? { type: 'date', date: time.date } : { type: 'datetime', date_time: time.date_time, timezone: time.time_zone });
 const instant = (time: UnipileEventTime) => Date.parse('date' in time ? time.date : time.date_time);
 const API = unipile.http.baseUrl;
@@ -29,7 +40,8 @@ const safeUrl = (value: string) => {
 };
 
 export function fakeUnipile(data: { authLink?: (link: { state: string; redirectUri: string }) => string; accounts: (accountId: string) => Account | null;
-  company: LinkedInCompany; posts: readonly LinkedInPost[]; hostedConsent?: HostedConsent; apiKey?: string; mailboxes?: (accountId: string) => Mailbox | null }): Route[] {
+  company: LinkedInCompany; posts: readonly LinkedInPost[]; hostedConsent?: HostedConsent; apiKey?: string;
+  mailboxes?: (accountId: string) => Mailbox | null; activity?: (accountId: string) => Activity | null }): Route[] {
   const consent = data.hostedConsent ? { ...data.hostedConsent } : undefined;
   if (consent && ![consent.consentUrl, ...consent.redirectUris].every(safeUrl)) throw new TypeError('fake_hosted_url_invalid');
   const pending = new Map<string, SignIn & { redirectUri: string; expiresAt: number }>();
@@ -62,8 +74,66 @@ export function fakeUnipile(data: { authLink?: (link: { state: string; redirectU
     const end = resumed.offset + Number(asked.get('limit') ?? '100');
     const next = end < items.length ? `cursor-${String(cursors.size + 1)}` : undefined;
     if (next) cursors.set(next, { path, query: resumed.query, offset: end });
-    return { items: items.slice(resumed.offset, end), next, query: resumed.query };
+    return { items: items.slice(resumed.offset, end), next, total: items.length, query: resumed.query };
   }
+  const activityOf = (request: Request) => (account(segment(request, 2)) === null ? null : data.activity?.(segment(request, 2)) ?? null);
+  const chatOf = (request: Request) => activityOf(request)?.chats?.find(c => c.id === segment(request, 4));
+  const postOf = (request: Request) => activityOf(request)?.ownPosts?.find(p => p.id === segment(request, 4));
+  function activityPage(request: Request, listed: (query: URLSearchParams) => readonly unknown[]) {
+    const paged = page(request, listed);
+    return paged ? Response.json({ data: paged.items, next_cursor: paged.next, total_count: paged.total }) : invalid();
+  }
+
+  const activityRoutes: Route[] = data.activity ? [
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/chats$/u), respond(request) {
+      const activity = activityOf(request);
+      if (!activity) return notFound();
+      return activityPage(request, query => {
+        const type = query.get('type'), after = query.get('after');
+        return (activity.chats ?? []).filter(c => (type === null || c.type === type) && (after === null || (c.created_at !== null && Date.parse(c.created_at) > Date.parse(after))))
+          .sort((a, b) => lastMessage(b) - lastMessage(a)).map(wireChat);
+      });
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/chats\/[^/]+$/u), respond(request) {
+      const chat = chatOf(request);
+      return chat ? Response.json(wireChat(chat)) : notFound();
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/chats\/[^/]+\/participants$/u), respond(request) {
+      const chat = chatOf(request);
+      if (!chat) return notFound();
+      if (chat.type === '1to1') return invalid();
+      return activityPage(request, () => (chat.participants ?? []).map(p => ({ object: 'GroupParticipant', is_self: p.is_self, user: wireUser(p.user) })));
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/chats\/[^/]+\/messages$/u), respond(request) {
+      const chat = chatOf(request);
+      if (!chat) return notFound();
+      return activityPage(request, query => {
+        const after = query.get('after');
+        return (chat.messages ?? []).filter(m => after === null || Date.parse(m.timestamp) > Date.parse(after))
+          .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).map(wireMessage);
+      });
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/users\/[^/]+$/u), respond(request) {
+      const profile = activityOf(request)?.profiles?.find(p => p.id === segment(request, 4));
+      if (!profile) return notFound();
+      const withExperience = new URL(request.url).searchParams.get('with_sections') === 'linkedin_experience';
+      return Response.json({ object: 'UserProfile', ...profile, specifics: withExperience ? profile.specifics : {} });
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/users\/me\/posts$/u), respond(request) {
+      const activity = activityOf(request);
+      if (!activity) return notFound();
+      return activityPage(request, () => (activity.ownPosts ?? []).map(p => ({ object: 'Post', ...p, author: wireUser(p.author), comments: undefined, reactions: undefined })));
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/posts\/[^/]+\/comments$/u), respond(request) {
+      const post = postOf(request);
+      return post ? activityPage(request, () => (post.comments ?? []).map(c => ({ object: 'Comment', ...c, author: wireUser(c.author) }))
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))) : notFound();
+    } },
+    { method: 'GET', url: api(/^\/v2\/[^/]+\/posts\/[^/]+\/reactions$/u), respond(request) {
+      const post = postOf(request);
+      return post ? activityPage(request, () => (post.reactions ?? []).map(r => ({ object: 'Reaction', value: r.value, is_sender: r.is_sender, sender: wireUser(r.sender) }))) : notFound();
+    } },
+  ] : [];
   const mailboxOf = (request: Request) => (account(segment(request, 2)) === null ? null : mailboxes?.(segment(request, 2)) ?? null);
   const wireEmail = (email: UnipileEmail, meta: boolean) => ({ object: 'Email', id: email.id, message_id: email.message_id,
     thread_id: email.thread_id, date: email.date, folders: email.folders, subject: email.subject,
@@ -131,7 +201,7 @@ export function fakeUnipile(data: { authLink?: (link: { state: string; redirectU
     } },
     { method: 'GET', url: api(/^\/v2\/accounts\/[^/]+$/u), respond(request) {
       const id = segment(request, 3), found = account(id);
-      return found ? Response.json({ object: 'Account', id, created_at: found.createdAt, provider: found.provider ?? 'linkedin', ...(found.scopes ? { oauth_scope: found.scopes.join(',') } : {}) }) : notFound();
+      return found ? Response.json({ object: 'Account', id, user_id: found.userId, created_at: found.createdAt, provider: found.provider ?? 'linkedin', ...(found.scopes ? { oauth_scope: found.scopes.join(',') } : {}) }) : notFound();
     } },
     { method: 'GET', url: api(/^\/v2\/[^/]+\/email-senders$/u), respond(request) {
       const found = account(segment(request, 2));
@@ -146,6 +216,7 @@ export function fakeUnipile(data: { authLink?: (link: { state: string; redirectU
     { method: 'GET', url: api(/^\/v2\/[^/]+\/linkedin\/company\/[^/]+$/u), respond: request => (account(segment(request, 2)) === null ? notFound()
       : Response.json({ object: 'CompanyProfile', id: company.id, name: company.name, tagline: company.tagline, description: company.description, industry: company.industry,
         profile_url: company.profileUrl, insights: { headcount: company.headcount ?? undefined }, locations: company.city === null ? [] : [{ is_headquarter: true, city: company.city }] })) },
+    ...activityRoutes,
     { method: 'GET', url: api(/^\/v2\/[^/]+\/users\/[^/]+\/posts$/u), respond: request => (account(segment(request, 2)) === null ? notFound()
       : Response.json({ data: data.posts.map(post => ({ object: 'Post', share_url: post.url, text: post.text, created_at: post.createdAt, author: { display_name: post.author } })) })) },
     ...mailRoutes,

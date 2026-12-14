@@ -5,15 +5,38 @@ import { createClient } from '../http.js';
 import { headerValue, keptHeaders, type MailboxCalendar, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import { paginate, type Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
+import { readPath, textOf } from '../rules.js';
 import { unipile } from '../catalogue/unipile.js';
-import { datetime, emptyText, orNull, pageSize, utc } from '../shapes.js';
+import { datetime, emptyText, orNull, pageSize, text, utc } from '../shapes.js';
 
 export type LinkedInCompany = { id: string; name: string; tagline: string; description: string; industry: string[]; headcount: number | null; city: string | null; profileUrl: string };
 export type LinkedInPost = { url: string; text: string; createdAt: string | null; author: string };
-export type UnipileSignInProvider = 'linkedin' | 'google' | 'outlook';
+export type UnipileSignInProvider = 'linkedin' | 'whatsapp' | 'google' | 'outlook';
 export type HostedSignIn = { state: string; redirectUri: string; expiresOn: string; scopes?: Partial<Record<'google' | 'outlook', readonly string[]>> }
   & ({ providers: readonly UnipileSignInProvider[] } | { accountId: string });
-export type UnipileAccount = { createdAt: string; provider: string; email: string | null; scopes: string[] };
+export type UnipileAccount = { createdAt: string; provider: string; userId?: string; email: string | null; scopes: string[] };
+export type UnipileUser = { id: string; type: 'individual' | 'organization' | 'other'; display_name: string; public_identifier: string | null; profile_url: string | null };
+export type UnipileChat = {
+  id: string; provider: string; type: '1to1' | 'group' | 'channel'; is_1to1: boolean; is_group: boolean; is_channel: boolean;
+  user_id: string | null; user: UnipileUser | null; participants_count: number | null;
+  created_at: string | null; last_message_timestamp: string | null; disappearing_messages_timer: 'off' | 'seen' | number | null;
+};
+export type UnipileParticipant = { user: UnipileUser; is_self: boolean };
+export type UnipileMessage = {
+  id: string; chat_id: string; provider: string; timestamp: string; sender_id: string; sender: UnipileUser | null; text: string | null;
+  is_sender: boolean; is_event: boolean; event_type: number | null; is_hidden: boolean; is_deleted: boolean; is_edited: boolean;
+  is_forwarded: boolean; is_disappearing: boolean | null; expires_at: string | null; view_mode: 'once' | 'replayable' | null;
+};
+type Experience = {
+  company: { id: string | null; name: string | null; public_identifier: string | null; profile_url: string | null };
+  job_title: string; started_on: string | null; ended_on: string | null;
+};
+export type UnipileProfile = UnipileUser & { provider: string; specifics: { experience: Experience[] | null } };
+export type UnipilePost = { id: string; share_url: string; created_at: string; text: string; is_repost: boolean; author: UnipileUser };
+export type UnipilePostComment = { id: string; thread_id: string | null; created_at: string; text: string; is_sender: boolean; author: UnipileUser };
+export type UnipilePostReaction = { value: string; is_sender: boolean; sender: UnipileUser; created_at: null };
+type ListQuery = { limit?: number | undefined; cursor?: string | undefined };
+type DatedQuery = ListQuery & { after?: string | undefined };
 export type UnipileEmailAddress = MailboxEmailAddress;
 export type UnipileEmail = MailboxEmail;
 export type UnipileCalendar = MailboxCalendar;
@@ -24,6 +47,14 @@ export type UnipileClient = {
   account(accountId: string, signal?: AbortSignal): Promise<UnipileAccount>;
   company(accountId: string, companyId: string): Promise<LinkedInCompany>;
   posts(accountId: string, companyId: string, limit: number): Promise<LinkedInPost[]>;
+  chats(accountId: string, query: DatedQuery & { type?: UnipileChat['type'] | undefined }): Promise<Page<UnipileChat>>;
+  chat(accountId: string, chatId: string): Promise<UnipileChat>;
+  participants(accountId: string, chatId: string, query: ListQuery): Promise<Page<UnipileParticipant>>;
+  messages(accountId: string, chatId: string, query: DatedQuery): Promise<Page<UnipileMessage>>;
+  profile(accountId: string, userId: string): Promise<UnipileProfile>;
+  ownPosts(accountId: string, query: ListQuery): Promise<Page<UnipilePost>>;
+  postComments(accountId: string, postId: string, query: ListQuery): Promise<Page<UnipilePostComment>>;
+  postReactions(accountId: string, postId: string, query: ListQuery): Promise<Page<UnipilePostReaction>>;
   emails(accountId: string, query: { after?: string | undefined; cursor?: string | undefined; limit?: number | undefined; metaOnly?: boolean | undefined }): Promise<Page<UnipileEmail>>;
   thread(accountId: string, threadId: string): Promise<Page<UnipileEmail>>;
   calendars(accountId: string): Promise<UnipileCalendar[]>;
@@ -32,13 +63,36 @@ export type UnipileClient = {
 };
 
 const linkSchema = z.object({ link: z.string() });
-const accountSchema = z.object({ created_at: z.string(), provider: z.string(), oauth_scope: z.string().nullish() });
+const accountSchema = z.object({ created_at: z.string(), provider: z.string(), user_id: text, oauth_scope: z.string().nullish() });
 const sendersSchema = z.object({ data: z.array(z.object({ email: z.string(), is_primary: z.boolean() })) });
 const companySchema = z.object({ id: z.string(), name: z.string(), tagline: z.string().nullish(), description: z.string().nullish(),
   industry: z.array(z.string()).nullish(), profile_url: z.string().nullish(),
   locations: z.array(z.object({ is_headquarter: z.boolean().nullish(), city: z.string().nullish() })).nullish(),
   insights: z.object({ headcount: z.number().nullish() }).nullish() });
 const postsSchema = z.object({ data: z.array(z.object({ share_url: z.string(), text: z.string().nullish(), created_at: z.string().nullish(), author: z.object({ display_name: z.string().nullish() }).nullish() })) });
+const id = z.string().min(1);
+const userSchema = z.object({ id, type: z.enum(['individual', 'organization', 'other']), display_name: z.string(), public_identifier: text, profile_url: text });
+const chatSchema = z.object({
+  id, provider: id, type: z.enum(['1to1', 'group', 'channel']), is_1to1: z.boolean(), is_group: z.boolean(), is_channel: z.boolean(),
+  user_id: orNull(id), user: orNull(userSchema), participants_count: orNull(z.number().int().positive()),
+  created_at: orNull(datetime), last_message_timestamp: orNull(datetime), disappearing_messages_timer: orNull(z.union([z.enum(['off', 'seen']), z.number().min(1)])),
+});
+const participantSchema = z.object({ user: userSchema, is_self: z.boolean() });
+const messageSchema = z.object({
+  id, chat_id: id, provider: id, timestamp: datetime, sender_id: id, sender: orNull(userSchema), text,
+  is_sender: z.boolean(), is_event: z.boolean(), event_type: orNull(z.number().int()), is_hidden: z.boolean(), is_deleted: z.boolean(), is_edited: z.boolean(),
+  forwarded: z.object({ object: z.literal('ForwardedMessage') }).nullish(), is_disappearing: orNull(z.boolean()),
+  expires_at: orNull(datetime), view_mode: orNull(z.enum(['once', 'replayable'])),
+}).transform(({ forwarded, ...message }) => ({ ...message, is_forwarded: forwarded != null }));
+const experienceSchema = z.object({
+  company: z.object({ id: id.nullable(), name: text, public_identifier: text, profile_url: text }),
+  job_title: z.string(), started_on: text, ended_on: text,
+});
+const profileSchema = userSchema.extend({ provider: id, specifics: z.object({ experience: orNull(z.array(experienceSchema)) })
+  .nullable().transform(specifics => specifics ?? { experience: null }) });
+const postSchema = z.object({ id, share_url: z.string(), created_at: datetime, text: z.string(), is_repost: z.boolean(), author: userSchema });
+const commentSchema = z.object({ id, thread_id: text, created_at: datetime, text: z.string(), is_sender: z.boolean(), author: userSchema });
+const reactionSchema = z.object({ value: z.string(), is_sender: z.boolean(), sender: userSchema }).transform(reaction => ({ ...reaction, created_at: null }));
 const MAILBOXES = new Set(['google', 'outlook', 'imap']);
 const emptyAsNull = z.string().nullish().transform(value => value || null);
 const attendee = z.object({ email: z.string(), display_name: z.string().nullish() });
@@ -72,6 +126,21 @@ const eventSchema = z.object({
 });
 const listSchema = z.object({ data: z.array(z.unknown()), next_cursor: z.string().nullish(), total_count: z.number().nullish() });
 
+function rowIdentity(row: unknown) {
+  const key = textOf(readPath(row, 'id')) ?? textOf(readPath(row, 'user.id'));
+  if (key !== null) return key;
+  const sender = textOf(readPath(row, 'sender.id'));
+  return sender === null ? null : JSON.stringify([sender, textOf(readPath(row, 'value'))]);
+}
+
+function activityFingerprint(data: unknown[], items: unknown[], offset: string, total: number | null | undefined) {
+  const valid = items.map(rowIdentity).sort();
+  if (items.length === data.length) return valid;
+  const all = data.map(rowIdentity).sort();
+  // Only a page with no identities needs the offset, and only a known total bounds that scan.
+  return [valid, all, total != null && all.every(id => id === null) ? offset : null];
+}
+
 function inZone(local: string, zone: string): string | null {
   const wall = Date.parse(`${local}Z`);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/u.test(local) || !Number.isFinite(wall)) return null;
@@ -99,25 +168,36 @@ const eventRead = eventSchema.transform(({ timezone, ...event }, context): Mailb
   return { ...event, start, end };
 });
 
+function segment(id: string) {
+  if (!id.trim() || id === '.' || id === '..') throw new TypeError('id_invalid');
+  return encodeURIComponent(id);
+}
+
 export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): UnipileClient {
   const http = createClient(unipile, { token: input.apiKey, fetch: input.fetch });
-  const on = (accountId: string, path: string) => `/${encodeURIComponent(accountId)}${path}`;
+  const on = (accountId: string, path: string) => `/${segment(accountId)}${path}`;
 
-  async function listPage<T>(path: string, query: Record<string, string>, schema: z.ZodType<T>, limit: number, cursor: string | undefined): Promise<Page<T>> {
+  async function listPage<T>(path: string, query: Record<string, string>, schema: z.ZodType<T>, limit: number, cursor: string | undefined,
+    source: 'mailbox' | 'activity' = 'mailbox'): Promise<Page<T>> {
     const resume = cursor === undefined ? [] : /^(?:cursor:(.+)|offset:(\d+):(.*))$/su.exec(cursor);
     if (resume === null) throw new TypeError('cursor_invalid');
     const [, providerCursor, offset = '0', previousPage] = resume;
     const asked = providerCursor === undefined ? { ...query, limit: String(limit), ...(offset === '0' ? {} : { offset }) } : { limit: String(limit), cursor: providerCursor };
     const answer = parseAnswer(listSchema, await http.json(path, { query: asked }).catch((error: unknown) => {
-      if (offset !== '0' && error instanceof ProviderHttpError && error.status === 400) return { data: [] };
+      if (source === 'mailbox' && offset !== '0' && error instanceof ProviderHttpError && error.status === 400) return { data: [] };
       throw error;
     }));
-    const pageHash = createHash('sha256').update(JSON.stringify(answer.data)).digest('base64url');
+    const entries = parseEntries(schema, answer.data);
+    const fingerprint = source === 'activity' ? activityFingerprint(answer.data, entries.items, offset, answer.total_count) : answer.data;
+    const pageHash = createHash('sha256').update(JSON.stringify(fingerprint)).digest('base64url');
     if (previousPage !== undefined && pageHash === previousPage) return { items: [], skipped: [], cursor: null };
     const read = Number(offset) + answer.data.length;
     const more = providerCursor === undefined && answer.data.length > 0 && read < (answer.total_count ?? Infinity);
-    return { ...parseEntries(schema, answer.data), cursor: answer.next_cursor ? `cursor:${answer.next_cursor}` : more ? `offset:${String(read)}:${pageHash}` : null };
+    return { ...entries, cursor: answer.next_cursor ? `cursor:${answer.next_cursor}` : more ? `offset:${String(read)}:${pageHash}` : null };
   }
+
+  const activityPage = <T>(path: string, schema: z.ZodType<T>, { limit = 20, cursor }: ListQuery, filters: Record<string, string> = {}) =>
+    listPage(path, filters, schema, pageSize(limit, 100), cursor, 'activity');
 
   const folderRoles = new Map<string, Promise<Map<string, string>>>();
   function rolesOf(accountId: string): Promise<Map<string, string>> {
@@ -157,7 +237,7 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
       const options = signal ? { signal } : {};
       const answer = parseAnswer(accountSchema, await http.json(`/accounts/${encodeURIComponent(accountId)}`, options));
       const senders = MAILBOXES.has(answer.provider) ? parseAnswer(sendersSchema, await http.json(on(accountId, '/email-senders'), options)).data : [];
-      return { createdAt: answer.created_at, provider: answer.provider,
+      return { createdAt: answer.created_at, provider: answer.provider, ...(answer.user_id ? { userId: answer.user_id } : {}),
         email: senders.find(sender => sender.is_primary)?.email ?? null,
         scopes: (answer.oauth_scope ?? '').split(',').map(scope => scope.trim()).filter(Boolean) };
     },
@@ -169,6 +249,31 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
     async posts(accountId, companyId, limit) {
       const answer = parseAnswer(postsSchema, await http.json(on(accountId, `/users/${encodeURIComponent(companyId)}/posts`), { query: { limit: String(limit) } }));
       return answer.data.flatMap(post => (post.text ? [{ url: post.share_url, text: post.text, createdAt: post.created_at ?? null, author: post.author?.display_name ?? '' }] : []));
+    },
+    async chats(accountId, { type, after, ...page }) {
+      return activityPage(on(accountId, '/chats'), chatSchema, page, { ...(type ? { type } : {}), ...(after !== undefined ? { after: utc(after) } : {}) });
+    },
+    async chat(accountId, chatId) {
+      return parseAnswer(chatSchema.refine(chat => chat.id === chatId), await http.json(on(accountId, `/chats/${segment(chatId)}`)));
+    },
+    async participants(accountId, chatId, query) {
+      return activityPage(on(accountId, `/chats/${segment(chatId)}/participants`), participantSchema, query);
+    },
+    async messages(accountId, chatId, { after, ...page }) {
+      const inChat = messageSchema.refine(message => message.chat_id === chatId);
+      return activityPage(on(accountId, `/chats/${segment(chatId)}/messages`), inChat, page, after !== undefined ? { after: utc(after) } : {});
+    },
+    async profile(accountId, userId) {
+      return parseAnswer(profileSchema, await http.json(on(accountId, `/users/${segment(userId)}`), { query: { with_sections: 'linkedin_experience' } }));
+    },
+    async ownPosts(accountId, query) {
+      return activityPage(on(accountId, '/users/me/posts'), postSchema, query);
+    },
+    async postComments(accountId, postId, query) {
+      return activityPage(on(accountId, `/posts/${segment(postId)}/comments`), commentSchema, query);
+    },
+    async postReactions(accountId, postId, query) {
+      return activityPage(on(accountId, `/posts/${segment(postId)}/reactions`), reactionSchema, query);
     },
     async emails(accountId, { after, cursor, limit, metaOnly }) {
       const query = cursor ? { limit: String(pageSize(limit, 100)), cursor }
