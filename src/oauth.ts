@@ -8,7 +8,7 @@ import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetai
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, isRecord, listOf, namedHosts, namesOAuthAppKey, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 import { managedToken, refreshAt } from './token.js';
 
-export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null; issuedAt?: number };
+export type Grant = { accessToken: string; refreshToken: string | null; expiresAt: string | null; issuedAt?: number; grantedScopes?: string[] | null };
 export type OAuthClient<E extends Entry = Entry> = E['auth'][0] extends { clientAuth: 'none' } ? { clientId: string }
   : { clientId: string; clientSecret: string };
 type AnyClient = { clientId: string; clientSecret?: string };
@@ -18,6 +18,7 @@ type RefreshInput<E extends Entry, I = { fetch?: typeof globalThis.fetch; redire
 type TokenInput = { secret: Readonly<Record<string, string>>; values?: Values; fetch?: typeof fetch; appKey?: string | undefined };
 
 const UNSENT = new Error('unsent');
+const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/u; // RFC 6749 §3.3
 const RFC6749_ERRORS = ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope'];
 const rawBasic = (entry: Entry) => entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw';
 const basic = (user: string, password: string) => Buffer.from(`${user}:${password}`).toString('base64');
@@ -203,11 +204,14 @@ function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind:
   if (typeof access !== 'string' || access === '' || typeof type !== 'string' || !allowed.includes(type.toLowerCase())) fail();
   if (refresh !== undefined && refresh !== null && (typeof refresh !== 'string' || refresh === '')) fail();
   if (scope !== undefined && typeof scope !== 'string') fail();
+  const reported = config.grantedScopes === 'scopes' ? body.scopes : undefined;
+  const grantedScopes = Array.isArray(reported) && reported.every((item): item is string => typeof item === 'string' && SCOPE_TOKEN.test(item))
+    ? reported : null;
   const expiry = lifetime(rawExp, status);
   const normalized = { ...body, token_type: (type as string).toLowerCase(), ...expiry && { expires_in: expiry.seconds } };
   return {
     grant: { accessToken: access as string, refreshToken: (refresh as string | undefined) ?? fallback,
-      expiresAt: expiry?.expiresAt.toISOString() ?? null, ...expiry && { issuedAt: expiry.issuedAt } },
+      expiresAt: expiry?.expiresAt.toISOString() ?? null, ...expiry && { issuedAt: expiry.issuedAt }, ...reported !== undefined && { grantedScopes } },
     extras: tokenAnswerOf(entry, normalized),
   };
 }
