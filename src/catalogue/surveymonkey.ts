@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const survey = { id: 'string', 'title?': 'string', 'nickname?': 'string', 'href?': 'string' } as const;
 const perPage = { in: 'query', type: 'integer', description: 'Resources a page, at most 1000 unless otherwise specified.' } as const;
 const hosts = ['api.surveymonkey.com', 'api.eu.surveymonkey.com', 'api.surveymonkey.ca'] as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const subscription = 'id status storefrontUserId currencyCode nextBillingDate cancelledAt createdAt updatedAt';
 const subscriptionShape = { id: 'string', status: 'string', storefrontUserId: 'string', currencyCode: 'string', 'nextBillingDate?': 'string', 'cancelledAt?': 'string', createdAt: 'string', updatedAt: 'string' } as const;
 const order = 'id name platformNumber storefrontUserId currencyCode processedAt cancelledAt createdAt';

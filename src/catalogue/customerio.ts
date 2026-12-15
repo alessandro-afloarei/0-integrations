@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const hosts = ['api.customer.io', 'api-eu.customer.io'] as const;
 const identifiers = { 'cio_id?': 'string', 'email?': 'string', 'id?': 'string' } as const;
 const newsletter = { id: 'integer', 'name?': 'string', 'type?': 'string', 'send_state?': 'string', 'created?': 'integer', 'updated?': 'integer', 'scheduled_at?': 'integer', 'sent_at?': 'integer' } as const;

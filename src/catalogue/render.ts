@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const deploy = { id: 'string', 'status?': 'string', 'commit?': { 'id?': 'string', 'message?': 'string' }, 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 export const render = defineProvider({
   id: 'render', name: 'Render', docs: 'https://api-docs.render.com/reference/authentication', categories: ['code'],

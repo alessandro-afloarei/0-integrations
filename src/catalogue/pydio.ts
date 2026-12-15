@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.pydio.com/latest/developer-guide/rest-api/tree-service';
 const node = { Path: 'string', 'Uuid?': 'string', 'Type?': 'string', 'Size?': 'string', 'MTime?': 'string', 'Etag?': 'string' } as const;
 export const pydio = defineProvider({

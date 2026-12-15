@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.freeagent.com', 'api.sandbox.freeagent.com'] as const;
 const ref = 'https://dev.freeagent.com/docs';
 const contact = { url: 'string', 'first_name?': 'string', 'last_name?': 'string', 'organisation_name?': 'string', 'email?': 'string', 'status?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;

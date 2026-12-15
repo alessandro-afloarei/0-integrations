@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.everhour.com/api-reference';
 const record = { id: 'number', time: 'number', user: 'number', date: 'string', 'task?': { id: 'string', name: 'string' }, 'comment?': 'string', 'isLocked?': 'boolean', 'createdAt?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Items per page.' } } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.agentmail.to', 'api.agentmail.eu'] as const;
 const message = { message_id: 'string', thread_id: 'string', inbox_id: 'string', labels: ['string'], timestamp: 'string', from: 'string', to: ['string'], 'subject?': 'string' } as const;
 const inboxId = { inbox_id: pathStr } as const;

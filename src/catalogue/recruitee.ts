@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const candidate = { id: 'integer', 'name?': 'string', 'emails?': ['string'], 'phones?': ['string'], 'source?': 'string', 'is_hired?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const offer = { id: 'integer', 'title?': 'string', 'status?': 'string', 'slug?': 'string', 'department_id?': 'integer', 'pipeline_template_id?': 'integer', 'published_at?': 'string', 'closed_at?': 'string' } as const;
 const ref = 'https://apidocs.recruitee.com/';

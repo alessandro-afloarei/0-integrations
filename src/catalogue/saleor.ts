@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.saleor.io/api-reference';
 const first = { first: { in: 'variables', type: 'integer', required: true, description: 'How many a page holds, at most 100; `hasNextPage` is calculated only with `first`.' } } as const;
 const id = { id: { in: 'variables', type: 'string', required: true } } as const;

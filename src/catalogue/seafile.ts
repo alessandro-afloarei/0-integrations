@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://seafile-api.readme.io/reference/';
 const repo = { repo_id: { in: 'path', type: 'string', required: true, description: "The library's id." } } as const;
 export const seafile = defineProvider({

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const fields = 'id name state board { id } url created_at updated_at';
 const item = { id: 'string', name: 'string', 'state?': 'string', 'board?': { id: 'string' }, url: 'string', 'created_at?': 'unknown', 'updated_at?': 'unknown' } as const;
 const reference = 'https://developer.monday.com/api-reference/reference';

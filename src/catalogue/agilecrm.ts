@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://github.com/agilecrm/rest-api';
 const property = { 'type?': 'string', 'name?': 'string', 'subtype?': 'string', 'value?': 'string' } as const;
 const contact = { id: 'unknown', 'type?': 'string', 'created_time?': 'unknown', 'updated_time?': 'integer', 'tags?': ['string'], 'properties?': [property] } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const call = { id: 'string', 'title?': 'string', 'scheduled?': 'string', 'started?': 'string', 'duration?': 'integer', 'direction?': 'string', 'system?': 'string', 'workspaceId?': 'string' } as const;
 const ref = 'https://help.gong.io/apidocs';
 export const gong = defineProvider({

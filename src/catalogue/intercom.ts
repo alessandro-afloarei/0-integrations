@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const hosts = ['api.intercom.io', 'api.eu.intercom.io', 'api.au.intercom.io'] as const;
 const appHosts = ['app.intercom.com', 'app.eu.intercom.com', 'app.au.intercom.com'] as const;
 const conversation = { id: 'string', 'title?': 'string', 'state?': 'string', 'priority?': 'string', 'admin_assignee_id?': 'integer', 'created_at?': 'integer', 'updated_at?': 'integer' } as const;

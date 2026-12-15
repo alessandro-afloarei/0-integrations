@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const message = { MessageID: 'string', 'Subject?': 'string', 'From?': 'string', 'Recipients?': 'unknown', 'Status?': 'string', 'ReceivedAt?': 'string', 'Tag?': 'string', 'MessageStream?': 'string' } as const;
 const ref = 'https://postmarkapp.com/developer/api';
 export const postmark = defineProvider({

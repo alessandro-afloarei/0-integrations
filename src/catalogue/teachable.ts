@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const user = { id: 'integer', email: 'string', 'name?': 'string' } as const;
 const course = { id: 'integer', name: 'string', 'heading?': 'string', is_published: 'boolean', 'image_url?': 'string' } as const;
 const per = { per: { in: 'query', type: 'integer', description: '20 at most.' } } as const;

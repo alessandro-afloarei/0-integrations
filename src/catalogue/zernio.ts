@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const account = { _id: 'string', platform: 'string', profileId: 'unknown', 'username?': 'string', 'displayName?': 'string', 'profileUrl?': 'string', isActive: 'boolean' } as const;
 const post = { _id: 'string', 'title?': 'string', 'content?': 'string', 'status?': 'string', 'scheduledFor?': 'string', 'platforms?': 'unknown', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const postId = { postId: pathStr } as const;

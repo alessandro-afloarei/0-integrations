@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const note = { id: 'string', title: 'string', url: 'string', 'parentNoteId?': 'string', 'archivedAt?': 'string', 'reviewState?': 'string', createdAt: 'string', updatedAt: 'string' } as const;
 const reference = 'https://developers.slite.com/reference';
 export const slite = defineProvider({

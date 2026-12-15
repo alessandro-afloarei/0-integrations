@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const publishing = { publishing_post_id: 'integer', 'group_id?': 'integer', 'is_draft?': 'boolean', 'text?': 'string', 'perma_link?': 'string', 'created_time?': 'string', 'updated_time?': 'string' } as const;
 const fanned = { data: [{ 'post_type?': 'string', 'customer_profile_id?': 'string', internal: { publishing } }] } as const;
 const docs = 'https://api.sproutsocial.com/docs/';

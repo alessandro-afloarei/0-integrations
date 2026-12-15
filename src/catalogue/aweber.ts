@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const subscriber = { id: 'integer', 'email?': 'string', 'name?': 'string', 'status?': 'string', 'is_verified?': 'boolean', 'subscribed_at?': 'string', 'unsubscribed_at?': 'string', 'tags?': ['string'] } as const;
 const broadcast = { broadcast_id: 'integer', 'uuid?': 'string', 'subject?': 'string', 'status?': 'string', 'scheduled_for?': 'string', 'sent_at?': 'string' } as const;
 const size = { in: 'query', type: 'integer', description: 'Entries a page, 100 by default.' } as const;

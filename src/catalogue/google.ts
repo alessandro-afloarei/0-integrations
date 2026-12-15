@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const google = defineProvider({
   id: 'google', name: 'Google', docs: 'https://developers.google.com/identity/protocols/oauth2/web-server', categories: ['mail', 'calendar'],
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token', authorizeParams: { response_type: 'code', access_type: 'offline', prompt: 'consent' }, help: "Google's consent screen lets you untick a permission: keep both Gmail and Calendar ticked, or the connection is refused." }],

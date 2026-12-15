@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.rocketreach.co/reference';
 const search = { query: { in: 'body', type: 'unknown', description: 'The search terms, such as { "current_title": ["Software Engineer"] }.' }, page_size: { in: 'body', type: 'integer', description: 'Results per page, 1 to 100 (10 by default).' }, order_by: { in: 'body', type: 'string', enum: ['relevance', 'popularity', 'score'] } } as const;
 const person = { id: 'integer', 'name?': 'string', 'current_title?': 'string', 'current_employer?': 'string', 'current_employer_id?': 'integer', 'current_employer_domain?': 'string', 'linkedin_url?': 'string', 'location?': 'string' } as const;

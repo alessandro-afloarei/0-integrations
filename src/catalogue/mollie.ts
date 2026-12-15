@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.mollie.com/reference';
 const money = { 'currency?': 'string', 'value?': 'string' } as const;
 const customer = { id: 'string', 'name?': 'string', 'email?': 'string', 'mode?': 'string', 'createdAt?': 'string' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const socialSet = { id: 'integer', name: 'string', username: 'string', 'profile_image_url?': 'string', 'team?': 'unknown' } as const;
 const draft = { id: 'integer', social_set_id: 'integer', status: 'string', 'draft_title?': 'string', 'preview?': 'string', private_url: 'string', created_at: 'string', 'updated_at?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '10 by default, at most 50.' } } as const;

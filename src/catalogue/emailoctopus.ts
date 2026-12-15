@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const contact = { id: 'string', email_address: 'string', 'status?': 'string', 'tags?': ['string'], 'fields?': 'unknown', 'created_at?': 'string', 'last_updated_at?': 'string' } as const;
 const campaign = { id: 'string', 'status?': 'string', 'name?': 'string', 'subject?': 'string', 'to?': ['string'], 'from?': { 'name?': 'string', 'email_address?': 'string' }, 'created_at?': 'string', 'sent_at?': 'string' } as const;
 const listId = { list_id: pathStr } as const;

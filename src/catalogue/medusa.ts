@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.medusajs.com/api/admin';
 const id = { id: pathStr } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'The most items a page holds.' } } as const;

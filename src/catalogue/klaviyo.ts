@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const profile = { 'id?': 'string', attributes: { 'email?': 'string', 'phone_number?': 'string', 'external_id?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'created?': 'string', 'updated?': 'string' } } as const;
 const written = { 'email?': 'string', 'phone_number?': 'string', 'external_id?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'properties?': 'unknown' } as const;
 const campaign = { id: 'string', attributes: { 'created_at?': 'string', 'updated_at?': 'string', definition: { 'name?': 'string', 'archived?': 'boolean' } } } as const;

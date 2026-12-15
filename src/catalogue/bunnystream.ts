@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://bunny.net/docs/api-reference/stream';
 const video = { guid: 'string', 'title?': 'string', 'dateUploaded?': 'string', 'length?': 'integer', 'status?': 'integer', 'storageSize?': 'integer', 'collectionId?': 'string', 'isPublic?': 'boolean' } as const;
 const collection = { 'guid?': 'string', 'name?': 'string', 'videoCount?': 'integer', 'totalSize?': 'integer', 'videoLibraryId?': 'integer' } as const;

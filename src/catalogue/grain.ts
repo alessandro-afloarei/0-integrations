@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const recording = { id: 'string', 'title?': 'string', 'start_datetime?': 'string', 'end_datetime?': 'string', 'duration_ms?': 'integer', 'source?': 'string', 'media_type?': 'string', 'share_state?': 'string' } as const;
 const ref = 'https://developers.grain.com/endpoints.html';
 export const grain = defineProvider({

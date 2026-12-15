@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 export const economic = defineProvider({
   id: 'economic', name: 'Visma e-conomic', docs: 'https://restdocs.e-conomic.com/', categories: ['finance'],
   fields: [{ name: 'agreementGrantToken', title: 'Agreement grant token', secret: true, help: 'The token e-conomic shows once an accounting user approves this app from its installation link; that user needs the permissions of the role this app was made with. The role decides what the token reaches: only an app made with the Superuser or Sales role can connect, since the Bookkeeping and Project employee roles cannot read the company details the connection checks. Customers and booked invoices need Superuser or Sales, accounts Superuser or Bookkeeping: only Superuser reaches all three.' }],

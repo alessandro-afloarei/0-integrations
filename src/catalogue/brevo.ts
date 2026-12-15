@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
 const email = { 'uuid?': 'string', 'messageId?': 'string', 'email?': 'string', 'subject?': 'string', 'date?': 'string', 'from?': 'string', 'templateId?': 'integer' } as const;
 const recipient = { email: 'string', 'name?': 'string' } as const;
 const ref = 'https://developers.brevo.com/reference';

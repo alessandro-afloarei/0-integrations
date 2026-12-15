@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
 const card = { id: 'string', preferredPhrase: 'string', 'verificationState?': 'string', 'collection?': { 'id?': 'string' }, 'lastModified?': 'string', 'content?': 'string', 'shareStatus?': 'string', 'tags?': ['unknown'] } as const;
 const fields = { preferredPhrase: bodyReq, content: bodyReq, shareStatus: { in: 'body', type: 'string', enum: ['PRIVATE', 'TEAM', 'PUBLIC'] } } as const;
 const reference = 'https://developer.getguru.com/reference';

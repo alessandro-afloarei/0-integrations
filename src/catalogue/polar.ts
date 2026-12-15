@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://polar.sh/docs/api-reference/2026-10';
 const customer = { id: 'string', 'email?': 'string', 'name?': 'string', type: 'string', 'external_id?': 'string', 'organization_id?': 'string', created_at: 'string', 'modified_at?': 'string' } as const;
 const order = { id: 'string', status: 'string', paid: 'boolean', total_amount: 'integer', currency: 'string', customer_id: 'string', 'invoice_number?': 'string', created_at: 'string' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const money = { 'value?': 'number', 'currency?': 'string' } as const;
 const ref = 'https://docs.wise.com/api-reference';
 export const wise = defineProvider({

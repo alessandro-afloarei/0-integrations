@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const form = { id: 'string', name: 'string', workspaceId: 'string', status: 'string', numberOfSubmissions: 'number', isClosed: 'boolean', createdAt: 'string', updatedAt: 'string' } as const;
 const submission = { id: 'string', 'formId?': 'string', 'isCompleted?': 'boolean', 'submittedAt?': 'string', 'responses?': 'unknown' } as const;
 const formId = { formId: pathStr } as const;

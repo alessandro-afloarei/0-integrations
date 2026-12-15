@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const user = { id: 'string', companyId: 'string', firstName: 'string', lastName: 'string', email: 'string', status: 'string' } as const;
 const supplier = { id: 'string', name: 'string', 'legalName?': 'string', 'registrationNo?': 'string', 'vatNo?': 'string', isArchived: 'boolean', createdAt: 'string', updatedAt: 'string' } as const;
 const pageSize = { pageSize: { in: 'query', type: 'integer', description: 'Records per page: 30 by default, at most 30.' } } as const;

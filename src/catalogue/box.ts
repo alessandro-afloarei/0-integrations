@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.box.com/reference';
 const file = { file_id: { in: 'path', type: 'string', required: true, description: "The file's id, as its web address shows it." } } as const;
 export const box = defineProvider({

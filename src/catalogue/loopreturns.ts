@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryInt } from '../catalogue-helpers.js';
+import { defineProvider, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://docs.loopreturns.com/api-reference/latest/return-data';
 export const loopreturns = defineProvider({
   id: 'loopreturns', name: 'Loop Returns', docs: 'https://docs.loopreturns.com/api-reference/authentication.md', categories: ['ecommerce'],

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const at = '{ iso8601 }';
 const threadFields = `id ref title status priority customer { id } createdAt ${at} updatedAt ${at}`;
 const time = { iso8601: 'string' } as const;

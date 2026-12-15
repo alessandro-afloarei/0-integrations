@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const product = { id: 'string', 'type?': 'string', 'name?': 'string', 'storePageId?': 'string', 'urlSlug?': 'string', 'isVisible?': 'boolean', 'createdOn?': 'string', 'modifiedOn?': 'string' } as const;
 const order = { id: 'string', 'orderNumber?': 'string', 'createdOn?': 'string', 'modifiedOn?': 'string', 'fulfillmentStatus?': 'string', 'paymentState?': 'string', 'grandTotal?': { 'currency?': 'string', 'value?': 'number' }, 'customerId?': 'string' } as const;
 const contact = { id: 'string', 'firstName?': 'string', 'lastName?': 'string', 'primaryEmail?': { 'email?': 'string' }, 'defaultShippingAddress?': { 'address?': { 'line1?': 'string', 'line2?': 'string', 'city?': 'string', 'region?': 'string', 'postalCode?': 'string', countryCode: 'string', 'phoneNumber?': 'string' } }, 'createdOn?': 'string' } as const;

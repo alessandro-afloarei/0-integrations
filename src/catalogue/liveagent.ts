@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryBool } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://support.ladesk.com/docs/api/v3/#';
 const ticket = { id: 'string', 'subject?': 'string', 'status?': 'string', 'owner_contactid?': 'string', 'owner_email?': 'string', 'agentid?': 'string', 'date_created?': 'string', 'date_changed?': 'string' } as const;
 const list = { _sortDir: { in: 'query', type: 'string', enum: ['ASC', 'DESC'] }, _filters: { in: 'query', type: 'string', description: 'A JSON object {"column":"value"} or a JSON list [["column","operator","value"]].' } } as const;

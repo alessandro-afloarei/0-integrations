@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.teamtailor.com', 'api.na.teamtailor.com'] as const;
 const candidate = { id: 'string', 'attributes?': { 'first-name?': 'string', 'last-name?': 'string', 'email?': 'string', 'phone?': 'string', 'sourced?': 'boolean', 'created-at?': 'string', 'updated-at?': 'string' } } as const;
 const job = { id: 'string', 'attributes?': { 'title?': 'string', 'status?': 'string', 'human-status?': 'string', 'internal?': 'boolean', 'created-at?': 'string', 'updated-at?': 'string' } } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'given_name?': 'string', 'family_name?': 'string', 'email_addresses?': [{ 'email?': 'string', 'field?': 'string' }], 'company?': { 'id?': 'string', 'company_name?': 'string' }, 'owner_id?': 'string', 'create_time?': 'string', 'update_time?': 'string' } as const;
 const windowed = { anyOf: [['filter'], ['page_size'], ['page_token']] } as const;
 const list = (fields: string) => ({

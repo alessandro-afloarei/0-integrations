@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const money = { 'amount?': 'integer', 'currency?': 'string' } as const;
 const cashAccount = { id: 'string', 'name?': 'string', 'status?': 'string', 'primary?': 'boolean', 'current_balance?': money, 'available_balance?': money } as const;
 const vendor = { id: 'string', 'company_name?': 'string', 'email?': 'string', 'phone?': 'string' } as const;

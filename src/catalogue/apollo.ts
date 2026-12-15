@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const apollo = defineProvider({
   id: 'apollo', name: 'Apollo',
   fields: [{ name: 'apiKey', title: 'API key', secret: true, help: 'For your own Apollo account: a master API key, or a key given api/v1/users/api_profile, which sign-in calls, and every endpoint your app calls.' }],

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.google.com/workspace/meet/api/reference/rest/v2';
 const record = { name: 'string', startTime: 'string', 'endTime?': 'string', 'expireTime?': 'string', 'space?': 'string' } as const;
 const conferenceRecord = { in: 'path', type: 'string', required: true, description: 'The id after `conferenceRecords/` in a conference record\'s `name`.' } as const;

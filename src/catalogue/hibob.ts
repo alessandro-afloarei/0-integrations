@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://apidocs.hibob.com/reference';
 const timeOff = { requestId: 'integer', 'employeeId?': 'string', 'status?': 'string', 'type?': 'string', 'startDate?': 'string', 'endDate?': 'string', 'date?': 'string' } as const;
 export const hibob = defineProvider({

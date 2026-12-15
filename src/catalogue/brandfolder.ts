@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.smartsheet.com/api/brandfolder/openapi';
 const section = { id: 'string', 'type?': 'string', 'attributes?': { 'name?': 'string', 'default_asset_type?': 'string', 'position?': 'integer' } } as const;
 const asset = { id: 'string', 'type?': 'string', 'attributes?': { 'name?': 'string', 'description?': 'string', 'approved?': 'boolean' } } as const;

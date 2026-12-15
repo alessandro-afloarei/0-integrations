@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const api = 'https://hunter.io/api-documentation/v2';
 const email = { value: 'string', 'first_name?': 'string', 'last_name?': 'string', 'position?': 'string', 'department?': 'string', 'linkedin?': 'string', 'confidence?': 'integer' } as const;
 const person = { id: 'string', email: 'string', 'name?': { 'fullName?': 'string' }, 'location?': 'string', 'employment?': { 'domain?': 'string', 'name?': 'string', 'title?': 'string' }, 'linkedin?': { 'handle?': 'string' } } as const;

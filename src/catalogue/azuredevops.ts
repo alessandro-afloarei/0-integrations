@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyStr, pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyBool, bodyStr, defineProvider, pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
 const v = '?api-version=7.1';
 const repository = { id: 'string', 'name?': 'string', 'project?': { 'id?': 'string' }, 'defaultBranch?': 'string', 'webUrl?': 'string' } as const;
 const pullRequest = { pullRequestId: 'integer', 'title?': 'string', 'status?': 'string', 'repository?': { 'id?': 'string' }, 'sourceRefName?': 'string', 'targetRefName?': 'string', 'creationDate?': 'string', 'closedDate?': 'string' } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const post = { id: 'string', 'post?': 'string', 'status?': 'string', 'platforms?': ['string'], 'type?': 'string', 'created?': 'string', 'scheduleDate?': 'unknown', 'postIds?': 'unknown' } as const;
 const ref = 'https://www.ayrshare.com/docs/apis';
 export const ayrshare = defineProvider({

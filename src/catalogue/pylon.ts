@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const issue = { id: 'string', title: 'string', state: 'string', link: 'string', 'account?': { id: 'string' }, 'requester?': { id: 'string', 'email?': 'string' }, created_at: 'string', updated_at: 'string' } as const;
 const contact = { id: 'string', name: 'string', 'email?': 'string', 'emails?': ['string'], 'primary_phone_number?': 'string', 'account?': { id: 'string' } } as const;
 const message = { id: 'string', message_html: 'unknown', is_private: 'boolean', source: 'string', 'thread_id?': 'string', timestamp: 'string' } as const;

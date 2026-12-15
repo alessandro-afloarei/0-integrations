@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://workable.readme.io/reference';
 const page = { limit: { in: 'query', type: 'integer', description: 'Per page; 50 by default where stated.' }, since_id: { in: 'query', type: 'string', description: 'Records with an id greater than or equal to this one.' } } as const;
 const paging = { 'paging?': { 'next?': 'string' } } as const;

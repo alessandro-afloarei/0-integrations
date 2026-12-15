@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 // The OAuth 2 sign-in is a General app each person adds for their own Zoom account; identify names that person.
 // The Server-to-Server token, second, is another principal: the account owner's, for the account ID typed.
 // Zoom's revoke takes the access token: "`token` | Your `access_token`."

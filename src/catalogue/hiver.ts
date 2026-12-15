@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const conversation = { id: 'unknown', 'status?': 'string', 'assignee?': { 'assignee_type?': 'string', 'assignee_id?': 'number' }, 'tag_ids?': 'unknown', 'gmail_thread_id?': 'string', 'private_permalink?': 'string', 'public_permalink?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Results per page, 10 to 100; 10 by default.' } } as const;
 const inbox = { inbox_id: pathStr } as const;

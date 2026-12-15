@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const media = 'https://developers.bynder.com/apis/asset-management-api-1/versions/64e724cb-c252-4fd4-a0fa-ba559b3e4044';
 const asset = { id: 'string', 'name?': 'string', 'type?': 'string', 'extension?': ['string'], 'fileSize?': 'integer', 'dateCreated?': 'string', 'dateModified?': 'string', 'brandId?': 'string' } as const;
 const oauth = 'https://{portal}.bynder.com/v6/authentication/oauth2';

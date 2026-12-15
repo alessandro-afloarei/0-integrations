@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://www.backblaze.com/apidocs/s3-list-objects-v2';
 export const backblazeb2 = defineProvider({
   id: 'backblazeb2', name: 'Backblaze B2', docs: 'https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api', categories: ['storage'],

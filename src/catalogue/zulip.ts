@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://zulip.com/api';
 export const zulip = defineProvider({
   id: 'zulip', name: 'Zulip', docs: `${ref}/http-headers`, categories: ['chat'],

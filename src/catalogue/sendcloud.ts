@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const order = { id: 'string', order_id: 'string', order_number: 'string', 'created_at?': 'string', 'modified_at?': 'string', order_details: { 'integration?': { 'id?': 'integer' }, status: { code: 'string' }, order_created_at: 'string' }, 'payment_details?': { 'total_price?': { 'value?': 'number', 'currency?': 'string' }, 'status?': { 'code?': 'string' } } } as const;
 const shipment = { id: 'string', 'order_number?': 'string', 'external_reference_id?': 'string', 'brand_id?': 'integer', 'carrier?': { 'code?': 'string', 'name?': 'string' }, 'total_order_price?': { 'value?': 'string', 'currency?': 'string' }, 'parcels?': [{ 'id?': 'integer', 'status?': { 'code?': 'string', 'message?': 'string' }, 'tracking_number?': 'string', 'announced_at?': 'string' }] } as const;
 const ref = 'https://sendcloud.dev/api/v3';

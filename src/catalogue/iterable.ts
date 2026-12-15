@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const spec = 'https://api.iterable.com/api-docs';
 const hosts = ['api.iterable.com', 'api.eu.iterable.com'] as const;
 const campaign = { id: 'number', 'name?': 'string', 'campaignState?': 'string', 'type?': 'string', 'messageMedium?': 'string', 'createdAt?': 'integer', 'updatedAt?': 'integer', 'startAt?': 'integer' } as const;

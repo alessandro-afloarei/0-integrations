@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://www.freshbooks.com/api';
 const money = { 'amount?': 'string', 'code?': 'string' } as const;
 const client = { id: 'integer', 'fname?': 'string', 'lname?': 'string', 'organization?': 'string', 'email?': 'string', 'currency_code?': 'string', 'vis_state?': 'integer', 'updated?': 'string' } as const;

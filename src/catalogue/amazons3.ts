@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html';
 const key = Object.freeze({ in: 'path', type: 'string', required: true, segments: true, description: "The object's key, each `/` in it kept." } as const);
 export const amazons3 = defineProvider({

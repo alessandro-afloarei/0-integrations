@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'status?': 'string', 'emails?': [{ 'type?': 'string', 'email?': 'string' }], 'web_url?': 'string', 'added_at?': 'string', 'updated_at?': 'string' } as const;
 const page = { page: { in: 'body', type: { 'size?': 'number' }, description: 'size: 20 by default.' } } as const;
 const emails = { emails: { in: 'body', type: [{ type: 'string', email: 'string' }], description: 'Each type is primary.' } } as const;

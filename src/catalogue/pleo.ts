@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const employee = { id: 'string', companyId: 'string', email: 'string', firstName: 'string', lastName: 'string', isDeleted: 'boolean', 'jobTitle?': 'string', 'role?': 'string' } as const;
 const vendor = { id: 'string', companyId: 'string', name: 'string', state: 'string', defaultCurrency: 'string', 'country?': 'string', 'taxRegistrationNumber?': 'string', 'createdAt?': 'string' } as const;
 const entry = { id: 'string', companyId: 'string', status: 'string', family: 'string', performedAt: 'string', transactionValue: 'unknown', 'employeeId?': 'string', 'merchant?': 'unknown' } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.couchdrop.io/filesystem-operations/';
 const item = { filename: 'string', 'modtime?': 'integer', 'is_dir?': 'boolean' } as const;
 export const couchdrop = defineProvider({

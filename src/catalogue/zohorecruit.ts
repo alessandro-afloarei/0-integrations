@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://www.zoho.com/recruit/developer-guide/apiv2';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '200 by default and at most.' } } as const;

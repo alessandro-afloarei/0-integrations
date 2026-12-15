@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://docs.lime-connect.com/developers/api/json';
 const conversation = { id: 'integer', 'status?': 'string', 'subject?': 'string', 'organization_id?': 'integer', 'operator_assigned_to?': 'integer', 'um_widget?': { 'id?': 'integer', 'name?': 'string' }, 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Results per page, at most 100.' } } as const;

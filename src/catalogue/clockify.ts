@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.clockify.me', 'euc1.clockify.me', 'use2.clockify.me', 'euw2.clockify.me', 'apse2.clockify.me'] as const;
 const ref = 'https://docs.clockify.me/#tag';
 const workspaceId = { workspaceId: pathStr } as const;

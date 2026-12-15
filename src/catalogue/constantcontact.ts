@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const contact = { contact_id: 'string', 'email_address?': { address: 'string', 'permission_to_send?': 'string', 'confirm_status?': 'string' }, 'first_name?': 'string', 'last_name?': 'string', 'company_name?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const campaign = { campaign_id: 'string', 'name?': 'string', 'current_status?': 'string', 'type?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const limit = { in: 'query', type: 'integer', description: 'Results a page, 1 to 500; 50 by default.' } as const;

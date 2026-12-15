@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const person = { id: 'string', fullName: 'string', firstName: 'string', lastName: 'string', 'jobTitle?': 'string', emails: ['string'], companies: [{ id: 'string', 'name?': 'string' }], 'createdAt?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Items per page, 1 to 100 (20 by default).' } } as const;
 const written = { firstName: bodyStr, lastName: bodyStr, fullName: bodyStr, jobTitle: bodyStr, emails: { in: 'body', type: ['string'], description: 'At most 20; the first is the primary email.' }, companies: { in: 'body', type: [{ 'id?': 'string', 'name?': 'string' }], description: 'Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary.' } } as const;

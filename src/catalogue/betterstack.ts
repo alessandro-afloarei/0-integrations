@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const incident = { id: 'string', 'attributes?': { 'name?': 'string', 'status?': 'string', 'started_at?': 'string', 'resolved_at?': 'string' } } as const;
 const api = 'https://betterstack.com/docs/uptime/api';
 export const betterstack = defineProvider({

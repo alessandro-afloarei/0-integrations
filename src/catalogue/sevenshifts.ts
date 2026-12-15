@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://developers.7shifts.com/reference';
 const companyId = { company_id: pathInt } as const;
 const since = { modified_since: { in: 'query', type: 'string', description: 'Only records modified after this date time.' } } as const;

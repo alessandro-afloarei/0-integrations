@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const document = { id: 'string', 'title?': 'string', 'collectionId?': 'string', 'parentDocumentId?': 'string', 'path?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const limit = { limit: { in: 'body', type: 'number' } } as const;
 const pagination = { 'offset?': 'number', 'limit?': 'number', 'nextPath?': 'string' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr, pathInt, pathStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider, pathInt, pathStr } from '../catalogue-helpers.js';
 const link = { 'links?': { 'html?': { 'href?': 'string' } } } as const;
 const repository = { uuid: 'string', 'full_name?': 'string', 'name?': 'string', ...link, 'created_on?': 'string', 'updated_on?': 'string' } as const;
 const pullRequest = { id: 'integer', 'title?': 'string', 'state?': 'string', ...link, 'created_on?': 'string', 'updated_on?': 'string' } as const;

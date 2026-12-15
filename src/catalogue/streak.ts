@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const contact = { key: 'string', 'teamKey?': 'string', 'givenName?': 'string', 'familyName?': 'string', 'emailAddresses?': ['string'], 'title?': 'string', 'creationDate?': 'integer', 'lastSavedTimestamp?': 'integer' } as const;
 const written = { givenName: bodyStr, familyName: bodyStr, title: bodyStr } as const;
 const emails = 'The contact\'s only email addresses: send every address it keeps, not only a new one.';

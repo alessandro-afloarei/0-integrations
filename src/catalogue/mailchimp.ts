@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const list = { id: 'string', 'name?': 'string', 'date_created?': 'string', 'double_optin?': 'boolean', 'has_welcome?': 'boolean', 'subscribe_url_short?': 'string' } as const;
 const member = { id: 'string', 'email_address?': 'string', 'status?': 'string', 'list_id?': 'string', 'contact_id?': 'string', 'timestamp_signup?': 'string', 'last_changed?': 'string', 'merge_fields?': 'unknown' } as const;
 const campaign = { id: 'string', 'type?': 'string', 'status?': 'string', 'create_time?': 'string', 'send_time?': 'string', 'archive_url?': 'string', 'settings?': { 'subject_line?': 'string', 'title?': 'string' }, 'recipients?': { 'list_id?': 'string' } } as const;

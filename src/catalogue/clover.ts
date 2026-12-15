@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.clover.com/dev/reference';
 const item = { id: 'string', 'name?': 'string', 'sku?': 'string', 'price?': 'integer', 'priceType?': 'string', 'hidden?': 'boolean', 'available?': 'boolean', 'modifiedTime?': 'integer' } as const;
 const order = { id: 'string', 'currency?': 'string', 'total?': 'integer', 'paymentState?': 'string', 'state?': 'string', 'createdTime?': 'integer', 'modifiedTime?': 'integer' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const customer = { id: 'integer', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'organization?': 'string', 'reference?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const invoice = { uid: 'string', 'number?': 'string', 'status?': 'string', 'customer_id?': 'integer', 'subscription_id?': 'integer', 'currency?': 'string', 'total_amount?': 'string', 'due_date?': 'string' } as const;
 const subscription = { id: 'integer', 'state?': 'string', 'customer?': { 'id?': 'integer' }, 'product?': { 'id?': 'integer', 'name?': 'string' }, 'current_period_ends_at?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;

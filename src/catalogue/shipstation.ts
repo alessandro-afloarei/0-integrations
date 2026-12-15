@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const shipment = { shipment_id: 'string', shipment_status: 'string', 'carrier_id?': 'string', 'service_code?': 'string', 'store_id?': 'string', 'shipment_number?': 'string', created_at: 'string', modified_at: 'string' } as const;
 const product = { product_id: 'integer', 'sku?': 'string', 'name?': 'string', 'active?': 'boolean', 'product_type?': 'string', 'price?': { 'currency?': 'string', 'amount?': 'number' }, 'create_date?': 'string', 'modify_date?': 'string' } as const;
 const pageSize = { in: 'query', type: 'integer', description: 'Records per page.' } as const;

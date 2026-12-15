@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const conversation = { id: 'string', 'subject?': 'string', 'latest_message_subject?': 'string', 'messages_count?': 'integer', 'created_at?': 'integer', 'last_activity_at?': 'integer', 'web_url?': 'string' } as const;
 const address = { address: 'string', 'name?': 'string' } as const;
 const message = { id: 'string', 'type?': 'string', 'subject?': 'string', 'preview?': 'string', 'from_field?': { 'name?': 'string', 'address?': 'string' }, 'delivered_at?': 'integer', 'created_at?': 'integer', 'updated_at?': 'integer' } as const;

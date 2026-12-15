@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, pathInt, queryBool, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, pathInt, queryBool, queryInt, queryStr } from '../catalogue-helpers.js';
 const appointment = { id: 'integer', 'datetime?': 'string', 'endTime?': 'string', 'type?': 'string', 'appointmentTypeID?': 'integer', 'calendarID?': 'integer', 'email?': 'string', 'confirmationPage?': 'string' } as const;
 const ref = 'https://developers.acuityscheduling.com/reference';
 export const acuity = defineProvider({

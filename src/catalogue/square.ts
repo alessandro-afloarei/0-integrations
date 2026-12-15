@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const hosts = ['connect.squareup.com', 'connect.squareupsandbox.com'] as const;
 const host = { name: 'host', title: 'Environment', choices: hosts, default: 'connect.squareup.com', help: 'Production, or the Sandbox for testing: each has its own application ID, secret and tokens.' } as const;
 const address = { 'address_line_1?': 'string', 'address_line_2?': 'string', 'locality?': 'string', 'administrative_district_level_1?': 'string', 'postal_code?': 'string', 'country?': 'string' } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const firecrawl = defineProvider({
   id: 'firecrawl', name: 'Firecrawl',
   fields: [{ name: 'apiKey', title: 'API key', secret: true, help: 'For your own Firecrawl team, from the dashboard: Firecrawl asks an app where each person connects their own account to use OAuth.' }],

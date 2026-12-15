@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, queryInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/';
 const named = { 'id?': 'integer', 'name?': 'string' } as const;
 const ticket = { id: 'integer', 'display_id?': 'string', 'subject?': 'string', 'status?': named, 'priority?': named, 'user?': { 'id?': 'integer', 'email?': 'string' }, 'created_at?': 'string', 'last_updated_at?': 'string' } as const;

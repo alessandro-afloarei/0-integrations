@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const conversation = { session_id: 'string', 'state?': 'string', 'people_id?': 'string', 'inbox_id?': 'string', 'created_at?': 'number', 'updated_at?': 'number', 'meta?': { 'nickname?': 'string', 'email?': 'string', 'subject?': 'string' }, 'assigned?': { 'user_id?': 'string' } } as const;
 const sessionId = { session_id: pathStr } as const;
 const pageNumber = { page_number: { in: 'path', type: 'string', required: true, description: 'The page number to read.' } } as const;

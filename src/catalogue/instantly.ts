@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const lead = { id: 'string', 'email?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'company_name?': 'string', 'campaign?': 'string', timestamp_created: 'string', timestamp_updated: 'string' } as const;
 const written = { first_name: bodyStr, last_name: bodyStr, company_name: bodyStr, job_title: bodyStr, phone: bodyStr, website: bodyStr } as const;
 const clearable = { in: 'body', type: 'string', nullable: true } as const;

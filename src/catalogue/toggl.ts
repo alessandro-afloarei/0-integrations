@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyInt, bodyStr, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyInt, bodyStr, defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://engineering.toggl.com/docs/track/api';
 const timeEntry = { id: 'integer', 'description?': 'string', 'start?': 'string', 'stop?': 'string', 'duration?': 'integer', 'project_id?': 'integer', 'user_id?': 'integer', 'workspace_id?': 'integer' } as const;
 const workspaceId = { workspaceId: pathInt } as const;

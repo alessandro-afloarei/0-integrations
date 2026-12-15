@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const fields = { 'fields[member]': { in: 'query', type: 'string', description: 'The attributes to return, comma-separated: full_name, email (with campaigns.members[email]), patron_status, last_charge_status, last_charge_date, next_charge_date, currently_entitled_amount_cents, pledge_relationship_start.' } } as const;
 const member = { id: 'string', 'type?': 'string', 'attributes?': { 'full_name?': 'string', 'email?': 'string', 'patron_status?': 'string', 'last_charge_status?': 'string', 'last_charge_date?': 'string', 'next_charge_date?': 'string', 'currently_entitled_amount_cents?': 'integer' } } as const;
 const ref = 'https://docs.patreon.com/#apiv2-resource-endpoints';

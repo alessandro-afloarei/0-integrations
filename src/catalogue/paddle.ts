@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const hosts = ['api.paddle.com', 'sandbox-api.paddle.com'] as const;
 const customer = { id: 'string', 'name?': 'string', email: 'string', status: 'string', 'locale?': 'string', created_at: 'string', updated_at: 'string' } as const;
 const transaction = { id: 'string', status: 'string', 'customer_id?': 'string', 'subscription_id?': 'string', currency_code: 'string', 'invoice_number?': 'string', created_at: 'string', 'billed_at?': 'string' } as const;

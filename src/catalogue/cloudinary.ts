@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://cloudinary.com/documentation/admin_api';
 const hosts = ['api.cloudinary.com', 'api-eu.cloudinary.com', 'api-ap.cloudinary.com'] as const;
 const asset = { asset_id: 'string', 'public_id?': 'string', 'resource_type?': 'string', 'type?': 'string', 'format?': 'string', 'bytes?': 'integer', 'created_at?': 'string', 'asset_folder?': 'string' } as const;

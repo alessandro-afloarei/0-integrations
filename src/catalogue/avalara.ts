@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.avalara.com/products/avatax/api.md';
 const hosts = ['rest.avatax.com', 'sandbox-rest.avatax.com'] as const;
 const list = { $filter: { in: 'query', type: 'string', description: 'A filter statement (Filtering in REST).' }, $top: { in: 'query', type: 'integer', description: 'Records a page: 1,000 at most.' }, $orderBy: { in: 'query', type: 'string', description: 'e.g. id ASC.' } } as const;

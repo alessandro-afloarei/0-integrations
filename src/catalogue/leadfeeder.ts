@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const accountId = { account_id: { in: 'query', type: 'string', required: true, description: 'The Leadfeeder account, from List Accounts.' } } as const;
 const pageSize = { 'page[size]': { in: 'query', type: 'integer', description: 'Items per page, 1 to 100 (20 by default).' } } as const;
 const id = { id: pathStr } as const;

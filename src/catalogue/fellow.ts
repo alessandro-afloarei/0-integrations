@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const recording = { id: 'string', 'title?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'started_at?': 'string', 'ended_at?': 'string', 'note_id?': 'string', 'transcript?': 'unknown' } as const;
 const ref = 'https://developers.fellow.ai/reference';
 export const fellow = defineProvider({

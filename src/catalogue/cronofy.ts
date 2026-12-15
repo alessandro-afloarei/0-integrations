@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryBool } from '../catalogue-helpers.js';
+import { defineProvider, queryBool } from '../catalogue-helpers.js';
 const event = { event_uid: 'string', 'calendar_id?': 'string', 'summary?': 'string', 'start?': 'string', 'end?': 'string', 'status?': 'string', 'event_id?': 'string', 'updated?': 'string' } as const;
 const ref = 'https://docs.cronofy.com/api-reference';
 const appHosts = { 'api-au.cronofy.com': 'app-au.cronofy.com', 'api-ca.cronofy.com': 'app-ca.cronofy.com', 'api-de.cronofy.com': 'app-de.cronofy.com', 'api-sg.cronofy.com': 'app-sg.cronofy.com', 'api-uk.cronofy.com': 'app-uk.cronofy.com', 'api.cronofy.com': 'app.cronofy.com' } as const;

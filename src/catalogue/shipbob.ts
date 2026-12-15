@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryBool } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://developer.shipbob.com/2026-07/api';
 const order = { id: 'integer', 'order_number?': 'string', 'reference_id?': 'string', 'status?': 'string', 'created_date?': 'string', 'purchase_date?': 'string', 'financials?': { 'total_price?': 'number' }, 'products?': [{ 'id?': 'integer', 'sku?': 'string', 'quantity?': 'integer' }] } as const;
 const product = { id: 'integer', 'name?': 'string', 'type?': 'string', 'created_on?': 'string', 'updated_on?': 'string' } as const;

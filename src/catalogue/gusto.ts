@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const employee = { uuid: 'string', first_name: 'string', last_name: 'string', 'work_email?': 'string', 'title?': 'string', 'department_uuid?': 'string', 'manager_uuid?': 'string', 'terminated?': 'boolean' } as const;
 const per = { per: { in: 'query', type: 'integer', description: '25 by default.' } } as const;
 const company = { company_id: { in: 'path', type: 'string', required: true, description: 'The company\'s UUID.' } } as const;

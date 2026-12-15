@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const person = { id: 'integer', firstName: 'string', 'lastName?': 'string', 'primaryEmailAddress?': 'string', emailAddresses: ['string'], type: 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Items per page, 1 to 100 (100 by default).' } } as const;
 const emails = { emailAddresses: { in: 'body', type: ['string'], description: 'At most 100.' } } as const;

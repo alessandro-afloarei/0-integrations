@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const spec = 'https://developers.thinkific.com/openapi/thinkific-admin-api-v1.yaml';
 const baseUrl = 'https://api.thinkific.com/api/public/v1';
 const limit = { limit: { in: 'query', type: 'integer', description: '25 by default, 250 at most.' } } as const;

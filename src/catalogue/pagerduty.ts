@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const incident = { id: 'string', 'title?': 'string', 'status?': 'string', 'html_url?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'service?': { 'id?': 'string' } } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: 'Results per page, at most 100.' } } as const;
 const id = { id: pathStr } as const;

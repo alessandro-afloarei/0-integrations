@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.short.io/reference';
 const link = { idString: 'string', originalURL: 'string', shortURL: 'string', secureShortURL: 'string', 'path?': 'string', 'title?': 'string', 'archived?': 'boolean', 'DomainId?': 'integer' } as const;
 const domain = { id: 'integer', hostname: 'string', unicodeHostname: 'string', 'TeamId?': 'integer', createdAt: 'string', updatedAt: 'string' } as const;

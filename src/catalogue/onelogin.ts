@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://developers.onelogin.com/api-docs/2';
 const user = { id: 'integer', 'email?': 'string', 'username?': 'string', 'firstname?': 'string', 'lastname?': 'string', 'status?': 'integer', 'group_id?': 'integer', 'updated_at?': 'string' } as const;
 export const onelogin = defineProvider({

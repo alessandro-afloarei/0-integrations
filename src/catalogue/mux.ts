@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://www.mux.com/docs/api-reference/video';
 const asset = { id: 'string', 'status?': 'string', 'created_at?': 'string', 'duration?': 'number', 'aspect_ratio?': 'string', 'resolution_tier?': 'string', 'upload_id?': 'string', 'master_access?': 'string' } as const;
 export const mux = defineProvider({

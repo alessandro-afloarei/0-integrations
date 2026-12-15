@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 export const notion = defineProvider({
   id: 'notion', name: 'Notion',
   docs: 'https://developers.notion.com/reference/authentication',

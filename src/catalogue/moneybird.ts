@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://developer.moneybird.com/api';
 const id = { id: pathStr } as const;
 const contact = { id: 'string', 'company_name?': 'string', 'firstname?': 'string', 'lastname?': 'string', 'email?': 'string', 'customer_id?': 'string', 'city?': 'string', 'updated_at?': 'string' } as const;

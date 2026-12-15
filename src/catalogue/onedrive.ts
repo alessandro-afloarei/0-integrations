@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const graph = 'https://learn.microsoft.com/en-us/graph/api';
 const itemId = { itemId: { in: 'path', type: 'string', required: true, description: "A file's or folder's id, as an item's `id` answers it." } } as const;
 const item = { id: 'string', 'name?': 'string', 'size?': 'integer', 'createdDateTime?': 'string', 'lastModifiedDateTime?': 'string', 'parentReference?': { 'id?': 'string', 'driveId?': 'string' }, 'file?': { 'mimeType?': 'string' }, 'folder?': { 'childCount?': 'integer' } } as const;

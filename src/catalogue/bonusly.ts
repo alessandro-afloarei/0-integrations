@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const user = { id: 'string', full_name: 'string', display_name: 'string', email: 'string', user_mode: 'string', status: 'string', 'last_active_at?': 'string', 'created_at?': 'string' } as const;
 const ref = 'https://docs.bonus.ly/reference';
 export const bonusly = defineProvider({

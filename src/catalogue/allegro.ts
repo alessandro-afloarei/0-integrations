@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const price = { amount: 'string', currency: 'string' } as const;
 const checkoutForm = { id: 'string', status: 'string', buyer: { id: 'string' }, 'fulfillment?': { 'status?': 'string' }, summary: { totalToPay: price }, 'marketplace?': { 'id?': 'string' }, 'updatedAt?': 'string' } as const;
 const offer = { id: 'string', 'name?': 'string', 'category?': { 'id?': 'string' }, 'sellingMode?': { 'format?': 'string', 'price?': price }, 'stock?': { 'available?': 'integer', 'sold?': 'integer' }, 'publication?': { 'status?': 'string' } } as const;

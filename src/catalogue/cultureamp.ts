@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const employee = { id: 'string', name: 'string', 'employeeIdentifier?': 'string', 'email?': 'string', 'preferredName?': 'string', 'startDate?': 'string', 'endDate?': 'string', processedAt: 'string' } as const;
 const afterDate = { after_date: { in: 'query', type: 'string', description: 'RFC 3339; records processed after it.' } } as const;
 const ref = 'https://docs.api.cultureamp.com/reference';

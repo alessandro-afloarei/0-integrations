@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const employee = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'location_id?': 'string', 'manager_id?': 'string', 'active?': 'boolean', 'updated_at?': 'string' } as const;
 const leave = { id: 'string', 'employee_id?': 'string', 'start_on?': 'string', 'finish_on?': 'string', 'leave_type_id?': 'string', 'approved?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '100 by default and at most.' } } as const;

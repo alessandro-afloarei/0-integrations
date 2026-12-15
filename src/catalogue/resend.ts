@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const email = { id: 'string', 'message_id?': 'string', 'from?': 'string', 'to?': ['string'], 'subject?': 'string', 'created_at?': 'string', 'last_event?': 'string' } as const;
 const ref = 'https://resend.com/docs/api-reference';
 export const resend = defineProvider({

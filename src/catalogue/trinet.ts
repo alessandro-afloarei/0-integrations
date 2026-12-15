@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const person = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'preferred_name?': 'string', 'employee_number?': 'string', 'status?': 'string', 'type?': 'string', 'work_email?': 'string' } as const;
 const request = { id: 'string', 'status?': 'string', 'start_date?': 'string', 'end_date?': 'string', 'hours?': 'string', 'created_date?': 'string', 'approved_date?': 'string', 'person?': { 'url?': 'string' } } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '20 by default, at most 100.' } } as const;

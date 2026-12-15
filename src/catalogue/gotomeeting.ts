@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const written = { subject: { in: 'body', type: 'string', required: true, description: '100 characters at most.' }, starttime: { in: 'body', type: 'string', required: true, description: 'A future ISO 8601 UTC time.' }, endtime: { in: 'body', type: 'string', required: true, description: 'A future ISO 8601 UTC time.' }, passwordrequired: { in: 'body', type: 'boolean', required: true }, conferencecallinfo: { in: 'body', type: 'string', required: true, description: 'PSTN, Free, Hybrid, Private or VoIP.' }, meetingtype: { in: 'body', type: 'string', required: true, enum: ['immediate', 'recurring', 'scheduled'] }, timezonekey: { in: 'body', type: 'string', required: true, description: 'Deprecated: send an empty string.' }, coorganizerKeys: { in: 'body', type: ['string'] } } as const;
 const meetingId = { meetingId: pathInt } as const;
 const ref = 'https://developer.goto.com/GoToMeetingV1#operation';

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const hosts = ['app.jiminny.com', 'app.jiminny.eu'] as const;
 const activity = { id: 'string', type: 'string', status: 'string', 'title?': 'string', 'duration?': 'integer', 'actualStartTime?': 'string', 'actualEndTime?': 'string', 'updatedAt?': 'string' } as const;
 const activityId = { activityId: { in: 'query', type: 'string', required: true } } as const;

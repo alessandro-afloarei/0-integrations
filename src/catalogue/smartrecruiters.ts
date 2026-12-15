@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.smartrecruiters.com/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: '10 by default (100 for users), at most 100.' } } as const;
 const candidate = { id: 'string', 'internal?': 'boolean', 'firstName?': 'string', 'lastName?': 'string', 'email?': 'string', 'createdOn?': 'string', 'updatedOn?': 'string', 'primaryAssignment?': { 'status?': 'string', 'job?': { 'id?': 'string' } } } as const;

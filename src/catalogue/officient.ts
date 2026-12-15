@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://apidocs.officient.io/reference';
 export const officient = defineProvider({
   id: 'officient', name: 'Exact Officient', docs: 'https://apidocs.officient.io/docs/getting-started', categories: ['hr'],

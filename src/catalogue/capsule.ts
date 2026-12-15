@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const party = { id: 'integer', 'type?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'name?': 'string', 'emailAddresses?': [{ 'address?': 'string', 'type?': 'string' }], 'organisation?': { 'id?': 'integer', 'name?': 'string' }, 'updatedAt?': 'string' } as const;
 const written = { 'firstName?': 'string', 'lastName?': 'string', 'name?': 'string', 'jobTitle?': 'string', 'emailAddresses?': [{ address: 'string', 'type?': 'string' }], 'organisation?': { 'id?': 'integer', 'name?': 'string' } } as const;
 const perPage = { perPage: { in: 'query', type: 'integer', description: 'Results per page: 50 by default, 1 to 100.' } } as const;

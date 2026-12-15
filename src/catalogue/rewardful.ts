@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.rewardful.com/rest-api';
 const affiliate = { id: 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'state?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'campaign?': { 'id?': 'string', 'name?': 'string' } } as const;
 const limit = { in: 'query', type: 'integer', description: '25 by default, at most 100.' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://www.zoho.com/crm/developer/docs/api/v8';
 const accounts = ['accounts.zoho.com', 'accounts.zoho.eu'] as const;
 const lookup = { 'name?': 'string', 'id?': 'string' } as const;

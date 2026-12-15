@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const conversation = { id: 'string', type: 'string', subject: 'string', status: 'string', 'status_category?': 'string', is_closed: 'boolean', 'created_at?': 'number', 'updated_at?': 'number' } as const;
 const page = { limit: { in: 'query', type: 'integer', description: '50 by default, at most 100.' }, page_token: { in: 'query', type: 'string', description: 'The page_token of the last answer\'s _pagination.next link.' } } as const;
 const pagination = { '_pagination?': { 'next?': 'string' } } as const;

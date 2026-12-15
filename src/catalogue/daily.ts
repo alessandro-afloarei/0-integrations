@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const room = { id: 'string', 'name?': 'string', 'privacy?': 'string', 'url?': 'string', 'api_created?': 'boolean', 'created_at?': 'string', 'config?': 'unknown' } as const;
 const limit = { in: 'query', type: 'integer', description: '100 by default and at most.' } as const;
 const settings = { privacy: { in: 'body', type: 'string', description: 'public by default.' }, properties: { in: 'body', type: 'unknown', description: 'The room\'s configuration properties.' } } as const;

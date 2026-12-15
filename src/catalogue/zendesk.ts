@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const ticket = { id: 'integer', 'subject?': 'string', 'status?': 'string', 'priority?': 'string', 'requester_id?': 'integer', 'assignee_id?': 'integer', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const user = { id: 'integer', 'name?': 'string', 'email?': 'string', 'role?': 'string', 'organization_id?': 'integer', 'active?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const comment = { 'body?': 'string', 'html_body?': 'string', 'public?': 'boolean' } as const;

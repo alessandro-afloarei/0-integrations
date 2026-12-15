@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.printify.com/';
 const shopId = { shop_id: { in: 'path', type: 'integer', required: true, description: 'A shop of the account, from `shops.list`.' } } as const;
 const page = { limit: { in: 'query', type: 'integer', description: 'Results a page, at most 50.' } } as const;

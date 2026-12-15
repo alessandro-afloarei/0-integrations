@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://devdocs.prestashop-project.org/9/admin-api/swagger-doc/';
 export const prestashopadmin = defineProvider({
   id: 'prestashopadmin', name: 'PrestaShop Admin API', docs: 'https://devdocs.prestashop-project.org/9/admin-api/authorization_server/internal_authorization/', categories: ['ecommerce'],

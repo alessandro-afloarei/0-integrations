@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.kenjo.io', 'sandbox-api.kenjo.io'] as const;
 const account = { _id: 'string', 'email?': 'string', 'externalId?': 'string', 'language?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '25, 50 or 100; 50 by default.' } } as const;

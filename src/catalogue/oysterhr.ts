@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.oysterhr.com/reference';
 const engagement = { engagementId: 'string', engagementType: 'string', 'state?': 'string', role: 'string', startDate: 'string', countryCode: 'string', personalDetails: { 'name?': 'string' }, 'department?': { 'departmentId?': 'string', 'name?': 'string' } } as const;
 const request = { timeOffRequestId: 'string', engagement: { engagementId: 'string' }, startDate: 'string', endDate: 'string', state: 'string', 'submittedAt?': 'string', 'approvedAt?': 'string' } as const;

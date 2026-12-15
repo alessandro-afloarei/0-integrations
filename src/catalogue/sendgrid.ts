@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const message = { msg_id: 'string', 'from_email?': 'string', 'to_email?': 'string', 'subject?': 'string', 'status?': 'string', 'last_event_time?': 'string' } as const;
 const address = { email: 'string', 'name?': 'string' } as const;
 const hosts = ['api.sendgrid.com', 'api.eu.sendgrid.com'] as const;

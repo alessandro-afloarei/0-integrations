@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const person = { id: 'string', 'firstName?': 'string', 'lastName?': 'string', 'email?': 'string', 'status?': 'string', 'locationId?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const timeAway = { id: 'string', 'personId?': 'string', 'startDate?': 'string', 'endDate?': 'string', 'timeAwayTypeId?': 'string', 'requestStatus?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const limit = { $limit: { in: 'query', type: 'integer', description: '100 by default, 250 at most.' } } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const hosts = ['api.ca.certn.co', 'api.uk.certn.co', 'api.au.certn.co', 'api.sandbox.certn.co', 'api-uk.sandbox.certn.co', 'api-au.sandbox.certn.co'] as const;
 const kase = { id: 'string', short_id: 'string', group: 'string', 'ordered_by?': 'string' } as const;
 const ref = 'https://centric-api-docs.certn.co/reference';

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.line.biz/en/reference/messaging-api/';
 export const line = defineProvider({
   id: 'line', name: 'LINE', docs: `${ref}#get-bot-info`, categories: ['chat'],

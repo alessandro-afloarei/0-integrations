@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const deployment = { id: 'string', readyState: 'string', 'name?': 'string', 'projectId?': 'string', 'url?': 'string', 'inspectorUrl?': 'string', 'createdAt?': 'number' } as const;
 const teamId = { in: 'query', type: 'string', description: 'The team to act on. By default, a request with a full-account token targets your default team.' } as const;
 const deployments = 'https://vercel.com/docs/rest-api/deployments';

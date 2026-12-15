@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, kustomerReads } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, kustomerReads } from '../catalogue-helpers.js';
 const ref = 'https://developer.kustomer.com/api/core-resources';
 const reads = kustomerReads();
 const { params: id, result: { data: conversation } } = reads['conversations.get'];

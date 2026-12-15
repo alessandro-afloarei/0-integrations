@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const account = { id: 'string', 'name?': 'string', 'status?': 'string', 'main?': 'boolean', 'iban?': 'string', 'currency?': 'string', 'balance_cents?': 'integer', 'authorized_balance_cents?': 'integer' } as const;
 const transaction = { id: 'string', 'label?': 'string', 'amount_cents?': 'integer', 'side?': 'string', 'operation_type?': 'string', 'status?': 'string', 'settled_at?': 'string', 'bank_account_id?': 'string' } as const;
 const beneficiary = { id: 'string', 'name?': 'string', 'iban?': 'string', 'bic?': 'string', 'email?': 'string', 'status?': 'string', 'trusted?': 'boolean', 'updated_at?': 'string' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api-m.paypal.com', 'api-m.sandbox.paypal.com'] as const;
 const money = { 'currency_code?': 'string', 'value?': 'string' } as const;
 const invoice = { id: 'string', 'status?': 'string', 'detail?': { 'invoice_number?': 'string', 'invoice_date?': 'string', 'currency_code?': 'string', 'reference?': 'string' }, 'amount?': money, 'due_amount?': money } as const;

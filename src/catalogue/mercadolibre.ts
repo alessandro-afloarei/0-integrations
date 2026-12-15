@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr } from '../catalogue-helpers.js';
 const authHosts = ['auth.mercadolibre.com.ar', 'auth.mercadolivre.com.br', 'auth.mercadolibre.com.uy'] as const;
 const order = { id: 'integer', 'status?': 'string', 'date_created?': 'string', 'date_closed?': 'string', 'date_last_updated?': 'string', 'total_amount?': 'number', 'currency_id?': 'string' } as const;
 const item = { id: 'string', 'title?': 'string', 'seller_id?': 'integer', 'category_id?': 'string', 'price?': 'number', 'currency_id?': 'string', 'available_quantity?': 'integer', 'last_updated?': 'string' } as const;

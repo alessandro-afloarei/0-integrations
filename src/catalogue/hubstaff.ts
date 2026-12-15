@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.hubstaff.com/reference';
 const organizationId = { organization_id: pathInt } as const;
 const pageLimit = { page_limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;

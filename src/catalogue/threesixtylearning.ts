@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['app.360learning.com', 'app.us.360learning.com'] as const;
 const user = { _id: 'string', status: 'string', lang: 'string', 'mail?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'job?': 'string', 'primaryGroupId?': 'string' } as const;
 const course = { _id: 'string', name: 'string', status: 'string', type: 'string', groupId: 'string', authorId: 'string', createdAt: 'string', modifiedAt: 'string' } as const;

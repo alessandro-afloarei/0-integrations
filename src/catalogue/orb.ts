@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.withorb.com/api-reference';
 const customer = { id: 'string', 'external_customer_id?': 'string', 'name?': 'string', 'email?': 'string', 'currency?': 'string', 'timezone?': 'string', 'created_at?': 'string', 'balance?': 'string' } as const;
 const invoice = { id: 'string', 'invoice_number?': 'string', 'status?': 'string', 'customer?': { 'id?': 'string', 'external_customer_id?': 'string' }, 'currency?': 'string', 'total?': 'string', 'due_date?': 'string', 'created_at?': 'string' } as const;

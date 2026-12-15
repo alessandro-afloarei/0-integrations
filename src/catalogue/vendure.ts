@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const product = 'id name slug enabled createdAt updatedAt';
 const productShape = { id: 'string', name: 'string', slug: 'string', enabled: 'boolean', createdAt: 'string', updatedAt: 'string' } as const;
 const order = 'id code state orderPlacedAt updatedAt totalWithTax currencyCode customer { id }';

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, queryBool, queryInt } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, defineProvider, queryBool, queryInt } from '../catalogue-helpers.js';
 export const slack = defineProvider({
   id: 'slack', name: 'Slack', docs: 'https://docs.slack.dev/authentication/installing-with-oauth', categories: ['chat'],
   fields: [{ name: 'domain', title: 'Slack instance', choices: ['slack.com', 'slack-gov.com'], default: 'slack.com', help: 'slack.com, or slack-gov.com for GovSlack, an instance of Slack designed for U.S. public sector use, whose app is registered apart on api.slack-gov.com.', app: true }],

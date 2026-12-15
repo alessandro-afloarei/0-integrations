@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://developer.timely.com/';
 const offset = { limit: { in: 'query', type: 'integer', description: 'How many to return.' } } as const;
 const hour = { id: 'integer', day: 'string', 'note?': 'string', user: { id: 'integer', name: 'string' }, project: { id: 'integer', name: 'string' }, duration: { total_seconds: 'integer', formatted: 'string' }, billable: 'boolean', updated_at: 'integer' } as const;

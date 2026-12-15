@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const meeting = { id: 'string', name: 'string', happenedAt: 'string', duration: 'number' } as const;
 const meetingId = { meetingId: pathStr } as const;
 const ref = 'https://doc.tldv.io/index.html';

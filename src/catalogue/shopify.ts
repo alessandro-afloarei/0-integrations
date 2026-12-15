@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const product = { id: 'string', 'title?': 'string', 'status?': 'string', 'updatedAt?': 'string' } as const;
 const order = { id: 'string', 'name?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string', 'displayFinancialStatus?': 'string', 'displayFulfillmentStatus?': 'string', 'totalPriceSet?': { 'shopMoney?': { 'amount?': 'string', 'currencyCode?': 'string' } }, 'customer?': { id: 'string' } } as const;
 const customer = { id: 'string', 'firstName?': 'string', 'lastName?': 'string', 'defaultEmailAddress?': { 'emailAddress?': 'string' }, 'defaultPhoneNumber?': { 'phoneNumber?': 'string' }, 'defaultAddress?': { 'address1?': 'string', 'city?': 'string', 'country?': 'string', 'zip?': 'string' }, 'createdAt?': 'string', 'updatedAt?': 'string' } as const;

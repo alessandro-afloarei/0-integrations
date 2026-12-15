@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
 const v1 = 'https://developer.todoist.com/api/v1';
 const task = { id: 'string', content: 'string', checked: 'boolean', project_id: 'string', 'parent_id?': 'string', 'added_at?': 'string', 'updated_at?': 'string' } as const;
 export const todoist = defineProvider({

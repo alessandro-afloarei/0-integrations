@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const dam = 'https://imagekit.io/docs/api-reference/digital-asset-management-dam';
 const fileId = { fileId: { in: 'path', type: 'string', required: true, description: 'From the file list.' } } as const;
 const details = { 'name?': 'string', 'filePath?': 'string', 'mime?': 'string', 'size?': 'number', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;

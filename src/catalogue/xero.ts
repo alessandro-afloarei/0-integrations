@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryBool } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://developer.xero.com/documentation/api/accounting';
 const contact = { ContactID: 'string', 'Name?': 'string', 'FirstName?': 'string', 'LastName?': 'string', 'EmailAddress?': 'string', 'ContactNumber?': 'string', 'ContactStatus?': 'string', 'UpdatedDateUTC?': 'string' } as const;
 const invoice = { InvoiceID: 'string', 'InvoiceNumber?': 'string', 'Type?': 'string', 'Status?': 'string', 'Reference?': 'string', 'Contact?': { 'ContactID?': 'string', 'Name?': 'string' }, 'DueDateString?': 'string', 'UpdatedDateUTC?': 'string' } as const;

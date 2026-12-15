@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool } from '../catalogue-helpers.js';
 const address = { 'line1?': 'string', 'line2?': 'string', 'city?': 'string', 'state?': 'string', 'postal_code?': 'string', 'country?': 'string' } as const;
 const customer = { id: 'string', 'name?': 'string', 'email?': 'string', 'phone?': 'string', 'description?': 'string', 'address?': address, 'created?': 'integer' } as const;
 const invoice = { id: 'string', 'customer?': 'string', 'status?': 'string', 'number?': 'string', 'currency?': 'string', 'total?': 'integer', 'hosted_invoice_url?': 'string', 'created?': 'integer' } as const;

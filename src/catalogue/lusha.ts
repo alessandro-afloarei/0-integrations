@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const lusha = defineProvider({
   id: 'lusha', name: 'Lusha',
   fields: [{ name: 'apiKey', title: 'API key', secret: true }],

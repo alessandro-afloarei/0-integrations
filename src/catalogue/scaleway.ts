@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://www.scaleway.com/en/docs/object-storage/api-clients/s3-api-support/';
 export const scaleway = defineProvider({
   id: 'scaleway', name: 'Scaleway Object Storage', docs: ref, categories: ['storage'],

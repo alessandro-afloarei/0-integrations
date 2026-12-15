@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const item = { id: 'integer', 'project_id?': 'integer', 'title?': 'string', 'status?': 'string', 'first_occurrence_timestamp?': 'integer' } as const;
 export const rollbar = defineProvider({
   id: 'rollbar', name: 'Rollbar', docs: 'https://docs.rollbar.com/reference/getting-started-1', categories: ['monitoring'],

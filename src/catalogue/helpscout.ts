@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyInt, bodyReq, pathInt, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyInt, bodyReq, defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const conversation = { id: 'integer', 'number?': 'integer', 'type?': 'string', 'status?': 'string', 'state?': 'string', 'subject?': 'string', 'mailboxId?': 'integer', 'createdAt?': 'string' } as const;
 const customer = { 'id?': 'integer', 'email?': 'string', 'firstName?': 'string', 'lastName?': 'string' } as const;
 const thread = { id: 'integer', 'type?': 'string', 'status?': 'string', 'state?': 'string', 'body?': 'unknown', 'createdAt?': 'string', 'createdBy?': { 'id?': 'integer', 'type?': 'string', 'email?': 'string' } } as const;

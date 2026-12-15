@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['f4bexperience.flutterwave.com', 'developersandbox-api.flutterwave.com'] as const;
 const name = { 'first?': 'string', 'middle?': 'string', 'last?': 'string' } as const;
 const phone = { country_code: 'string', number: 'string' } as const;
