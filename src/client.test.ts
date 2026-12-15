@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith } from './catalogue.js';
+import { defineProvider, signInWith, type Entry } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { sevenshifts } from './catalogue/sevenshifts.js';
@@ -353,5 +353,126 @@ describe('Zoom meetings.delete', () => {
     expect(await api.meetings.delete({ meetingId: 2 })).toBeNull();
     expect(await api.meetings.delete({ meetingId: 3 })).toBeNull();
     expect(calls.filter(call => call.url.includes('/meetings/3'))).toHaveLength(2);
+  });
+});
+
+describe('cache safety, mutable declarations, and prototype isolation', () => {
+  test('mutable entry changes are never masked by compiled caches', async () => {
+    const bases: Record<string, string> = { alt: 'https://old.acme.test' };
+    const pagingSend = { query: 'cursor' };
+    const mutable: Entry = {
+      id: 'mutable', name: 'Mutable',
+      auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.acme.test', bases },
+      paging: { cursor: { kind: 'cursor', next: 'next', send: pagingSend } },
+      operations: {
+        'alt.get': { path: '/x', base: 'alt', result: { ok: 'boolean' } },
+        'items.list': { path: '/items', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } },
+      },
+    };
+    const seenUrls: string[] = [];
+    const fetch: typeof globalThis.fetch = input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      seenUrls.push(url);
+      if (url.includes('/items')) return Promise.resolve(Response.json({ items: [{ id: '1' }], next: 'p2' }));
+      return Promise.resolve(Response.json({ ok: true }));
+    };
+    const first = client(mutable, { token: 't', fetch });
+    await (first as unknown as { alt: { get(): Promise<unknown> } }).alt.get();
+    bases.alt = 'https://new.acme.test';
+    const second = client(mutable, { token: 't', fetch });
+    await (second as unknown as { alt: { get(): Promise<unknown> } }).alt.get();
+    expect(seenUrls).toEqual(['https://old.acme.test/x', 'https://new.acme.test/x']);
+
+    // Mutating paging contract invalidates prior checkpoints instead of resuming with a stale hash.
+    const iter = first.walk('items.list' as never);
+    const page1 = await iter.next();
+    expect(page1.done).toBe(false);
+    const checkpoint = (page1.value as { next: Checkpoint }).next;
+    pagingSend.query = 'after';
+    await expect(client(mutable, { token: 't', fetch }).walk('items.list' as never, {}, { from: checkpoint }).next()).rejects.toThrow('from_invalid');
+
+    // Mutating an existing client's operation from GET to POST must not retry 503 using stale idempotency.
+    const op: { method?: 'GET' | 'POST'; path: string; result: { ok: 'boolean' } } = { method: 'GET', path: '/write', result: { ok: 'boolean' } };
+    const mutableRetry: Entry = {
+      id: 'mutable-retry', name: 'Mutable Retry',
+      auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.acme.test', retry: { limit: 1, defaultWaitMs: 0 } },
+      operations: { action: op },
+    };
+    let postCalls = 0;
+    const retryApi = client(mutableRetry, { token: 't', fetch: () => { postCalls += 1; return Promise.resolve(new Response('', { status: 503 })); } });
+    op.method = 'POST';
+    await expect((retryApi as unknown as { action(): Promise<unknown> }).action()).rejects.toMatchObject({ code: 'unavailable' });
+    expect(postCalls).toBe(1);
+
+    // Mutable entry with {appKey} only in OAuth exchange headers still succeeds on API calls without appKey.
+    const oauthAppKey: Entry = {
+      id: 'oauth-appkey', name: 'OAuth AppKey',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://a.test/auth', tokenUrl: 'https://a.test/tok', headers: { 'x-app': '{appKey}' } }],
+      http: { baseUrl: 'https://a.test' },
+    };
+    const oauthApi = client(oauthAppKey, { token: 't', fetch: () => Promise.resolve(Response.json({ ok: true })) });
+    await expect(oauthApi.json('/me')).resolves.toEqual({ ok: true });
+
+    // Public defineProvider and signInWith must never freeze caller-owned declarations or results.
+    const sharedOp = { path: '/v1', result: { ok: 'boolean' as const } };
+    const custom = defineProvider({
+      id: 'custom', name: 'Custom',
+      auth: [{ kind: 'key' }],
+      http: { baseUrl: 'https://api.acme.test' },
+      operations: { ping: sharedOp },
+    });
+    sharedOp.path = '/v2';
+    expect(custom.operations.ping.path).toBe('/v2');
+    const derived = signInWith(Object.freeze(custom), 'key');
+    (derived as { http: Entry['http'] }).http = { baseUrl: 'https://alt.acme.test' };
+    expect(derived.http.baseUrl).toBe('https://alt.acme.test');
+
+    // Mutable response shapes edited during beforeRequest are compiled at response validation time.
+    const shape: { ok: 'string' | 'boolean' } = { ok: 'string' };
+    const dynamic = Object.freeze({
+      id: 'dyn', name: 'Dyn',
+      auth: [{ kind: 'key' }] as const,
+      http: { baseUrl: 'https://api.acme.test' },
+      operations: { ping: { path: '/ping', result: shape } },
+    });
+    const dynApi = client(dynamic, {
+      token: 't',
+      beforeRequest: () => { shape.ok = 'boolean'; },
+      fetch: () => Promise.resolve(Response.json({ ok: true })),
+    });
+    await expect(dynApi.ping()).resolves.toEqual({ ok: true });
+  });
+
+  test('preserves clientId read order before anyOf validation and defines own properties over inherited prototype accessors', async () => {
+    let clientIdReads = 0;
+    const badAnyOf: Entry = {
+      id: 'bad-anyof', name: 'Bad AnyOf',
+      auth: [{ kind: 'oauth2', authorizeUrl: 'https://a.test/auth', tokenUrl: 'https://a.test/tok' }],
+      http: { baseUrl: 'https://a.test' },
+      operations: { 'items.get': { path: '/x', anyOf: [['missing']] } },
+    };
+    expect(() => client(badAnyOf, {
+      token: 't',
+      get clientId() { clientIdReads += 1; return 'cid'; },
+    })).toThrow('param_group_unknown');
+    expect(clientIdReads).toBe(1);
+
+    const protoKey = '__test_readonly_proto_prop__';
+    Object.defineProperty(Object.prototype, protoKey, { get: () => 'inherited', configurable: true });
+    try {
+      const entry = defineProvider({
+        id: 'proto-safe', name: 'Proto Safe',
+        auth: [{ kind: 'key' }],
+        http: { baseUrl: 'https://api.acme.test' },
+        operations: { get: { path: '/x', result: { [protoKey]: 'string' } } },
+      });
+      const api = client(entry, { token: 't', fetch: () => Promise.resolve(Response.json({ [protoKey]: 'own' })) });
+      const result = await api.get();
+      expect(Object.getOwnPropertyDescriptor(result, protoKey)?.value).toBe('own');
+    } finally {
+      Reflect.deleteProperty(Object.prototype, protoKey);
+    }
   });
 });

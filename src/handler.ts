@@ -8,7 +8,7 @@ import { accessGrant, lockFrom, readSecret, release, type Keys } from './credent
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, holds, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
+import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
@@ -166,6 +166,28 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if ((entry.webhook?.deliveryId || entry.webhook?.deauthorize) && Object.hasOwn(secrets, entry.id) && !keys.get) throw new TypeError(`keys_get_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
+  const allImmutable = entries.every(isImmutable);
+  const providersList = () => [...byId.values()].map((listed): ListedProvider => ({
+    id: listed.id, name: listed.name, categories: listed.categories ?? [],
+    kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help,
+  }));
+  const providersBody = allImmutable ? new Blob([JSON.stringify(providersList())]) : undefined;
+  const signIns = new Map<string, Entry>();
+  const signInOf = (entry: Entry, kind: Auth['kind']): Entry => {
+    if (!isImmutable(entry)) return signInWith(entry, kind);
+    const cacheKey = `${entry.id}\0${kind}`;
+    let found = signIns.get(cacheKey);
+    if (found === undefined) {
+      found = signInWith(entry, kind);
+      // Freeze only this private internal wrapper (never exposed to callers) so downstream entry caches hit.
+      Object.freeze(found.http);
+      Object.freeze(found.auth[0]);
+      Object.freeze(found.auth);
+      Object.freeze(found);
+      signIns.set(cacheKey, found);
+    }
+    return found;
+  };
   const { connections } = store;
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource });
   const withLock = lockFrom(keys);
@@ -428,7 +450,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
-    const provider: Entry = signInWith(configured, row.kind);
+    const provider: Entry = signInOf(configured, row.kind);
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
@@ -466,7 +488,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
-    const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
+    const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInOf(configured, 'oauth2') : null;
     const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
       : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
       : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
@@ -524,8 +546,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
-      return answer(200, [...byId.values()].map((listed): ListedProvider => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
-        kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help })));
+      return providersBody !== undefined
+        ? new Response(providersBody, { status: 200, headers: { 'cache-control': 'no-store', 'content-type': 'application/json' } })
+        : answer(200, providersList());
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') {

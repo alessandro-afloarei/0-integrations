@@ -4,7 +4,7 @@ import type { HttpClient, RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { paginate } from './paginate.js';
 import { httpDate } from './retry-after.js';
-import { isRecord, readPath, textOf } from './rules.js';
+import { isImmutable, isRecord, readPath, textOf } from './rules.js';
 import { sha256 } from './sigv4.js';
 
 const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => object; isRawJSON: (value: unknown) => boolean };
@@ -49,8 +49,10 @@ export function followed(shape: Linked, baseUrl: string, next: unknown, hidden?:
 }
 
 const PARAM = /\s*;\s*([^\s;,=]+)\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*)))?/gu;
+const LINK_ITEM = new RegExp(`<([^>]*)>((?:${PARAM.source})*)`, 'gu');
 export function relNext(header: string | null): string | undefined {
-  for (const [, target, params = ''] of (header ?? '').matchAll(new RegExp(`<([^>]*)>((?:${PARAM.source})*)`, 'gu'))) {
+  if (!header) return undefined;
+  for (const [, target, params = ''] of header.matchAll(LINK_ITEM)) {
     const rel = [...params.matchAll(PARAM)].find(([, name = '']) => name.toLowerCase() === 'rel');
     if ((rel?.[2] ?? rel?.[3] ?? '').toLowerCase().split(/\s+/u).includes('next')) return target;
   }
@@ -81,20 +83,28 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
     const list = (found === undefined || found === null) && total !== undefined ? [] : found;
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
-    const seen = digest(JSON.stringify(list));
-    if (progress.seen !== undefined && (seen === progress.seen || seen === progress.first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
-    progress.seen = seen;
-    progress.first ??= seen;
-    if (shape.kind === 'last') {
-      const cursor = !list.length && !shape.requireMore ? null : nextCursor(shape, answer, list.at(-1) ?? null);
-      return { items: [answer], skipped: [], cursor };
+    if (progress.seen !== undefined) {
+      const seen = digest(JSON.stringify(list));
+      if (seen === progress.seen || seen === progress.first) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
+      progress.seen = seen;
     }
-    const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
-    progress.read += total && 'pages' in total ? 1 : list.length;
-    if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || progress.read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
-    const end = list.length === 0 || (shape.more !== undefined && !readPath(answer, shape.more)) || (total !== undefined && progress.read >= Number(count));
-    const next = shape.kind === 'offset' ? Number(sent ?? 0) + list.length : Number(sent ?? (shape.zeroBased ? 0 : 1)) + 1;
-    return { items: [answer], skipped: [], cursor: end ? null : String(next) };
+    let cursor: string | null;
+    if (shape.kind === 'last') {
+      cursor = !list.length && !shape.requireMore ? null : nextCursor(shape, answer, list.at(-1) ?? null);
+    } else {
+      const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
+      progress.read += total && 'pages' in total ? 1 : list.length;
+      if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || progress.read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
+      const end = list.length === 0 || (shape.more !== undefined && !readPath(answer, shape.more)) || (total !== undefined && progress.read >= Number(count));
+      const next = shape.kind === 'offset' ? Number(sent ?? 0) + list.length : Number(sent ?? (shape.zeroBased ? 0 : 1)) + 1;
+      cursor = end ? null : String(next);
+    }
+    if (progress.seen === undefined && cursor !== null) {
+      const seen = digest(JSON.stringify(list));
+      progress.seen = seen;
+      progress.first = seen;
+    }
+    return { items: [answer], skipped: [], cursor };
   };
 }
 
@@ -114,9 +124,37 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   return { page, read, seen, first, call, since, started };
 }
 
+const sortedReplacer = (_key: string, value: unknown) =>
+  (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+const canonicalJson = (value: unknown) => JSON.stringify(value, sortedReplacer);
+const opCanonical = new WeakMap<Operation, string>();
+const pagingCanonical = new WeakMap<Paging, string>();
+
 function checkpointOperation(op: Operation) {
   const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
   return { ...op, docs: undefined, params };
+}
+
+function opCanonicalJson(op: Operation): string {
+  const immutable = isImmutable(op);
+  if (immutable) {
+    const cached = opCanonical.get(op);
+    if (cached !== undefined) return cached;
+  }
+  const text = canonicalJson(checkpointOperation(op));
+  if (immutable) opCanonical.set(op, text);
+  return text;
+}
+
+function pagingCanonicalJson(shape: Paging): string {
+  const immutable = isImmutable(shape);
+  if (immutable) {
+    const cached = pagingCanonical.get(shape);
+    if (cached !== undefined) return cached;
+  }
+  const text = canonicalJson(shape);
+  if (immutable) pagingCanonical.set(shape, text);
+  return text;
 }
 
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
@@ -132,13 +170,15 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   if ('send' in shape) withCursor(shape.send, asked, 0);
   const { headers: sent, url } = http.route;
   const base = url.replace(/\/$/u, '');
+  const sentJson = call ? canonicalJson(sent) : '';
   const bind = (request: RequestOptions, legacy = false) => {
     if (!call) return undefined;
     // 0.17.0 hashed the whole declaration, including editorial text.
-    const identity = legacy ? call : [2, call[0], call[1], checkpointOperation(call[2])];
-    const paging = legacy && 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape;
-    return digest(JSON.stringify([...identity, paging, sent, path === '' ? url : base, path, { ...request, signal: undefined }],
-      (_key, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+    if (legacy) {
+      const paging = 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape;
+      return digest(canonicalJson([...call, paging, sent, path === '' ? url : base, path, { ...request, signal: undefined }]));
+    }
+    return digest(`[2,${JSON.stringify(call[0])},${JSON.stringify(call[1])},${opCanonicalJson(call[2])},${pagingCanonicalJson(shape)},${sentJson},${JSON.stringify(path === '' ? url : base)},${JSON.stringify(path)},${canonicalJson({ ...request, signal: undefined })}]`);
   };
   const bound = bind(asked);
   const seed = since?.param;

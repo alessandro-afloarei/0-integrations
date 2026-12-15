@@ -2,6 +2,45 @@ import type { Call, Entry, Field, Operation, Paging, Param, Path, Shape, Templat
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const immutableObjects = new WeakSet<object>();
+
+/** Returns true only when `value` and every reachable own property are non-configurable, non-writable data properties on plain/array/null prototypes. */
+export function isImmutable(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return true;
+  if (immutableObjects.has(value)) return true;
+  const visited = new Set<object>();
+  const walk = (current: unknown): boolean => {
+    if (typeof current !== 'object' || current === null) return true;
+    if (immutableObjects.has(current) || visited.has(current)) return true;
+    if (!Object.isFrozen(current)) return false;
+    const proto: unknown = Object.getPrototypeOf(current);
+    if (proto !== Object.prototype && proto !== Array.prototype && proto !== null) return false;
+    visited.add(current);
+    for (const key of Reflect.ownKeys(current)) {
+      const desc = Object.getOwnPropertyDescriptor(current, key);
+      if (desc === undefined || 'get' in desc || 'set' in desc || desc.configurable || desc.writable) return false;
+      if (!walk(desc.value)) return false;
+    }
+    return true;
+  };
+  if (!walk(value)) return false;
+  for (const item of visited) immutableObjects.add(item);
+  return true;
+}
+
+const OWN_DESCRIPTOR: PropertyDescriptor = Object.assign(Object.create(null) as PropertyDescriptor, {
+  enumerable: true, writable: true, configurable: true,
+});
+
+export function setOwn(out: Record<string, unknown>, name: string, value: unknown): void {
+  if (name in Object.prototype) {
+    OWN_DESCRIPTOR.value = value;
+    try { Object.defineProperty(out, name, OWN_DESCRIPTOR); } finally { OWN_DESCRIPTOR.value = undefined; }
+  } else {
+    out[name] = value;
+  }
+}
+
 export function parseJson(text: string): unknown {
   try { return JSON.parse(text) as unknown; } catch { return undefined; }
 }
@@ -36,7 +75,8 @@ export function shapeAt(shape: Shape | undefined, path: Path, last?: (keys: obje
   return whole ?? (dot === -1 ? undefined : shapeAt(own(path.slice(0, dot)), path.slice(dot + 1), last, [...at, path.slice(0, dot)]));
 }
 
-export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown', 'bytes'].includes(shape));
+const SCALARS = new Set<string>(['string', 'integer', 'number', 'boolean', 'unknown', 'bytes']);
+export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !SCALARS.has(shape));
 
 const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
 const paramsOf = (op: Operation) => Object.values(op.params ?? {});
@@ -133,11 +173,37 @@ export function sinceRefused(op: Operation, shape: Paging | undefined): boolean 
 export const firstPagePlaced = (entry: Entry, op: Operation, param: Param) => param.firstPage === undefined
   || (['query', 'body'].includes(param.in) && op.paging !== undefined && 'send' in (entry.paging?.[op.paging] ?? {}));
 
-export const clashing = (ids: readonly string[]) => ids.find(id => id.split('.').includes('') || ids.some(other => other.startsWith(`${id}.`))
-  || ['json', 'request', 'paginate', 'walk'].includes(id.split('.')[0] ?? '') || id === 'then');
+const RESERVED_OPS = new Set(['json', 'request', 'paginate', 'walk']);
+export function clashing(ids: readonly string[]): string | undefined {
+  const prefixes = new Set<string>();
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i] as string;
+    for (let dot = id.indexOf('.'); dot !== -1; dot = id.indexOf('.', dot + 1)) prefixes.add(id.slice(0, dot));
+  }
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i] as string;
+    const dot = id.indexOf('.');
+    const first = dot === -1 ? id : id.slice(0, dot);
+    if (id === '' || id.startsWith('.') || id.endsWith('.') || id.includes('..')
+      || prefixes.has(id) || RESERVED_OPS.has(first) || id === 'then') return id;
+  }
+  return undefined;
+}
 
 const PLACEHOLDER = /\{([^{}]+)\}/gu;
-export const placeholders = (template: Template): string[] => [...template.matchAll(PLACEHOLDER)].map(match => match[1] ?? '');
+export function placeholders(template: Template): string[] {
+  if (!template.includes('{')) return [];
+  const out: string[] = [];
+  for (let at = template.indexOf('{'); at !== -1; at = template.indexOf('{', at + 1)) {
+    const end = template.indexOf('}', at + 1);
+    if (end === -1) break;
+    const nested = template.indexOf('{', at + 1);
+    if (nested !== -1 && nested < end) { at = nested - 1; continue; }
+    if (end > at + 1) out.push(template.slice(at + 1, end));
+    at = end;
+  }
+  return out;
+}
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
 export const personFields = (entry: Entry, pinned: Values = {}): readonly Field[] => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
   : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !field.app && !Object.hasOwn(pinned, field.name));
@@ -262,7 +328,19 @@ export function appKeyPlaced(entry: Entry): boolean {
     && authorization.every(([, value]) => ['{appKey}', 'Bearer {appKey}'].includes(value) && !entry.auth.some(onAuthorization));
 }
 
-export function checkHosts(entry: Entry, values: Values = {}): void {
+type EntryMeta = {
+  declaredNames: Set<string>;
+  keptNames: readonly string[];
+  hostChecks: readonly { fieldName: string; hostName: string }[];
+};
+const checkedEntries = new WeakMap<Entry, EntryMeta>();
+
+function entryMeta(entry: Entry): EntryMeta {
+  const immutable = isImmutable(entry);
+  if (immutable) {
+    const cached = checkedEntries.get(entry);
+    if (cached !== undefined) return cached;
+  }
   const [first] = entry.auth;
   const fail = (code: string) => { throw new TypeError(`${code}: ${entry.id}`); };
   if (['fields', 'http', 'identify', 'save'].some(name => name in first)) fail('sign_in_own_first');
@@ -275,22 +353,59 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
   if (!appKeyPlaced(entry)) fail('app_key_unplaced');
   if (!appPlaced(entry)) fail('app_field_unplaced');
-  const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
-  if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
+  const declaredNames = new Set<string>();
+  const keptNames: string[] = [];
+  const hostChecks: { fieldName: string; hostName: string }[] = [];
+  for (const field of entry.fields ?? []) {
+    declaredNames.add(field.name);
+    if (!field.secret) keptNames.push(field.name);
+    if (field.hosts !== undefined) for (const hostName of Object.keys(field.hosts)) hostChecks.push({ fieldName: field.name, hostName });
+  }
+  for (const name of Object.getOwnPropertyNames(entry.save ?? {})) declaredNames.add(name);
+  for (const name of Object.keys(entry.save ?? {})) keptNames.push(name);
+  const meta: EntryMeta = { declaredNames, keptNames, hostChecks };
+  if (immutable) checkedEntries.set(entry, meta);
+  return meta;
+}
+
+export function checkHosts(entry: Entry, values: Values = {}): void {
+  const meta = entryMeta(entry);
+  for (const name of Object.keys(values)) {
+    if (!meta.declaredNames.has(name)) throw new TypeError(`value_undeclared: ${entry.id} ${name}`);
+  }
 }
 
 export function readValues(entry: Entry, given: Values = {}): Values {
-  checkHosts(entry, given);
-  const values = Object.fromEntries([...plainFields(entry).map(({ name }) => name), ...Object.keys(entry.save ?? {})]
-    .filter(name => Object.hasOwn(given, name)).map(name => [name, given[name]]));
-  for (const field of entry.fields ?? []) for (const name of Object.keys(field.hosts ?? {}))
-    if (hostValue(entry, name, values) === undefined && Object.hasOwn(values, field.name) && values[field.name] !== undefined) throw new TypeError(`base_host_refused: ${entry.id}`);
+  const meta = entryMeta(entry);
+  const keys = Object.keys(given);
+  if (keys.length === 0 && meta.keptNames.length === 0) return {};
+  for (let i = 0; i < keys.length; i++) {
+    const name = keys[i] as string;
+    if (!meta.declaredNames.has(name)) throw new TypeError(`value_undeclared: ${entry.id} ${name}`);
+  }
+  const values: Record<string, unknown> = {};
+  for (let i = 0; i < meta.keptNames.length; i++) {
+    const name = meta.keptNames[i] as string;
+    if (!Object.hasOwn(given, name)) continue;
+    setOwn(values, name, given[name]);
+  }
+  for (let i = 0; i < meta.hostChecks.length; i++) {
+    const check = meta.hostChecks[i] as { fieldName: string; hostName: string };
+    if (hostValue(entry, check.hostName, values) === undefined && Object.hasOwn(values, check.fieldName) && values[check.fieldName] !== undefined) {
+      throw new TypeError(`base_host_refused: ${entry.id}`);
+    }
+  }
   return values;
 }
 
-export const listOf = <T>(list: readonly T[]): T[] => Array.from({ length: list.length }, (_, index) => list[index] as T);
+export function listOf<T>(list: readonly T[]): T[] {
+  const out = new Array<T>(list.length);
+  for (let i = 0; i < list.length; i++) out[i] = list[i] as T;
+  return out;
+}
 
 export function fill(template: Template, lookup: (name: string) => unknown, where: string): string {
+  if (!template.includes('{')) return template;
   return template.replaceAll(PLACEHOLDER, (_, name: string) => {
     const value = lookup(name);
     if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return String(value);
