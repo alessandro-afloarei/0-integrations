@@ -3,6 +3,12 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
+## 0.18.1
+
+- [Unipile](docs/modules/unipile.md) verifies signed account creation and reconnect events. Account reads
+  can confirm an exact, running, unlocked account. Email list and thread reads check for one sender and
+  one recipient before filtering addresses, without exposing BCC recipients.
+
 ## 0.18.0
 
 ### Upgrade

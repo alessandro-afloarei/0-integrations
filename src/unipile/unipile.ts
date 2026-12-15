@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { ProviderHttpError } from '../errors.js';
@@ -5,16 +6,22 @@ import { createClient } from '../http.js';
 import { headerValue, keptHeaders, type MailboxCalendar, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import { paginate, type Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
-import { readPath, textOf } from '../rules.js';
+import { parseJson, readPath, textOf } from '../rules.js';
+import { verifyWebhook, type WebhookRequest } from '../webhooks.js';
 import { unipile } from '../catalogue/unipile.js';
 import { datetime, emptyText, orNull, pageSize, text, utc } from '../shapes.js';
+import { PROVIDERS } from './providers.js';
 
 export type LinkedInCompany = { id: string; name: string; tagline: string; description: string; industry: string[]; headcount: number | null; city: string | null; profileUrl: string };
 export type LinkedInPost = { url: string; text: string; createdAt: string | null; author: string };
-export type UnipileSignInProvider = 'linkedin' | 'whatsapp' | 'google' | 'outlook';
+export type UnipileSignInProvider = (typeof PROVIDERS)[number];
 export type HostedSignIn = { state: string; redirectUri: string; expiresOn: string; scopes?: Partial<Record<'google' | 'outlook', readonly string[]>> }
   & ({ providers: readonly UnipileSignInProvider[] } | { accountId: string });
-export type UnipileAccount = { createdAt: string; provider: string; userId?: string; email: string | null; scopes: string[] };
+export type UnipileAccount = { createdAt: string; provider: string; userId?: string; email: string | null; scopes: string[]; activeVerified?: boolean };
+export type UnipileAccountEvent = {
+  id: string; type: 'account.add' | 'account.reconnect'; createdAt: string;
+  accountId: string; provider: UnipileSignInProvider; userId: string; state: string;
+};
 export type UnipileUser = { id: string; type: 'individual' | 'organization' | 'other'; display_name: string; public_identifier: string | null; profile_url: string | null };
 export type UnipileChat = {
   id: string; provider: string; type: '1to1' | 'group' | 'channel'; is_1to1: boolean; is_group: boolean; is_channel: boolean;
@@ -38,7 +45,7 @@ export type UnipilePostReaction = { value: string; is_sender: boolean; sender: U
 type ListQuery = { limit?: number | undefined; cursor?: string | undefined };
 type DatedQuery = ListQuery & { after?: string | undefined };
 export type UnipileEmailAddress = MailboxEmailAddress;
-export type UnipileEmail = MailboxEmail;
+export type UnipileEmail = MailboxEmail & { direct_participants_verified?: boolean };
 export type UnipileCalendar = MailboxCalendar;
 export type UnipileEventTime = MailboxEventTime;
 export type UnipileEvent = MailboxEvent;
@@ -63,7 +70,17 @@ export type UnipileClient = {
 };
 
 const linkSchema = z.object({ link: z.string() });
-const accountSchema = z.object({ created_at: z.string(), provider: z.string(), user_id: text, oauth_scope: z.string().nullish() });
+const accountContext = { application_id: z.string().optional(), account_scope_id: z.string().nullish() };
+const consistent = (a: unknown, b: unknown) => a === undefined || b === undefined || a === b;
+const accountEventSchema = z.object({
+  id: z.string().regex(/^evt_\S+$/u), type: z.enum(['account.add', 'account.reconnect']), created_at: datetime,
+  account_id: z.string().regex(/^acc_\S+$/u), account_provider: z.enum(PROVIDERS), ...accountContext,
+  payload: z.object({ state: z.string().regex(/\S/u),
+    account: z.object({ id: z.string(), provider: z.string(), user_id: z.string().regex(/\S/u), ...accountContext }) }),
+}).refine(({ payload: { account }, ...event }) => event.account_id === account.id && event.account_provider === account.provider
+  && consistent(event.application_id, account.application_id) && consistent(event.account_scope_id, account.account_scope_id));
+const accountSchema = z.object({ created_at: z.string(), provider: z.string(), user_id: text, oauth_scope: z.string().nullish(),
+  id: z.unknown().optional(), status: z.unknown().optional(), is_locked: z.unknown().optional() });
 const sendersSchema = z.object({ data: z.array(z.object({ email: z.string(), is_primary: z.boolean() })) });
 const companySchema = z.object({ id: z.string(), name: z.string(), tagline: z.string().nullish(), description: z.string().nullish(),
   industry: z.array(z.string()).nullish(), profile_url: z.string().nullish(),
@@ -98,14 +115,34 @@ const emptyAsNull = z.string().nullish().transform(value => value || null);
 const attendee = z.object({ email: z.string(), display_name: z.string().nullish() });
 const isEmailAddress = (person: z.infer<typeof attendee>) => person.email.includes('@');
 const address = (person: z.infer<typeof attendee>): UnipileEmailAddress => ({ display_name: person.display_name ?? '', identifier: person.email });
-const recipients = z.array(attendee).nullish().transform(list => (list ?? []).filter(isEmailAddress).map(address));
+const recipients = z.array(attendee).nullish();
+const addresses = (list: z.infer<typeof recipients>) => (list ?? []).filter(isEmailAddress).map(address);
+function singleAddress(list: z.infer<typeof recipients>) {
+  const email = list?.[0]?.email;
+  return list?.length === 1 && email !== undefined && email.length <= 254 && email.indexOf('@') <= 64
+    && z.regexes.email.test(email) && z.regexes.html5Email.test(email);
+}
+// A header can contradict the structured lists. Only a bare address or one display name and address is unambiguous.
+function matchesAddress(value: string, address: string | undefined) {
+  const raw = value.trim();
+  const email = /^(?:"[^"\r\n]*"\s*|[^"@,;<>\r\n]*)<([^<>]+)>$/u.exec(raw)?.[1] ?? raw;
+  return email.toLowerCase() === address?.toLowerCase();
+}
 const emailSchema = z.object({
   id: z.string(), thread_id: orNull(z.string()), message_id: z.string(), date: datetime, folders: z.array(z.string()), subject: z.string(),
   body_plain: emptyText, body: emptyText, from: z.tuple([attendee.refine(isEmailAddress)], attendee), to: recipients, cc: recipients,
+  bcc: z.unknown().optional().transform(value => Array.isArray(value) && value.length === 0),
   headers: z.array(z.object({ name: z.string(), value: z.string() })).nullish().transform(list => list ?? []),
-}).transform(({ from: [sender], to, cc, headers, ...email }) => {
+}).transform(({ from, to, cc, bcc, headers, ...email }) => {
   const inReplyTo = headerValue(headers, 'in-reply-to')?.trim();
-  return { ...email, provider_id: email.id, from_attendee: address(sender), to_attendees: to, cc_attendees: cc,
+  const direct = singleAddress(from) && singleAddress(to) && cc?.length === 0 && bcc && headers.every(({ name, value }) => {
+    const field = name.trim().toLowerCase();
+    if (field === 'from') return matchesAddress(value, from[0].email);
+    if (field === 'to') return matchesAddress(value, to?.[0]?.email);
+    return !/^(?:b?cc|resent-(?:to|b?cc|from))$/u.test(field) || !value.trim();
+  });
+  return { ...email, provider_id: email.id, from_attendee: address(from[0]), to_attendees: addresses(to), cc_attendees: addresses(cc),
+    direct_participants_verified: direct,
     in_reply_to: inReplyTo ? { message_id: inReplyTo } : null, headers: keptHeaders(headers) };
 });
 const threadSchema = z.object({ emails: z.array(z.unknown()) });
@@ -173,6 +210,22 @@ function segment(id: string) {
   return encodeURIComponent(id);
 }
 
+// https://developer.unipile.com/v2.0/docs/configure-a-webhook
+export function readUnipileAccountEvent(request: WebhookRequest, secret: string): { verified: false } | { verified: true; event: UnipileAccountEvent | null } {
+  const { method, url, rawBody } = request;
+  const header = 'unipile-signature';
+  const signature = request.headers.get(header) ?? '';
+  if (method !== 'POST' || !ArrayBuffer.isView(rawBody) || typeof secret !== 'string' || !secret.trim()) return { verified: false };
+  if (!/^t=\d{1,15},v0=[0-9a-f]{64}$/u.test(signature)) return { verified: false };
+  const valid = verifyWebhook({ kind: 'hmac', header, signed: '{timestamp}.{body}', part: 'v0', timestamp: { part: 't' } },
+    { method, url, headers: new Headers({ [header]: signature }), rawBody }, secret);
+  if (!valid) return { verified: false };
+  const parsed = accountEventSchema.safeParse(isUtf8(rawBody) ? parseJson(new TextDecoder().decode(rawBody)) : undefined);
+  if (!parsed.success) return { verified: true, event: null };
+  const { id, type, created_at, account_id, account_provider, payload } = parsed.data;
+  return { verified: true, event: { id, type, createdAt: created_at, accountId: account_id, provider: account_provider, userId: payload.account.user_id, state: payload.state } };
+}
+
 export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): UnipileClient {
   const http = createClient(unipile, { token: input.apiKey, fetch: input.fetch });
   const on = (accountId: string, path: string) => `/${segment(accountId)}${path}`;
@@ -235,9 +288,11 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
     },
     async account(accountId, signal) {
       const options = signal ? { signal } : {};
-      const answer = parseAnswer(accountSchema, await http.json(`/accounts/${encodeURIComponent(accountId)}`, options));
+      const answer = parseAnswer(accountSchema, await http.json(`/accounts/${segment(accountId)}`, options));
+      const active = answer.id === accountId && answer.status === 'running' && answer.is_locked === false;
       const senders = MAILBOXES.has(answer.provider) ? parseAnswer(sendersSchema, await http.json(on(accountId, '/email-senders'), options)).data : [];
       return { createdAt: answer.created_at, provider: answer.provider, ...(answer.user_id ? { userId: answer.user_id } : {}),
+        ...(active ? { activeVerified: true } : {}),
         email: senders.find(sender => sender.is_primary)?.email ?? null,
         scopes: (answer.oauth_scope ?? '').split(',').map(scope => scope.trim()).filter(Boolean) };
     },

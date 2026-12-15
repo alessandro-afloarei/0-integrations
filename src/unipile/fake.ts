@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { unipile } from '../catalogue/unipile.js';
 import type { Route } from '../testing.js';
+import { PROVIDERS } from './providers.js';
 import type { LinkedInCompany, LinkedInPost, UnipileCalendar, UnipileChat, UnipileEmail, UnipileEmailAddress, UnipileEvent, UnipileEventTime,
   UnipileMessage, UnipileParticipant, UnipilePost, UnipilePostComment, UnipilePostReaction, UnipileProfile, UnipileSignInProvider, UnipileUser } from './unipile.js';
 
-const PROVIDERS = ['linkedin', 'whatsapp', 'google', 'outlook'] as const;
 const linkRequest = z.object({ state: z.string(), redirect_uri: z.string(), expires_on: z.string(),
   providers: z.array(z.enum(PROVIDERS)).min(1).optional(), account_id: z.string().optional(),
   config: z.record(z.string(), z.object({ oauth_scope: z.array(z.string()).min(1) })).optional() });
 type SignIn = { state: string; providers: readonly UnipileSignInProvider[]; scopes: Record<string, string[]> };
 type HostedConsent = { consentUrl: string; redirectUris: readonly string[]; accountId: (signIn: SignIn) => string | Promise<string> };
 type Mailbox = { emails: readonly UnipileEmail[]; calendars: readonly UnipileCalendar[]; events: readonly UnipileEvent[] };
-type Account = { createdAt: string; provider?: string; userId?: string; email?: string | null; scopes?: readonly string[] };
+type Account = { createdAt: string; provider?: string; userId?: string; email?: string | null; scopes?: readonly string[]; activeVerified?: boolean };
 type Chat = UnipileChat & { messages?: readonly UnipileMessage[]; participants?: readonly UnipileParticipant[] };
 type Activity = {
   chats?: readonly Chat[]; profiles?: readonly UnipileProfile[];
@@ -138,7 +138,7 @@ export function fakeUnipile(data: { authLink?: (link: { state: string; redirectU
   const wireEmail = (email: UnipileEmail, meta: boolean) => ({ object: 'Email', id: email.id, message_id: email.message_id,
     thread_id: email.thread_id, date: email.date, folders: email.folders, subject: email.subject,
     body: meta ? '' : email.body, body_plain: meta ? '' : email.body_plain, from: [wirePerson(email.from_attendee)],
-    to: email.to_attendees.map(wirePerson), cc: email.cc_attendees.map(wirePerson),
+    to: email.to_attendees.map(wirePerson), cc: email.cc_attendees.map(wirePerson), bcc: email.direct_participants_verified === true ? [] : undefined,
     headers: [...email.headers, ...(email.in_reply_to ? [{ name: 'In-Reply-To', value: email.in_reply_to.message_id }] : [])] });
 
   const mailRoutes: Route[] = mailboxes ? [
@@ -201,7 +201,9 @@ export function fakeUnipile(data: { authLink?: (link: { state: string; redirectU
     } },
     { method: 'GET', url: api(/^\/v2\/accounts\/[^/]+$/u), respond(request) {
       const id = segment(request, 3), found = account(id);
-      return found ? Response.json({ object: 'Account', id, user_id: found.userId, created_at: found.createdAt, provider: found.provider ?? 'linkedin', ...(found.scopes ? { oauth_scope: found.scopes.join(',') } : {}) }) : notFound();
+      return found ? Response.json({ object: 'Account', id, user_id: found.userId, created_at: found.createdAt, provider: found.provider ?? 'linkedin',
+        ...(found.activeVerified === true ? { status: 'running', is_locked: false } : {}),
+        ...(found.scopes ? { oauth_scope: found.scopes.join(',') } : {}) }) : notFound();
     } },
     { method: 'GET', url: api(/^\/v2\/[^/]+\/email-senders$/u), respond(request) {
       const found = account(segment(request, 2));
