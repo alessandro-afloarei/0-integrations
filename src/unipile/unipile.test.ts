@@ -1,11 +1,12 @@
-import { expect, test } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { expect, test, vi } from 'vitest';
 import calendarRecording from '../catalogue/unipile.calendar.recording.json' with { type: 'json' };
 import mailRecording from '../catalogue/unipile.mail.recording.json' with { type: 'json' };
 import { GOOD_KEY, providerKit, type Recording } from '../kit.test-support.js';
 import { fakeFetch } from '../testing.js';
 import { fakeUnipile } from './fake.js';
 import { KIT_ACCOUNT, unipileCalendarScenario, unipileMailScenario } from './scenario.test-support.js';
-import { unipileClient, unipileMailbox, type UnipileCalendar, type UnipileChat, type UnipileEmail, type UnipileEvent, type UnipileMessage, type UnipileUser } from './unipile.js';
+import { readUnipileAccountEvent, unipileClient, unipileMailbox, type UnipileCalendar, type UnipileChat, type UnipileEmail, type UnipileEvent, type UnipileMessage, type UnipileUser } from './unipile.js';
 
 const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
 const ana = { display_name: 'Ana Reis', identifier: 'ana@lumen.test' };
@@ -71,6 +72,129 @@ test('Unipile hosted connect, LinkedIn company/posts, mailbox reader & deleteAcc
 const accountId = 'acc_test/a';
 const api = 'https://api.unipile.com/v2/acc_test%2Fa';
 const timestamp = '2026-11-03T08:00:00.000Z';
+
+test('list and thread verify the original participant lists before filtering, without returning BCC', async () => {
+  const sender = { email: ana.identifier }, recipient = { email: lee.identifier }, invalid = { email: 'unknown' };
+  const blind = 'hidden@example.test';
+  const mail = { id: 'direct', date: timestamp, message_id: 'm', folders: [], subject: '', from: [sender], to: [recipient], cc: [], bcc: [] };
+  const uncertain = [
+    { from: [sender, recipient] }, { from: [sender, invalid] }, { from: [{ email: 'two@@example.test' }] },
+    { to: undefined }, { to: null }, { to: [] }, { id: 'multiple', to: [recipient, sender] }, { id: 'filtered', to: [invalid, recipient] },
+    { to: [{ email: 'bad @example.test' }] }, { to: [{ email: 'bad@host-.test' }] }, { to: [{ email: '@' }] },
+    { to: [{ email: `${'a'.repeat(65)}@example.test` }] },
+    { cc: [sender] }, { cc: [invalid] }, { cc: null }, { cc: undefined },
+    { headers: [{ name: 'Cc', value: blind }] }, { headers: [{ name: 'Bcc', value: blind }] },
+    { headers: [{ name: 'bcc', value: '' }, { name: 'BcC', value: blind }] },
+    { headers: [{ name: 'Resent-Bcc', value: blind }] },
+    { headers: [{ name: 'To', value: `${recipient.email}, other@example.test` }] },
+    { headers: [{ name: 'To', value: recipient.email }, { name: 'TO', value: 'other@example.test' }] },
+    { headers: [{ name: 'From', value: `${sender.email}, other@example.test` }] },
+    { bcc: [{ email: blind }], headers: [{ name: 'Bcc', value: blind }] }, { bcc: [null] }, { bcc: {} }, { bcc: null }, { bcc: undefined },
+  ].map((fields, i) => ({ ...mail, id: String(i), ...fields, direct_participants_verified: true }));
+  const named = { ...mail, id: 'named', headers: [{ name: 'To', value: '"Buyer, One" <' + recipient.email + '>' },
+    { name: 'From', value: sender.email }, { name: 'Bcc', value: '' }] };
+  const rows = [mail, named, ...uncertain, { ...mail, id: 'no-from', from: [] }, { ...mail, id: 'broken-to', to: [{}] }];
+  const { fetch } = fakeFetch([
+    { url: `${api}/folders`, respond: () => Response.json({ data: [] }) },
+    { url: `${api}/emails`, respond: () => Response.json({ data: rows }) },
+    { url: `${api}/threads/thread`, respond: () => Response.json({ emails: rows }) },
+  ]);
+  const client = unipileClient({ apiKey: GOOD_KEY, fetch });
+  for (const page of [await client.emails(accountId, { metaOnly: true }), await client.thread(accountId, 'thread')]) {
+    expect(page.skipped).toEqual(['no-from', 'broken-to']);
+    expect(page.items.map(row => row.direct_participants_verified)).toEqual([true, true, ...uncertain.map(() => false)]);
+    expect(page.items.find(row => row.id === 'multiple')?.to_attendees).toEqual([{ identifier: lee.identifier, display_name: '' }, { identifier: ana.identifier, display_name: '' }]);
+    expect(page.items.find(row => row.id === 'filtered')?.to_attendees).toEqual([{ identifier: lee.identifier, display_name: '' }]);
+    expect(JSON.stringify(page)).not.toContain(blind);
+    for (const row of page.items) expect(row).not.toHaveProperty('bcc');
+  }
+});
+
+test('a live lookup requires the exact account, a running status and an explicit unlocked flag', async () => {
+  const account = { id: accountId, created_at: timestamp, provider: 'whatsapp', user_id: 'u', status: 'running', is_locked: false };
+  const accountUrl = 'https://api.unipile.com/v2/accounts/acc_test%2Fa';
+  const read = async (overrides: object) => {
+    const { fetch } = fakeFetch([{ url: accountUrl, respond: () => Response.json({ ...account, ...overrides, activeVerified: true }) }]);
+    return unipileClient({ apiKey: GOOD_KEY, fetch }).account(accountId);
+  };
+  const legacy = { createdAt: timestamp, provider: 'whatsapp', userId: 'u', email: null, scopes: [] };
+  expect(await read({})).toEqual({ ...legacy, activeVerified: true });
+  for (const fields of [{ id: 'acc_other' }, { id: undefined }, { status: 'partial' }, { status: undefined },
+    { is_locked: true }, { is_locked: 'false' }, { is_locked: null }, { is_locked: undefined }]) {
+    const result = await read(fields);
+    expect(result).toMatchObject(legacy);
+    expect(result.activeVerified).not.toBe(true);
+  }
+});
+
+test('the fake requires explicit verification evidence and still checks the supplied email addresses', async () => {
+  const { fetch } = fakeFetch(fakeUnipile({
+    company, posts, accounts: id => ({ createdAt: timestamp, activeVerified: id === accountId }),
+    mailboxes: () => ({ ...mailbox, emails: [email(1), { ...email(2), direct_participants_verified: true },
+      { ...email(3), direct_participants_verified: true, cc_attendees: [ana] }] }),
+  }));
+  const client = unipileClient({ apiKey: GOOD_KEY, fetch });
+  expect((await client.account(accountId)).activeVerified).toBe(true);
+  expect((await client.account('other')).activeVerified).not.toBe(true);
+  expect((await client.emails(accountId, {})).items.map(item => item.direct_participants_verified)).toEqual([false, true, false]);
+  expect((await client.thread(accountId, 'thread-2')).items[0]?.direct_participants_verified).toBe(true);
+});
+
+const endpointSecret = 'test-endpoint';
+const linked = { id: accountId, provider: 'whatsapp', user_id: 'owner', application_id: 'app_test', account_scope_id: 'scope_test',
+  name: 'Example', proxy: { username: 'omit' } };
+const payload = { account: linked, state: 'opaque+é' };
+const delivery = { id: 'evt_test', type: 'account.add', created_at: timestamp, account_id: accountId, account_provider: 'whatsapp', payload };
+
+function signed(body: unknown, offset = 0, secret = endpointSecret) {
+  const rawBody = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body, null, 2));
+  const time = String(Math.floor(Date.now() / 1000) + offset);
+  const digest = createHmac('sha256', secret).update(`${time}.`).update(rawBody).digest('hex');
+  return { method: 'POST', url: 'https://example.test/events', rawBody, headers: new Headers({ 'unipile-signature': `t=${time},v0=${digest}` }) };
+}
+
+test.each(['account.add', 'account.reconnect'])('a signed %s exposes only the binding and event identifiers', type => {
+  expect(readUnipileAccountEvent(signed({ ...delivery, type }), endpointSecret)).toEqual({ verified: true, event: {
+    id: 'evt_test', type, createdAt: timestamp, accountId, provider: 'whatsapp', state: payload.state, userId: 'owner',
+  } });
+});
+
+test('a signed but irrelevant or inconsistent delivery cannot link an account', () => {
+  expect(readUnipileAccountEvent(signed(Buffer.from('{')), endpointSecret)).toEqual({ verified: true, event: null });
+  const malformed = Buffer.from(JSON.stringify(delivery));
+  malformed[malformed.indexOf('é')] = 0xff;
+  expect(readUnipileAccountEvent(signed(malformed), endpointSecret)).toEqual({ verified: true, event: null });
+  for (const fields of [
+    { type: 'account.status.running' }, { type: 'account.remove' }, { id: '' }, { created_at: 'yesterday' },
+    { payload: { account: linked }, state: payload.state }, { payload: { ...payload, state: '  ' } }, { payload: { state: payload.state } },
+    { account_id: 'acc_other' }, { account_provider: 'linkedin' }, { payload: { ...payload, account: { ...linked, user_id: '' } } },
+    { application_id: 'app_other' }, { account_scope_id: 'scope_other' }, { account_scope_id: null },
+    { account_provider: 'WHATSAPP', payload: { ...payload, account: { ...linked, provider: 'WHATSAPP' } } },
+  ]) {
+    expect(readUnipileAccountEvent(signed({ ...delivery, ...fields }), endpointSecret)).toEqual({ verified: true, event: null });
+  }
+});
+
+test('invalid signatures, stale timestamps, blank secrets and changed bytes are rejected before parsing', () => {
+  const request = signed(delivery);
+  const header = request.headers.get('unipile-signature') ?? '';
+  const shared = new Uint8Array(new SharedArrayBuffer(request.rawBody.length));
+  shared.set(request.rawBody);
+  const invalid = [
+    { ...request, method: 'GET' }, { ...request, rawBody: shared }, { ...request, rawBody: request.rawBody.toString() as unknown as Uint8Array },
+    { ...request, headers: new Headers() }, { ...request, rawBody: Buffer.from(JSON.stringify(delivery)) },
+    { ...request, headers: new Headers({ 'unipile-signature': `${header},t=0` }) },
+    { ...request, headers: new Headers({ 'unipile-signature': `${header},v0=invalid` }) },
+    signed(delivery, -301), signed(delivery, 302), signed(delivery, 0, 'different'),
+  ];
+  const parse = vi.spyOn(JSON, 'parse');
+  try {
+    for (const input of invalid) expect(readUnipileAccountEvent(input, endpointSecret)).toEqual({ verified: false });
+    for (const secret of ['', '   ']) expect(readUnipileAccountEvent(signed(delivery, 0, secret), secret)).toEqual({ verified: false });
+    expect(parse).not.toHaveBeenCalled();
+  } finally { parse.mockRestore(); }
+});
+
 const peer: UnipileUser = { id: 'peer/1', type: 'individual', display_name: 'Example Peer', profile_url: 'https://example.test/peer', public_identifier: 'peer' };
 const owner: UnipileUser = { ...peer, id: 'owner', display_name: 'Example Owner', profile_url: null, public_identifier: null };
 const direct: UnipileChat = {
@@ -152,6 +276,7 @@ test('a direct chat lookup rejects a different chat and skips its messages witho
 
 test.each(['', '   ', '.', '..'])('rejects invalid activity identifiers %j before fetch', async id => {
   const { client, calls } = activityClient('linkedin');
+  await expect(client.account(id)).rejects.toThrow('id_invalid');
   await expect(client.chats(id, {})).rejects.toThrow('id_invalid');
   await expect(client.chat(accountId, id)).rejects.toThrow('id_invalid');
   await expect(client.participants(accountId, id, {})).rejects.toThrow('id_invalid');
