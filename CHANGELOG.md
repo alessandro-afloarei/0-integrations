@@ -3,7 +3,13 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
-## Unreleased
+## 0.18.1
+
+- [Unipile](docs/modules/unipile.md) verifies signed account creation and reconnect events. Account reads
+  can confirm an exact, running, unlocked account. Email list and thread reads check for one sender and
+  one recipient before filtering addresses, without exposing BCC recipients.
+
+## 0.18.0
 
 ### Upgrade
 
@@ -20,9 +26,19 @@
   See [resuming a walk](docs/modules/client.md) for the next pass.
 - **Aircall** now validates `calls.transcript` and exposes `transcription.content.utterances`. Use the raw client
   for extra response fields outside the declared shape.
+- **Custom client mocks** for Unipile, Attio, Breakcold and HubSpot need the new methods if they implement the
+  full client type. The bundled fakes support them. Include `whatsapp` in exhaustive Unipile sign-in provider lists.
+  Attio now checks that `pageSize` is an integer from 1 to 1,000. HubSpot association fixtures need `status: 'COMPLETE'`.
 
 ### Fixes and additions
 
+- [Unipile](docs/modules/unipile.md) supports hosted WhatsApp sign-in. Read chat metadata separately from
+  participants and messages, and read LinkedIn profiles, the account owner's posts, comments and reactions.
+- [Attio](docs/modules/attio.md) reads tasks, email metadata and meetings linked to a record.
+  [Breakcold](docs/modules/breakcold.md) adds record tasks, timeline events, conversations and messages.
+  Meeting reads distinguish scheduled and actual end times.
+- [HubSpot](docs/modules/hubspot.md) adds `recordActivities` for emails, communications, meetings, calls and tasks
+  linked to companies, contacts or deals. Association reads follow each record's cursor and reject partial batches.
 - Zoom deauthorization retries preserve later authorizations. Disconnect refuses a concurrent replacement
   (`409 connection_changed` over HTTP). Slack event retries use `event_id`. Duplicate reads leave completion markers intact.
 - Short OAuth grants remain usable until the renewal window or expiry. Built-in token sources share in-flight

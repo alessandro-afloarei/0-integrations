@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { hubspot } from '../catalogue/hubspot.js';
 import type { Route } from '../testing.js';
-import type { HubSpotObject, HubSpotRecord, HubSpotStageRevision } from './hubspot.js';
+import type { HubSpotActivity, HubSpotActivityType, HubSpotObject, HubSpotRecord, HubSpotStageRevision } from './hubspot.js';
 
 type DealCompanies = Readonly<Record<string, string | readonly { id: string; primary?: boolean }[]>>;
 export type HubSpotFakeData = {
@@ -10,6 +10,10 @@ export type HubSpotFakeData = {
   companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[]; deals: readonly HubSpotRecord[];
   dealCompanies: DealCompanies; dealContacts?: Readonly<Record<string, readonly string[]>>;
   dealStageHistory?: Readonly<Record<string, readonly HubSpotStageRevision[]>>;
+  activities?: Partial<Record<HubSpotActivityType, {
+    records: readonly HubSpotActivity[];
+    associations: Partial<Record<HubSpotObject, Readonly<Record<string, readonly string[]>>>>;
+  }>>;
   pipelines: readonly { id: string; label: string; stages: readonly { id: string; label: string }[] }[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string }[];
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
@@ -18,8 +22,9 @@ export type HubSpotFakeData = {
 
 const filterSchema = z.object({ propertyName: z.string(), operator: z.string(), value: z.string() });
 const searchBodySchema = z.object({ filterGroups: z.array(z.object({ filters: z.array(filterSchema) })).optional(), limit: z.number(), after: z.string().optional() });
-const batchSchema = z.object({ inputs: z.array(z.object({ id: z.string() })), propertiesWithHistory: z.array(z.string()).optional() });
+const batchSchema = z.object({ inputs: z.array(z.object({ id: z.string(), after: z.string().optional() })), propertiesWithHistory: z.array(z.string()).optional() });
 const OBJECTS: readonly HubSpotObject[] = ['companies', 'contacts', 'deals'];
+const ACTIVITIES: readonly HubSpotActivityType[] = ['emails', 'communications', 'meetings', 'calls', 'tasks'];
 
 export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): Route[] {
   const readData = () => typeof input === 'function' ? input() : input;
@@ -39,6 +44,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
   const namespace = randomUUID();
   const route = (method: string, path: string, respond: Route['respond']): Route => ({ method, url: `${hubspot.http.baseUrl}${path}`, respond });
   const results = (items: readonly unknown[]) => Response.json({ results: items });
+  const batch = (items: readonly unknown[]) => Response.json({ status: 'COMPLETE', results: items });
   const idsIn = async (request: Request) => batchSchema.parse(await request.json()).inputs.map(i => i.id);
   return [
     { method: 'GET', url: 'https://app.hubspot.com/oauth/authorize', respond(request) {
@@ -100,7 +106,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
     })),
     route('POST', '/crm/associations/2026-09/deals/companies/batch/read', async request => {
       const data = readData();
-      return results((await idsIn(request)).flatMap(id => {
+      return batch((await idsIn(request)).flatMap(id => {
         const companies = data.dealCompanies[id] ?? data.cohort?.dealCompanies[id] ?? [];
         if (typeof companies === 'string') return [{ from: { id }, to: [{ toObjectId: Number(companies) }] }];
         const unlabeled = { category: 'HUBSPOT_DEFINED', typeId: 341, label: null };
@@ -110,11 +116,24 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
     }),
     route('POST', '/crm/associations/2026-09/deals/contacts/batch/read', async request => {
       const data = readData();
-      return results((await idsIn(request)).flatMap(id => {
+      return batch((await idsIn(request)).flatMap(id => {
         const contacts = data.dealContacts?.[id] ?? data.cohort?.dealContacts[id] ?? [];
         return contacts.length === 0 ? [] : [{ from: { id }, to: contacts.map(c => ({ toObjectId: Number(c) })) }];
       }));
     }),
+    ...ACTIVITIES.flatMap(kind => OBJECTS.map(object => route('POST', `/crm/associations/2026-09/${object}/${kind}/batch/read`, async request => {
+      const byId = readData().activities?.[kind]?.associations[object];
+      const { inputs } = batchSchema.parse(await request.json());
+      return batch(inputs.map(({ id, after }) => {
+        const ids = byId?.[id] ?? [], offset = Number(after ?? 0), end = offset + 500;
+        return { from: { id }, to: ids.slice(offset, end).map(toObjectId => ({ toObjectId })),
+          ...(end < ids.length ? { paging: { next: { after: String(end) } } } : {}) };
+      }));
+    }))),
+    ...ACTIVITIES.map(kind => route('POST', `/crm/objects/2026-09/${kind}/batch/read`, async request => {
+      const ids = new Set(await idsIn(request));
+      return batch(readData().activities?.[kind]?.records.filter(row => ids.has(row.id)) ?? []);
+    })),
     ...OBJECTS.map(object => route('POST', `/crm/objects/2026-09/${object}/batch/read`, async request => {
       const data = readData(), body = batchSchema.parse(await request.json());
       if (body.propertiesWithHistory?.length && body.inputs.length > 50) {
