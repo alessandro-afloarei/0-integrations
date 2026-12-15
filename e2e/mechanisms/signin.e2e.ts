@@ -1,6 +1,7 @@
 // Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
+import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { client as apiClient } from '0-integrations/client';
 import { finishConnect, startConnect } from '0-integrations/connect';
@@ -42,6 +43,24 @@ const client = { clientId: 'cid', clientSecret: 'shh' };
 const isToken = (call: { url: string }) => call.url === tokenUrl;
 /** An OpenID Connect ID token from an issuer the engine never asked: three base64url parts. */
 const idToken = [{ alg: 'none' }, { iss: 'https://elsewhere.test', aud: ['x', 'y'] }, 'sig'].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+
+test('only an opted-in token endpoint reports granted scopes, with a fresh list on each refresh', async () => {
+  const url = hubspot.auth[0].tokenUrl;
+  const replies = [['oauth', 'crm.objects.contacts.read'], ['oauth'], [], ['oauth', 42], undefined];
+  world.serve([
+    { method: 'POST', url, respond: () => Response.json({ access_token: 'a', refresh_token: 'r', hub_id: 42, scopes: replies.shift() }) },
+    { method: 'POST', url: tokenUrl, respond: () => Response.json({ access_token: 'a', scopes: ['ignored'] }) },
+  ]);
+  const { secret } = await finishConnect(hubspot, { client, code: 'code', codeVerifier: 'verifier', redirectUri: 'https://app.mech.test/cb',
+    fetch: world.fetch, onRevokeFailed: () => undefined });
+  expect(secret.grantedScopes).toEqual(['oauth', 'crm.objects.contacts.read']);
+  const refresh = () => refreshGrant(hubspot, client, 'r', { fetch: world.fetch });
+  expect((await refresh()).grantedScopes).toEqual(['oauth']);
+  expect((await refresh()).grantedScopes).toEqual([]);
+  expect((await refresh()).grantedScopes).toBeNull();
+  expect(await refresh()).not.toHaveProperty('grantedScopes');
+  expect(await refreshGrant(oauth, client, 'r', { fetch: world.fetch })).not.toHaveProperty('grantedScopes');
+});
 
 test('a token answer holding `scope: null` and an `id_token` from another issuer connects and refreshes, sent whole or in chunks', async () => {
   const answer = (token: string) => JSON.stringify({ access_token: token, refresh_token: `${token}-r`, expires_in: '3600', scope: null, id_token: idToken });

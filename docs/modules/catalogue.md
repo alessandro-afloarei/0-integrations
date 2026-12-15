@@ -29,7 +29,7 @@ Only `id`, `name`, `auth`, and `http.baseUrl` are required. State only what diff
 | `docs` | Official `https://` docs URL backing the entry (required for repo entries). |
 | `categories` | 1–2 categories from the closed list (`crm`, `tasks`, `chat`, `mail`, etc.), primary first. |
 | `fields` | Form fields (`{ name, title, secret?, default?, choices?, optional?, app?, help? }`). Key/token entries have one secret field. |
-| `auth` | Ordered sign-in modes (`oauth2`, `key`, `token`). First is default; narrow others with `signInWith(entry, kind)` ([`connect`](connect.md#an-entry-with-two-sign-ins)). Later modes may override `fields`, `http.{baseUrl,host}`, `identify`, and `save`. |
+| `auth` | Ordered sign-in modes (`oauth2`, `key`, `token`). The first mode is the default. Narrow later modes with `signInWith(entry, kind)` ([`connect`](connect.md#an-entry-with-two-sign-ins)). Later modes may override `fields`, `http.{baseUrl,host}`, `identify`, and `save`. OAuth 2 can declare `grantedScopes: 'scopes'` to expose the [token response's scope list](oauth.md#key-behaviors). |
 | `scopes` | `{ default, sets?, requireGranted? }` for OAuth 2 sign-ins. Merge optional named scope sets into `default` with `withScopes(entry, ['tickets'])`. |
 | `identify` | Request + paths for account `id` and `name`, plus `rejectWhen` rules for invalid credentials. |
 | `save` | Extra values kept on the connection from token answers, identify answers, or callbacks (including dynamic hosts like Wrike; see [`connect`](connect.md#oauth-2-on-the-host-its-token-answer-names)). |

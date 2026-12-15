@@ -7,6 +7,7 @@ import type { HubSpotActivity, HubSpotActivityType, HubSpotObject, HubSpotRecord
 type DealCompanies = Readonly<Record<string, string | readonly { id: string; primary?: boolean }[]>>;
 export type HubSpotFakeData = {
   client: { clientId: string; clientSecret: string }; redirectUri: string; hubId: number;
+  grantedScopes?: readonly string[] | null;
   companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[]; deals: readonly HubSpotRecord[];
   dealCompanies: DealCompanies; dealContacts?: Readonly<Record<string, readonly string[]>>;
   dealStageHistory?: Readonly<Record<string, readonly HubSpotStageRevision[]>>;
@@ -46,6 +47,14 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
   const results = (items: readonly unknown[]) => Response.json({ results: items });
   const batch = (items: readonly unknown[]) => Response.json({ status: 'COMPLETE', results: items });
   const idsIn = async (request: Request) => batchSchema.parse(await request.json()).inputs.map(i => i.id);
+  const activityLinks = async (request: Request, byId: ReadonlyMap<string, readonly string[]>) => {
+    const { inputs } = batchSchema.parse(await request.json());
+    return batch(inputs.map(({ id, after }) => {
+      const ids = byId.get(id) ?? [], offset = Number(after ?? 0), end = offset + 500;
+      return { from: { id }, to: ids.slice(offset, end).map(toObjectId => ({ toObjectId })),
+        ...(end < ids.length ? { paging: { next: { after: String(end) } } } : {}) };
+    }));
+  };
   return [
     { method: 'GET', url: 'https://app.hubspot.com/oauth/authorize', respond(request) {
       const params = new URL(request.url).searchParams;
@@ -78,7 +87,8 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       }
       issued += 1;
       refreshTokens.set(portalGrant.token, portalGrant);
-      return Response.json({ token_type: 'bearer', access_token: `fixture-access-${namespace}-${String(issued)}`, expires_in: 1800, refresh_token: portalGrant.token, hub_id: data.hubId });
+      return Response.json({ token_type: 'bearer', access_token: `fixture-access-${namespace}-${String(issued)}`, expires_in: 1800,
+        refresh_token: portalGrant.token, hub_id: data.hubId, scopes: readData().grantedScopes });
     }),
     route('POST', '/oauth/2026-03/token/revoke', async request => {
       const form = new URLSearchParams(await request.text());
@@ -121,15 +131,21 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
         return contacts.length === 0 ? [] : [{ from: { id }, to: contacts.map(c => ({ toObjectId: Number(c) })) }];
       }));
     }),
-    ...ACTIVITIES.flatMap(kind => OBJECTS.map(object => route('POST', `/crm/associations/2026-09/${object}/${kind}/batch/read`, async request => {
-      const byId = readData().activities?.[kind]?.associations[object];
-      const { inputs } = batchSchema.parse(await request.json());
-      return batch(inputs.map(({ id, after }) => {
-        const ids = byId?.[id] ?? [], offset = Number(after ?? 0), end = offset + 500;
-        return { from: { id }, to: ids.slice(offset, end).map(toObjectId => ({ toObjectId })),
-          ...(end < ids.length ? { paging: { next: { after: String(end) } } } : {}) };
-      }));
-    }))),
+    ...ACTIVITIES.flatMap(kind => OBJECTS.flatMap(object => {
+      const links = () => Object.entries(readData().activities?.[kind]?.associations[object] ?? {});
+      return [
+        route('POST', `/crm/associations/2026-09/${object}/${kind}/batch/read`, request => activityLinks(request, new Map(links()))),
+        route('POST', `/crm/associations/2026-09/${kind}/${object}/batch/read`, request => {
+          const byActivity = new Map<string, string[]>();
+          for (const [record, activities] of links()) for (const id of activities) {
+            const records = byActivity.get(id) ?? [];
+            records.push(record);
+            byActivity.set(id, records);
+          }
+          return activityLinks(request, byActivity);
+        }),
+      ];
+    })),
     ...ACTIVITIES.map(kind => route('POST', `/crm/objects/2026-09/${kind}/batch/read`, async request => {
       const ids = new Set(await idsIn(request));
       return batch(readData().activities?.[kind]?.records.filter(row => ids.has(row.id)) ?? []);
