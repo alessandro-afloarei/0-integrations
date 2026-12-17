@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const github = defineProvider({
   id: 'github', name: 'GitHub',
   fields: [{ name: 'apiKey', title: 'API key', secret: true }],

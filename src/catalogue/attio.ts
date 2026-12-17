@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const attio = defineProvider({
   id: 'attio', name: 'Attio',
   fields: [{ name: 'apiKey', title: 'API key', secret: true }],

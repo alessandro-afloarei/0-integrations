@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const swagger = 'https://api.insightly.com/v3.1/swagger/docs/v3.1';
 const contact = { CONTACT_ID: 'integer', FIRST_NAME: 'string', 'LAST_NAME?': 'string', 'EMAIL_ADDRESS?': 'string', 'ORGANISATION_ID?': 'integer', 'OWNER_USER_ID?': 'integer', 'DATE_CREATED_UTC?': 'string', 'DATE_UPDATED_UTC?': 'string' } as const;
 const top = { top: { in: 'query', type: 'integer', description: 'Records a page: 100 by default, at most 500.' } } as const;

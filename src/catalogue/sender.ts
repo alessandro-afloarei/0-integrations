@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const subscriber = { id: 'string', 'email?': 'string', 'firstname?': 'string', 'lastname?': 'string', 'phone?': 'string', 'created?': 'string', 'status?': { 'email?': 'string', 'temail?': 'string' }, 'subscriber_tags?': [{ 'id?': 'string', 'title?': 'string' }] } as const;
 const campaign = { id: 'string', 'title?': 'string', 'subject?': 'string', 'status?': 'string', 'schedule_time?': 'string', 'sent_time?': 'string', 'created?': 'string', 'modified?': 'string' } as const;
 const limit = { in: 'query', type: 'integer', description: 'How many records a page.' } as const;

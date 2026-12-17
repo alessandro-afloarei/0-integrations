@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const clay = defineProvider({
   id: 'clay', name: 'Clay', docs: 'https://developers.clay.com/public-api/authentication', categories: ['sales'],
   fields: [{ name: 'apiKey', title: 'API key', secret: true, help: 'Create it in Clay under API and CLI, then API keys. It acts as you in your workspace; searches count against the workspace\'s search limits.' }],

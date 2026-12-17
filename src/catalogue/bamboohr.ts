@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://documentation.bamboohr.com/reference';
 const domain = { name: 'companyDomain', title: 'Company domain', help: 'The part of your BambooHR address before .bamboohr.com: mycompany for mycompany.bamboohr.com.' } as const;
 const request = { id: 'integer', 'employeeId?': 'integer', 'categoryId?': 'integer', 'startDate?': 'string', 'endDate?': 'string', 'unit?': 'string', 'status?': 'string', 'requestedAt?': 'string' } as const;

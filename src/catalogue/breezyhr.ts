@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const candidate = { _id: 'string', 'name?': 'string', 'email_address?': 'string', 'phone_number?': 'string', 'headline?': 'string', 'origin?': 'string', 'creation_date?': 'string', 'updated_date?': 'string' } as const;
 const position = { _id: 'string', 'name?': 'string', 'state?': 'string', 'friendly_id?': 'string', 'department?': 'string', 'pipeline_id?': 'string', 'creation_date?': 'string', 'updated_date?': 'string' } as const;
 const company = { companyId: { in: 'path', type: 'string', required: true, description: 'A company\'s _id, from companies.list.' } } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'email?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'status?': 'string', 'tags?': ['string'], 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const channel = { status: 'string', 'statusChangedAt?': 'string' } as const;
 const written = { firstName: bodyStr, lastName: bodyStr, tags: { in: 'body', type: ['string'] }, identifiers: { in: 'body', type: [{ id: 'string', type: 'string', 'channels?': { 'email?': channel, 'sms?': channel }, 'sendWelcomeMessage?': 'boolean' }], description: 'Each an email or a phone (type email or phone; E.164 with its country code), its channel (email for an email, sms for a phone) subscribed, unsubscribed or nonSubscribed. The status with the latest status date is kept, and one dated earlier than the stored one is not applied; no page says more about setting subscribed on a contact who unsubscribed. sendWelcomeMessage false sends no welcome message for it (true by default, when the welcome workflow is on).' } } as const;

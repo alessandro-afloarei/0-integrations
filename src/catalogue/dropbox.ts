@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.dropboxapi.com/dropbox-api/api-reference/user-endpoints';
 export const dropbox = defineProvider({
   id: 'dropbox', name: 'Dropbox', docs: 'https://docs.dropboxapi.com/dropbox-api/docs/get-started/authorization', categories: ['storage'],

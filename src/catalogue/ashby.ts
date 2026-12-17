@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.ashbyhq.com/reference';
 const page = { limit: { in: 'body', type: 'integer', description: '100 at most.' } } as const;
 const candidate = { id: 'string', 'name?': 'string', 'primaryEmailAddress?': { 'value?': 'string' }, 'position?': 'string', 'company?': 'string', 'profileUrl?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;

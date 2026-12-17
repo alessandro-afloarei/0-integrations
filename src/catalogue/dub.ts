@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://dub.co/docs/api-reference';
 const link = { id: 'string', domain: 'string', url: 'string', shortLink: 'string', 'title?': 'string', archived: 'boolean', clicks: 'number', createdAt: 'string' } as const;
 export const dub = defineProvider({

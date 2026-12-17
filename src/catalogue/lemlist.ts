@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const contact = { _id: 'string', 'fullName?': 'string', 'email?': 'string', 'linkedinUrl?': 'string', 'ownerId?': 'string', 'createdAt?': 'string' } as const;
 const upserted = { 'success?': 'boolean', data: { _id: 'string', 'ownerId?': 'string', 'createdAt?': 'string', 'created?': 'boolean', 'updated?': 'boolean' } } as const;
 const written = { firstName: bodyStr, lastName: bodyStr, jobTitle: bodyStr, linkedinUrl: bodyStr, phone: bodyStr, companyDomain: bodyStr } as const;

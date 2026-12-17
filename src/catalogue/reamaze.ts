@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const conversation = { slug: 'string', 'subject?': 'string', 'status?': 'integer', 'created_at?': 'string', 'tag_list?': ['string'], 'category?': { 'slug?': 'string', 'name?': 'string' }, 'author?': { 'name?': 'string', 'email?': 'string' }, 'assignee?': 'unknown' } as const;
 const message = { 'body?': 'unknown', 'visibility?': 'integer', 'origin?': 'integer', 'origin_id?': 'string', 'created_at?': 'string', 'user?': { 'name?': 'string', 'email?': 'string' } } as const;
 const slug = { slug: pathStr } as const;

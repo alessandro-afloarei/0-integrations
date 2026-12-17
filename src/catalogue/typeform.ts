@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const form = { id: 'string', 'title?': 'string', '_links?': { 'display?': 'string', 'responses?': 'string' }, 'settings?': { 'is_public?': 'boolean' } } as const;
 const formId = { form_id: { in: 'path', type: 'string', required: true, description: 'The form\'s id, in its URL: u6nXL7 in https://mysite.typeform.com/to/u6nXL7.' } } as const;
 const hosts = ['api.typeform.com', 'api.eu.typeform.com'] as const;

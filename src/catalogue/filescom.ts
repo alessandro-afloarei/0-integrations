@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.files.com/rest/files/files/';
 const path = { path: { in: 'path', type: 'string', required: true, segments: true, description: 'The path, its folders split by `/`, with no `/` at either end.' } } as const;
 const file = { path: 'string', 'display_name?': 'string', 'type?': 'string', 'size?': 'integer', 'mtime?': 'string', 'created_at?': 'string', 'sha256?': 'string', 'mime_type?': 'string' } as const;

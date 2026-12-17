@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const booking = { id: 'string', 'subject?': 'string', 'status?': 'string', 'starting_time?': 'string', 'duration_minutes?': 'integer', 'booking_calendar?': 'string', 'creation_time?': 'string', 'last_updated_time?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '10 by default, 1 to 100.' } } as const;
 const ref = 'https://help.oncehub.com/developers/api/#tag';

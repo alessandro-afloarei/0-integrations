@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://api-docs.invoicing.co/#tag';
 const client = { id: 'string', 'name?': 'string', 'number?': 'string', 'balance?': 'number', 'paid_to_date?': 'number', 'is_deleted?': 'boolean', 'created_at?': 'number', 'updated_at?': 'number' } as const;
 const invoice = { id: 'string', 'client_id?': 'string', 'number?': 'string', 'status_id?': 'string', 'date?': 'string', 'due_date?': 'string', 'amount?': 'number', 'balance?': 'number' } as const;

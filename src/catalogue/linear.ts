@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const fields = 'id title url state { id name } team { id } createdAt updatedAt';
 const issue = { id: 'string', title: 'string', url: 'string', state: { id: 'string', name: 'string' }, team: { id: 'string' }, createdAt: 'string', updatedAt: 'string' } as const;
 const page = { first: { in: 'variables', type: 'integer' } } as const;

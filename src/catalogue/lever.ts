@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://hire.lever.co/developer/documentation';
 const limit = { limit: { in: 'query', type: 'integer', description: '1 to 100, 100 by default.' } } as const;
 const id = { id: pathStr } as const;

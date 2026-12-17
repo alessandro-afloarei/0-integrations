@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'fullName?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'jobTitle?': 'string', 'redeemId?': 'string', 'account?': { 'id?': 'string', 'name?': 'string' } } as const;
 const account = { id: 'string', 'name?': 'string' } as const;
 const page = { indexSize: { in: 'query', type: 'integer', description: 'Records per call, 20 to 100.' }, lastReturnedKey: { in: 'query', type: 'string', description: 'The previous answer\'s `lastReturnedKey`, for the next page.' } } as const;

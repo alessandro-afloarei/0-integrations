@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.yotpo.com/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: 'Results a page, from 1 to 100; 100 by default.' } } as const;
 const order = { yotpo_id: 'integer', 'external_id?': 'string', 'order_date?': 'string', 'total_price?': 'number', 'currency?': 'string', 'payment_status?': 'string', 'customer?': { 'external_id?': 'string' }, 'line_items?': [{ 'product_id?': 'integer', 'external_product_id?': 'string', 'quantity?': 'integer' }] } as const;

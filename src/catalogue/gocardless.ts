@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const customer = { id: 'string', 'created_at?': 'string', 'email?': 'string', 'given_name?': 'string', 'family_name?': 'string', 'company_name?': 'string', 'country_code?': 'string' } as const;
 const payment = { id: 'string', created_at: 'string', amount: 'integer', currency: 'string', status: 'string', 'charge_date?': 'string', 'description?': 'string', 'links?': { 'mandate?': 'string', 'subscription?': 'string' } } as const;
 const subscription = { id: 'string', 'created_at?': 'string', 'name?': 'string', 'amount?': 'integer', 'currency?': 'string', 'interval_unit?': 'string', 'status?': 'string', 'links?': { 'mandate?': 'string' } } as const;

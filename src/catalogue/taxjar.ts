@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.taxjar.com/api/reference/';
 const hosts = ['api.taxjar.com', 'api.sandbox.taxjar.com'] as const;
 const customer = { customer_id: 'string', 'exemption_type?': 'string', 'name?': 'string', 'country?': 'string', 'state?': 'string', 'zip?': 'string', 'city?': 'string', 'street?': 'string' } as const;

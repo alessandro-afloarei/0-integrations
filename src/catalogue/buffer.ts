@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const channelFields = 'id name service organizationId isDisconnected externalLink createdAt updatedAt';
 const channel = { id: 'string', name: 'string', service: 'string', organizationId: 'string', isDisconnected: 'boolean', 'externalLink?': 'string', createdAt: 'string', updatedAt: 'string' } as const;
 const postFields = 'id text status channelId externalLink dueAt createdAt updatedAt';

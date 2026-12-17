@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const email = { email: 'string', 'type?': 'string' } as const;
 const contactKeys = { 'name?': 'string', 'title?': 'string', 'lead_id?': 'string', 'emails?': [email] } as const;
 const contact = { id: 'string', display_name: 'string', ...contactKeys, date_created: 'string', date_updated: 'string' } as const;

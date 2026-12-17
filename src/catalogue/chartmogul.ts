@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://dev.chartmogul.com/reference';
 const customer = { uuid: 'string', 'id?': 'integer', 'external_id?': 'string', 'name?': 'string', 'email?': 'string', 'company?': 'string', 'status?': 'string', 'data_source_uuid?': 'string' } as const;
 const customerUuid = { in: 'path', type: 'string', required: true, description: 'The ChartMogul UUID of the customer (cus_…).' } as const;

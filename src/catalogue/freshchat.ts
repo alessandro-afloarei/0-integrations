@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const conversation = { conversation_id: 'string', 'status?': 'string', 'channel_id?': 'string', 'assigned_agent_id?': 'string', 'assigned_group_id?': 'string', 'app_id?': 'string', 'properties?': 'unknown' } as const;
 const message = { id: 'string', 'conversation_id?': 'string', 'message_type?': 'string', 'actor_type?': 'string', 'actor_id?': 'string', 'user_id?': 'string', 'created_time?': 'string', 'message_parts?': 'unknown' } as const;
 const conversationId = { conversation_id: pathStr } as const;

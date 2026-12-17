@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathInt, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://api.sevdesk.de/#tag';
 const contact = { id: 'string', 'name?': 'string', 'surename?': 'string', 'familyname?': 'string', 'customerNumber?': 'string', 'status?': 'string', 'create?': 'string', 'update?': 'string' } as const;
 const invoice = { id: 'string', 'invoiceNumber?': 'string', 'contact?': { 'id?': 'string', 'objectName?': 'string' }, 'status?': 'string', 'invoiceDate?': 'string', 'sumGross?': 'string', 'currency?': 'string', 'update?': 'string' } as const;

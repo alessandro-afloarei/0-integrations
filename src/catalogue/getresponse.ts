@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const contact = { contactId: 'string', email: 'string', 'name?': 'string', 'campaign?': { campaignId: 'string', 'name?': 'string' }, 'origin?': 'string', 'createdOn?': 'string', 'changedOn?': 'string', href: 'string' } as const;
 const newsletter = { newsletterId: 'string', href: 'string', 'name?': 'string', 'subject?': 'string', 'type?': 'string', 'status?': 'unknown', 'sendOn?': 'string', 'createdOn?': 'string' } as const;
 const perPage = { in: 'query', type: 'integer', description: 'Results a page, 100 by default.' } as const;

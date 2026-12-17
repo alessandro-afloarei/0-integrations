@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://www.aftership.com/docs/tracking';
 const tracking = { id: 'string', 'tracking_number?': 'string', 'slug?': 'string', 'tag?': 'string', 'subtag?': 'string', 'order_id?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const time = { in: 'query', type: 'string', description: 'A time with its offset, as 2013-03-15T16:41:56+08:00.' } as const;

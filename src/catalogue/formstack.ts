@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const form = { id: 'integer', 'name?': 'string', 'url?': 'string', 'folder?': 'integer', 'submissionsCount?': 'integer', 'created?': 'string', 'updated?': 'string' } as const;
 const submission = { id: 'integer', 'formId?': 'integer', 'timestamp?': 'string', 'data?': 'unknown' } as const;
 const page = { 'pageNumber?': 'integer', 'pageSize?': 'integer', 'totalElements?': 'integer', 'totalPages?': 'integer' } as const;

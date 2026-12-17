@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const account = { id: 'string', 'contact?': { 'first?': 'string', 'last?': 'string', 'email?': 'string', 'company?': 'string', 'phone?': 'string' }, 'country?': 'string', 'language?': 'string', 'url?': 'string' } as const;
 const order = { id: 'string', 'reference?': 'string', 'completed?': 'boolean', 'live?': 'boolean', 'account?': 'string', 'currency?': 'string', 'total?': 'number', 'changedInSeconds?': 'integer' } as const;
 const subscription = { id: 'string', 'state?': 'string', 'active?': 'boolean', 'account?': 'string', 'product?': 'string', 'currency?': 'string', 'autoRenew?': 'boolean', 'changedInSeconds?': 'integer' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.freshdesk.com/api/#';
 const ticket = { id: 'number', 'subject?': 'string', 'status?': 'number', 'priority?': 'number', 'requester_id?': 'number', 'responder_id?': 'number', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const conversation = { id: 'number', 'ticket_id?': 'number', 'user_id?': 'number', 'body?': 'unknown', 'private?': 'boolean', 'incoming?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;

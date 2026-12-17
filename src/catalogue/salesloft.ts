@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const person = { id: 'integer', 'display_name?': 'string', 'email_address?': 'string', 'account?': { 'id?': 'integer' }, 'owner?': { 'id?': 'integer' }, 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '1 to 100, 25 by default.' } } as const;
 const written = { first_name: bodyStr, last_name: bodyStr, title: bodyStr, phone: bodyStr, account_id: bodyInt, owner_id: bodyInt } as const;

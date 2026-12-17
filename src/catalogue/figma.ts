@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const figma = defineProvider({
   id: 'figma', name: 'Figma', docs: 'https://developers.figma.com/docs/rest-api/oauth-apps/', categories: ['design'],
   fields: [{ name: 'accessToken', title: 'Personal access token', secret: true, help: 'For your own Figma account: generate it under Settings, then Security, with the current_user:read scope.' }],

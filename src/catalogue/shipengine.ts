@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.shipengine.com', 'api.eu.shipengine.com'] as const;
 const shipment = { shipment_id: 'string', shipment_status: 'string', 'carrier_id?': 'string', 'service_code?': 'string', 'warehouse_id?': 'string', 'shipment_number?': 'string', created_at: 'string', modified_at: 'string' } as const;
 const pageSize = { page_size: { in: 'query', type: 'integer', description: '25 by default.' } } as const;

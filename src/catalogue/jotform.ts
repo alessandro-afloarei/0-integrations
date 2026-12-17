@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const form = { id: 'string', 'title?': 'string', 'status?': 'string', 'url?': 'string', 'count?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const submission = { id: 'string', 'form_id?': 'string', 'status?': 'string', 'new?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'answers?': 'unknown' } as const;
 const formId = { id: { in: 'path', type: 'string', required: true, description: 'The form id, the number in the form\'s URL.' } } as const;

@@ -6,7 +6,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
@@ -209,9 +209,9 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
 }
 
 function checkCredential(entry: Entry, values: Values): void {
-  const { header, sign } = credentialOf(entry, 'token', values);
-  const sent = header ?? sign?.('GET', new URL('https://kit.invalid'), new Headers()).at(-1);
-  if (sent !== undefined && !carried(sent[1], sent[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${sent[0]}`);
+  // A signed request has no header to check here: building its credential checks the key and the region, all of the header that is not the date or hex.
+  const { header } = credentialOf(entry, 'token', values);
+  if (header !== undefined && !carried(header[1], header[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
 }
 
 function signable(url: URL): boolean {
@@ -281,6 +281,9 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
     return later ? [] : [[header, value]];
   }));
 }
+
+/** Whether a declared header names the app's client ID or key: when none does, the headers are the same for every app. */
+const namesIdentity = frozenMemo((entry: Entry) => Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => name === 'clientId' || name === 'appKey')));
 
 export function oauthHeaders(entry: Entry, values: Values, clientId?: string, appKey?: string): Headers {
   const [auth] = entry.auth;
@@ -421,7 +424,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
       await pace(signal);
       if (signal?.aborted) throw new ProviderHttpError('unavailable', null);
-      const headers = new Headers(baseHeaders);
+      const headers = sign === undefined ? baseHeaders : new Headers(baseHeaders);
       if (sign !== undefined) for (const [name, value] of sign(method, url, headers)) headers.set(name, value);
       const attempt = new AbortController();
       const combined = signal ? AbortSignal.any([signal, attempt.signal]) : attempt.signal;
@@ -430,7 +433,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       let invalid = false;
       let kept: Response | undefined;
       const clear = () => { clearTimeout(timer); timer = undefined; };
-      const release = () => { void kept?.body?.cancel().catch(() => undefined); kept = undefined; };
+      // A body being read is locked, and cancelling it only rejects: the reader ends it.
+      const release = () => { if (kept?.body?.locked === false) void kept.body.cancel().catch(() => undefined); kept = undefined; };
       const req = new Request(url, { method, headers, redirect: 'manual', signal: combined, ...(body !== undefined ? { body } : {}) });
       let status: number;
       let respHeaders: Headers;
@@ -531,15 +535,18 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     const app = keyForms(prepared.appKey);
     const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? [], ...app];
-    const home = new URL(start);
-    for (const [name, value] of query) home.searchParams.set(name, value);
-    const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
-    const pairs = home.search.slice(1).split('&');
-    const asSent = [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
-      ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))]),
-      ...app];
+    // Only a redirect that leaves the origin is read for what the request carried.
+    const asSent = () => {
+      const home = new URL(start);
+      for (const [name, value] of query) home.searchParams.set(name, value);
+      const headed = header === undefined ? undefined : headerSet([header]).get(header[0]) ?? '';
+      const pairs = home.search.slice(1).split('&');
+      return [bearer, ...headed === undefined ? [] : [headed, headed.slice(headed.indexOf(' ') + 1)],
+        ...query.flatMap(([name]) => [home.searchParams.get(name) ?? '', ...pairs.filter(pair => new URLSearchParams(pair).has(name)).map(pair => pair.slice(pair.indexOf('=') + 1))]),
+        ...app];
+    };
     let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
-    const away = { ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true };
+    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true });
     const linkIn = (response: ProviderResponse, at: Path | true): { text: string; url: URL } => {
       const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
       const parsed = typeof text === 'string' ? parsedUrl(text) : null;
@@ -552,7 +559,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const sent = new URL(url);
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
-      const response: ProviderResponse = await (left ? send(sent, {}, away, input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
+      const response: ProviderResponse = await (left ? send(sent, {}, away(), input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
       const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined
         ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
@@ -567,7 +574,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (sign !== undefined && !left && slashed(next)) throw new ProviderHttpError('request_failed', null, 'redirect_refused');
       if (sign !== undefined && !left && !signable(next)) return sentWith(response, rendered());
       if (left) {
-        forms ??= [...asSent, ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
+        forms ??= [...asSent(), ...signedForms()].map(form => [[form, form.trim()].filter(raw => raw !== ''), normal(form).filter(bytes => bytes.length > 0)] as const);
         const texts = [next.href, link?.text ?? response.headers.get('location') ?? ''];
         const decoded = texts.flatMap(text => decodings(Buffer.from(text, 'latin1')).map(bytes => bytes.toString('latin1')));
         const folded = texts.flatMap(normal);
@@ -591,9 +598,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
     if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw new ProviderHttpError('request_failed', null);
     checkCredential(entry, values);
-    filledHeaders(entry, values, beforeSave, 'client', 'app-key');
+    const checked = filledHeaders(entry, values, beforeSave, 'client', 'app-key');
     const { clientId, appKey } = input;
-    const headers = headerSet(filledHeaders(entry, values, beforeSave, clientId, appKey), appHeaders, Object.entries(own));
+    const headers = headerSet(namesIdentity(entry) ? filledHeaders(entry, values, beforeSave, clientId, appKey) : checked, appHeaders, Object.entries(own));
     if (form !== undefined) headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
     else if (boundary !== undefined) headers.set('content-type', `multipart/form-data; boundary=${boundary}`);
     else if (file !== undefined) headers.set('content-type', file.type || 'application/octet-stream');

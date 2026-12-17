@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.cloudflare.com/api/resources/r2/subresources/buckets';
 const jurisdiction = { 'cf-r2-jurisdiction': { in: 'header', type: 'string', enum: ['default', 'eu', 'us', 'fedramp', 'fedramp-high'], description: 'The jurisdiction the bucket was created in.' } } as const;
 const bucket = { bucket_name: pathStr } as const;

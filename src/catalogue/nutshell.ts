@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.nutshell.com/reference';
 const contact = { id: 'string', 'name?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'emails?': [{ 'value?': 'string', 'isPrimary?': 'boolean' }], 'htmlUrl?': 'string', 'createdTime?': 'integer' } as const;
 const limit = { 'page[limit]': { in: 'query', type: 'integer', description: 'Results a page.' } } as const;

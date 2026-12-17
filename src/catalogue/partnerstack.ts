@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryBool } from '../catalogue-helpers.js';
+import { defineProvider, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://docs.partnerstack.com/reference';
 const partnership = { key: 'string', 'partner_key?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'email?': 'string', 'approved_status?': 'string', 'created_at?': 'integer', 'updated_at?': 'integer' } as const;
 const limit = { in: 'query', type: 'integer', description: '1 to 250, 10 by default.' } as const;

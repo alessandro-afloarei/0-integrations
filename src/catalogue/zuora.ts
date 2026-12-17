@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const hosts = ['rest.zuora.com', 'rest.na.zuora.com', 'rest.eu.zuora.com', 'rest.ap.zuora.com', 'rest.test.zuora.com', 'rest.sandbox.na.zuora.com', 'rest.apisandbox.zuora.com', 'rest.test.eu.zuora.com', 'rest.sandbox.eu.zuora.com', 'rest.test.ap.zuora.com'] as const;
 const account = { id: 'string', 'accountNumber?': 'string', 'name?': 'string', 'status?': 'string', 'currency?': 'string', 'balance?': 'number', 'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const invoice = { id: 'string', 'invoiceNumber?': 'string', 'status?': 'string', 'accountId?': 'string', 'amount?': 'number', 'balance?': 'number', 'currency?': 'string', 'invoiceDate?': 'string' } as const;

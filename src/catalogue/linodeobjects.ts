@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://techdocs.akamai.com/linode-api/reference';
 export const linodeobjects = defineProvider({
   id: 'linodeobjects', name: 'Akamai Object Storage', docs: `${ref}/get-started`, categories: ['storage'],

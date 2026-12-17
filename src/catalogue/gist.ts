@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const conversation = { id: 'integer', 'title?': 'string', 'channel?': 'string', 'state?': 'string', 'open?': 'boolean', 'created_at?': 'integer', 'updated_at?': 'integer', 'assignee?': 'unknown' } as const;
 const conversationId = { conversation_id: pathInt } as const;
 const listed = { order: { in: 'query', type: 'string', enum: ['asc', 'desc'], description: 'desc by default.' }, status: { in: 'query', type: 'string', enum: ['all', 'open', 'closed', 'snoozed'], description: 'all by default.' }, order_by: { in: 'query', type: 'string', enum: ['created_at', 'updated_at', 'waiting_longest'] }, page: { in: 'query', type: 'integer', description: '1 by default.' } } as const;

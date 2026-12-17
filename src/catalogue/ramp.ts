@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const account = { id: 'string', 'account_name?': 'string', 'account_number_last_four?': 'string', 'account_subtype?': 'string', 'connection_provider?': 'string', 'financial_institution_name?': 'string', 'has_ach_details?': 'boolean' } as const;
 const transaction = { id: 'string', 'state?': 'string', 'merchant_name?': 'string', 'memo?': 'string', 'card_id?': 'string', 'user_transaction_time?': 'string', 'settlement_date?': 'string', 'entity_amount?': { 'value?': 'integer', 'currency?': 'string' } } as const;
 const vendor = { id: 'string', 'name?': 'string', 'display_name?': 'string', 'country?': 'string', 'is_active?': 'boolean', 'vendor_owner_id?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;

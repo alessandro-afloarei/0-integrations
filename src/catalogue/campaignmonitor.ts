@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const subscriber = { EmailAddress: 'string', 'Name?': 'string', 'Date?': 'string', 'ListJoinedDate?': 'string', 'State?': 'string', 'CustomFields?': 'unknown' } as const;
 const listId = { listid: pathStr } as const;
 const clientId = { clientid: { in: 'path', type: 'string', required: true, description: 'A client\'s ClientID, from GET /clients.json.' } } as const;

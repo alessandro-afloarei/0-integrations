@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const booking = { id: 'integer', 'booking_type_id?': 'integer', 'starts_at?': 'string', 'ends_at?': 'string', 'cancelled_at?': 'string', 'timezone?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const ref = 'https://tidycal.com/developer/docs#tag';
 export const tidycal = defineProvider({

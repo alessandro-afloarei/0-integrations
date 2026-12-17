@@ -2,6 +2,44 @@ import type { Call, Entry, Field, Operation, Paging, Param, Path, Shape, Templat
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const immutable = new WeakSet<object>();
+
+/** Whether nothing reachable from a value can change: every object frozen, plain, and holding data only (a getter could answer anew each time). */
+export function isImmutable(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || immutable.has(value)) return true;
+  if (!Object.isFrozen(value)) return false;
+  const seen = new Set<object>();
+  const walk = (current: unknown): boolean => {
+    if (typeof current !== 'object' || current === null || immutable.has(current) || seen.has(current)) return true;
+    const proto: unknown = Object.getPrototypeOf(current);
+    if (!Object.isFrozen(current) || (proto !== Object.prototype && proto !== Array.prototype && proto !== null)) return false;
+    seen.add(current);
+    return Reflect.ownKeys(current).every(key => {
+      const held = Object.getOwnPropertyDescriptor(current, key);
+      return held !== undefined && 'value' in held && walk(held.value);
+    });
+  };
+  if (!walk(value)) return false;
+  for (const object of seen) immutable.add(object);
+  return true;
+}
+
+/** `compute(key)`, kept for as long as `key` lives when nothing reachable from it can change. A key that can still change, as a caller's own entry can, is computed afresh at each call. */
+export function frozenMemo<K extends object, V>(compute: (key: K) => V): (key: K) => V {
+  const kept = new WeakMap<K, V>();
+  return key => {
+    if (!isImmutable(key)) return compute(key);
+    if (!kept.has(key)) kept.set(key, compute(key));
+    return kept.get(key) as V;
+  };
+}
+
+/** Sets an own property as `Object.fromEntries` does, where plain assignment would not: `__proto__`, or a name `Object.prototype` holds a setter for. */
+export function setOwn(out: Record<string, unknown>, name: string, value: unknown): void {
+  if (name in Object.prototype) Object.defineProperty(out, name, { value, enumerable: true, writable: true, configurable: true });
+  else out[name] = value;
+}
+
 export function parseJson(text: string): unknown {
   try { return JSON.parse(text) as unknown; } catch { return undefined; }
 }
@@ -262,7 +300,7 @@ export function appKeyPlaced(entry: Entry): boolean {
     && authorization.every(([, value]) => ['{appKey}', 'Bearer {appKey}'].includes(value) && !entry.auth.some(onAuthorization));
 }
 
-export function checkHosts(entry: Entry, values: Values = {}): void {
+const checkEntry = frozenMemo((entry: Entry): void => {
   const [first] = entry.auth;
   const fail = (code: string) => { throw new TypeError(`${code}: ${entry.id}`); };
   if (['fields', 'http', 'identify', 'save'].some(name => name in first)) fail('sign_in_own_first');
@@ -275,6 +313,10 @@ export function checkHosts(entry: Entry, values: Values = {}): void {
   if (misplaced !== undefined) throw new TypeError(`callback_refused: ${entry.id} ${misplaced}`);
   if (!appKeyPlaced(entry)) fail('app_key_unplaced');
   if (!appPlaced(entry)) fail('app_field_unplaced');
+});
+
+export function checkHosts(entry: Entry, values: Values = {}): void {
+  checkEntry(entry);
   const undeclared = Object.keys(values).find(name => !entry.fields?.some(field => field.name === name) && !Object.hasOwn(entry.save ?? {}, name));
   if (undeclared !== undefined) throw new TypeError(`value_undeclared: ${entry.id} ${undeclared}`);
 }

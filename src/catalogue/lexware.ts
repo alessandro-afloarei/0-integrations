@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'version?': 'integer', 'roles?': { 'customer?': { 'number?': 'integer' }, 'vendor?': { 'number?': 'integer' } }, 'company?': { 'name?': 'string' }, 'person?': { 'firstName?': 'string', 'lastName?': 'string' }, 'note?': 'string', 'archived?': 'boolean' } as const;
 const listed = { id: 'string', 'voucherStatus?': 'string', 'voucherNumber?': 'string', 'voucherDate?': 'string', 'contactId?': 'string', 'contactName?': 'string', 'totalAmount?': 'number', 'currency?': 'string' } as const;
 const invoice = { id: 'string', 'version?': 'integer', 'voucherStatus?': 'string', 'voucherNumber?': 'string', 'voucherDate?': 'string', 'address?': { 'contactId?': 'string', 'name?': 'string' }, 'totalPrice?': { 'currency?': 'string', 'totalNetAmount?': 'number', 'totalGrossAmount?': 'number' } } as const;

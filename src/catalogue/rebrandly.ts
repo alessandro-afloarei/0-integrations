@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryBool } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryBool } from '../catalogue-helpers.js';
 const ref = 'https://developers.rebrandly.com/reference';
 const link = { id: 'string', destination: 'string', shortUrl: 'string', 'title?': 'string', 'domainName?': 'string', 'clicks?': 'integer', status: 'string', createdAt: 'string' } as const;
 const workspace = { in: 'header', type: 'string', description: "The workspace's id, from workspaces.list; the main workspace when left out." } as const;

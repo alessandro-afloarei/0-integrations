@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.google.com/workspace/drive/api/reference/rest/v3';
 const fileId = { fileId: { in: 'path', type: 'string', required: true, description: "The file's id, as a file's `id` answers it." } } as const;
 const file = { id: 'string', 'name?': 'string', 'mimeType?': 'string', 'size?': 'string', 'createdTime?': 'string', 'modifiedTime?': 'string', 'md5Checksum?': 'string', 'parents?': ['string'] } as const;

@@ -178,11 +178,22 @@ function activityFingerprint(data: unknown[], items: unknown[], offset: string, 
   return [valid, all, total != null && all.every(id => id === null) ? offset : null];
 }
 
+// Building a formatter costs far more than using one, and a page of events has two times each in a handful of zones.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+function zoneFormat(zone: string): Intl.DateTimeFormat {
+  const kept = zoneFormats.get(zone);
+  if (kept !== undefined) return kept;
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+  if (zoneFormats.size >= 64) zoneFormats.clear();
+  zoneFormats.set(zone, format);
+  return format;
+}
+
 function inZone(local: string, zone: string): string | null {
   const wall = Date.parse(`${local}Z`);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/u.test(local) || !Number.isFinite(wall)) return null;
   try {
-    const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+    const format = zoneFormat(zone);
     const offset = (instant: number) => {
       const name = format.formatToParts(instant).find(item => item.type === 'timeZoneName')?.value ?? '';
       const [, sign, hours = '0', minutes = '0'] = /^GMT(?:([+-])(\d{2}):(\d{2}))?$/u.exec(name) ?? [];

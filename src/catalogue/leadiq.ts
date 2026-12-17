@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.leadiq.com/';
 const page = { 'skip?': 'integer', 'limit?': 'integer', 'after?': [{ key: 'string', value: 'string' }] } as const;
 const after = { 'after?': [{ key: 'string', value: 'string' }] } as const;

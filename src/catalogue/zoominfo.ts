@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.gtm.ai/reference';
 const size = { 'page[size]': { in: 'query', type: 'integer', description: 'Records per page, 1 to 100 (25 by default).' } } as const;
 const meta = { 'meta?': { 'totalResults?': 'integer', 'page?': { 'number?': 'integer', 'total?': 'integer' } } } as const;

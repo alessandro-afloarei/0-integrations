@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const subscriber = { id: 'string', email_address: 'string', type: 'string', tags: ['string'], creation_date: 'string', 'notes?': 'string', 'metadata?': 'unknown', 'unsubscription_date?': 'string' } as const;
 const email = { id: 'string', subject: 'string', status: 'string', creation_date: 'string', modification_date: 'string', absolute_url: 'string', 'publish_date?': 'string', 'slug?': 'string' } as const;
 const subscriberKey = { in: 'path', type: 'string', required: true, description: 'The ID or email address of the subscriber.' } as const;

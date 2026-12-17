@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const incident = { id: 'string', reference: 'string', name: 'string', incident_status: { id: 'string', name: 'string', category: 'string' }, 'severity?': { id: 'string', name: 'string' }, 'permalink?': 'string', created_at: 'string', updated_at: 'string' } as const;
 const api = 'https://docs.incident.io/api-reference';
 export const incidentio = defineProvider({

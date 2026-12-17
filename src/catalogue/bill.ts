@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.bill.com/reference';
 const max = { max: { in: 'query', type: 'integer', description: 'Results a page: 20 by default, at most 100.' } } as const;
 const filterForm = '`{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw.';

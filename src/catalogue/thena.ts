@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ticket = { id: 'string', 'ticketId?': 'number', 'title?': 'string', 'status?': 'string', 'teamId?': 'string', 'requestorEmail?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const comment = { id: 'string', 'contentHtml?': 'unknown', 'commentType?': 'string', 'commentVisibility?': 'string', 'authorId?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const id = { id: pathStr } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, pathInt } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://devdocs.drift.com/docs';
 const conversation = { id: 'integer', 'status?': 'string', 'contactId?': 'integer', 'inboxId?': 'integer', 'participants?': ['integer'], 'createdAt?': 'integer', 'updatedAt?': 'integer' } as const;
 const message = { id: 'integer', 'conversationId?': 'integer', 'type?': 'string', 'body?': 'unknown', 'author?': { 'id?': 'integer', 'type?': 'string', 'bot?': 'boolean' }, 'createdAt?': 'integer' } as const;

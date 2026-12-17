@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.connecteam.com', 'api-au.connecteam.com'] as const;
 const ref = 'https://developer.connecteam.com/reference';
 const apiHost = { name: 'apiHost', title: 'Region', choices: hosts, default: 'api.connecteam.com', help: 'api-au.connecteam.com if you sign in to Connecteam at app-au.connecteam.com, else api.connecteam.com.' } as const;

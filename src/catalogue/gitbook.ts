@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const page = { id: 'string', title: 'string', 'type?': 'string', 'path?': 'string', 'urls?': { 'app?': 'string' }, 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const reference = 'https://gitbook.com/docs/developers/gitbook-api/api-reference';
 export const gitbook = defineProvider({

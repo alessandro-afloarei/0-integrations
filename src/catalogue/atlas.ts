@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.atlas.so/reference';
 const conversation = { id: 'string', customerId: 'string', 'number?': 'integer', 'subject?': 'string', 'status?': 'string', 'priority?': 'string', createdAt: 'string', 'closedAt?': 'string' } as const;
 const page = { cursor: { in: 'query', type: 'integer', description: '0 by default.' }, limit: { in: 'query', type: 'integer', description: '20 by default.' } } as const;

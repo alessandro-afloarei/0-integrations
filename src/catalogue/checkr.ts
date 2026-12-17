@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.checkr.com/apis/openapi/candidates';
 const candidate = { id: 'string', 'custom_id?': 'string', 'report_ids?': ['string'], 'uri?': 'string' } as const;
 export const checkr = defineProvider({

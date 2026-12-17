@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://documentation.onesignal.com/reference';
 const alias = { alias_label: { in: 'path', type: 'string', required: true, description: 'The alias that finds the user: external_id, onesignal_id or a custom alias.' }, alias_id: pathStr } as const;
 const properties = { 'tags?': 'unknown', 'language?': 'string', 'timezone_id?': 'string', 'country?': 'string' } as const;

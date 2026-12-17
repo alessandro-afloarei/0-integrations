@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
 const tags = { 'tags?': [{ 'id?': 'integer', 'name?': 'string' }] } as const;
 const contact = { id: 'integer', 'firstname?': 'string', 'lastname?': 'string', 'emails?': ['string'], 'phones?': 'unknown', 'company?': 'string', 'jobTitle?': 'string' } as const;
 const labelId = { labelId: { in: 'query', type: 'integer', description: '14 All, 0 Assigned, 10 Unassigned, 11 Starred, 9 Snoozed, 2 Draft, 1 Sent, 7 Closed, 8 Spam, 5 Trash, 6 Scheduled.' } } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const person = { id: 'string', 'full_name?': 'string', 'job_title?': 'string', 'job_company_id?': 'string', 'job_company_name?': 'string', 'linkedin_url?': 'string' } as const;
 const company = { id: 'string', 'name?': 'string', 'display_name?': 'string', 'website?': 'string', 'linkedin_url?': 'string', 'industry?': 'string', 'size?': 'string' } as const;
 const search = { query: { in: 'body', type: 'unknown', required: true, description: 'An Elasticsearch (v7.7) query; the API also takes `sql` in its place, never both.' }, size: { in: 'body', type: 'integer', description: 'Records to return, 1 to 100 (1 by default); each spends a credit.' }, scroll_token: { in: 'body', type: 'string', description: 'The previous answer\'s `scroll_token`, for the next batch.' } } as const;

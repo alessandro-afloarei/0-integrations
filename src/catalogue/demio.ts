@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://api-docs.demio.com/';
 export const demio = defineProvider({
   id: 'demio', name: 'Demio', docs: ref, categories: ['meetings'],

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const prospect = { id: 'integer', 'attributes?': { 'name?': 'string', 'emails?': ['string'], 'title?': 'string', 'company?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } } as const;
 const written = { 'firstName?': 'string', 'lastName?': 'string', 'emails?': ['string'], 'title?': 'string', 'company?': 'string' } as const;
 const size = { 'page[size]': { in: 'query', type: 'integer', required: true, description: 'Records per page; it selects the cursor paging.' } } as const;

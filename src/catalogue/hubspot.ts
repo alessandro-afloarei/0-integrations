@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const hubspot = defineProvider({
   id: 'hubspot', name: 'HubSpot', docs: 'https://developers.hubspot.com/docs/api-reference/legacy/authentication/oauth-tokens/v1/migration-guide', categories: ['crm'],
   fields: [{ name: 'accessToken', title: 'Access token', secret: true, help: 'For your own HubSpot account: the static auth access token of an app installed in it, holding the oauth scope that sign-in needs; an app for other accounts connects with the OAuth 2 sign-in, as HubSpot requires.' }],

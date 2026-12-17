@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const help = 'https://helpcenter.smartlead.ai/en/articles';
 export const smartlead = defineProvider({
   id: 'smartlead', name: 'Smartlead', docs: `${help}/68-how-to-get-started-with-the-smartlead-api`, categories: ['sales'],

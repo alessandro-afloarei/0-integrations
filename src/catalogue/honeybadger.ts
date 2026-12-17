@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyBool, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const fault = { id: 'string', project_id: 'string', message: 'string', 'resolved?': 'boolean', 'ignored?': 'boolean', created_at: 'string', 'last_notice_at?': 'string', links: { web: 'string' } } as const;
 const faults = 'https://docs.honeybadger.io/api/v3/faults';
 const hosts = ['app.honeybadger.io', 'eu-app.honeybadger.io'] as const;

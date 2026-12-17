@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://woocommerce.github.io/woocommerce-rest-api-docs/';
 const id = { id: pathInt } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: 'Items in a page, 10 by default.' } } as const;

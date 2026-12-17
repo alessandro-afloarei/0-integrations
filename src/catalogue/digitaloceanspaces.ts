@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.digitalocean.com/reference/api/spaces/';
 export const digitaloceanspaces = defineProvider({
   id: 'digitaloceanspaces', name: 'DigitalOcean Spaces', docs: ref, categories: ['storage'],

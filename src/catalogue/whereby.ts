@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const meeting = { meetingId: 'string', 'roomName?': 'string', roomUrl: 'string', 'startDate?': 'string', endDate: 'string', 'hostRoomUrl?': 'string', 'viewerRoomUrl?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '50 by default, 1 to 100.' } } as const;
 const ref = 'https://docs.whereby.com/reference/whereby-rest-api-reference';

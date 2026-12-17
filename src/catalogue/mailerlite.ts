@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const subscriber = { id: 'string', 'email?': 'string', 'status?': 'string', 'source?': 'string', 'subscribed_at?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'fields?': 'unknown' } as const;
 const campaign = { id: 'string', 'name?': 'string', 'type?': 'string', 'status?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'scheduled_for?': 'string', 'finished_at?': 'string' } as const;
 const fields = { fields: { in: 'body', type: 'unknown', description: 'Custom field values keyed by each field\'s key.' } } as const;

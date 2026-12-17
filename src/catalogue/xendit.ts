@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const customer = { id: 'string', 'reference_id?': 'string', 'type?': 'string', 'email?': 'string', 'individual_detail?': { 'given_names?': 'string', 'surname?': 'string' }, 'business_detail?': { 'business_name?': 'string' }, 'created?': 'string', 'updated?': 'string' } as const;
 const transaction = { id: 'string', 'type?': 'string', 'status?': 'string', 'reference_id?': 'string', 'currency?': 'string', 'amount?': 'number', 'created?': 'string', 'updated?': 'string' } as const;
 const contact = { individual_detail: { in: 'body', type: { given_names: 'string', 'surname?': 'string' }, description: 'Required when type is INDIVIDUAL.' }, business_detail: { in: 'body', type: { business_name: 'string', 'trading_name?': 'string' }, description: 'Required when type is BUSINESS.' }, email: bodyStr, mobile_number: { in: 'body', type: 'string', description: 'E.164 or a local format.' }, phone_number: { in: 'body', type: 'string', description: 'E.164 or a local format.' }, description: bodyStr } as const;

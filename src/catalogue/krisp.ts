@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const meeting = { id: 'string', 'title?': 'string', 'started_at?': 'string', 'duration?': 'integer', 'status?': 'string', 'source?': 'string', 'ownership?': 'string', 'transcript?': 'unknown' } as const;
 const ref = 'https://meeting-api-docs.krisp.ai/reference';
 export const krisp = defineProvider({

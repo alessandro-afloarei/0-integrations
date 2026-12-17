@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const eventType = { uri: 'string', 'name?': 'string', active: 'boolean', 'slug?': 'string', scheduling_url: 'string', duration: 'number', created_at: 'string', updated_at: 'string' } as const;
 const event = { uri: 'string', 'name?': 'string', status: 'string', start_time: 'string', end_time: 'string', event_type: 'string', created_at: 'string', updated_at: 'string' } as const;
 const invitee = { uri: 'string', email: 'string', name: 'string', status: 'string', event: 'string', 'timezone?': 'string', created_at: 'string', updated_at: 'string' } as const;

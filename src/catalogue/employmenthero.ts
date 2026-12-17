@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.employmenthero.com/api-references';
 const org = { organisation_id: { in: 'path', type: 'string', required: true, description: 'An organisation\'s id, from organisations.list.' } } as const;
 const perPage = { item_per_page: { in: 'query', type: 'integer', description: '20 by default, at most 100.' } } as const;

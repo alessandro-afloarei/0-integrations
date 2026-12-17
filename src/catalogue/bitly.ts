@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://dev.bitly.com/api-reference';
 const bitlink = { id: 'string', 'link?': 'string', 'long_url?': 'string', 'title?': 'string', 'archived?': 'boolean', 'created_at?': 'string', 'tags?': ['string'], 'expiration_at?': 'string' } as const;
 const group = { guid: 'string', name: 'string', organization_guid: 'string', role: 'string', is_active: 'boolean', bsds: ['string'], created: 'string', modified: 'string' } as const;

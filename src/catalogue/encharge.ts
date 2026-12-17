@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const person = { id: 'string', 'email?': 'string', 'userId?': 'string', 'name?': 'string', 'firstName?': 'string', 'lastName?': 'string' } as const;
 const ref = 'https://app-encharge-resources.s3.amazonaws.com/redoc.html#tag';
 const identifier = (what: string) => ({ in: 'query', type: 'string', description: `The person's ${what}.` }) as const;

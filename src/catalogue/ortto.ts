@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://help.ortto.com';
 const hosts = ['api.ap3api.com', 'api.au.ap3api.com', 'api.eu.ap3api.com'] as const;
 const people = { in: 'body', required: true, type: [{ fields: 'unknown', 'tags?': ['string'], 'unset_tags?': ['string'] }], description: '1 to 100 people (an empty list is not refused by the entry), each its person fields by field id (str::email, str::first, str:cm:<custom>), with a value for the merge key: the merge_by fields the call gives, else the unique identifier list of the key\'s Custom API data source; tags to apply and to remove; bol::p and bol::sp the email and SMS permissions (bol::p true sets a person\'s email permission back to true); null clears a field.' } as const;

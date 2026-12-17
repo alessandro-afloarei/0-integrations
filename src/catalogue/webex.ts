@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const meeting = { id: 'string', 'meetingSeriesId?': 'string', title: 'string', meetingType: 'string', state: 'string', start: 'string', 'end?': 'string', webLink: 'string' } as const;
 const meetingId = { meetingId: pathStr } as const;
 const when = { from: { in: 'query', type: 'string', description: 'ISO 8601, inclusive.' }, to: { in: 'query', type: 'string', description: 'ISO 8601, exclusive.' } } as const;

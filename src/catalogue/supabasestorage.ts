@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://supabase.github.io/storage/';
 const object = { bucketName: pathStr, path: { in: 'path', type: 'string', required: true, segments: true, description: "The object's path in the bucket, its folders split by `/`." } } as const;
 export const supabasestorage = defineProvider({

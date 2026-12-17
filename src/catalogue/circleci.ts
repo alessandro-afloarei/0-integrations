@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryInt } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const run = { id: 'string', 'attributes?': { 'number?': 'integer', 'phase?': 'string', 'current_outcome?': 'string', 'created_at?': 'string' }, 'references?': { 'project?': { 'id?': 'string' }, 'pipeline?': { 'id?': 'string' } } } as const;
 const runs = 'https://circleci.com/docs/api/v3/runs.md';
 const ref = { 'branch?': 'string', 'tag?': 'string' } as const;

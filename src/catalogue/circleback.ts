@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const meeting = { id: 'string', 'name?': 'string', createdAt: 'string', updatedAt: 'string', 'duration?': 'number', 'url?': 'string', 'recordingUrl?': 'string', 'notes?': 'unknown' } as const;
 const ref = 'https://circleback.ai/docs/api/meetings';
 export const circleback = defineProvider({

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.freshworks.com/crm/api/';
 const contact = { id: 'number', 'first_name?': 'string', 'last_name?': 'string', 'display_name?': 'string', 'email?': 'string', 'owner_id?': 'number', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const viewId = { view_id: { in: 'path', type: 'number', required: true, description: 'A view id from the matching /filters list.' } } as const;

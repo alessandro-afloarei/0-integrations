@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['gateway.remote.com', 'gateway.remote-sandbox.com'] as const;
 const host = { name: 'host', title: 'Environment', choices: hosts, default: 'gateway.remote.com', help: 'Production, or the sandbox; each has its own tokens and data.' } as const;
 const employment = { id: 'string', full_name: 'string', status: 'string', type: 'string', 'job_title?': 'string', 'employment_model?': 'string', 'work_email?': 'string', 'department_id?': 'string' } as const;

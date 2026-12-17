@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://x-series-api.lightspeedhq.com/reference';
 const product = { id: 'string', variant_name: 'string', sku: 'string', family_id: 'string', prices: { price_excluding_tax: 'string', 'price_including_tax?': 'string' }, created_at: 'string', updated_at: 'string', 'deleted_at?': 'string' } as const;
 const sale = { id: 'string', 'receipt_number?': 'string', 'state?': 'string', 'customer_id?': 'string', 'date?': 'string', 'totals?': { 'price?': 'number', 'price_incl_tax?': 'number', 'tax?': 'number' }, 'line_items?': [{ 'id?': 'string', 'product?': { 'id?': 'string', 'name?': 'string', 'sku?': 'string' }, 'quantity?': 'number' }], 'updated_at?': 'string' } as const;

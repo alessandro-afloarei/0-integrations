@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.attentive.com/reference';
 const user = { 'phone?': 'string', 'email?': 'string' } as const;
 export const attentive = defineProvider({

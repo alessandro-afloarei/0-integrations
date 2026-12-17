@@ -1,11 +1,21 @@
+// These run over every byte of a redirect's URL, so they read bytes in place: a buffer, a text or a pattern made per byte cost a millisecond a hop.
+const HEX = /^[0-9a-f]{2}$/iu;
 function unescaped(bytes: Buffer): Buffer {
-  const out: number[] = [];
+  if (!bytes.includes(0x25)) return bytes;
+  const out = Buffer.alloc(bytes.length);
+  let length = 0;
   for (let at = 0; at < bytes.length; at++) {
-    const hex = bytes.subarray(at + 1, at + 3).toString('latin1');
-    if (bytes[at] === 0x25 && /^[0-9a-f]{2}$/iu.test(hex)) { out.push(Number.parseInt(hex, 16)); at += 2; }
-    else out.push(bytes[at] ?? 0);
+    const hex = bytes[at] === 0x25 ? HEX.exec(bytes.toString('latin1', at + 1, at + 3)) : null;
+    out[length++] = hex ? Number.parseInt(hex[0], 16) : bytes[at] ?? 0;
+    if (hex) at += 2;
   }
-  return Buffer.from(out);
+  return out.subarray(0, length);
+}
+
+function mapped(bytes: Buffer, map: (byte: number) => number): Buffer {
+  const out = Buffer.alloc(bytes.length);
+  for (let at = 0; at < bytes.length; at++) out[at] = map(bytes[at] ?? 0);
+  return out;
 }
 
 export function decodings(bytes: Buffer): Buffer[] {
@@ -25,6 +35,8 @@ function sequenceAt(bytes: Buffer, at: number): [text: string, length: number] |
 }
 
 function lowered(bytes: Buffer): Buffer {
+  // ASCII, as nearly every URL is, lowers byte for byte with no decoding.
+  if (bytes.every(byte => byte < 0x80)) return latinLowered(bytes);
   const out: Buffer[] = [];
   for (let at = 0; at < bytes.length;) {
     const sequence = sequenceAt(bytes, at);
@@ -34,11 +46,11 @@ function lowered(bytes: Buffer): Buffer {
   return Buffer.concat(out);
 }
 
-const latinLowered = (bytes: Buffer) => Buffer.from(bytes.map(byte => ((byte >= 0x41 && byte <= 0x5a) || (byte >= 0xc0 && byte <= 0xde && byte !== 0xd7) ? byte + 0x20 : byte)));
+const latinLowered = (bytes: Buffer) => mapped(bytes, byte => ((byte >= 0x41 && byte <= 0x5a) || (byte >= 0xc0 && byte <= 0xde && byte !== 0xd7) ? byte + 0x20 : byte));
 
 export const normal = (text: string): Buffer[] => [[Buffer.from(text, 'utf8'), lowered] as const,
   ...(/^[\0-\xff]*$/u.test(text) ? [lowered, latinLowered].map(fold => [Buffer.from(text, 'latin1'), fold] as const) : [])].map(([bytes, fold]) => {
-  const folded = Buffer.from(fold(decodings(bytes).at(-1) ?? bytes).map(byte => (byte === 0x2b ? 0x20 : byte)));
+  const folded = mapped(fold(decodings(bytes).at(-1) ?? bytes), byte => (byte === 0x2b ? 0x20 : byte));
   let [start, end] = [0, folded.length];
   while (start < end && asciiSpace(folded[start])) start++;
   while (end > start && asciiSpace(folded[end - 1])) end--;

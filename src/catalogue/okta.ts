@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.okta.com/docs/api/openapi/okta-management/management/tags';
 const hosts = ['*.okta.com', '*.oktapreview.com', '*.okta-emea.com'] as const;
 const domain = { name: 'domain', title: 'Okta domain', help: 'Your org\'s Okta domain, from the menu under your username in the Admin Console: example.okta.com, example.oktapreview.com or example.okta-emea.com.' } as const;

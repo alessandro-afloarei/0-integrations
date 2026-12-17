@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.baremetrics.com/reference';
 const hosts = ['api.baremetrics.com', 'api-sandbox.baremetrics.com'] as const;
 const sourceId = { in: 'path', type: 'string', required: true, description: 'The source the object belongs to: an id from sources.list.' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const docs = 'https://developer.zettle.com/docs/api/purchase/api-reference-md';
 const purchase = { purchaseUUID1: 'string', 'purchaseNumber?': 'integer', 'amount?': 'integer', 'currency?': 'string', 'created?': 'string', 'refund?': 'boolean', 'products?': [{ 'productUuid?': 'string', 'name?': 'string', 'quantity?': 'string', 'unitPrice?': 'number' }] } as const;
 const markets = 'Only a merchant in a market Zettle\'s APIs support can connect: the United States, the United Kingdom, Sweden, Norway, Denmark, Finland, Germany, Mexico, the Netherlands, France, Spain and Italy.';

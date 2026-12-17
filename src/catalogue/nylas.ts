@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyBool, bodyStr, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyBool, bodyStr, defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.us.nylas.com', 'api.eu.nylas.com'] as const;
 const person = [{ 'name?': 'string', 'email?': 'string' }] as const;
 const message = { id: 'string', 'thread_id?': 'string', 'subject?': 'string', 'snippet?': 'string', 'date?': 'integer', 'unread?': 'boolean', 'folders?': ['string'], 'from?': person } as const;

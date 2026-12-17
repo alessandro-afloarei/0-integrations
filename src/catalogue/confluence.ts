@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider } from '../catalogue-helpers.js';
 const page = { id: 'string', 'status?': 'string', 'title?': 'string', 'spaceId?': 'string', 'parentId?': 'string', 'createdAt?': 'string', 'version?': { 'number?': 'integer', 'createdAt?': 'string' }, '_links?': { 'webui?': 'string' } } as const;
 const pageId = { in: 'path', type: 'integer', required: true, description: 'The page\'s id, as a number.' } as const;
 const status = { in: 'body', type: 'string', enum: ['current', 'draft'] } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryInt } from '../catalogue-helpers.js';
 const page = { id: 'string', name: 'string', browserLink: 'string', 'parent?': { id: 'string' }, 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const reference = 'https://docs.superhuman.com/developers/apis/v1';
 export const coda = defineProvider({

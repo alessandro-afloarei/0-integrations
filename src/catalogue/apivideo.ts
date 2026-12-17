@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.api.video/reference/api/Videos';
 const video = { videoId: 'string', 'title?': 'string', 'description?': 'string', 'public?': 'boolean', 'createdAt?': 'string', 'updatedAt?': 'string', 'publishedAt?': 'string' } as const;
 export const apivideo = defineProvider({

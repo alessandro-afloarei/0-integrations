@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const shipment = { easyship_shipment_id: 'string', 'shipment_state?': 'string', 'label_state?': 'string', 'delivery_state?': 'string', 'pickup_state?': 'string', 'courier_service?': { 'id?': 'string', 'name?': 'string' }, 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '20 by default.' } } as const;
 const ref = 'https://developers.easyship.com/reference';

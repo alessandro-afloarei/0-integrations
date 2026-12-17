@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const task = { id: 'string', 'title?': 'string', 'status?': 'string', 'importance?': 'string', 'permalink?': 'string', 'createdDate?': 'string', 'updatedDate?': 'string' } as const;
 const statuses = ['Active', 'Deferred', 'Completed', 'Cancelled'];
 const written = { description: queryStr, status: { in: 'query', type: 'string', enum: statuses }, importance: { in: 'query', type: 'string', enum: ['High', 'Low', 'Normal'] } } as const;

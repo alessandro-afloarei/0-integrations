@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request';
 const request = { issueId: 'string', 'issueKey?': 'string', 'summary?': 'string', 'serviceDeskId?': 'string', 'requestTypeId?': 'string', 'currentStatus?': { 'status?': 'string', 'statusCategory?': 'string' }, 'createdDate?': { 'iso8601?': 'string' }, '_links?': { 'web?': 'string' } } as const;
 const issueIdOrKey = { in: 'path', type: 'string', required: true, description: 'The request\'s id or key, such as HELPDESK-1.' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const hosts = ['us-east-1.recall.ai', 'us-west-2.recall.ai', 'eu-central-1.recall.ai', 'ap-northeast-1.recall.ai'] as const;
 const status = { code: 'string', 'sub_code?': 'string', updated_at: 'string' } as const;
 const recording = { id: 'string', created_at: 'string', 'started_at?': 'string', 'completed_at?': 'string', 'expires_at?': 'string', status, 'bot?': { id: 'string' }, media_shortcuts: { 'transcript?': { id: 'string' } } } as const;

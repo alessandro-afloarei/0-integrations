@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const spec = 'https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml';
 const client = { id: 'integer', 'code?': 'string', 'name?': 'string', 'type?': 'string', 'vat_number?': 'string', 'tax_code?': 'string', 'email?': 'string', 'updated_at?': 'string' } as const;
 const document = { id: 'integer', 'type?': 'string', 'number?': 'integer', 'numeration?': 'string', 'date?': 'string', 'entity?': { 'id?': 'integer', 'name?': 'string' }, 'amount_gross?': 'number', 'updated_at?': 'string' } as const;

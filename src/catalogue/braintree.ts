@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const hosts = ['payments.braintree-api.com', 'payments.sandbox.braintree-api.com'] as const;
 const fields = 'id legacyId firstName lastName company email phoneNumber createdAt';
 const customer = { id: 'string', legacyId: 'string', 'firstName?': 'string', 'lastName?': 'string', 'company?': 'string', 'email?': 'string', 'phoneNumber?': 'string', 'createdAt?': 'string' } as const;

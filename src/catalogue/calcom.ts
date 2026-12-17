@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://cal.com/docs/api-reference/v2/bookings';
 export const calcom = defineProvider({
   id: 'calcom', name: 'Cal.com', docs: 'https://cal.com/docs/api-reference/v2/introduction', categories: ['calendar'],

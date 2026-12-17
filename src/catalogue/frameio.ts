@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.frame.io/platform/v4/api-reference';
 const ims = 'https://ims-na1.adobelogin.com/ims';
 const folder = { id: 'string', 'name?': 'string', 'type?': 'string', 'parent_id?': 'string', 'project_id?': 'string', 'restricted?': 'boolean', 'created_at?': 'string', 'updated_at?': 'string' } as const;

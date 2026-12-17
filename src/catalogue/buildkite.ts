@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt, pathStr, queryInt } from '../catalogue-helpers.js';
 const build = { id: 'string', 'number?': 'integer', 'state?': 'string', 'message?': 'string', 'web_url?': 'string', 'created_at?': 'string', 'pipeline?': { 'id?': 'string' } } as const;
 const builds = 'https://buildkite.com/docs/apis/rest-api/builds';
 export const buildkite = defineProvider({

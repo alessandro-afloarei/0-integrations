@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const conversation = { id: 'integer', requesterId: 'string', channel: 'string', createdAt: 'string', 'state?': 'string', 'direction?': 'string', 'subject?': 'string', 'assignment?': { 'agentId?': 'string', 'assignedAt?': 'string' } } as const;
 const content = { value: 'string', '_type?': 'string' } as const;
 const conversationId = { conversationId: pathInt } as const;

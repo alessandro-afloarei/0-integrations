@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.edesk.com/reference';
 const ticket = { id: 'integer', 'subject?': 'string', 'status?': 'string', 'channel_id?': 'integer', 'contact_id?': 'integer', 'uri?': 'string', 'created_at?': 'string', 'last_updated_at?': 'string' } as const;
 const message = { id: 'number', 'ticket_id?': 'number', 'type?': 'string', 'direction?': 'string', 'body?': 'unknown', 'from_consumer_id?': 'integer', 'delivered?': 'boolean', 'created_at?': 'integer' } as const;

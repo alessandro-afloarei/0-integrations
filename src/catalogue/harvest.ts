@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt, queryBool, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt, queryBool, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://help.getharvest.com/api-v2';
 const client = { id: 'integer', 'name?': 'string', 'is_active?': 'boolean', 'address?': 'string', 'currency?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const invoice = { id: 'integer', 'client?': { 'id?': 'integer', 'name?': 'string' }, 'number?': 'string', 'subject?': 'string', 'state?': 'string', 'issue_date?': 'string', 'due_date?': 'string', 'updated_at?': 'string' } as const;

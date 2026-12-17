@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathInt } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathInt } from '../catalogue-helpers.js';
 const contact = { id: 'integer', 'email?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'company?': 'string', 'ownerUserId?': 'integer', 'createdAt?': 'string', 'lastModifiedAt?': 'string' } as const;
 const written = { firstName: bodyStr, lastName: bodyStr, title: bodyStr, company: bodyStr, phone: bodyStr, linkedInUrl: bodyStr } as const;
 const top = { top: { in: 'query', type: 'integer', description: 'At most 1000, 25 by default.' } } as const;

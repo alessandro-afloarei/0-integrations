@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider } from '../catalogue-helpers.js';
 const subscriber = { id: 'string', 'email?': 'string', 'status?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'source?': 'string', 'segments?': [{ 'id?': 'string', 'name?': 'string' }], 'created_at?': 'string' } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: '20 by default, at most 100.' } } as const;
 const ref = 'https://developers.flodesk.com/#tag';

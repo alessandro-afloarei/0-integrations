@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.justworks.com/api-reference/v1';
 const member = { id: 'string', company_id: 'string', name: { given_name: 'string', family_name: 'string', 'preferred_name?': 'string' }, active: 'boolean', 'job_title?': 'string', 'department?': { 'id?': 'string', 'name?': 'string' }, 'updated_at?': 'string' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '1 to 100; 100 by default.' } } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developer.intuit.com/app/developer/qbo/docs';
 const queries = `${ref}/learn/explore-the-quickbooks-online-api/data-queries`;
 const meta = { 'MetaData?': { 'CreateTime?': 'string', 'LastUpdatedTime?': 'string' } } as const;

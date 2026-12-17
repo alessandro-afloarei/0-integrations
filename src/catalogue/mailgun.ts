@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.mailgun.net', 'api.eu.mailgun.net', 'api.au.mailgun.net'] as const;
 const domain = { domain_name: { in: 'path', type: 'string', required: true, description: 'A sending domain of the region.' } } as const;
 const ref = 'https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun';

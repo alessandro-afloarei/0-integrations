@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.imgix.com/en-US/apis/management/assets';
 const asset = { data: { id: 'string', 'attributes?': { 'origin_path?': 'string', 'name?': 'string', 'content_type?': 'string', 'file_size?': 'integer', 'media_kind?': 'string', 'date_created?': 'integer', 'date_modified?': 'integer' } } } as const;
 export const imgix = defineProvider({

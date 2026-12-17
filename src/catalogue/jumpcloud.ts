@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const v1 = 'https://docs.jumpcloud.com/api/1.0/index.html#operation';
 const hosts = ['console.jumpcloud.com', 'console.eu.jumpcloud.com', 'console.in.jumpcloud.com'] as const;
 const byId = 'While paging, JumpCloud advises _id (or another field of unique values), so no record is missed or repeated.';

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.helpscout.com/docs-api';
 const article = { id: 'string', 'number?': 'integer', 'collectionId?': 'string', 'status?': 'string', 'name?': 'string', 'publicUrl?': 'string', 'createdAt?': 'string', 'updatedAt?': 'string' } as const;
 const id = { id: { in: 'path', type: 'string', required: true, description: "The article's id or number." } } as const;

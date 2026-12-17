@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const event = { id: 'string', summary: 'string', state: 'string', start_at: 'string', end_at: 'string', url: 'string', created_at: 'string', 'link?': { 'id?': 'string' } } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '20 by default, at most 100.' } } as const;
 const ref = 'https://docs.savvycal.com/developers/v1/api';

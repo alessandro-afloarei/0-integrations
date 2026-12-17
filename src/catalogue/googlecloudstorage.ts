@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://cloud.google.com/storage/docs/json_api/v1';
 const object = { id: 'string', 'name?': 'string', 'bucket?': 'string', 'generation?': 'string', 'size?': 'string', 'contentType?': 'string', 'md5Hash?': 'string', 'updated?': 'string' } as const;
 const bucket = { bucket: pathStr } as const;

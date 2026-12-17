@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://developer.chatwork.com/reference';
 export const chatwork = defineProvider({
   id: 'chatwork', name: 'Chatwork', docs: 'https://developer.chatwork.com/docs/endpoints', categories: ['chat'],

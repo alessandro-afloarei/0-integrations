@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryInt, queryStr } from '../catalogue-helpers.js';
 const issue = { id: 'string', 'title?': 'string', 'status?': 'string', 'permalink?': 'string', 'firstSeen?': 'string', 'project?': { 'id?': 'string' } } as const;
 const org = { organization_id_or_slug: pathStr } as const;
 const events = 'https://docs.sentry.io/api/events';

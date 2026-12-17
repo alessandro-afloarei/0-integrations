@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.paychex.com/documentation';
 const company = { companyId: { in: 'path', type: 'string', required: true, description: 'A company\'s id (`companies.list`).' } } as const;
 const limit = { limit: { in: 'query', type: 'integer', required: true, description: 'Turns paging on; 100 is advised.' } } as const;

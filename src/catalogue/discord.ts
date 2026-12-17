@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const discord = defineProvider({
   id: 'discord', name: 'Discord', docs: 'https://docs.discord.com/developers/reference', categories: ['chat'],
   fields: [{ name: 'botToken', title: 'Bot token', secret: true }],

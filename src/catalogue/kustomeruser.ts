@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { kustomerReads } from '../catalogue-helpers.js';
+import { defineProvider, kustomerReads } from '../catalogue-helpers.js';
 export const kustomeruser = defineProvider({
   id: 'kustomeruser', name: 'Kustomer (user)', docs: 'https://developer.kustomer.com/docs/get-started/oauth', categories: ['support'],
   fields: [{ name: 'org', title: 'Kustomer org', help: 'The subdomain you sign in at: acme in acme.kustomerapp.com.' }],

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://apidocs.anrok.com/#tag';
 const customer = { id: 'string', 'name?': 'string', 'emailAddress?': 'string' } as const;
 const product = { name: 'string', 'externalId?': 'string', 'productType?': 'string', 'description?': 'string', 'taxCategoryId?': { 'type?': 'string', 'id?': 'string' }, 'taxCategoryName?': 'string', 'createdTime?': 'string' } as const;

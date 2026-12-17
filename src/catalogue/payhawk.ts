@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr } from '../catalogue-helpers.js';
 const supplier = { id: 'string', 'name?': 'string', 'countryCode?': 'string', 'status?': 'string', 'contactName?': 'string', 'contactEmail?': 'string', 'contactPhone?': 'string', 'address?': 'string' } as const;
 const expense = { id: 'string', 'title?': 'string', 'type?': 'string', 'status?': 'string', 'isPaid?': 'boolean', 'createdAt?': 'string', 'settledAt?': 'string', 'reconciliation?': { 'totalAmount?': 'number', 'currency?': 'string' } } as const;
 const fundAccount = { id: 'string', 'currency?': 'string', 'type?': 'string', 'status?': 'string', 'balance?': { 'availableAmount?': 'number', 'reservedAmount?': 'number' } } as const;

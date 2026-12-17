@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const hosts = ['api.meetgeek.ai', 'api-eu.meetgeek.ai', 'api-us.meetgeek.ai'] as const;
 const cursor = { limit: { in: 'query', type: 'integer', description: 'From 1 to 500.' } } as const;
 const meetingId = { meetingId: pathStr } as const;

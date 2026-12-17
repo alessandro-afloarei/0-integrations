@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://developers.postscript.io/reference';
 const subscriber = { id: 'string', 'email?': 'string', 'phone_number?': 'string', 'tags?': ['string'], 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const filter = (description: string) => ({ in: 'query', type: 'string', description }) as const;

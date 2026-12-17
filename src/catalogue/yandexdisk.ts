@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://yandex.ru/dev/yandex-360/disk/rest/en/reference';
 const limit = { limit: { in: 'query', type: 'integer', description: '20 by default.' } } as const;
 const resource = { path: 'string', 'name?': 'string', 'type?': 'string', 'size?': 'integer', 'mime_type?': 'string', 'created?': 'string', 'modified?': 'string' } as const;

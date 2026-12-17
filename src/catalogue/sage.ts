@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryBool, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups';
 const named = { id: 'string', 'displayed_as?': 'string' } as const;
 const contact = { ...named, 'name?': 'string', 'reference?': 'string', 'email?': 'string', 'contact_types?': [{ 'id?': 'string' }], 'created_at?': 'string', 'updated_at?': 'string' } as const;

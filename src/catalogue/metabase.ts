@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 export const metabase = defineProvider({
   id: 'metabase', name: 'Metabase', docs: 'https://www.metabase.com/articles/set-up-metabase-from-code-with-the-api', categories: ['analytics'],
   fields: [{ name: 'host', title: 'Metabase host', help: 'The host name of your self-hosted Metabase as its Site URL gives it (the web address people use to access it), such as metabase.example.com, without https://. If its HTTPS port is not 443, add it (metabase.example.com:8443); if it runs on a subpath, add that too (example.com/metabase), though Metabase does not officially support a subpath. Its HTTP port (MB_JETTY_PORT, 3000 by default) and any other plain HTTP server, or one with a certificate that is not publicly trusted, cannot connect. Not for a Metabase Cloud account.' }, { name: 'username', title: 'Email' }, { name: 'password', title: 'Password', secret: true }],

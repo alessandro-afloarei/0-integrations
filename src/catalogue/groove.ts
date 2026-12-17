@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathInt, queryInt } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://www.groovehq.com/docs';
 const ticket = { number: 'integer', 'title?': 'unknown', 'summary?': 'string', 'priority?': 'unknown', 'tags?': ['string'], 'href?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const message = { 'href?': 'string', 'note?': 'boolean', 'body?': 'unknown', 'plain_text_body?': 'unknown', 'created_at?': 'string', 'updated_at?': 'string' } as const;

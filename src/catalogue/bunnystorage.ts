@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const hosts = ['storage.bunnycdn.com', 'uk.storage.bunnycdn.com', 'ny.storage.bunnycdn.com', 'la.storage.bunnycdn.com', 'sg.storage.bunnycdn.com', 'se.storage.bunnycdn.com', 'br.storage.bunnycdn.com', 'jh.storage.bunnycdn.com', 'syd.storage.bunnycdn.com'] as const;
 const ref = 'https://bunny.net/docs/api-reference/storage';
 const file = { Guid: 'string', 'ObjectName?': 'string', 'Path?': 'string', 'Length?': 'integer', 'IsDirectory?': 'boolean', 'LastChanged?': 'string', 'DateCreated?': 'string' } as const;

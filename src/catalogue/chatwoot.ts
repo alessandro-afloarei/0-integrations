@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, pathInt, queryInt } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, defineProvider, pathInt, queryInt } from '../catalogue-helpers.js';
 const ref = 'https://developers.chatwoot.com/api-reference';
 const conversation = { id: 'number', 'account_id?': 'number', 'inbox_id?': 'number', 'status?': 'string', 'priority?': 'string', 'created_at?': 'number', 'updated_at?': 'number', 'last_activity_at?': 'number' } as const;
 const message = { id: 'number', 'conversation_id?': 'number', 'content?': 'unknown', 'message_type?': 'integer', 'private?': 'boolean', 'status?': 'string', 'created_at?': 'integer' } as const;

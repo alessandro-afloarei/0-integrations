@@ -5,7 +5,7 @@ import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogu
 import { lockFrom, type Keys, type WithLock } from './credentials.js';
 import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders } from './http.js';
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
-import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, textOf } from './rules.js';
+import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, setOwn, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
 import type { Connection, ConnectionStatus, ConnectionStore, NewConnection, Sealed } from './vault.js';
 
@@ -140,9 +140,6 @@ const specificity = (template: string) => template.split('/').map(segment => (pl
 const moreSpecific = (a: readonly number[], b: readonly number[]) => {
   const at = a.findIndex((segment, index) => segment !== b[index]);
   return at === -1 || at >= b.length ? a.length - b.length : (a[at] ?? 0) - (b[at] ?? 0);
-};
-const setOwn = (into: Record<string, unknown>, key: string, value: unknown) => {
-  Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
 };
 
 function put(into: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {

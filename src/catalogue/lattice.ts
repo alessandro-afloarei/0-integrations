@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developers.lattice.com/reference';
 const hosts = ['api.latticehq.com', 'api.emea.latticehq.com'] as const;
 const link = { id: 'string' } as const;

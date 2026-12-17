@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyReq, bodyStr, pathInt, queryBool, queryInt } from '../catalogue-helpers.js';
+import { bodyInt, bodyReq, bodyStr, defineProvider, pathInt, queryBool, queryInt } from '../catalogue-helpers.js';
 const person = { id: 'integer', 'name?': 'string', 'emails?': [{ 'value?': 'string', 'primary?': 'boolean' }], 'org_id?': 'integer', 'owner_id?': 'integer', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const id = { id: pathInt } as const;

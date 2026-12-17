@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const prospect = { email: 'string', 'first_name?': 'string', 'last_name?': 'string', 'company?': 'string', 'title?': 'string', 'phone?': 'string', 'website?': 'string', 'linkedin_url?': 'string' } as const;
 const prospects = { 'prospects?': [{ 'id?': 'integer', 'email?': 'string', 'status?': 'string', 'code?': 'string' }], 'status?': { 'status?': 'string', 'code?': 'string' } } as const;
 const ref = 'https://developers.woodpecker.co/docs';

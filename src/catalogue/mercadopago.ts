@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const customer = { id: 'string', 'email?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'phone?': { 'area_code?': 'string', 'number?': 'string' }, 'description?': 'string', 'date_created?': 'string', 'date_last_updated?': 'string' } as const;
 const subscription = { id: 'string', 'status?': 'string', 'reason?': 'string', 'payer_id?': 'number', 'preapproval_plan_id?': 'string', 'next_payment_date?': 'string', 'date_created?': 'string', 'last_modified?': 'string' } as const;
 const plan = { id: 'string', 'status?': 'string', 'reason?': 'string', 'auto_recurring?': { 'frequency?': 'number', 'frequency_type?': 'string', 'transaction_amount?': 'number', 'currency_id?': 'string' }, 'subscribed?': 'number', 'date_created?': 'string', 'last_modified?': 'string' } as const;

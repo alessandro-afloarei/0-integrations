@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt, pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathInt, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.joinhomebase.com/reference';
 const locationUuid = { location_uuid: pathStr } as const;
 const perPage = { per_page: { in: 'query', type: 'integer', description: 'Results per page.' } } as const;

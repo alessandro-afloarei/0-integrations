@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, bodyStr, pathInt, queryStr } from '../catalogue-helpers.js';
+import { bodyInt, bodyStr, defineProvider, pathInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.zammad.org/en/latest/api';
 const ticket = { id: 'integer', 'number?': 'string', 'title?': 'string', 'state_id?': 'integer', 'group_id?': 'integer', 'customer_id?': 'integer', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const article = { id: 'integer', 'ticket_id?': 'integer', 'type?': 'string', 'sender?': 'string', 'from?': 'string', 'internal?': 'boolean', 'body?': 'unknown', 'created_at?': 'string' } as const;

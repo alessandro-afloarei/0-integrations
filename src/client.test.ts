@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith } from './catalogue.js';
+import { defineProvider, signInWith, type Entry } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { sevenshifts } from './catalogue/sevenshifts.js';
@@ -353,5 +353,43 @@ describe('Zoom meetings.delete', () => {
     expect(await api.meetings.delete({ meetingId: 2 })).toBeNull();
     expect(await api.meetings.delete({ meetingId: 3 })).toBeNull();
     expect(calls.filter(call => call.url.includes('/meetings/3'))).toHaveLength(2);
+  });
+});
+
+describe('what client keeps of a declaration', () => {
+  const answers = (body: unknown) => (): Promise<Response> => Promise.resolve(Response.json(body));
+
+  test('a caller\'s own declaration is left as it is, and so is a sign-in picked from a bundled one', () => {
+    const operation = { path: '/v1', result: { ok: 'boolean' as const } };
+    const custom = defineProvider({ id: 'custom', name: 'Custom', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' }, operations: { ping: operation } });
+    operation.path = '/v2';
+    expect(custom.operations.ping.path).toBe('/v2');
+    expect(Object.isFrozen(signInWith(stripe, 'key'))).toBe(false);
+  });
+
+  test('a caller\'s entry is read again at each use: nothing kept for a frozen one hides a change to it', async () => {
+    const bases: Record<string, string> = { alt: 'https://old.acme.test' };
+    const result: { ok: 'string' | 'boolean' } = { ok: 'string' };
+    const mutable: Entry = { id: 'mutable', name: 'Mutable', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test', bases },
+      operations: { 'alt.get': { path: '/x', base: 'alt', result } } };
+    const seen: string[] = [];
+    const fetch: typeof globalThis.fetch = input => { seen.push(String(input instanceof Request ? input.url : input)); return answers({ ok: true })(); };
+    const get = (api: unknown) => (api as { alt: { get(): Promise<unknown> } }).alt.get();
+    const first = client(mutable, { token: 't', fetch });
+    await expect(get(first)).rejects.toMatchObject({ code: 'invalid_response' });
+    result.ok = 'boolean';
+    await expect(get(first)).resolves.toEqual({ ok: true });
+    bases.alt = 'https://new.acme.test';
+    await get(client(mutable, { token: 't', fetch }));
+    expect(seen).toEqual(['https://old.acme.test/x', 'https://old.acme.test/x', 'https://new.acme.test/x']);
+  });
+
+  test('an answer\'s `__proto__` key is kept as its own property', async () => {
+    const entry: Entry = { id: 'proto', name: 'Proto', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.acme.test' },
+      operations: { get: { path: '/x', result: { ['__proto__']: 'string' } } } };
+    const api = client(entry, { token: 't', fetch: () => Promise.resolve(new Response('{"__proto__":"own"}')) }) as unknown as { get(): Promise<object> };
+    const answer = await api.get();
+    expect(Object.getOwnPropertyDescriptor(answer, '__proto__')?.value).toBe('own');
+    expect(Object.getPrototypeOf(answer)).toBe(Object.prototype);
   });
 });

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathInt, queryBool, queryStr } from '../catalogue-helpers.js';
 const hosts = ['api.mailjet.com', 'api.us.mailjet.com'] as const;
 const message = { ID: 'integer', 'UUID?': 'string', 'Status?': 'string', 'ArrivedAt?': 'string', 'Subject?': 'string', 'ContactAlt?': 'string', 'SenderID?': 'integer', 'ContactID?': 'integer' } as const;
 const limit = { Limit: { in: 'query', type: 'integer', description: '10 by default, at most 1000.' } } as const;

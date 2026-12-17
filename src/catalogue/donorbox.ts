@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://github.com/donorbox/donorbox-api';
 const pages = { page: queryInt, per_page: { in: 'query', type: 'integer', description: '50 by default, at most 100.' }, order: { in: 'query', type: 'string', enum: ['asc', 'desc'], description: 'desc by default.' } } as const;
 const person = { 'id?': 'integer', 'name?': 'string', 'email?': 'string' } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://www.tigrisdata.com/docs/api/s3/';
 export const tigris = defineProvider({
   id: 'tigris', name: 'Tigris', docs: ref, categories: ['storage'],

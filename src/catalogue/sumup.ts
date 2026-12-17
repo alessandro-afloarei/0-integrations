@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.sumup.com/api';
 const transaction = { id: 'string', 'transaction_code?': 'string', 'amount?': 'number', 'currency?': 'string', 'timestamp?': 'string', 'status?': 'string', 'payment_type?': 'string', 'refunded_amount?': 'number' } as const;
 const merchantCode = { in: 'path', type: 'string', required: true, description: 'The merchant\'s code: a memberships.list resource.id whose type is merchant.' } as const;

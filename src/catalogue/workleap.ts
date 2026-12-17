@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const meta = { created: 'string', 'lastModified?': 'string' } as const;
 const user = { id: 'string', meta, name: { 'givenName?': 'string', 'familyName?': 'string' }, 'displayName?': 'string', 'userName?': 'string', 'title?': 'string', 'active?': 'boolean' } as const;
 const person = { userId: 'string', displayName: 'string' } as const;

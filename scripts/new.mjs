@@ -13,7 +13,7 @@ const RESERVED = new Set(('arguments await break case catch class const continue
   + 'return static super switch this throw true try typeof var void while with yield').split(' '));
 if (RESERVED.has(id)) fail(`${id} is a word JavaScript reserves, so it cannot name the entry's export: pick another id`);
 
-const skeleton = `import { defineProvider } from '../catalogue.js';
+const skeleton = `import { defineProvider } from '../catalogue-helpers.js';
 
 // Fill each TODO from the provider's own docs and state only what differs from the defaults
 // (docs/modules/catalogue.md lists every field), then follow the five steps in CONTRIBUTING.md.

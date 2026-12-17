@@ -2,13 +2,14 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { credentialCache } from './cache.js';
 import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
+import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, readSecret, release, type Keys } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, holds, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
+import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
@@ -166,6 +167,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if ((entry.webhook?.deliveryId || entry.webhook?.deauthorize) && Object.hasOwn(secrets, entry.id) && !keys.get) throw new TypeError(`keys_get_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
+  // `signInWith` builds a new entry at each call. A frozen entry's sign-in is built once and frozen too, so the engine keeps what it works out of it.
+  const signIns = new Map<string, Entry>();
+  const signInOf = (entry: Entry, kind: Auth['kind']): Entry => {
+    if (!isImmutable(entry)) return signInWith(entry, kind);
+    const key = `${entry.id} ${kind}`;
+    const kept = signIns.get(key) ?? deepFreeze(signInWith(entry, kind));
+    signIns.set(key, kept);
+    return kept;
+  };
   const { connections } = store;
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource });
   const withLock = lockFrom(keys);
@@ -428,7 +438,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
-    const provider: Entry = signInWith(configured, row.kind);
+    const provider: Entry = signInOf(configured, row.kind);
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
@@ -466,7 +476,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
-    const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInWith(configured, 'oauth2') : null;
+    const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInOf(configured, 'oauth2') : null;
     const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
       : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
       : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryBool } from '../catalogue-helpers.js';
+import { defineProvider, queryBool } from '../catalogue-helpers.js';
 const hosts = ['api.sparkpost.com', 'api.eu.sparkpost.com'] as const;
 const ref = 'https://developers.sparkpost.com/api';
 export const sparkpost = defineProvider({

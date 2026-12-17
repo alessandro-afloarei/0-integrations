@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const page = { page: { 'nextPage?': 'string', 'previousPage?': 'string' } } as const;
 const account = { id: 'string', name: 'string', status: 'string', type: 'string', kind: 'string', availableBalance: 'number', currentBalance: 'number', 'nickname?': 'string' } as const;
 const transaction = { id: 'string', accountId: 'string', amount: 'number', status: 'string', kind: 'string', counterpartyName: 'string', createdAt: 'string', 'postedAt?': 'string' } as const;

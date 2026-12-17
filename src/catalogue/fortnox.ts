@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://apps.fortnox.se/apidocs#tag';
 const customer = { CustomerNumber: 'string', Name: 'string', 'Email?': 'string', 'OrganisationNumber?': 'string', 'City?': 'string', 'ZipCode?': 'string', 'Active?': 'boolean', '@url?': 'string' } as const;
 const written = { 'Email?': 'string', 'OrganisationNumber?': 'string', 'Address1?': 'string', 'Address2?': 'string', 'ZipCode?': 'string', 'City?': 'string', 'Country?': 'string', 'CountryCode?': 'string', 'Phone1?': 'string', 'Phone2?': 'string', 'VATNumber?': 'string', 'Type?': 'string', 'YourReference?': 'string', 'OurReference?': 'string' } as const;

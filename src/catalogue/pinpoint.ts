@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const job = { id: 'string', 'attributes?': { 'title?': 'string', 'status?': 'string', 'visibility?': 'string', 'opened_at?': 'string', 'closed_at?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } } as const;
 const candidate = { id: 'string', 'attributes?': { 'first_name?': 'string', 'last_name?': 'string', 'full_name?': 'string', 'email?': 'string', 'phone?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } } as const;
 const size = { 'page[size]': { in: 'query', type: 'integer', description: '100 by default, 1000 at most.' } } as const;

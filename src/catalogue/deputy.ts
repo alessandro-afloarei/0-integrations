@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathInt } from '../catalogue-helpers.js';
+import { defineProvider, pathInt } from '../catalogue-helpers.js';
 const ref = 'https://developer.deputy.com/reference';
 const query = { max: { in: 'body', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const id = { id: pathInt } as const;

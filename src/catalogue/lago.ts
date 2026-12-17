@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://getlago.com/docs/api-reference';
 const hosts = ['api.getlago.com', 'api.eu.getlago.com'] as const;
 const perPage = { in: 'query', type: 'integer', description: '100 by default, 200 at most.' } as const;

@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const meeting = { uuid: 'string', subject: 'string', state: 'string', 'start_at?': 'string', 'end_at?': 'string', created: 'string', modified: 'string', 'transcription_uuid?': 'string' } as const;
 const ref = 'https://dev.avoma.com/#tag';
 export const avoma = defineProvider({

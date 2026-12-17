@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://docs.firstpromoter.com/api-reference-v2';
 const promoter = { id: 'integer', 'email?': 'string', 'name?': 'string', 'is_confirmed?': 'boolean', 'joined_at?': 'string', 'archived_at?': 'string' } as const;
 const perPage = { in: 'query', type: 'integer', description: '25 by default for most lists.' } as const;

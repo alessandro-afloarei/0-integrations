@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.gladly.com/rest/#operation';
 const conversation = { id: 'string', customerId: 'string', inboxId: 'string', status: 'string', 'agentId?': 'string', createdAt: 'string', 'closedAt?': 'string' } as const;
 const conversationId = { conversationId: pathStr } as const;

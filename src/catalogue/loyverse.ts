@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const docs = 'https://developer.loyverse.com/docs/';
 const item = { id: 'string', 'item_name?': 'string', 'category_id?': 'string', 'created_at?': 'string', 'updated_at?': 'string', 'deleted_at?': 'string', 'variants?': [{ 'variant_id?': 'string', 'sku?': 'string', 'default_price?': 'number' }] } as const;
 const receipt = { receipt_number: 'string', 'receipt_type?': 'string', 'store_id?': 'string', 'customer_id?': 'string', 'total_money?': 'number', 'created_at?': 'string', 'updated_at?': 'string', 'line_items?': [{ 'item_id?': 'string', 'variant_id?': 'string', 'item_name?': 'string', 'quantity?': 'number', 'total_money?': 'number' }] } as const;

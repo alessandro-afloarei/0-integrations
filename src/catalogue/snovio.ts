@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider } from '../catalogue-helpers.js';
 const prospect = { id: 'string', 'name?': 'string', 'firstName?': 'string', 'lastName?': 'string' } as const;
 const api = 'https://snov.io/api';
 export const snovio = defineProvider({

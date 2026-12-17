@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const ref = 'https://docs.wistia.com/reference';
 const media = { id: 'integer', 'hashed_id?': 'string', 'name?': 'string', 'type?': 'string', 'status?': 'string', 'created?': 'string', 'updated?': 'string', 'duration?': 'number' } as const;
 const pageSize = { per_page: { in: 'query', type: 'integer', description: 'At most 100, also the default.' } } as const;

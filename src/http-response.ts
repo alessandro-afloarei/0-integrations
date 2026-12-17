@@ -75,6 +75,7 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   const { status, headers, data: body } = response;
   const ok = status >= 200 && status < 300;
   const errors = entry.errors ?? {};
+  if (ok && errors.failed === undefined) return null;
   const code = codeOf(errors, body);
   const answer = { status, headers, body, code };
   if (ok && (errors.failed === undefined || !holds(errors.failed, answer))) return null;

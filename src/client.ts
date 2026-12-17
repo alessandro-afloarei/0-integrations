@@ -1,10 +1,10 @@
-import type { ClientAppKeyOption, Entry, Operation, Shape, TypeOf } from './catalogue.js';
+import type { ClientAppKeyOption, Entry, Operation, Paging, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, headPlaced, isLiteral, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, listOf, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
 export type { ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -60,38 +60,70 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   } catch { return INVALID; }
 }
 
-function shaped(shape: Shape, value: unknown, xml = false): unknown {
-  if (shape === 'bytes') return platformBlob(value);
-  if (typeof shape !== 'object') {
-    const read = !xml || typeof value !== 'string' ? value : shape === 'integer' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value)
-      : shape === 'boolean' && (value === 'true' || value === 'false') ? value === 'true' : value;
-    const fits = shape === 'integer' ? Number.isSafeInteger(read) : shape === 'number' ? Number.isFinite(read)
-      : isLiteral(shape) ? read === shape : typeof read === shape;
-    return shape === 'unknown' || fits ? read : INVALID;
-  }
+/** Reads a value in a shape: the value as the client answers it, or INVALID. */
+type Check = (value: unknown) => unknown;
+
+const scalars = {
+  bytes: platformBlob,
+  unknown: value => value,
+  string: value => (typeof value === 'string' ? value : INVALID),
+  integer: value => (Number.isSafeInteger(value) ? value : INVALID),
+  number: value => (Number.isFinite(value) ? value : INVALID),
+  boolean: value => (typeof value === 'boolean' ? value : INVALID),
+} satisfies Record<string, Check>;
+// XML is text: an integer or a boolean is read only in its canonical form.
+const xmlInteger: Check = value => scalars.integer(typeof value === 'string' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value) : value);
+const xmlBoolean: Check = value => (value === 'true' || value === 'false' ? value === 'true' : scalars.boolean(value));
+
+function compiled(shape: Exclude<Shape, string | boolean>, xml: boolean): Check {
   if (Array.isArray(shape)) {
-    const items = Array.isArray(value) ? listOf(value as unknown[]).map(item => shaped((shape as readonly [Shape])[0], item, xml)) : [INVALID];
-    return items.includes(INVALID) ? INVALID : items;
+    const check = checkOf((shape as readonly [Shape])[0], xml);
+    return value => {
+      if (!Array.isArray(value)) return INVALID;
+      const items: unknown[] = [];
+      for (let index = 0; index < value.length; index++) {
+        const read = check(value[index]);
+        if (read === INVALID) return INVALID;
+        items.push(read);
+      }
+      return items;
+    };
   }
-  const object = xml && value === '' ? {} : value;
-  if (!isRecord(object)) return INVALID;
-  const kept: [string, unknown][] = [];
-  for (const [key, inner] of Object.entries(shape)) {
-    const name = key.endsWith('?') ? key.slice(0, -1) : key;
-    const listed = xml && Array.isArray(inner);
-    const raw = Object.hasOwn(object, name) ? object[name] : undefined;
-    const found = listed ? [raw ?? []].flat() : raw;
-    if (name !== key && (found === undefined || found === null)) continue;
-    const read = Object.hasOwn(object, name) || listed ? shaped(inner, found, xml) : INVALID;
-    if (read === INVALID) return INVALID;
-    kept.push([name, read]);
-  }
-  return Object.fromEntries(kept);
+  const fields = Object.entries(shape).map(([key, inner]) => ({ name: key.endsWith('?') ? key.slice(0, -1) : key, optional: key.endsWith('?'),
+    listed: xml && Array.isArray(inner), check: checkOf(inner, xml) }));
+  return value => {
+    const object = xml && value === '' ? {} : value;
+    if (!isRecord(object)) return INVALID;
+    const kept: Record<string, unknown> = {};
+    for (const { name, optional, listed, check } of fields) {
+      const raw = Object.hasOwn(object, name) ? object[name] : undefined;
+      const found = listed ? [raw ?? []].flat() : raw;
+      if (optional && (found === undefined || found === null)) continue;
+      const read = Object.hasOwn(object, name) || listed ? check(found) : INVALID;
+      if (read === INVALID) return INVALID;
+      setOwn(kept, name, read);
+    }
+    return kept;
+  };
 }
-const schemaOf = (shape: Shape, xml = false) => ({ safeParse(data: unknown) {
-  const value = shaped(shape, data, xml);
-  return value === INVALID ? { success: false as const } : { success: true as const, data: value };
-} });
+const jsonChecks = frozenMemo((shape: Exclude<Shape, string | boolean>) => compiled(shape, false));
+const xmlChecks = frozenMemo((shape: Exclude<Shape, string | boolean>) => compiled(shape, true));
+
+/** A shape's check, compiled once for a frozen shape; a caller-owned shape is compiled as it stands at each use. */
+function checkOf(shape: Shape, xml = false): Check {
+  if (typeof shape === 'object') return (xml ? xmlChecks : jsonChecks)(shape);
+  if (xml && shape === 'integer') return xmlInteger;
+  if (xml && shape === 'boolean') return xmlBoolean;
+  return typeof shape === 'string' && Object.hasOwn(scalars, shape) ? scalars[shape as keyof typeof scalars] : value => (value === shape ? value : INVALID);
+}
+
+function schemaOf(shape: Shape, xml = false) {
+  const check = checkOf(shape, xml);
+  return { safeParse(data: unknown) {
+    const value = check(data);
+    return value === INVALID ? { success: false as const } : { success: true as const, data: value };
+  } };
+}
 
 function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
@@ -109,7 +141,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
       if (param.required) refuse(`param_missing: ${name}`);
       continue;
     }
-    const checked = value === null ? null : shaped(param.type, value);
+    const checked = value === null ? null : checkOf(param.type)(value);
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
     const segments = param.in !== 'path' || !scalar ? [] : param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
@@ -136,10 +168,11 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null'), ...(signal ? { signal } : {}) });
 }
 
-export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
-  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options;
-  if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
-  const values = readValues(entry, given);
+const pagingOf = (entry: Entry, name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
+const namesKey = frozenMemo(namesClientAppKey);
+
+/** What `client` checks of a declaration before it builds its HTTP client, done once for a frozen entry: each operation's base URL. */
+const checked = frozenMemo((entry: Entry) => {
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
   if (clash !== undefined) refuse(`operation_clash: ${clash}`);
@@ -161,25 +194,51 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
     if (sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])) refuse(`since_unplaced: ${id}`);
   }
+  return bases;
+});
+
+type Planned = { id: string; op: Operation; head: boolean; records: Operation['records']; result: Operation['result'];
+  paged?: { shape: Paging; holder: readonly string[] | undefined; item: Shape | undefined; counted: boolean; firstNames: string[] } };
+
+/** What `client` checks and derives of each operation once the HTTP client stands, done once for a frozen entry. */
+const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}).map(([id, op]): Planned => {
+  const { paging, records, result } = op;
+  const head = 'method' in op && op.method === 'HEAD';
+  for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
+  if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);
+  if (paging === undefined) return { id, op, head, records, result };
+  const shape = op.notFound === undefined ? pagingOf(entry, paging) : refuse(`not_found_paged: ${id}`);
+  const holder = optionalRecords(op);
+  if (!pagedRecords(op, shape) || (shape.kind === 'last' && holder !== undefined)) refuse(`records_unpaged: ${id}`);
+  if (!pagingPlaced(op, shape)) refuse(`paging_unplaced: ${id}`);
+  const sent = pagedParam(op, shape);
+  if (sent !== undefined) refuse(`param_paged: ${id} ${sent}`);
+  const list = records === undefined ? result : result === undefined ? ['unknown'] as const : shapeAt(result, records);
+  const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
+  const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
+  const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
+  return { id, op, head, records, result, paged: { shape, holder, item, counted, firstNames } };
+}));
+
+export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
+  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options;
+  if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
+  const values = readValues(entry, given);
+  const bases = checked(entry);
   const { clientId } = options;
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
-  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesClientAppKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     get token() { return options.token ?? ''; } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
   const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => AsyncGenerator<Walked<unknown>>>();
-  const pagingOf = (name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
 
-  function operation(id: string, op: Operation) {
-    const { paging, records, result } = op;
-    const head = 'method' in op && op.method === 'HEAD';
+  function operation({ id, op, head, records, result, paged }: Planned) {
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
-    for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
-    if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);
-    if (paging === undefined) {
+    if (paged === undefined) {
       return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
         try {
           const request = operationRequest(id, op, args, signal, signed);
@@ -195,16 +254,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
         }
       };
     }
-    const shape = op.notFound === undefined ? pagingOf(paging) : refuse(`not_found_paged: ${id}`);
-    const holder = optionalRecords(op);
-    if (!pagedRecords(op, shape) || (shape.kind === 'last' && holder !== undefined)) refuse(`records_unpaged: ${id}`);
-    if (!pagingPlaced(op, shape)) refuse(`paging_unplaced: ${id}`);
-    const sent = pagedParam(op, shape);
-    if (sent !== undefined) refuse(`param_paged: ${id} ${sent}`);
-    const list = records === undefined ? result : result === undefined ? ['unknown'] as const : shapeAt(result, records);
-    const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
-    const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
-    const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
+    const { shape, holder, item, counted, firstNames } = paged;
     const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
@@ -213,7 +263,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
           const read = records === undefined ? answer : readPath(answer, records);
           const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read;
-          if ((found === undefined || found === null) && (counted || (holder !== undefined && shaped({}, holder.reduce<unknown>((value, key) => readPath(value, key), answer), xml) !== INVALID))) continue;
+          if ((found === undefined || found === null) && (counted || (holder !== undefined && checkOf({}, xml)(holder.reduce<unknown>((value, key) => readPath(value, key), answer)) !== INVALID))) continue;
           if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
           const parsed = parseEntries(schemaOf(item, xml), found);
           page.records = page.records.concat(parsed.items);
@@ -232,17 +282,17 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   }
 
   const api = bare();
-  for (const [id, op] of operations) {
-    const segments = id.split('.');
-    const last = segments.pop() ?? id;
+  for (const planned of plans(entry)) {
+    const segments = planned.id.split('.');
+    const last = segments.pop() ?? planned.id;
     let at = api;
     for (const segment of segments) at = (at[segment] ??= bare()) as Record<string, unknown>;
-    at[last] = operation(id, op);
+    at[last] = operation(planned);
   }
   return Object.assign(api, {
     walk: (id: string, args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => (walkers.get(id) ?? refuse(`operation_unpaged: ${id}`))(args, options),
     json: (path: string, options?: RequestOptions) => http.json(path, options),
     request: (path: string, options?: RequestOptions) => http.request(path, options),
-    paginate: (name: string, path: string, options?: RequestOptions) => walk(http, pagingOf(name), path, options),
+    paginate: (name: string, path: string, options?: RequestOptions) => walk(http, pagingOf(entry, name), path, options),
   }) as unknown as Client<E>;
 }

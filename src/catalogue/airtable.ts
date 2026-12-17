@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr } from '../catalogue-helpers.js';
 const api = 'https://airtable.com/developers/web/api';
 const record = { id: 'string', createdTime: 'string', fields: 'unknown' } as const;
 const table = { baseId: pathStr, tableIdOrName: pathStr } as const;

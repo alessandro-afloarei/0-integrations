@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://transloadit.com/docs/api';
 const scope = 'dam:read dam:write';
 const asset = { asset_id: 'string', 'version_id?': 'string', 'path?': 'string', 'mime?': 'string', 'size?': 'integer', 'sha256?': 'string', 'workspace?': 'string' } as const;

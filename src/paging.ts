@@ -4,7 +4,7 @@ import type { HttpClient, RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { paginate } from './paginate.js';
 import { httpDate } from './retry-after.js';
-import { isRecord, readPath, textOf } from './rules.js';
+import { frozenMemo, isRecord, readPath, textOf } from './rules.js';
 import { sha256 } from './sigv4.js';
 
 const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => object; isRawJSON: (value: unknown) => boolean };
@@ -49,8 +49,9 @@ export function followed(shape: Linked, baseUrl: string, next: unknown, hidden?:
 }
 
 const PARAM = /\s*;\s*([^\s;,=]+)\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*)))?/gu;
+const LINK = new RegExp(`<([^>]*)>((?:${PARAM.source})*)`, 'gu');
 export function relNext(header: string | null): string | undefined {
-  for (const [, target, params = ''] of (header ?? '').matchAll(new RegExp(`<([^>]*)>((?:${PARAM.source})*)`, 'gu'))) {
+  for (const [, target, params = ''] of (header ?? '').matchAll(LINK)) {
     const rel = [...params.matchAll(PARAM)].find(([, name = '']) => name.toLowerCase() === 'rel');
     if ((rel?.[2] ?? rel?.[3] ?? '').toLowerCase().split(/\s+/u).includes('next')) return target;
   }
@@ -81,20 +82,27 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
     const list = (found === undefined || found === null) && total !== undefined ? [] : found;
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
-    const seen = digest(JSON.stringify(list));
-    if (progress.seen !== undefined && (seen === progress.seen || seen === progress.first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
-    progress.seen = seen;
-    progress.first ??= seen;
-    if (shape.kind === 'last') {
-      const cursor = !list.length && !shape.requireMore ? null : nextCursor(shape, answer, list.at(-1) ?? null);
-      return { items: [answer], skipped: [], cursor };
+    // A page is hashed to tell a repeat of the one before it or of the first. The only page of a list has neither, so it is not hashed.
+    const keep = () => {
+      const seen = digest(JSON.stringify(list));
+      if (progress.seen !== undefined && (seen === progress.seen || seen === progress.first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
+      progress.seen = seen;
+      progress.first ??= seen;
+    };
+    const follows = progress.seen !== undefined;
+    if (follows) keep();
+    let cursor: string | null;
+    if (shape.kind === 'last') cursor = !list.length && !shape.requireMore ? null : nextCursor(shape, answer, list.at(-1) ?? null);
+    else {
+      const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
+      progress.read += total && 'pages' in total ? 1 : list.length;
+      if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || progress.read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
+      const end = list.length === 0 || (shape.more !== undefined && !readPath(answer, shape.more)) || (total !== undefined && progress.read >= Number(count));
+      const next = shape.kind === 'offset' ? Number(sent ?? 0) + list.length : Number(sent ?? (shape.zeroBased ? 0 : 1)) + 1;
+      cursor = end ? null : String(next);
     }
-    const count = total && readPath(answer, 'pages' in total ? total.pages : total.entries);
-    progress.read += total && 'pages' in total ? 1 : list.length;
-    if (total && !(Number.isSafeInteger(count) && Number(count) >= 0 && (list.length > 0 || progress.read >= Number(count)))) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
-    const end = list.length === 0 || (shape.more !== undefined && !readPath(answer, shape.more)) || (total !== undefined && progress.read >= Number(count));
-    const next = shape.kind === 'offset' ? Number(sent ?? 0) + list.length : Number(sent ?? (shape.zeroBased ? 0 : 1)) + 1;
-    return { items: [answer], skipped: [], cursor: end ? null : String(next) };
+    if (!follows && cursor !== null) keep();
+    return { items: [answer], skipped: [], cursor };
   };
 }
 
@@ -114,10 +122,13 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   return { page, read, seen, first, call, since, started };
 }
 
-function checkpointOperation(op: Operation) {
+const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+
+/** An operation as a checkpoint is bound to it, in JSON with sorted keys. It is most of the bound text and the same at every walk, so a frozen operation's is kept. */
+const declared = frozenMemo((op: Operation) => {
   const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
-  return { ...op, docs: undefined, params };
-}
+  return JSON.stringify({ ...op, docs: undefined, params }, sorted);
+});
 
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
@@ -134,11 +145,11 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const base = url.replace(/\/$/u, '');
   const bind = (request: RequestOptions, legacy = false) => {
     if (!call) return undefined;
+    const rest = [sent, path === '' ? url : base, path, { ...request, signal: undefined }];
     // 0.17.0 hashed the whole declaration, including editorial text.
-    const identity = legacy ? call : [2, call[0], call[1], checkpointOperation(call[2])];
-    const paging = legacy && 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape;
-    return digest(JSON.stringify([...identity, paging, sent, path === '' ? url : base, path, { ...request, signal: undefined }],
-      (_key, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+    if (legacy) return digest(JSON.stringify([...call, 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape, ...rest], sorted));
+    // The text of `[2, entry, operation, declared, paging, ...rest]`, with the operation's part taken ready-made.
+    return digest(`[2,${JSON.stringify(call[0])},${JSON.stringify(call[1])},${declared(call[2])},${JSON.stringify([shape, ...rest], sorted).slice(1)}`);
   };
   const bound = bind(asked);
   const seed = since?.param;

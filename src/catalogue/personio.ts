@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { pathStr, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const person = { id: 'string', 'email?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'preferred_name?': 'string', 'status?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const absence = { id: 'string', 'person?': { 'id?': 'string' }, 'starts_from?': { 'date_time?': 'string' }, 'ends_at?': { 'date_time?': 'string' }, 'absence_type?': { 'id?': 'string' }, 'approval?': { 'status?': 'string' }, 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const id = { id: pathStr } as const;

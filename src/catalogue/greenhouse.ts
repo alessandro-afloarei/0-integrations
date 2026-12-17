@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq } from '../catalogue-helpers.js';
+import { bodyReq, defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://harvestdocs.greenhouse.io/reference';
 const perPage = { per_page: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
 const scopes = ['harvest:jobs:list', 'harvest:candidates:list', 'harvest:applications:list', 'harvest:job_interview_stages:list', 'harvest:users:list', 'harvest:notes:create'];

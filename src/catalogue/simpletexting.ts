@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const ref = 'https://api-doc.simpletexting.com/#operation';
 const size = { size: { in: 'query', type: 'integer', description: 'Results a page: 50 by default, at most 500.' } } as const;
 const contact = { contactId: 'string', contactPhone: 'string', 'firstName?': 'string', 'lastName?': 'string', 'email?': 'string', 'subscriptionStatus?': 'string', 'created?': 'string', 'updated?': 'string' } as const;

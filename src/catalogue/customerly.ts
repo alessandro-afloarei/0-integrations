@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyInt, pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
+import { bodyInt, defineProvider, pathInt, queryInt, queryStr } from '../catalogue-helpers.js';
 const conversation = { conversation_id: 'integer', 'is_open?': 'boolean', 'tag?': 'string', 'origin_channel?': 'string', 'conversation_url?': 'string', 'created_at?': 'integer', 'last_activity_at?': 'integer', 'contact?': { 'contact_id?': 'integer', 'name?': 'string', 'email?': 'string' } } as const;
 const message = { id: 'integer', 'conversation_id?': 'integer', 'type?': 'string', 'channel?': 'string', 'content?': 'unknown', 'sent_date?': 'integer', 'account?': { 'account_id?': 'integer', 'name?': 'string' }, 'contact?': { 'contact_id?': 'integer', 'name?': 'string' } } as const;
 const conversationId = { conversation_id: pathInt } as const;

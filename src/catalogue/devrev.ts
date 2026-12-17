@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider } from '../catalogue-helpers.js';
 const work = { id: 'string', type: 'string', title: 'string', 'display_id?': 'string', 'stage?': { 'name?': 'string' }, 'severity?': 'string', 'created_date?': 'string', 'modified_date?': 'string' } as const;
 const entry = { id: 'string', type: 'string', object: 'string', 'body?': 'unknown', 'visibility?': 'string', 'created_by?': { 'id?': 'string', 'display_name?': 'string' }, 'created_date?': 'string' } as const;
 const revUser = { id: 'string', 'display_id?': 'string', 'display_name?': 'string', 'full_name?': 'string', 'email?': 'string', 'rev_org?': { 'id?': 'string', 'display_name?': 'string' }, 'created_date?': 'string', 'modified_date?': 'string' } as const;

@@ -1,4 +1,4 @@
-import { defineProvider } from '../catalogue.js';
+import { defineProvider } from '../catalogue-helpers.js';
 const shipment = { id: 'string', 'status?': 'string', 'mode?': 'string', 'tracking_code?': 'string', 'is_return?': 'boolean', 'refund_status?': 'string', 'created_at?': 'string', 'updated_at?': 'string' } as const;
 const ref = 'https://docs.easypost.com/docs';
 export const easypost = defineProvider({

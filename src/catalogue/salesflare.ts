@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyStr, queryStr } from '../catalogue-helpers.js';
+import { bodyStr, defineProvider, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://api.salesflare.com/docs#operation';
 const paged = { limit: { in: 'query', type: 'number', description: 'At least 1.' }, offset: { in: 'query', type: 'number' } } as const;
 const contactId = { contact_id: { in: 'path', type: 'number', required: true } } as const;

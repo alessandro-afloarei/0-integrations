@@ -1,13 +1,15 @@
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_DEPTH = 32;
 const DECLARATION = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(["'])1\.\d+\1(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(["'])utf-8\2)?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(["'])(?:yes|no)\3)?[ \t\r\n]*\?>/iu;
-const NAME = /[A-Za-z_][A-Za-z0-9._-]*/uy;
 const SPACES = /[ \t\r\n]*/uy;
 const ATTRIBUTE = /[A-Za-z_][A-Za-z0-9._-]*[ \t\r\n]*=[ \t\r\n]*(?:"([^"<]*)"|'([^'<]*)')/uy;
 const PROTOTYPE = ['__proto__', 'constructor', 'prototype'];
-const ENTITIES = [['lt;', 0x3c], ['gt;', 0x3e], ['amp;', 0x26], ['quot;', 0x22], ['apos;', 0x27]] as const;
+const ENTITIES = [['lt;', '<'], ['gt;', '>'], ['amp;', '&'], ['quot;', '"'], ['apos;', "'"]] as const;
 const REFUSED = new Error('xml_refused');
 function refuse(): never { throw REFUSED; }
+/** Whether a character continues an element's name, read by its code: a pattern run at every tag costs more than the rest of the tag. */
+const named = (code: number, first: boolean) => (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x5f
+  || (!first && ((code >= 0x30 && code <= 0x39) || code === 0x2e || code === 0x2d));
 const sticky = (pattern: RegExp, text: string, at: number) => { pattern.lastIndex = at; return pattern.exec(text); };
 const allowed = (point: number) => point === 0x9 || point === 0xa || point === 0xd || (point >= 0x20 && point <= 0xd7ff)
   || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff);
@@ -18,26 +20,21 @@ const digitOf = (code: number, radix: number) => code >= 0x30 && code <= 0x39 ? 
 const decoded = (text: string) => {
   let amp = text.indexOf('&');
   if (amp === -1) return text;
-  const units = new Uint16Array(text.length);
-  let length = 0, at = 0;
+  let out = '', at = 0;
   for (; amp !== -1; amp = text.indexOf('&', at)) {
-    for (; at < amp; at++) units[length++] = text.charCodeAt(at);
+    out += text.slice(at, amp);
     const entity = ENTITIES.find(([name]) => text.startsWith(name, amp + 1));
-    if (entity !== undefined) { units[length++] = entity[1]; at = amp + 1 + entity[0].length; continue; }
+    if (entity !== undefined) { out += entity[1]; at = amp + 1 + entity[0].length; continue; }
     if (text[amp + 1] !== '#') refuse();
     const radix = text[amp + 2] === 'x' ? 16 : 10;
     const first = amp + (radix === 16 ? 3 : 2);
     let end = first, point = 0;
     for (let digit; end - first < (radix === 16 ? 6 : 7) && (digit = digitOf(text.charCodeAt(end), radix)) !== -1; end++) point = point * radix + digit;
     if (end === first || text[end] !== ';' || !allowed(point)) refuse();
-    if (point > 0xffff) units[length++] = 0xd800 + ((point - 0x10000) >> 10);
-    units[length++] = point > 0xffff ? 0xdc00 + ((point - 0x10000) & 0x3ff) : point;
+    out += String.fromCodePoint(point);
     at = end + 1;
   }
-  for (; at < text.length; at++) units[length++] = text.charCodeAt(at);
-  let out = '';
-  for (let from = 0; from < length; from += 8192) out += String.fromCharCode(...units.subarray(from, Math.min(from + 8192, length)));
-  return out;
+  return out + text.slice(at);
 };
 
 export function readXml(text: string): unknown {
@@ -65,12 +62,14 @@ export function readXml(text: string): unknown {
       else if (/[^ \t\r\n]/u.test(chunk)) refuse();
       if (lt === -1) break;
       const closing = text[lt + 1] === '/';
-      const name = sticky(NAME, text, lt + (closing ? 2 : 1))?.[0] ?? refuse();
+      const from = lt + (closing ? 2 : 1);
+      at = from;
+      while (named(text.charCodeAt(at), at === from)) at++;
+      const name = at === from ? refuse() : text.slice(from, at);
       if (PROTOTYPE.includes(name)) refuse();
-      at = lt + (closing ? 2 : 1) + name.length;
       let empty = false;
       for (;;) {
-        const space = sticky(SPACES, text, at)?.[0] ?? '';
+        const space = text[at] === '>' ? '' : sticky(SPACES, text, at)?.[0] ?? '';
         at += space.length;
         if (text[at] === '>' || (!closing && text.startsWith('/>', at))) { empty = text[at] === '/'; at += empty ? 2 : 1; break; }
         const attribute = space === '' || closing ? null : sticky(ATTRIBUTE, text, at);

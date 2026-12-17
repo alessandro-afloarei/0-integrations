@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { queryInt, queryStr } from '../catalogue-helpers.js';
+import { defineProvider, queryInt, queryStr } from '../catalogue-helpers.js';
 const ref = 'https://developer.deel.com/api/stable/hris-endpoints';
 const profile = { hris_profile_id: { in: 'path', type: 'string', required: true, description: 'A person\'s `id` from people.list.' } } as const;
 const person = { id: 'string', 'full_name?': 'string', 'first_name?': 'string', 'last_name?': 'string', 'job_title?': 'string', 'hiring_status?': 'string', 'worker_id?': 'unknown', 'updated_at?': 'string' } as const;

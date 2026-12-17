@@ -1,5 +1,4 @@
-import { defineProvider } from '../catalogue.js';
-import { bodyReq, bodyStr, pathStr, queryStr } from '../catalogue-helpers.js';
+import { bodyReq, bodyStr, defineProvider, pathStr, queryStr } from '../catalogue-helpers.js';
 const contact = { id: 'string', 'email?': 'string', 'firstName?': 'string', 'lastName?': 'string', 'subscribed?': 'boolean', 'userGroup?': 'string', 'userId?': 'string', 'optInStatus?': 'string' } as const;
 const fields = { firstName: bodyStr, lastName: bodyStr, subscribed: { in: 'body', type: 'boolean', description: 'Whether the contact gets campaign and workflow emails; new contacts are subscribed. On an update false unsubscribes and true re-subscribes one who unsubscribed; leave it out otherwise.' }, userGroup: bodyStr, source: { in: 'body', type: 'string', description: 'API by default.' }, mailingLists: { in: 'body', type: 'unknown', description: 'Mailing list ids, each true to add the contact or false to remove it.' } } as const;
 const campaign = { id: 'string', url: 'string', name: 'string', status: 'string', createdAt: 'string', updatedAt: 'string', 'emailMessageId?': 'string', 'mailingListId?': 'string' } as const;
