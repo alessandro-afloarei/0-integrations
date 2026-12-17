@@ -1,19 +1,14 @@
 import { defineProvider as declareProvider, type Entry } from './catalogue.js';
 
-function deepFreeze<T>(value: T, seen = new Set<object>()): T {
-  if (typeof value !== 'object' || value === null || seen.has(value)) return value;
-  seen.add(value);
-  for (const key of Reflect.ownKeys(value)) {
-    const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (desc !== undefined && 'value' in desc) deepFreeze(desc.value, seen);
-  }
-  if (!Object.isFrozen(value)) Object.freeze(value);
-  return value;
+/** Freezes a declaration and all it holds. What the engine works out of a frozen entry it keeps; one that can still change is read again at each use. */
+export function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  for (const held of Object.values(value)) deepFreeze(held);
+  return Object.freeze(value);
 }
 
-/** Deeply freezes catalogue-owned entries so runtime caches trust immutability while public `defineProvider` leaves caller declarations mutable. */
-export function defineProvider<const D extends Entry>(
-  data: Parameters<typeof declareProvider<D>>[0]): D {
+/** The catalogue's own `defineProvider`: its entries are frozen. The public one leaves a caller's declaration as it is. */
+export function defineProvider<const D extends Entry>(data: Parameters<typeof declareProvider<D>>[0]): D {
   return deepFreeze(declareProvider<D>(data));
 }
 

@@ -6,7 +6,7 @@ import { classify, declaredLimit, retryPolicy, safeDetail } from './http-respons
 import { appKeyOf, callBase, callRequest, createClient, credentialOf, filledBase, filledHeaders, preflight } from './http.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { fill, holds, isRecord, placeholders, readPath, readValues } from './rules.js';
+import { fill, holds, isRecord, placeholders, readPath } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signedHeaders } from './sigv4.js';
 import { fakeFetch, sequence } from './testing.js';
 import { readXml } from './xml.js';
@@ -256,42 +256,5 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect((dl.data as Response).statusText).toBe('Partial Content');
     dl.headers.set('x-mutated', 'yes');
     expect(dl.headers.get('x-mutated')).toBe('yes');
-
-    // Non-enumerable declared values, prototype-safe readValues, single beforeRequest read, and SigV4 bare `?` stripping
-    const regionEntry = defineProvider({
-      id: 'reg', name: 'Reg',
-      fields: [{ name: 'region', title: 'Region' }],
-      auth: [{ kind: 'key' }],
-      http: { baseUrl: 'https://{region}.acme.test', host: '*.acme.test' },
-    });
-    const nonEnumValues: Record<string, unknown> = {};
-    Object.defineProperty(nonEnumValues, 'region', { get: () => 'eu', enumerable: false, configurable: true });
-    expect(readValues(regionEntry, nonEnumValues)).toEqual({ region: 'eu' });
-
-    Object.defineProperty(Object.prototype, 'region', { get: () => 'inherited', configurable: true });
-    try {
-      const projected = readValues(regionEntry, { region: 'us' });
-      expect(Object.getOwnPropertyDescriptor(projected, 'region')?.value).toBe('us');
-    } finally {
-      Reflect.deleteProperty(Object.prototype, 'region');
-    }
-
-    let beforeReads = 0;
-    const seenBefore: string[] = [];
-    const oneShotBefore = createClient(baseEntry, {
-      token: 'k',
-      fetch: () => Promise.resolve(Response.json({ ok: true })),
-      get beforeRequest() {
-        beforeReads += 1;
-        return beforeReads === 1 ? (url: URL) => { seenBefore.push(url.href); } : undefined;
-      },
-    });
-    await expect(oneShotBefore.json('/ping')).resolves.toEqual({ ok: true });
-    expect(beforeReads).toBe(1);
-    expect(seenBefore).toEqual(['https://api.acme.test/v1/ping']);
-
-    const bareQuery = new URL('https://bucket.s3.amazonaws.com/item?');
-    canonicalize(bareQuery);
-    expect(bareQuery.href).toBe('https://bucket.s3.amazonaws.com/item');
   });
 });

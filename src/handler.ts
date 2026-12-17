@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { credentialCache } from './cache.js';
 import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
+import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, readSecret, release, type Keys } from './credentials.js';
@@ -166,27 +167,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if ((entry.webhook?.deliveryId || entry.webhook?.deauthorize) && Object.hasOwn(secrets, entry.id) && !keys.get) throw new TypeError(`keys_get_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
-  const allImmutable = entries.every(isImmutable);
-  const providersList = () => [...byId.values()].map((listed): ListedProvider => ({
-    id: listed.id, name: listed.name, categories: listed.categories ?? [],
-    kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help,
-  }));
-  const providersBody = allImmutable ? new Blob([JSON.stringify(providersList())]) : undefined;
+  // `signInWith` builds a new entry at each call. A frozen entry's sign-in is built once and frozen too, so the engine keeps what it works out of it.
   const signIns = new Map<string, Entry>();
   const signInOf = (entry: Entry, kind: Auth['kind']): Entry => {
     if (!isImmutable(entry)) return signInWith(entry, kind);
-    const cacheKey = `${entry.id}\0${kind}`;
-    let found = signIns.get(cacheKey);
-    if (found === undefined) {
-      found = signInWith(entry, kind);
-      // Freeze only this private internal wrapper (never exposed to callers) so downstream entry caches hit.
-      Object.freeze(found.http);
-      Object.freeze(found.auth[0]);
-      Object.freeze(found.auth);
-      Object.freeze(found);
-      signIns.set(cacheKey, found);
-    }
-    return found;
+    const key = `${entry.id} ${kind}`;
+    const kept = signIns.get(key) ?? deepFreeze(signInWith(entry, kind));
+    signIns.set(key, kept);
+    return kept;
   };
   const { connections } = store;
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource });
@@ -546,9 +534,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const owner = await signedIn(request);
     if (!owner) return answer(401, { error: 'unauthenticated' });
     if (route === 'providers') {
-      return providersBody !== undefined
-        ? new Response(providersBody, { status: 200, headers: { 'cache-control': 'no-store', 'content-type': 'application/json' } })
-        : answer(200, providersList());
+      return answer(200, [...byId.values()].map((listed): ListedProvider => ({ id: listed.id, name: listed.name, categories: listed.categories ?? [],
+        kind: listed.auth[0].kind, fields: fieldsOf(listed), help: listed.auth[0].help })));
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') {

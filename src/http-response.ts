@@ -15,10 +15,10 @@ export function safeDetail(code: string, secrets: readonly string[] = []): strin
   return /^[\w.-]{1,64}$/u.test(detail) && !holdsSecret ? detail : null;
 }
 
-const credentials = new WeakMap<ProviderResponse, readonly string[] | (() => readonly string[])>();
+const credentials = new WeakMap<ProviderResponse, readonly string[]>();
 export const emptyAnswers = new WeakSet<ProviderResponse>();
 export const foreignAnswers = new WeakSet<ProviderResponse>();
-export const sentWith = (response: ProviderResponse, sent: readonly string[] | (() => readonly string[])): ProviderResponse => (credentials.set(response, sent), response);
+export const sentWith = (response: ProviderResponse, sent: readonly string[]): ProviderResponse => (credentials.set(response, sent), response);
 
 export function responseJson(entry: Pick<Entry, 'http' | 'errors'>, response: ProviderResponse): unknown {
   const error = classify(entry, response);
@@ -74,16 +74,15 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   if (foreignAnswers.has(response)) return null;
   const { status, headers, data: body } = response;
   const ok = status >= 200 && status < 300;
-  const errors = entry.errors;
-  if (ok && errors?.failed === undefined) return null;
+  const errors = entry.errors ?? {};
+  if (ok && errors.failed === undefined) return null;
   const code = codeOf(errors, body);
   const answer = { status, headers, body, code };
-  if (ok && (errors?.failed === undefined || !holds(errors.failed, answer))) return null;
-  const sent = credentials.get(response);
-  const detail = code === undefined ? null : safeDetail(code, typeof sent === 'function' ? sent() : sent ?? []);
-  if (code !== undefined && errors?.revoked?.includes(code)) return new GrantRevoked(detail);
+  if (ok && (errors.failed === undefined || !holds(errors.failed, answer))) return null;
+  const detail = code === undefined ? null : safeDetail(code, credentials.get(response) ?? []);
+  if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail);
   const stated = declaredWait(entry.http.retry?.wait, answer, now);
-  const rule = errors?.rules?.find(item => holds(item.when, answer));
+  const rule = errors.rules?.find(item => holds(item.when, answer));
   if (rule) return new ProviderHttpError(rule.code, status, rule.detail ?? detail, { retryAfterMs: retryAfterMs(headers, now, stated) });
   const limit = rateLimitOf(entry.http, answer, now);
   const waited = limit

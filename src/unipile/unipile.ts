@@ -178,59 +178,35 @@ function activityFingerprint(data: unknown[], items: unknown[], offset: string, 
   return [valid, all, total != null && all.every(id => id === null) ? offset : null];
 }
 
-const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/u;
-const GMT_OFFSET = /^GMT(?:([+-])(\d{2}):(\d{2}))?$/u;
-const DAY_MS = 86_400_000;
+// Building a formatter costs far more than using one, and a page of events has two times each in a handful of zones.
 const zoneFormats = new Map<string, Intl.DateTimeFormat>();
-const dayOffsets = new Map<string, number | null>();
-
 function zoneFormat(zone: string): Intl.DateTimeFormat {
-  let format = zoneFormats.get(zone);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
-    if (zoneFormats.size >= 512) zoneFormats.clear();
-    zoneFormats.set(zone, format);
-  }
+  const kept = zoneFormats.get(zone);
+  if (kept !== undefined) return kept;
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+  if (zoneFormats.size >= 64) zoneFormats.clear();
+  zoneFormats.set(zone, format);
   return format;
-}
-
-function rawOffset(format: Intl.DateTimeFormat, instant: number): number {
-  const formatted = format.format(instant);
-  const at = formatted.indexOf('GMT');
-  const [, sign, hours = '0', minutes = '0'] = GMT_OFFSET.exec(at === -1 ? '' : formatted.slice(at)) ?? [];
-  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
-}
-
-function offsetAt(zone: string, format: Intl.DateTimeFormat, instant: number): number {
-  const day = Math.floor(instant / DAY_MS);
-  const key = `${zone}\0${String(day)}`;
-  let cached = dayOffsets.get(key);
-  if (cached === undefined) {
-    const start = rawOffset(format, day * DAY_MS);
-    const end = rawOffset(format, (day + 1) * DAY_MS - 1);
-    cached = start === end ? start : null;
-    if (dayOffsets.size >= 2048) dayOffsets.clear();
-    dayOffsets.set(key, cached);
-  }
-  return cached ?? rawOffset(format, instant);
 }
 
 function inZone(local: string, zone: string): string | null {
   const wall = Date.parse(`${local}Z`);
-  if (!Number.isFinite(wall)) return null;
-  if (zone === 'UTC' || zone === 'Etc/UTC' || zone === 'GMT') return new Date(wall).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/u.test(local) || !Number.isFinite(wall)) return null;
   try {
     const format = zoneFormat(zone);
-    const first = offsetAt(zone, format, wall);
-    return new Date(wall - offsetAt(zone, format, wall - first)).toISOString();
+    const offset = (instant: number) => {
+      const name = format.formatToParts(instant).find(item => item.type === 'timeZoneName')?.value ?? '';
+      const [, sign, hours = '0', minutes = '0'] = /^GMT(?:([+-])(\d{2}):(\d{2}))?$/u.exec(name) ?? [];
+      return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+    };
+    return new Date(wall - offset(wall - offset(wall))).toISOString();
   } catch { return null; }
 }
 
 function eventInstant(time: z.infer<typeof eventTime>, eventZone: string | null | undefined): MailboxEventTime | null {
   if (time.type === 'date') return { date: time.date };
   const zone = time.timezone ?? eventZone ?? 'UTC';
-  const dateTime = LOCAL_TIME.test(time.date_time) ? inZone(time.date_time, zone)
-    : datetime.safeParse(time.date_time).success ? time.date_time : null;
+  const dateTime = datetime.safeParse(time.date_time).success ? time.date_time : inZone(time.date_time, zone);
   return dateTime === null ? null : { date_time: dateTime, time_zone: zone };
 }
 
