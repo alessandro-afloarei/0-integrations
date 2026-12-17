@@ -31,6 +31,8 @@ OAuth 2 and token exchange use the sign-in rules in each [catalogue entry](catal
 
 Expiring OAuth 2 grants include `issuedAt` in epoch milliseconds and `expiresAt` as an ISO timestamp. Preserve both when storing the grant. [Credential refresh](credentials.md) uses the issue time to avoid renewing a short grant immediately.
 
+An OAuth 2 entry with `grantedScopes: 'scopes'` on its sign-in (currently [HubSpot](hubspot.md#oauth-2-connect)) exposes a valid `scopes` array as `Grant.grantedScopes` on code exchange and refresh. An explicit `[]` stays empty. A malformed value gives `null` and an omitted field stays absent. The SDK never fills it from requested scopes or an earlier grant.
+
 ## A `token` entry: `tokenSource`
 
 `tokenSource(entry, { secret, values, appKey?, fetch? })` returns a `token` function for `client()` that exchanges credentials for a short-lived token and caches it in memory:

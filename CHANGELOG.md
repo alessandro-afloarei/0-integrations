@@ -3,6 +3,14 @@
 > [!NOTE]
 > **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
 
+## 0.19.0
+
+- [HubSpot](docs/modules/hubspot.md) adds `activityAssociations` to read companies, contacts or deals linked
+  to activities. Add the method to custom replacements for the full `HubSpotClient`. The bundled fake supports both directions.
+- `parseEmailHeaders` reads HubSpot email participants and reports blind copies by count only.
+- HubSpot OAuth code exchange and refresh return `Grant.grantedScopes` when the token response reports them.
+  The default scopes are unchanged.
+
 ## 0.18.1
 
 - [Unipile](docs/modules/unipile.md) verifies signed account creation and reconnect events. Account reads

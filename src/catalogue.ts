@@ -15,7 +15,7 @@ export type TokenRequest = { url: Template; body: Readonly<Record<string, Templa
 export type Auth =
   | { kind: 'key'; send?: Send; help?: never }
   | { kind: 'oauth2'; authorizeUrl: string; tokenUrl: string; refreshUrl?: string; json?: true; pkce?: false;
-    clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; authorizeParams?: Readonly<Record<string, string>>;
+    clientAuth?: 'basic' | 'basicRaw' | 'none'; scopeSeparator?: ','; grantedScopes?: 'scopes'; authorizeParams?: Readonly<Record<string, string>>;
     tokenTypes?: readonly string[]; failed?: When; reusesGrant?: true; help?: string; exchangeParams?: Readonly<Record<string, string>>;
     headers?: Readonly<Record<string, Template>>;
     send?: Exclude<Send, { query: unknown } | { sigv4: unknown }> & { query?: never; sigv4?: never };
