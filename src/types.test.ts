@@ -11,9 +11,10 @@ import { linear } from './catalogue/linear.js';
 import { notion } from './catalogue/notion.js';
 import { zernio } from './catalogue/zernio.js';
 import { zoom } from './catalogue/zoom.js';
-import { client, type Client, type ProviderResponse } from './client.js';
-import { finishConnect, startConnect } from './connect.js';
+import { client, type Checkpoint as ClientCheckpoint, type Client, type ClientOptions, type ProviderResponse } from './client.js';
+import { finishConnect, startConnect, type Account as ConnectAccount } from './connect.js';
 import { accessToken, type Keys, type WithLock } from './credentials.js';
+import type { FirefliesTranscript } from './fireflies/fireflies.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
 import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
@@ -21,7 +22,7 @@ import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor } from './screen.js';
 import { sync, type Checkpoint } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
-import { keySource, type Vault } from './vault.js';
+import { keySource, type Account as VaultAccount, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
 
 const acme = defineProvider({
@@ -119,7 +120,12 @@ function checkTypes() {
   integrations({ ...setup, entries: [brevo, linear], oauth: { brevo: publicClient, linear: publicClient } });
   const keys: Keys = redisKeys(redis);
   const cp: Checkpoint | null = null;
-  return [
+  const clientCp: ClientCheckpoint | null = cp;
+  expectTypeOf<ConnectAccount>().toEqualTypeOf<VaultAccount>();
+  expectTypeOf<FirefliesTranscript['id']>().toEqualTypeOf<string>();
+  // @ts-expect-error foreignFetch is not a public ClientOptions property
+  const badClientOpts: ClientOptions = { token: 'k', foreignFetch: fetch };
+  return [clientCp, badClientOpts,
     startConnect(key), finishConnect<typeof key>(key, { secret: { apiKey: 'k' } }),
     startConnect(s2s), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
     exchangeCode(oauth, oauthClient, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v' }),

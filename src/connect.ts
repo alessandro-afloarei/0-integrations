@@ -1,4 +1,5 @@
 import { identifyAccount, type Account } from './account.js';
+export type { Account };
 import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';

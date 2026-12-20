@@ -4,6 +4,8 @@ import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
 import { SecretUnavailable } from './errors.js';
 
+export type { Account };
+
 export type Sealed = { ciphertext: string; iv: string; authTag: string; kekVersion: number; dekVersion: number; format: 1 | 2 };
 export type KeySource = { current: number; writeFormat: 1 | 2; get(version: number): Promise<Uint8Array> };
 export interface SecretStore {
@@ -62,6 +64,8 @@ function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Seal
 
 function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   try {
+    const format: unknown = sealed.format;
+    if (format !== 1 && format !== 2) throw new SecretUnavailable();
     const [iv, tag] = [base64(sealed.iv), base64(sealed.authTag)];
     if (iv.length !== 12 || tag.length !== 16) throw new SecretUnavailable();
     const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });

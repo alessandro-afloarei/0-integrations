@@ -5,10 +5,14 @@ on:
     tags-ignore: ['v*']
   pull_request:
   workflow_call:
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:
   check:
+    timeout-minutes: 20
     # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
     # can still edit this line, so fork approval remains the real gate.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
@@ -25,6 +29,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
   e2e:
+    timeout-minutes: 30
     # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
     # can still edit this line, so fork approval remains the real gate.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
@@ -66,6 +71,7 @@ jobs:
           INTEGRATIONS_TEST_DATABASE_URL: postgres://postgres:ci-test-password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
           INTEGRATIONS_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
   consumer:
+    timeout-minutes: 20
     strategy:
       matrix:
         node: [22, 24, 26]

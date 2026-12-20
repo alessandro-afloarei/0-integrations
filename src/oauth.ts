@@ -131,10 +131,16 @@ const refusal = (code: string, entry: Entry, status: number, secrets: readonly s
   return code === 'invalid_grant' || entry.errors?.revoked?.includes(code) ? new GrantRevoked(detail) : new ProviderHttpError('request_failed', status, detail);
 };
 
+const MAX_OAUTH_BYTES = 10 * 1024 * 1024;
+const UTF8 = new TextDecoder();
+
 async function readAnswer(response: Response, secrets: readonly string[]): Promise<ProviderResponse> {
-  const read = response.ok ? response.text() : readCappedBody(response, 10 * 1024 * 1024).then(bytes => new Response(bytes).text());
-  const text = await read.catch(() => { throw new ProviderHttpError('unavailable', null); });
-  return sentWith({ status: response.status, headers: response.headers, data: parseJson(text) }, secrets);
+  const bytes = await readCappedBody(response, MAX_OAUTH_BYTES).catch(() => { throw new ProviderHttpError('unavailable', null); });
+  if (bytes === null) {
+    if (response.ok) throw new ProviderHttpError('invalid_response', response.status);
+    return sentWith({ status: response.status, headers: response.headers, data: undefined }, secrets);
+  }
+  return sentWith({ status: response.status, headers: response.headers, data: parseJson(UTF8.decode(bytes)) }, secrets);
 }
 
 function firstTokenError(entry: Entry, response: ProviderResponse, secrets: readonly string[], failed?: When): Error | null {
@@ -216,7 +222,7 @@ function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind:
   };
 }
 
-const isJsonMediaType = (headers: Headers) => (headers.get('content-type') ?? '').split(';')[0] === 'application/json';
+const isJsonMediaType = (headers: Headers) => (headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() === 'application/json';
 const oauthError = (entry: Entry, response: ProviderResponse, secrets: readonly string[]) => {
   const isJson4xx = response.status >= 400 && response.status < 500 && isJsonMediaType(response.headers) && isRecord(response.data);
   const code = isJson4xx ? readPath(response.data, 'error') : undefined;

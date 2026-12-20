@@ -60,6 +60,7 @@ describe('vault & credentials', () => {
     await expect(v1.open('t2', 'c1', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c2', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c1', { ...sealed, ciphertext: Buffer.from('bad').toString('base64') })).rejects.toThrow();
+    await expect(v1.open('t1', 'c1', { ...sealed, format: 3 as unknown as 2 })).rejects.toBeInstanceOf(SecretUnavailable);
     const v2 = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: k1, 2: k2 }) });
     await v2.rewrapTenantKey('t1');
     const v2Only = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 2: k2 }) });
@@ -200,6 +201,22 @@ describe('oauth, connect & account', () => {
       await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
       await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
     }
+    for (const ct of ['APPLICATION/JSON', 'application/json ; charset=utf-8']) {
+      const revokedFetch: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400, headers: { 'content-type': ct } }));
+      await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: revokedFetch })).rejects.toBeInstanceOf(GrantRevoked);
+      await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: revokedFetch })).resolves.toBeUndefined();
+    }
+    const hugeBody = new ReadableStream({
+      start(controller) {
+        const chunk = new Uint8Array(1024 * 1024);
+        for (let i = 0; i < 11; i++) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, {
+      code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v',
+      fetch: () => Promise.resolve(new Response(hugeBody, { status: 200, headers: { 'content-type': 'application/json' } })),
+    })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
 
     // S4: signed Basic revoke also rejects empty or non-string clientSecret before dispatch
     const basicRevokeEntry = defineProvider({

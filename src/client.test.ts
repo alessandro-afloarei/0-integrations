@@ -135,8 +135,10 @@ describe('client operations, paging & sync', () => {
       onPage: () => Promise.resolve(),
     }));
     expect(busy).toBe('busy');
-    await expect(sync({ client: api, operation: 'items.cursor', from: null, lock, key: 'job', until: Number.NaN, onPage: () => Promise.resolve() }))
-      .rejects.toThrow('until_invalid');
+    for (const until of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      await expect(sync({ client: api, operation: 'items.cursor', from: null, lock, key: 'job', until, onPage: () => Promise.resolve() }))
+        .rejects.toThrow('until_invalid');
+    }
   });
 
   test.each([['A', 'A'], ['A', 'B', 'A']])('a cycle starting %s, %s never delivers the offending page', async (...cursors: string[]) => {

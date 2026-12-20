@@ -13,6 +13,7 @@ export function redisKeys(command: Command, prefix = 'integrations:'): Keys & Re
   };
   return {
     async add(key, value, ttlSeconds) {
+      if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1) throw new TypeError('ttl_invalid');
       const reply = await command(['SET', prefix + key, value, 'NX', 'EX', String(ttlSeconds)]);
       if (reply !== 'OK' && reply !== null) throw unexpected();
       return reply === 'OK';

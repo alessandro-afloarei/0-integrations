@@ -6,7 +6,7 @@ import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
-export type { ProviderResponse, RequestOptions };
+export type { Checkpoint, ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
 
 type ArgOf<P> = (P extends { enum: readonly (infer E)[] } ? E : P extends { type: infer S } ? TypeOf<S> : never)
@@ -40,7 +40,7 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   paginate(paging: keyof NonNullable<E['paging']> & string, path: string, options?: RequestOptions): AsyncGenerator<unknown, void, undefined> };
 
-export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey' | 'foreignFetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
 type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
 type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }
   : [Extract<Headed<E>, `${string}{clientId}${string}`>] extends [never] ? { clientId?: never } : { clientId: string }

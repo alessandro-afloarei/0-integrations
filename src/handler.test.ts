@@ -11,7 +11,7 @@ import { unipile } from './catalogue/unipile.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
-import { GrantRevoked, ProviderHttpError } from './errors.js';
+import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
@@ -828,4 +828,24 @@ test('overlapping batches release all claims on conflict or failure and keep eve
   expect(delivered).toEqual([['+x'], ['+y', '-x', '+z', '-z', ...ids.map(id => `+${id}`)]]);
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThan(ids.length);
+});
+
+test('open throws SecretUnavailable when stored key or token secret has an invalid shape', async () => {
+  const owner = { tenantId: 't1', ownerId: 'u1' };
+  const store = memoryStore(), ks = keySource({ 1: keyB64() });
+  const vault = createVault({ tenantKeys: store.tenantKeys, keys: ks });
+  const keyEntry = signInWith(acme, 'key');
+  const tokEntry = defineProvider({
+    id: 'tok', name: 'Tok', fields: [{ name: 'apiSecret', title: 'Secret', secret: true }],
+    auth: [{ kind: 'token', request: { url: 'https://api.tok.test/token', body: { secret: '{apiSecret}' } } }],
+    http: { baseUrl: 'https://api.tok.test/v1' },
+  });
+  await store.connections.insert({ id: 'bad-key', tenantId: 't1', ownerId: 'u1', provider: keyEntry.id, kind: 'key', account: null, values: {}, accountKey: null, sealed: await vault.seal('t1', 'bad-key', null) });
+  await store.connections.insert({ id: 'bad-tok', tenantId: 't1', ownerId: 'u1', provider: tokEntry.id, kind: 'token', account: null, values: {}, accountKey: null, sealed: await vault.seal('t1', 'bad-tok', { apiSecret: 123 }) });
+  const app = integrations({
+    entries: [keyEntry, tokEntry], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: ks,
+    user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  await expect(app.open(keyEntry, 'bad-key', owner)).rejects.toBeInstanceOf(SecretUnavailable);
+  await expect(app.open(tokEntry, 'bad-tok', owner)).rejects.toBeInstanceOf(SecretUnavailable);
 });

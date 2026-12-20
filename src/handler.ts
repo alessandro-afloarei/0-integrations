@@ -457,13 +457,16 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
     if (row.kind === 'token') {
       const { value, version } = await readSecret(stored);
+      if (!isRecord(value) || !Object.values(value).every(item => typeof item === 'string')) throw new SecretUnavailable();
       const kept = sources.get(connectionId);
       const token = kept?.version === version ? kept.token : exchangeSource(provider,
         { secret: value as Record<string, string>, values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
       if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
-    const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];
+    const { value } = await readSecret(stored);
+    const field = provider.fields?.find(each => each.secret)?.name ?? '';
+    const key = isRecord(value) ? value[field] : undefined;
     if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
     return client(provider, { token: key, values, ...options(entry.id) }) as unknown as Client<E>;
   }

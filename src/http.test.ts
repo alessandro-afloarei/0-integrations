@@ -76,9 +76,10 @@ describe('guard & sigv4', () => {
     expect(blockedHost(host)).toBe(blocked);
   });
 
-  test('guardedFetch refuses private hosts and non-https schemes', async () => {
+  test('guardedFetch refuses private hosts, non-https schemes, and invalid content-length', async () => {
     await expect(guardedFetch('http://127.0.0.1/x')).rejects.toThrow();
     await expect(guardedFetch('https://169.254.169.254/latest')).rejects.toSatisfy(refused);
+    await expect(guardedFetch('https://api.example.com/upload', { method: 'POST', headers: { 'content-length': 'abc' }, body: 'hi' })).rejects.toThrow('body_length_mismatch');
     expect(refused(refusal())).toBe(true);
   });
 

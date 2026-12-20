@@ -6,6 +6,7 @@ import { paginate, type Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { pageSize } from '../shapes.js';
 import { normalizeTranscript, UNTITLED, type FirefliesTranscript } from './transcript.js';
+export type { FirefliesTranscript };
 
 const LIST_FIELDS = 'id title date duration meeting_link calendar_id cal_id is_live meeting_info { summary_status }';
 const LIVE_LIST_QUERY = `query FirefliesCallList($userId: String, $fromDate: DateTime, $toDate: DateTime, $limit: Int, $skip: Int) { transcripts(user_id: $userId, fromDate: $fromDate, toDate: $toDate, limit: $limit, skip: $skip) { ${LIST_FIELDS} } }`;

@@ -22,6 +22,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe('screen helpers', () => {
   test('URL paths, landing params, controls, words & HTTP actions', async () => {
     expect(connectPath('/api', oauthProvider)).toBe('/api/connect/lin');
+    expect(connectPath('/api/', oauthProvider)).toBe('/api/connect/lin');
     expect(readLanding('https://app.test/s?provider=lin&connected=c1&keep=1')).toEqual({ provider: 'lin', connected: 'c1', url: 'https://app.test/s?keep=1' });
     expect(readLanding('https://app.test/s?provider=lin&error=denied')).toMatchObject({ provider: 'lin', error: 'denied' });
     expect(readLanding('https://app.test/s')).toBeNull();

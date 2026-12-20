@@ -94,6 +94,7 @@ export function postgresStore(query: Query): ConnectionStore {
 export function postgresKeys(query: Query): Required<Keys> {
   return {
     async add(key, value, ttlSeconds) {
+      if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1) throw new TypeError('ttl_invalid');
       return (await query(`insert into integrations.keys (key, value, expires_at)
         values ($1, $2, clock_timestamp() + $3::integer * interval '1 second')
         on conflict (key) do update set value = excluded.value, expires_at = clock_timestamp() + $3::integer * interval '1 second'

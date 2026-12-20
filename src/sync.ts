@@ -17,6 +17,7 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
   client: C; from: Checkpoint | null; lock: WithLock; key: string; until: number;
 } & Operation<C, K>): Promise<{ next: Checkpoint | null; done: boolean } | 'busy'> {
   const { client, operation, args, from, lock, key, until, onPage } = input as unknown as Read;
+  if (!Number.isFinite(until)) throw new TypeError('until_invalid');
   const left = until - Date.now(), start = performance.now(), past = () => performance.now() - start >= left;
   const lease = Math.max(1, Math.ceil(left / 1000) + MARGIN_SECONDS);
   if (!(lease <= MAX_LEASE_SECONDS)) throw new TypeError('until_invalid');
