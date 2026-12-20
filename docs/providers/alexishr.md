@@ -1,28 +1,28 @@
 # AlexisHR
 
-Generated from [`src/catalogue/alexishr.ts`](../../src/catalogue/alexishr.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/alexishr.ts`](../../src/catalogue/alexishr.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.simployer.com/>
-- Id: `alexishr`, imported from `0-integrations/catalogue/alexishr`
+- Import: `import { alexishr } from '0-integrations/catalogue/alexishr'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.alexishr.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Access token | the person, secret |  |  | From Access Tokens in AlexisHR (app.alexishr.com/access-tokens). It has owner permission on the account. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Access token | the user, secret | From Access Tokens in AlexisHR (app.alexishr.com/access-tokens). It has owner permission on the account. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.employees.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds. |
+| `limit` | query | `integer` | no | How many records a page holds. |
 
-Yields each record: an object with `id` (a string), `active` (a boolean), `updated` (a string), `firstName?` (a string), `lastName?` (a string), `workEmail?` (a string), `departmentId?` (a string), `officeId?` (a string).
+Yields `{ id: string; active: boolean; updated: string; firstName?: string; lastName?: string; workEmail?: string; departmentId?: string; officeId?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -40,11 +40,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /employee/{id}` · [docs](<https://docs.simployer.com/#operation/getEmployee>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `active` (a boolean), `updated` (a string), `firstName?` (a string), `lastName?` (a string), `workEmail?` (a string), `departmentId?` (a string), `officeId?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; active: boolean; updated: string; firstName?: string; lastName?: string; workEmail?: string; departmentId?: string; officeId?: string } }` (or `null` on 404).
 
 ### `api.departments.list(…)`
 
@@ -52,9 +52,9 @@ Returns an object with `data` (an object with `id` (a string), `active` (a boole
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds. |
+| `limit` | query | `integer` | no | How many records a page holds. |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `name` (a string), `parentId?` (a string), `description?` (a string).
+Yields `{ id: string; companyId: string; name: string; parentId?: string; description?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -64,9 +64,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds. |
+| `limit` | query | `integer` | no | How many records a page holds. |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `name` (a string), `timezone` (a string).
+Yields `{ id: string; companyId: string; name: string; timezone: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -76,10 +76,10 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filters[employeeId]` | query | a string | no | One employee's id. |
-| `limit` | query | an integer | no | How many records a page holds. |
+| `filters[employeeId]` | query | `string` | no | One employee's id. |
+| `limit` | query | `integer` | no | How many records a page holds. |
 
-Yields each record: an object with `id` (a string), `employeeId` (a string), `typeId` (a string), `status` (a string), `duration` (a string), `startDate` (a string), `endDate` (a string), `archived?` (a boolean).
+Yields `{ id: string; employeeId: string; typeId: string; status: string; duration: string; startDate: string; endDate: string; archived?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -87,11 +87,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /leave/{id}` · [docs](<https://docs.simployer.com/#operation/getLeave>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `employeeId` (a string), `typeId` (a string), `status` (a string), `duration` (a string), `startDate` (a string), `endDate` (a string), `archived?` (a boolean)), or `null` when it is not found.
+Returns `{ data: { id: string; employeeId: string; typeId: string; status: string; duration: string; startDate: string; endDate: string; archived?: boolean } }` (or `null` on 404).
 
 ### `api.leaveTypes.list(…)`
 
@@ -99,16 +99,16 @@ Returns an object with `data` (an object with `id` (a string), `employeeId` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds. |
+| `limit` | query | `integer` | no | How many records a page holds. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `kind` (a string), `deductible` (a boolean), `disabled` (a boolean), `archived?` (a boolean).
+Yields `{ id: string; name: string; kind: string; deductible: boolean; disabled: boolean; archived?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{body}:{timestamp}`, base64, in the `x-simployer-signature` header.
-The timestamp, in the `x-simployer-timestamp` header, is signed, its age not compared.
-Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
+HMAC-SHA256 of `{body}:{timestamp}` (base64) in `x-simployer-signature`.
+Timestamp in `x-simployer-timestamp` (signed, age unchecked).
+Deduped on body `eventId`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/alexishr`.
+Webhook endpoint: `<baseUrl>/webhooks/alexishr`.

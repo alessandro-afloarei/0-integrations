@@ -1,31 +1,31 @@
 # Box
 
-Generated from [`src/catalogue/box.ts`](../../src/catalogue/box.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/box.ts`](../../src/catalogue/box.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.box.com/guides/authentication/oauth2/without-sdk>
-- Id: `box`, imported from `0-integrations/catalogue/box`
+- Import: `import { box } from '0-integrations/catalogue/box'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.box.com/2.0`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.box` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.box` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://account.box.com/api/oauth2/authorize`; the code is exchanged at `https://api.box.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://account.box.com/api/oauth2/authorize`; the code is exchanged at `https://api.box.com/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “It can see all the files and folders you can reach in Box, but not download their content. A Box Admin or Co-Admin may have to enable the app first.”
+Before consenting, the user reads: “It can see all the files and folders you can reach in Box, but not download their content. A Box Admin or Co-Admin may have to enable the app first.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/box`.
-- Scopes asked: `root_readonly`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.box.com/oauth2/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://api.box.com/oauth2/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/box`.
+- Scopes: `root_readonly`.
+- Refresh: `https://api.box.com/oauth2/token`.
+- Revoke: client-authenticated `POST https://api.box.com/oauth2/revoke` with refresh token (`{clientId}` is the OAuth client id).
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.items.list(…)`
 
@@ -33,11 +33,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folder_id` | path | a string | yes | The folder's id; `0` is the root. |
-| `usemarker` | query | `true` | yes | Pages by marker. |
-| `limit` | query | an integer | no | At most 1000. |
+| `folder_id` | path | `string` | yes | The folder's id; `0` is the root. |
+| `usemarker` | query | `"true"` | yes | Pages by marker. |
+| `limit` | query | `integer` | no | At most 1000. |
 
-Yields each record: an object with `id` (a string), `type` (a string), `name?` (a string), `etag?` (a string), `sha1?` (a string).
+Yields `{ id: string; type: string; name?: string; etag?: string; sha1?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -47,9 +47,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `file_id` | path | a string | yes | The file's id, as its web address shows it. |
+| `file_id` | path | `string` | yes | The file's id, as its web address shows it. |
 
-Returns an object with `id` (a string), `type` (a string), `name?` (a string), `size?` (an integer), `sha1?` (a string), `created_at?` (a string), `modified_at?` (a string), `parent?` (an object with `id` (a string)).
+Returns `{ id: string; type: string; name?: string; size?: integer; sha1?: string; created_at?: string; modified_at?: string; parent?: { id: string } }`.
 
 ### `api.versions.list(…)`
 
@@ -57,16 +57,16 @@ Returns an object with `id` (a string), `type` (a string), `name?` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `file_id` | path | a string | yes | The file's id, as its web address shows it. |
-| `limit` | query | an integer | no | At most 1000. |
-| `offset` | query | an integer | no | 0 by default; at most 10000. |
+| `file_id` | path | `string` | yes | The file's id, as its web address shows it. |
+| `limit` | query | `integer` | no | At most 1000. |
+| `offset` | query | `integer` | no | 0 by default; at most 10000. |
 
-Returns an object with `total_count?` (an integer), `entries?` (a list, each an object with `id` (a string), `type` (a string), `sha1?` (a string), `name?` (a string), `size?` (an integer), `created_at?` (a string), `modified_at?` (a string), `version_number?` (a string)).
+Returns `{ total_count?: integer; entries?: { id: string; type: string; sha1?: string; name?: string; size?: integer; created_at?: string; modified_at?: string; version_number?: string }[] }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{body}{timestamp}`, base64, in the `box-signature-primary` header.
-The timestamp, in the `box-delivery-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{body}{timestamp}` (base64) in `box-signature-primary`.
+Timestamp in `box-delivery-timestamp` (checked for age).
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/box`.
+Webhook endpoint: `<baseUrl>/webhooks/box`.

@@ -1,30 +1,30 @@
 # BILL
 
-Generated from [`src/catalogue/bill.ts`](../../src/catalogue/bill.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/bill.ts`](../../src/catalogue/bill.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.bill.com/docs/token-based-sign-in>
-- Id: `bill`, imported from `0-integrations/catalogue/bill`
+- Import: `import { bill } from '0-integrations/catalogue/bill'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://gateway.prod.bill.com/connect`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `appKeys.bill` the app's own key.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `appKeys.bill` holds the app key.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://gateway.prod.bill.com/connect/v3/login` for a short-lived token, sent on every call in the `sessionid` header and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://gateway.prod.bill.com/connect/v3/login` for a short-lived token, sent in the `sessionid` header and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `syncTokenName` | Sync token name | the person |  |  | The name you gave the sync token in BILL, under Settings \> Sync \& Integrations \> Tokens. |
-| `syncToken` | Sync token | the person, secret |  |  | The AP \& AR sync token from the same page. It creates, changes and archives customers, vendors, invoices, recurring invoices, credit memos, bills, recurring bills, vendor credits and classifications, adds customer contacts (who can then sign in to BILL), gets an invoice's payment link for a customer to pay, records payments made outside BILL, reads payments and users, uploads documents, manages webhooks and invites customers and vendors already in the BILL network. It cannot pay a bill, charge a customer, send or mail an invoice, or approve a bill. |
-| `organizationId` | Organization ID | the person |  |  | Shown at the bottom of Settings \> Sync \& Integrations \> Manage Developer Keys in BILL. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `syncTokenName` | Sync token name | the user | The name you gave the sync token in BILL, under Settings \> Sync \& Integrations \> Tokens. |
+| `syncToken` | Sync token | the user, secret | The AP \& AR sync token from the same page. It creates, changes and archives customers, vendors, invoices, recurring invoices, credit memos, bills, recurring bills, vendor credits and classifications, adds customer contacts (who can then sign in to BILL), gets an invoice's payment link for a customer to pay, records payments made outside BILL, reads payments and users, uploads documents, manages webhooks and invites customers and vendors already in the BILL network. It cannot pay a bill, charge a customer, send or mail an invoice, or approve a bill. |
+| `organizationId` | Organization ID | the user | Shown at the bottom of Settings \> Sync \& Integrations \> Manage Developer Keys in BILL. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -32,11 +32,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. `name:fz:<words>` matches names loosely and does not page. |
-| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
+| `max` | query | `integer` | no | Results a page: 20 by default, at most 100. |
+| `filters` | query, first page only | `string` | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. `name:fz:<words>` matches names loosely and does not page. |
+| `sort` | query, first page only | `string` | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `email` (a string), `companyName?` (a string), `archived?` (a boolean), `invoiceCurrency?` (a string), `createdTime?` (a string), `updatedTime?` (a string).
+Yields `{ id: string; name: string; email: string; companyName?: string; archived?: boolean; invoiceCurrency?: string; createdTime?: string; updatedTime?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -46,9 +46,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customerId` | path | a string | yes | The customer's id, beginning with `0cu`. |
+| `customerId` | path | `string` | yes | The customer's id, beginning with `0cu`. |
 
-Returns an object with `id` (a string), `name` (a string), `email` (a string), `companyName?` (a string), `archived?` (a boolean), `invoiceCurrency?` (a string), `createdTime?` (a string), `updatedTime?` (a string).
+Returns `{ id: string; name: string; email: string; companyName?: string; archived?: boolean; invoiceCurrency?: string; createdTime?: string; updatedTime?: string }`.
 
 ### `api.invoices.list(…)`
 
@@ -56,11 +56,11 @@ Returns an object with `id` (a string), `name` (a string), `email` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
+| `max` | query | `integer` | no | Results a page: 20 by default, at most 100. |
+| `filters` | query, first page only | `string` | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | `string` | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
-Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDate?` (a string), `dueDate?` (a string), `customerId?` (a string), `totalAmount?` (a number), `dueAmount?` (a number), `status?` (a string).
+Yields `{ id: string; invoiceNumber?: string; invoiceDate?: string; dueDate?: string; customerId?: string; totalAmount?: number; dueAmount?: number; status?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -70,9 +70,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `invoiceId` | path | a string | yes | The invoice's id, beginning with `00e`. |
+| `invoiceId` | path | `string` | yes | The invoice's id, beginning with `00e`. |
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDate?` (a string), `dueDate?` (a string), `customerId?` (a string), `totalAmount?` (a number), `dueAmount?` (a number), `status?` (a string).
+Returns `{ id: string; invoiceNumber?: string; invoiceDate?: string; dueDate?: string; customerId?: string; totalAmount?: number; dueAmount?: number; status?: string }`.
 
 ### `api.chartOfAccounts.list(…)`
 
@@ -80,11 +80,11 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `invoiceDat
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
+| `max` | query | `integer` | no | Results a page: 20 by default, at most 100. |
+| `filters` | query, first page only | `string` | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | `string` | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `archived?` (a boolean), `parentId?` (a string), `updatedTime?` (a string).
+Yields `{ id: string; name?: string; archived?: boolean; parentId?: string; updatedTime?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -94,11 +94,11 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
+| `max` | query | `integer` | no | Results a page: 20 by default, at most 100. |
+| `filters` | query, first page only | `string` | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | `string` | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
-Yields each record: an object with `id` (a string), `archived` (a boolean), `vendorId` (a string), `vendorName` (a string), `amount?` (a number), `dueAmount?` (a number), `dueDate?` (a string), `paymentStatus?` (a string).
+Yields `{ id: string; archived: boolean; vendorId: string; vendorName: string; amount?: number; dueAmount?: number; dueDate?: string; paymentStatus?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -108,9 +108,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `billId` | path | a string | yes | The bill's id, beginning with `00n`. |
+| `billId` | path | `string` | yes | The bill's id, beginning with `00n`. |
 
-Returns an object with `id` (a string), `archived` (a boolean), `vendorId` (a string), `vendorName` (a string), `amount?` (a number), `dueAmount?` (a number), `dueDate?` (a string), `paymentStatus?` (a string).
+Returns `{ id: string; archived: boolean; vendorId: string; vendorName: string; amount?: number; dueAmount?: number; dueDate?: string; paymentStatus?: string }`.
 
 ### `api.items.list(…)`
 
@@ -118,10 +118,10 @@ Returns an object with `id` (a string), `archived` (a boolean), `vendorId` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | query | an integer | no | Results a page: 20 by default, at most 100. |
-| `filters` | query, first page only | a string | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
-| `sort` | query, first page only | a string | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
+| `max` | query | `integer` | no | Results a page: 20 by default, at most 100. |
+| `filters` | query, first page only | `string` | no | `{field}:{op}:{value}`, several joined by commas (`updatedTime:gte:"2026-09-01"`); `op` is eq, ne, gt, gte, lt, lte, in, nin or sw. |
+| `sort` | query, first page only | `string` | no | `{field}:{asc\|desc}`, several joined by commas, applied in order; ascending by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `price?` (a number), `archived?` (a boolean), `updatedTime?` (a string).
+Yields `{ id: string; name?: string; type?: string; price?: number; archived?: boolean; updatedTime?: string }`.
 
 Paged (`cursor`), read with `for await`.

@@ -1,28 +1,28 @@
 # Keap
 
-Generated from [`src/catalogue/keap.ts`](../../src/catalogue/keap.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/keap.ts`](../../src/catalogue/keap.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.keap.com/docs/resources/personal-access-tokens>
-- Id: `keap`, imported from `0-integrations/catalogue/keap`
+- Import: `import { keap } from '0-integrations/catalogue/keap'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.infusionsoft.com/crm/rest/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Keap account: an app that calls the API for other Keap users uses Keap's OAuth 2.0, which needs an approved developer app and which this connection does not offer. In Keap, open API Settings and add a key, and copy it at once: it is shown in full only once. Use a Personal Access Token, which acts as the user who made it, with that user's visibility and edit permissions; a Service Account Key, which only admins can make, grants admin-level access to all stored data, so use it only when a token's scope is not enough. Either key works against every Keap API endpoint, so it can also email contacts, charge a saved payment method against an order, add contacts to automation sequences and delete records, as far as its user may; this connection only reads contacts, companies and opportunities and creates contacts. A key reaches its one Keap application, at 10 queries a second, 240 a minute and 30,000 a day. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own Keap account: an app that calls the API for other Keap users uses Keap's OAuth 2.0, which needs an approved developer app and which this connection does not offer. In Keap, open API Settings and add a key, and copy it at once: it is shown in full only once. Use a Personal Access Token, which acts as the user who made it, with that user's visibility and edit permissions; a Service Account Key, which only admins can make, grants admin-level access to all stored data, so use it only when a token's scope is not enough. Either key works against every Keap API endpoint, so it can also email contacts, charge a saved payment method against an order, add contacts to automation sequences and delete records, as far as its user may; this connection only reads contacts, companies and opportunities and creates contacts. A key reaches its one Keap application, at 10 queries a second, 240 a minute and 30,000 a day. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -30,24 +30,24 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as `email==john*` or `given_name==Mar*`; see the page for every field. |
-| `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
-| `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
+| `filter` | query | `string` | no | A filter such as `email==john*` or `given_name==Mar*`; see the page for every field. |
+| `page_size` | query | `integer` | no | Items per page, from 0 to 1000. |
+| `page_token` | query | `string` | no | Page token. |
+| `order_by` | query | `string` | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
-Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
+Require at least one set: `filter`; or `page_size`; or `page_token`.
 
-Returns an object with `contacts?` (a list, each an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `email_addresses?` (a list, each an object with `email?` (a string), `field?` (a string)), `company?` (an object with `id?` (a string), `company_name?` (a string)), `owner_id?` (a string), `create_time?` (a string), `update_time?` (a string)), `next_page_token?` (a string).
+Returns `{ contacts?: { id: string; given_name?: string; family_name?: string; email_addresses?: { email?: string; field?: string }[]; company?: { id?: string; company_name?: string }; owner_id?: string; create_time?: string; update_time?: string }[]; next_page_token?: string }`.
 
 ### `api.contacts.get(…)`
 
 `GET /contacts/{contact_id}` · [docs](<https://developer.keap.com/docs/api/keap/get-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contact_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contact_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `email_addresses?` (a list, each an object with `email?` (a string), `field?` (a string)), `company?` (an object with `id?` (a string), `company_name?` (a string)), `owner_id?` (a string), `create_time?` (a string), `update_time?` (a string), or `null` when it is not found.
+Returns `{ id: string; given_name?: string; family_name?: string; email_addresses?: { email?: string; field?: string }[]; company?: { id?: string; company_name?: string }; owner_id?: string; create_time?: string; update_time?: string }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
@@ -55,16 +55,16 @@ Returns an object with `id` (a string), `given_name?` (a string), `family_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `given_name` | body | a string | no |  |
-| `family_name` | body | a string | no |  |
-| `job_title` | body | a string | no |  |
-| `email_addresses` | body | a list, each an object with `email?` (a string), `field?` (a string) | no | `field` is EMAIL1, EMAIL2 or EMAIL3. |
-| `phone_numbers` | body | a list, each an object with `number?` (a string), `type?` (a string), `field?` (a string) | no | `field` is PHONE1 to PHONE5. |
-| `company` | body | an object with `id?` (a string) | no | The company's id. |
+| `given_name` | body | `string` | no |  |
+| `family_name` | body | `string` | no |  |
+| `job_title` | body | `string` | no |  |
+| `email_addresses` | body | `{ email?: string; field?: string }[]` | no | `field` is EMAIL1, EMAIL2 or EMAIL3. |
+| `phone_numbers` | body | `{ number?: string; type?: string; field?: string }[]` | no | `field` is PHONE1 to PHONE5. |
+| `company` | body | `{ id?: string }` | no | The company's id. |
 
-Give every argument of at least one set: `email_addresses`; or `phone_numbers`.
+Require at least one set: `email_addresses`; or `phone_numbers`.
 
-Returns an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `email_addresses?` (a list, each an object with `email?` (a string), `field?` (a string)), `company?` (an object with `id?` (a string), `company_name?` (a string)), `owner_id?` (a string), `create_time?` (a string), `update_time?` (a string).
+Returns `{ id: string; given_name?: string; family_name?: string; email_addresses?: { email?: string; field?: string }[]; company?: { id?: string; company_name?: string }; owner_id?: string; create_time?: string; update_time?: string }`.
 
 ### `api.companies.list(…)`
 
@@ -72,14 +72,14 @@ Returns an object with `id` (a string), `given_name?` (a string), `family_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as `company_name==Company` or `name==smith*`; see the page for every field. |
-| `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
-| `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
+| `filter` | query | `string` | no | A filter such as `company_name==Company` or `name==smith*`; see the page for every field. |
+| `page_size` | query | `integer` | no | Items per page, from 0 to 1000. |
+| `page_token` | query | `string` | no | Page token. |
+| `order_by` | query | `string` | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
-Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
+Require at least one set: `filter`; or `page_size`; or `page_token`.
 
-Returns an object with `companies?` (a list, each an object with `id` (a string), `company_name?` (a string), `website?` (a string), `owner_id?` (a string), `create_time?` (a string), `update_time?` (a string)), `next_page_token?` (a string).
+Returns `{ companies?: { id: string; company_name?: string; website?: string; owner_id?: string; create_time?: string; update_time?: string }[]; next_page_token?: string }`.
 
 ### `api.opportunities.list(…)`
 
@@ -87,11 +87,11 @@ Returns an object with `companies?` (a list, each an object with `id` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string | no | A filter such as `opportunity_title==Deal*` or `stage_id`; see the page for every field. |
-| `page_size` | query | an integer | no | Items per page, from 0 to 1000. |
-| `page_token` | query | a string | no | Page token. |
-| `order_by` | query | a string | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
+| `filter` | query | `string` | no | A filter such as `opportunity_title==Deal*` or `stage_id`; see the page for every field. |
+| `page_size` | query | `integer` | no | Items per page, from 0 to 1000. |
+| `page_token` | query | `string` | no | Page token. |
+| `order_by` | query | `string` | no | A field and a direction (`asc` or `desc`); see the page for each list's fields. |
 
-Give every argument of at least one set: `filter`; or `page_size`; or `page_token`.
+Require at least one set: `filter`; or `page_size`; or `page_token`.
 
-Returns an object with `opportunities?` (a list, each an object with `id` (a string), `opportunity_title` (a string), `contact` (an object with `id?` (a string)), `stage` (an object with `id?` (a string), `name?` (a string)), `user?` (an object with `id?` (a string)), `estimated_close_time?` (a string), `created_time?` (a string), `last_updated_time?` (a string)), `next_page_token?` (a string).
+Returns `{ opportunities?: { id: string; opportunity_title: string; contact: { id?: string }; stage: { id?: string; name?: string }; user?: { id?: string }; estimated_close_time?: string; created_time?: string; last_updated_time?: string }[]; next_page_token?: string }`.

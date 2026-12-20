@@ -1,41 +1,41 @@
 # Wistia
 
-Generated from [`src/catalogue/wistia.ts`](../../src/catalogue/wistia.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/wistia.ts`](../../src/catalogue/wistia.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.wistia.com/docs/authenticating-with-oauth2>
-- Id: `wistia`, imported from `0-integrations/catalogue/wistia`
+- Import: `import { wistia } from '0-integrations/catalogue/wistia'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.wistia.com/modern`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.wistia` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.wistia` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.wistia.com/oauth/authorize`; the code is exchanged at `https://api.wistia.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://app.wistia.com/oauth/authorize`; the code is exchanged at `https://api.wistia.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Only an account's Managers and Owners can authorize it.”
+Before consenting, the user reads: “Only an account's Managers and Owners can authorize it.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/wistia`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://api.wistia.com/oauth/token`.
-- Revoke: RFC 7009 at `https://api.wistia.com/oauth/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/wistia`.
+- Scopes: none.
+- Refresh: `https://api.wistia.com/oauth/token`.
+- Revoke: RFC 7009 at `https://api.wistia.com/oauth/revoke`, sending refresh token, else access token.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(wistia, 'key')` in `entries`.
+Use `signInWith(wistia, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API token | the person, secret |  |  | An API token the Account Owner makes in Account Settings \> API, with the Read all folder and media data permission. It reaches every folder and media of the account. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API token | the user, secret | An API token the Account Owner makes in Account Settings \> API, with the Read all folder and media data permission. It reaches every folder and media of the account. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.medias.list(…)`
 
@@ -43,10 +43,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | At most 100, also the default. |
-| `folder_id` | query | a string | no | A folder's hashed id: only its media. |
+| `per_page` | query | `integer` | no | At most 100, also the default. |
+| `folder_id` | query | `string` | no | A folder's hashed id: only its media. |
 
-Yields each record: an object with `id` (an integer), `hashed_id?` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created?` (a string), `updated?` (a string), `duration?` (a number).
+Yields `{ id: integer; hashed_id?: string; name?: string; type?: string; status?: string; created?: string; updated?: string; duration?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -54,11 +54,11 @@ Paged (`page`), read with `for await`.
 
 `GET /medias/{mediaHashedId}` · [docs](<https://docs.wistia.com/reference/get_medias-mediahashedid>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `mediaHashedId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `mediaHashedId` | path | `string` | yes |
 
-Returns an object with `id` (an integer), `hashed_id?` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created?` (a string), `updated?` (a string), `duration?` (a number).
+Returns `{ id: integer; hashed_id?: string; name?: string; type?: string; status?: string; created?: string; updated?: string; duration?: number }`.
 
 ### `api.folders.list(…)`
 
@@ -66,15 +66,15 @@ Returns an object with `id` (an integer), `hashed_id?` (a string), `name?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | At most 100, also the default. |
+| `per_page` | query | `integer` | no | At most 100, also the default. |
 
-Yields each record: an object with `id` (an integer), `hashed_id?` (a string), `name?` (a string), `description?` (a string), `media_count?` (an integer), `created?` (a string), `updated?` (a string), `public?` (a boolean).
+Yields `{ id: integer; hashed_id?: string; name?: string; description?: string; media_count?: integer; created?: string; updated?: string; public?: boolean }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-wistia-signature` header.
-Each delivery is deduped on the body's `uuid`, each event of `events` on its own; an event without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-wistia-signature`.
+Deduped on body `uuid` (per item in `events`); events without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/wistia`.
+Webhook endpoint: `<baseUrl>/webhooks/wistia`.

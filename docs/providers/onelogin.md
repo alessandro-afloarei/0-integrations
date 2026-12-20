@@ -1,36 +1,36 @@
 # OneLogin
 
-Generated from [`src/catalogue/onelogin.ts`](../../src/catalogue/onelogin.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/onelogin.ts`](../../src/catalogue/onelogin.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.onelogin.com/api-docs/2/oauth20-tokens/generate-tokens-2>
-- Id: `onelogin`, imported from `0-integrations/catalogue/onelogin`
+- Import: `import { onelogin } from '0-integrations/catalogue/onelogin'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{subdomain}.onelogin.com/api/2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{subdomain}.onelogin.com/auth/oauth2/v2/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{subdomain}.onelogin.com/auth/oauth2/v2/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `subdomain` | OneLogin subdomain | the person |  |  | The first part of your OneLogin address, before .onelogin.com. |
-| `clientId` | Client ID | the person |  |  | An API credential pair's client ID, made by an account owner or administrator under Developers \> API Credentials. |
-| `clientSecret` | Client secret | the person, secret |  |  | The pair's client secret. Give the pair the Read All scope: the groups list asks for it (Read Users reads users only). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `subdomain` | OneLogin subdomain | the user | The first part of your OneLogin address, before .onelogin.com. |
+| `clientId` | Client ID | the user | An API credential pair's client ID, made by an account owner or administrator under Developers \> API Credentials. |
+| `clientSecret` | Client secret | the user, secret | The pair's client secret. Give the pair the Read All scope: the groups list asks for it (Read Users reads users only). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
 `GET /users` · [docs](<https://developers.onelogin.com/api-docs/2/users/list-users>)
 
-Yields each record: an object with `id` (an integer), `email?` (a string), `username?` (a string), `firstname?` (a string), `lastname?` (a string), `status?` (an integer), `group_id?` (an integer), `updated_at?` (a string).
+Yields `{ id: integer; email?: string; username?: string; firstname?: string; lastname?: string; status?: integer; group_id?: integer; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -38,16 +38,16 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /users/{id}` · [docs](<https://developers.onelogin.com/api-docs/2/users/get-user>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `email?` (a string), `username?` (a string), `firstname?` (a string), `lastname?` (a string), `status?` (an integer), `group_id?` (an integer), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: integer; email?: string; username?: string; firstname?: string; lastname?: string; status?: integer; group_id?: integer; updated_at?: string }` (or `null` on 404).
 
 ### `api.groups.list(…)`
 
 `GET /groups` · [docs](<https://developers.onelogin.com/api-docs/2/groups/list-groups>)
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `policy_id?` (an integer), `total_users?` (an integer).
+Yields `{ id: integer; name?: string; policy_id?: integer; total_users?: integer }`.
 
 Paged (`linkHeader`), read with `for await`.

@@ -1,29 +1,29 @@
 # Personio
 
-Generated from [`src/catalogue/personio.ts`](../../src/catalogue/personio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/personio.ts`](../../src/catalogue/personio.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.personio.de/reference/post_v2-auth-token>
-- Id: `personio`, imported from `0-integrations/catalogue/personio`
+- Import: `import { personio } from '0-integrations/catalogue/personio'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.personio.de/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://api.personio.de/v2/auth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://api.personio.de/v2/auth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Client secret | the person, secret |  |  | From a dedicated credential: Create custom integration under Marketplace, Connected integrations. Give it read access to persons, absences, org units and workplaces, and whitelist only the readable employee attributes you need. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `clientId` | Client ID | the user |  |
+| `clientSecret` | Client secret | the user, secret | From a dedicated credential: Create custom integration under Marketplace, Connected integrations. Give it read access to persons, absences, org units and workplaces, and whitelist only the readable employee attributes you need. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.persons.list(…)`
 
@@ -31,11 +31,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `status` | query | a string, one of `ACTIVE`, `INACTIVE` | no | ACTIVE includes leave and onboarding. |
-| `limit` | query | an integer | no | 1 to 50, 10 by default. |
+| `email` | query | `string` | no |  |
+| `status` | query | `string` (`ACTIVE`, `INACTIVE`) | no | ACTIVE includes leave and onboarding. |
+| `limit` | query | `integer` | no | 1 to 50, 10 by default. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `preferred_name?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; email?: string; first_name?: string; last_name?: string; preferred_name?: string; status?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /persons/{id}` · [docs](<https://developer.personio.de/reference/get_v2-persons-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `preferred_name?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: string; email?: string; first_name?: string; last_name?: string; preferred_name?: string; status?: string; created_at?: string; updated_at?: string }` (or `null` on 404).
 
 ### `api.orgUnits.list(…)`
 
@@ -55,10 +55,10 @@ Returns an object with `id` (a string), `email?` (a string), `first_name?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | a string | yes | `team` or `department`. |
-| `limit` | query | an integer | no | 1 to 100, 20 by default. |
+| `type` | query | `string` | yes | `team` or `department`. |
+| `limit` | query | `integer` | no | 1 to 100, 20 by default. |
 
-Yields each record: an object with `id` (a string), `type` (a string), `name` (a string), `create_time` (a string), `abbreviation?` (a string), `parent_id?` (a string).
+Yields `{ id: string; type: string; name: string; create_time: string; abbreviation?: string; parent_id?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -68,10 +68,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | query | a string | no |  |
-| `limit` | query | an integer | no | 1 to 100, 50 by default. |
+| `name` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 1 to 100, 50 by default. |
 
-Yields each record: an object with `id` (a string), `name` (a string).
+Yields `{ id: string; name: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -81,12 +81,12 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `person.id` | query | a string | no | One person's id. |
-| `absence_type.id` | query | a string | no |  |
-| `starts_from.date_time.gte` | query | a string | no | Periods starting from this date-time. |
-| `limit` | query | an integer | no | 100 at most and by default. |
+| `person.id` | query | `string` | no | One person's id. |
+| `absence_type.id` | query | `string` | no |  |
+| `starts_from.date_time.gte` | query | `string` | no | Periods starting from this date-time. |
+| `limit` | query | `integer` | no | 100 at most and by default. |
 
-Yields each record: an object with `id` (a string), `person?` (an object with `id?` (a string)), `starts_from?` (an object with `date_time?` (a string)), `ends_at?` (an object with `date_time?` (a string)), `absence_type?` (an object with `id?` (a string)), `approval?` (an object with `status?` (a string)), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; person?: { id?: string }; starts_from?: { date_time?: string }; ends_at?: { date_time?: string }; absence_type?: { id?: string }; approval?: { status?: string }; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -94,11 +94,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /absence-periods/{id}` · [docs](<https://developer.personio.de/reference/get_v2-absence-periods-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `person?` (an object with `id?` (a string)), `starts_from?` (an object with `date_time?` (a string)), `ends_at?` (an object with `date_time?` (a string)), `absence_type?` (an object with `id?` (a string)), `approval?` (an object with `status?` (a string)), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: string; person?: { id?: string }; starts_from?: { date_time?: string }; ends_at?: { date_time?: string }; absence_type?: { id?: string }; approval?: { status?: string }; created_at?: string; updated_at?: string }` (or `null` on 404).
 
 ### `api.absenceTypes.list(…)`
 
@@ -106,15 +106,15 @@ Returns an object with `id` (a string), `person?` (an object with `id?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 100 at most and by default. |
+| `limit` | query | `integer` | no | 100 at most and by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `category?` (a string), `unit?` (a string).
+Yields `{ id: string; name?: string; category?: string; unit?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-personio-webhook-signature` header, any of its `,`-separated pieces.
-The timestamp, in the `x-personio-webhook-timestamp` header, is checked for age.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-personio-webhook-signature`, any `,`-separated piece.
+Timestamp in `x-personio-webhook-timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/personio`.
+Webhook endpoint: `<baseUrl>/webhooks/personio`.

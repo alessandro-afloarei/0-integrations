@@ -1,28 +1,28 @@
 # Postmark
 
-Generated from [`src/catalogue/postmark.ts`](../../src/catalogue/postmark.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/postmark.ts`](../../src/catalogue/postmark.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://postmarkapp.com/developer/api/overview>
-- Id: `postmark`, imported from `0-integrations/catalogue/postmark`
+- Import: `import { postmark } from '0-integrations/catalogue/postmark'`
 - Categories: mail
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.postmarkapp.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-postmark-server-token` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-postmark-server-token` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `serverToken` | Server API token | the person, secret |  |  | For your own Postmark server: its Server API Token, on the server's API Tokens tab (Account Owners, Account Admins and Server Admins see it). A send needs a confirmed sender signature; while the account is pending approval, every recipient must share the From address's domain. Every email counts toward the plan (Free: 100 a month, no overages). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `serverToken` | Server API token | the user, secret | For your own Postmark server: its Server API Token, on the server's API Tokens tab (Account Owners, Account Admins and Server Admins see it). A send needs a confirmed sender signature; while the account is pending approval, every recipient must share the From address's domain. Every email counts toward the plan (Free: 100 a month, no overages). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.messages.list(…)`
 
@@ -30,10 +30,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | yes | At most 500; count plus offset at most 10,000, so a longer walk fails at the request that passes it. |
-| `messagestream` | query | a string | no | The stream; outbound, the transactional one, by default. |
+| `count` | query | `integer` | yes | At most 500; count plus offset at most 10,000, so a longer walk fails at the request that passes it. |
+| `messagestream` | query | `string` | no | The stream; outbound, the transactional one, by default. |
 
-Yields each record: an object with `MessageID` (a string), `Subject?` (a string), `From?` (a string), `Recipients?` (any JSON value), `Status?` (a string), `ReceivedAt?` (a string), `Tag?` (a string), `MessageStream?` (a string).
+Yields `{ MessageID: string; Subject?: string; From?: string; Recipients?: unknown; Status?: string; ReceivedAt?: string; Tag?: string; MessageStream?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -41,11 +41,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /messages/outbound/{messageid}/details` · [docs](<https://postmarkapp.com/developer/api/messages-api#outbound-message-details>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `messageid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `messageid` | path | `string` | yes |
 
-Returns an object with `MessageID` (a string), `Subject?` (a string), `From?` (a string), `Recipients?` (any JSON value), `Status?` (a string), `ReceivedAt?` (a string), `Tag?` (a string), `MessageStream?` (a string), or `null` when it is not found.
+Returns `{ MessageID: string; Subject?: string; From?: string; Recipients?: unknown; Status?: string; ReceivedAt?: string; Tag?: string; MessageStream?: string }` (or `null` on 404).
 
 ### `api.messages.create(…)`
 
@@ -53,20 +53,20 @@ Returns an object with `MessageID` (a string), `Subject?` (a string), `From?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `From` | body | a string | yes | A confirmed sender signature's address. |
-| `To` | body | a string | yes | Comma-separated; at most 50 recipients with Cc and Bcc. |
-| `Subject` | body | a string | no |  |
-| `HtmlBody` | body | a string | no |  |
-| `TextBody` | body | a string | no |  |
-| `MessageStream` | body | a string | no | The stream it is sent on; outbound by default. |
+| `From` | body | `string` | yes | A confirmed sender signature's address. |
+| `To` | body | `string` | yes | Comma-separated; at most 50 recipients with Cc and Bcc. |
+| `Subject` | body | `string` | no |  |
+| `HtmlBody` | body | `string` | no |  |
+| `TextBody` | body | `string` | no |  |
+| `MessageStream` | body | `string` | no | The stream it is sent on; outbound by default. |
 
-Give every argument of at least one set: `HtmlBody`; or `TextBody`.
+Require at least one set: `HtmlBody`; or `TextBody`.
 
-Returns an object with `To?` (a string), `SubmittedAt?` (a string), `MessageID` (a string).
+Returns `{ To?: string; SubmittedAt?: string; MessageID: string }`.
 
 ## Webhook
 
-HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
-Each delivery is deduped on the `x-pm-webhook-trace-id` header; a delivery without it is not deduped.
+HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).
+Deduped on `x-pm-webhook-trace-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/postmark`.
+Webhook endpoint: `<baseUrl>/webhooks/postmark`.

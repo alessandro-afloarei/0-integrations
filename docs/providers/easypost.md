@@ -1,28 +1,28 @@
 # EasyPost
 
-Generated from [`src/catalogue/easypost.ts`](../../src/catalogue/easypost.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/easypost.ts`](../../src/catalogue/easypost.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.easypost.com/docs/authentication>
-- Id: `easypost`, imported from `0-integrations/catalogue/easypost`
+- Import: `import { easypost } from '0-integrations/catalogue/easypost'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.easypost.com/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | Production API key | the person, secret |  |  | For your own EasyPost account: EasyPost's agreement does not let a customer permit third parties to use its services. A Production API key from the Dashboard's API Keys page, which opens once the account has a Wallet and a ship-from address (a Test key cannot sign in: the Users API takes Production keys only). It allows full account access: it can also buy labels and insurance, request refunds, schedule pickups, create trackers (billed past one per label purchased), add funds to the wallet from its payment method, add and delete payment methods, change the wallet's recharge settings, add, change and delete carrier accounts and webhooks, and create child users and their keys. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | Production API key | the user, secret | For your own EasyPost account: EasyPost's agreement does not let a customer permit third parties to use its services. A Production API key from the Dashboard's API Keys page, which opens once the account has a Wallet and a ship-from address (a Test key cannot sign in: the Users API takes Production keys only). It allows full account access: it can also buy labels and insurance, request refunds, schedule pickups, create trackers (billed past one per label purchased), add funds to the wallet from its payment method, add and delete payment methods, change the wallet's recharge settings, add, change and delete carrier accounts and webhooks, and create child users and their keys. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.shipments.list(…)`
 
@@ -30,12 +30,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_datetime` | query | a string | no | Created after this time; 1 month ago by default. |
-| `end_datetime` | query | a string | no | Created before this time; the end of today by default. |
-| `purchased` | query | a boolean | no | Purchased shipments only; true by default. |
-| `page_size` | query | an integer | no | 20 by default, at most 100. |
+| `start_datetime` | query | `string` | no | Created after this time; 1 month ago by default. |
+| `end_datetime` | query | `string` | no | Created before this time; the end of today by default. |
+| `purchased` | query | `boolean` | no | Purchased shipments only; true by default. |
+| `page_size` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `mode?` (a string), `tracking_code?` (a string), `is_return?` (a boolean), `refund_status?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; status?: string; mode?: string; tracking_code?: string; is_return?: boolean; refund_status?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`last`), read with `for await`.
 
@@ -45,18 +45,18 @@ Paged (`last`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The shipment's id (shp\_…) or its reference. |
+| `id` | path | `string` | yes | The shipment's id (shp\_…) or its reference. |
 
-Returns an object with `id` (a string), `status?` (a string), `mode?` (a string), `tracking_code?` (a string), `is_return?` (a boolean), `refund_status?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: string; status?: string; mode?: string; tracking_code?: string; is_return?: boolean; refund_status?: string; created_at?: string; updated_at?: string }`.
 
 ### `api.carrierAccounts.list(…)`
 
 `GET /carrier_accounts` · [docs](<https://docs.easypost.com/docs/carrier-accounts#retrieve-all-carrieraccounts>)
 
-Returns a list, each an object with `id` (a string), `type?` (a string), `readable?` (a string), `description?` (a string), `reference?` (a string), `billing_type?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: string; type?: string; readable?: string; description?: string; reference?: string; billing_type?: string; created_at?: string; updated_at?: string }[]`.
 
 ## Webhook
 
-HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
+HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/easypost`.
+Webhook endpoint: `<baseUrl>/webhooks/easypost`.

@@ -1,46 +1,46 @@
 # Square
 
-Generated from [`src/catalogue/square.ts`](../../src/catalogue/square.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/square.ts`](../../src/catalogue/square.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.squareup.com/docs/oauth-api/overview>
-- Id: `square`, imported from `0-integrations/catalogue/square`
+- Import: `import { square } from '0-integrations/catalogue/square'`
 - Categories: finance, ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.square` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.square` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{host}/oauth2/authorize`; the code is exchanged at `https://{host}/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{host}/oauth2/authorize`; the code is exchanged at `https://{host}/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `host` | Environment | the app (pin it in `oauth.square.values`) | `connect.squareup.com` | `connect.squareup.com`, `connect.squareupsandbox.com` | Production, or the Sandbox for testing: each has its own application ID, secret and tokens. |
 
-Before consenting, the person reads: “It can read your business and locations, customers with their groups and segments, invoices, payments and refunds, cards on file, Terminal checkouts, refunds and actions, subscriptions, the catalog, orders, inventory, and the custom attributes of your business, locations, customers and orders, and it can create, change and delete customers, customer groups and customer custom attributes, and add or delete a customer's card on file through Square's deprecated customer card calls. A connection made before this app asked for a new permission must connect again to grant it.”
+Before consenting, the user reads: “It can read your business and locations, customers with their groups and segments, invoices, payments and refunds, cards on file, Terminal checkouts, refunds and actions, subscriptions, the catalog, orders, inventory, and the custom attributes of your business, locations, customers and orders, and it can create, change and delete customers, customer groups and customer custom attributes, and add or delete a customer's card on file through Square's deprecated customer card calls. A connection made before this app asked for a new permission must connect again to grant it.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/square`.
-- Scopes asked: `MERCHANT_PROFILE_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_READ`, `PAYMENTS_READ`, `SUBSCRIPTIONS_READ`, `ITEMS_READ`, `ORDERS_READ`, `INVENTORY_READ`.
-- Refresh: a grant with a refresh token is refreshed at `https://{host}/oauth2/token`.
+- Redirect URI: `<baseUrl>/callback/square`.
+- Scopes: `MERCHANT_PROFILE_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_READ`, `PAYMENTS_READ`, `SUBSCRIPTIONS_READ`, `ITEMS_READ`, `ORDERS_READ`, `INVENTORY_READ`.
+- Refresh: `https://{host}/oauth2/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(square, 'key')` in `entries`.
+Use `signInWith(square, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `host` | Environment | the person | `connect.squareup.com` | `connect.squareup.com`, `connect.squareupsandbox.com` | Production, or the Sandbox for testing: each has its own application ID, secret and tokens. |
-| `accessToken` | Personal access token | the person, secret |  |  | For your own Square account: the personal access token on your application's Credentials page in the Developer Console, for the environment chosen. It has every permission of the account, orders and inventory counts included. Square forbids asking sellers for theirs: an app for other sellers uses OAuth. |
+| `host` | Environment | the user | `connect.squareup.com` | `connect.squareup.com`, `connect.squareupsandbox.com` | Production, or the Sandbox for testing: each has its own application ID, secret and tokens. |
+| `accessToken` | Personal access token | the user, secret |  |  | For your own Square account: the personal access token on your application's Credentials page in the Developer Console, for the environment chosen. It has every permission of the account, orders and inventory counts included. Square forbids asking sellers for theirs: an app for other sellers uses OAuth. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -48,9 +48,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 100 by default, from 1 to 100. |
+| `limit` | query | `integer` | no | 100 by default, from 1 to 100. |
 
-Yields each record: an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `company_name?` (a string), `email_address?` (a string), `phone_number?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; given_name?: string; family_name?: string; company_name?: string; email_address?: string; phone_number?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -58,31 +58,31 @@ Paged (`cursor`), read with `for await`.
 
 `GET /customers/{customer_id}` · [docs](<https://developer.squareup.com/reference/square/customers-api/retrieve-customer>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `customer_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `customer_id` | path | `string` | yes |
 
-Returns an object with `customer` (an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `company_name?` (a string), `email_address?` (a string), `phone_number?` (a string), `created_at?` (a string), `updated_at?` (a string)), or `null` when it is not found.
+Returns `{ customer: { id: string; given_name?: string; family_name?: string; company_name?: string; email_address?: string; phone_number?: string; created_at?: string; updated_at?: string } }` (or `null` on 404).
 
 ### `api.customers.create(…)`
 
 `POST /customers` · [docs](<https://developer.squareup.com/reference/square/customers-api/create-customer>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `given_name` | body | a string | no |  |
-| `family_name` | body | a string | no |  |
-| `company_name` | body | a string | no |  |
-| `email_address` | body | a string | no |  |
-| `phone_number` | body | a string | no |  |
-| `address` | body | an object with `address_line_1?` (a string), `address_line_2?` (a string), `locality?` (a string), `administrative_district_level_1?` (a string), `postal_code?` (a string), `country?` (a string) | no |  |
-| `reference_id` | body | a string | no |  |
-| `note` | body | a string | no |  |
-| `idempotency_key` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `given_name` | body | `string` | no |
+| `family_name` | body | `string` | no |
+| `company_name` | body | `string` | no |
+| `email_address` | body | `string` | no |
+| `phone_number` | body | `string` | no |
+| `address` | body | `{ address_line_1?: string; address_line_2?: string; locality?: string; administrative_district_level_1?: string; postal_code?: string; country?: string }` | no |
+| `reference_id` | body | `string` | no |
+| `note` | body | `string` | no |
+| `idempotency_key` | body | `string` | no |
 
-Give every argument of at least one set: `given_name`; or `family_name`; or `company_name`; or `email_address`; or `phone_number`.
+Require at least one set: `given_name`; or `family_name`; or `company_name`; or `email_address`; or `phone_number`.
 
-Returns an object with `customer` (an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `company_name?` (a string), `email_address?` (a string), `phone_number?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ customer: { id: string; given_name?: string; family_name?: string; company_name?: string; email_address?: string; phone_number?: string; created_at?: string; updated_at?: string } }`.
 
 ### `api.customers.update(…)`
 
@@ -90,18 +90,18 @@ Returns an object with `customer` (an object with `id` (a string), `given_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer_id` | path | a string | yes |  |
-| `given_name` | body | a string, or null | no |  |
-| `family_name` | body | a string, or null | no |  |
-| `company_name` | body | a string, or null | no |  |
-| `email_address` | body | a string, or null | no |  |
-| `phone_number` | body | a string, or null | no |  |
-| `address` | body | an object with `address_line_1?` (a string), `address_line_2?` (a string), `locality?` (a string), `administrative_district_level_1?` (a string), `postal_code?` (a string), `country?` (a string), or null | no |  |
-| `reference_id` | body | a string, or null | no |  |
-| `note` | body | a string, or null | no |  |
-| `version` | body | an integer | no | The profile's current version, for optimistic concurrency. |
+| `customer_id` | path | `string` | yes |  |
+| `given_name` | body | `string` or `null` | no |  |
+| `family_name` | body | `string` or `null` | no |  |
+| `company_name` | body | `string` or `null` | no |  |
+| `email_address` | body | `string` or `null` | no |  |
+| `phone_number` | body | `string` or `null` | no |  |
+| `address` | body | `{ address_line_1?: string; address_line_2?: string; locality?: string; administrative_district_level_1?: string; postal_code?: string; country?: string }` or `null` | no |  |
+| `reference_id` | body | `string` or `null` | no |  |
+| `note` | body | `string` or `null` | no |  |
+| `version` | body | `integer` | no | The profile's current version, for optimistic concurrency. |
 
-Returns an object with `customer` (an object with `id` (a string), `given_name?` (a string), `family_name?` (a string), `company_name?` (a string), `email_address?` (a string), `phone_number?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ customer: { id: string; given_name?: string; family_name?: string; company_name?: string; email_address?: string; phone_number?: string; created_at?: string; updated_at?: string } }`.
 
 ### `api.invoices.list(…)`
 
@@ -109,10 +109,10 @@ Returns an object with `customer` (an object with `id` (a string), `given_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `location_id` | query | a string | yes |  |
-| `limit` | query | an integer | no | 100 by default, at most 200. |
+| `location_id` | query | `string` | yes |  |
+| `limit` | query | `integer` | no | 100 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `invoice_number?` (a string), `title?` (a string), `status?` (a string), `order_id?` (a string), `location_id?` (a string), `public_url?` (a string), `created_at?` (a string).
+Yields `{ id: string; invoice_number?: string; title?: string; status?: string; order_id?: string; location_id?: string; public_url?: string; created_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -120,11 +120,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /invoices/{invoice_id}` · [docs](<https://developer.squareup.com/reference/square/invoices-api/get-invoice>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoice_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoice_id` | path | `string` | yes |
 
-Returns an object with `invoice` (an object with `id` (a string), `invoice_number?` (a string), `title?` (a string), `status?` (a string), `order_id?` (a string), `location_id?` (a string), `public_url?` (a string), `created_at?` (a string)), or `null` when it is not found.
+Returns `{ invoice: { id: string; invoice_number?: string; title?: string; status?: string; order_id?: string; location_id?: string; public_url?: string; created_at?: string } }` (or `null` on 404).
 
 ### `api.payments.list(…)`
 
@@ -132,12 +132,12 @@ Returns an object with `invoice` (an object with `id` (a string), `invoice_numbe
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `begin_time` | query | a string | no | RFC 3339; a year ago by default. |
-| `end_time` | query | a string | no | RFC 3339; now by default. |
-| `location_id` | query | a string | no | The main location by default. |
-| `limit` | query | an integer | no | 100, the default and the maximum. |
+| `begin_time` | query | `string` | no | RFC 3339; a year ago by default. |
+| `end_time` | query | `string` | no | RFC 3339; now by default. |
+| `location_id` | query | `string` | no | The main location by default. |
+| `limit` | query | `integer` | no | 100, the default and the maximum. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `amount_money?` (an object with `amount?` (an integer), `currency?` (a string)), `customer_id?` (a string), `order_id?` (a string), `location_id?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; status?: string; amount_money?: { amount?: integer; currency?: string }; customer_id?: string; order_id?: string; location_id?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -145,11 +145,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /payments/{payment_id}` · [docs](<https://developer.squareup.com/reference/square/payments-api/get-payment>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `payment_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `payment_id` | path | `string` | yes |
 
-Returns an object with `payment` (an object with `id` (a string), `status?` (a string), `amount_money?` (an object with `amount?` (an integer), `currency?` (a string)), `customer_id?` (a string), `order_id?` (a string), `location_id?` (a string), `created_at?` (a string), `updated_at?` (a string)), or `null` when it is not found.
+Returns `{ payment: { id: string; status?: string; amount_money?: { amount?: integer; currency?: string }; customer_id?: string; order_id?: string; location_id?: string; created_at?: string; updated_at?: string } }` (or `null` on 404).
 
 ### `api.subscriptions.search(…)`
 
@@ -157,10 +157,10 @@ Returns an object with `payment` (an object with `id` (a string), `status?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | any JSON value | no | Filters (location\_ids, customer\_ids, …); none returns every subscription. |
-| `limit` | body | an integer | no |  |
+| `query` | body | `unknown` | no | Filters (location\_ids, customer\_ids, …); none returns every subscription. |
+| `limit` | body | `integer` | no |  |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `customer_id?` (a string), `plan_variation_id?` (a string), `location_id?` (a string), `start_date?` (a string), `created_at?` (a string).
+Yields `{ id: string; status?: string; customer_id?: string; plan_variation_id?: string; location_id?: string; start_date?: string; created_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -168,11 +168,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /subscriptions/{subscription_id}` · [docs](<https://developer.squareup.com/reference/square/subscriptions-api/retrieve-subscription>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `subscription_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `subscription_id` | path | `string` | yes |
 
-Returns an object with `subscription` (an object with `id` (a string), `status?` (a string), `customer_id?` (a string), `plan_variation_id?` (a string), `location_id?` (a string), `start_date?` (a string), `created_at?` (a string)), or `null` when it is not found.
+Returns `{ subscription: { id: string; status?: string; customer_id?: string; plan_variation_id?: string; location_id?: string; start_date?: string; created_at?: string } }` (or `null` on 404).
 
 ### `api.items.list(…)`
 
@@ -180,9 +180,9 @@ Returns an object with `subscription` (an object with `id` (a string), `status?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `types` | query | `ITEM` | yes | ITEM: the catalog's items. |
+| `types` | query | `"ITEM"` | yes | ITEM: the catalog's items. |
 
-Yields each record: an object with `type` (a string), `id` (a string), `updated_at?` (a string), `is_deleted?` (a boolean), `item_data?` (an object with `name?` (a string)).
+Yields `{ type: string; id: string; updated_at?: string; is_deleted?: boolean; item_data?: { name?: string } }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -192,10 +192,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `location_ids` | body | a list, each a string | yes | The locations to search, at most 10, of one seller. |
-| `limit` | body | an integer | no | 500 by default, at most 1000. |
+| `location_ids` | body | `string[]` | yes | The locations to search, at most 10, of one seller. |
+| `limit` | body | `integer` | no | 500 by default, at most 1000. |
 
-Yields each record: an object with `id` (a string), `location_id` (a string), `customer_id?` (a string), `state?` (a string), `total_money?` (an object with `amount?` (an integer), `currency?` (a string)), `line_items?` (a list, each an object with `uid?` (a string), `name?` (a string), `quantity` (a string), `catalog_object_id?` (a string)), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; location_id: string; customer_id?: string; state?: string; total_money?: { amount?: integer; currency?: string }; line_items?: { uid?: string; name?: string; quantity: string; catalog_object_id?: string }[]; created_at?: string; updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -203,17 +203,17 @@ Paged (`cursor`), read with `for await`.
 
 `GET /orders/{order_id}` · [docs](<https://developer.squareup.com/reference/square/orders-api/retrieve-order>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `order_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `order_id` | path | `string` | yes |
 
-Returns an object with `order` (an object with `id` (a string), `location_id` (a string), `customer_id?` (a string), `state?` (a string), `total_money?` (an object with `amount?` (an integer), `currency?` (a string)), `line_items?` (a list, each an object with `uid?` (a string), `name?` (a string), `quantity` (a string), `catalog_object_id?` (a string)), `created_at?` (a string), `updated_at?` (a string)), or `null` when it is not found.
+Returns `{ order: { id: string; location_id: string; customer_id?: string; state?: string; total_money?: { amount?: integer; currency?: string }; line_items?: { uid?: string; name?: string; quantity: string; catalog_object_id?: string }[]; created_at?: string; updated_at?: string } }` (or `null` on 404).
 
 ### `api.locations.list(…)`
 
 `GET /locations` · [docs](<https://developer.squareup.com/reference/square/locations-api/list-locations>)
 
-Returns an object with `locations?` (a list, each an object with `id` (a string), `name?` (a string), `status?` (a string), `type?` (a string), `currency?` (a string), `created_at?` (a string)).
+Returns `{ locations?: { id: string; name?: string; status?: string; type?: string; currency?: string; created_at?: string }[] }`.
 
 ### `api.inventoryCounts.list(…)`
 
@@ -221,17 +221,17 @@ Returns an object with `locations?` (a list, each an object with `id` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `location_ids` | body | a list, each a string | no | Only these locations. |
-| `catalog_object_ids` | body | a list, each a string | no | Only these catalog objects. |
-| `limit` | body | an integer | no | 1 to 1000. |
+| `location_ids` | body | `string[]` | no | Only these locations. |
+| `catalog_object_ids` | body | `string[]` | no | Only these catalog objects. |
+| `limit` | body | `integer` | no | 1 to 1000. |
 
-Yields each record: an object with `catalog_object_id?` (a string), `catalog_object_type?` (a string), `state?` (a string), `location_id?` (a string), `quantity?` (a string), `calculated_at?` (a string).
+Yields `{ catalog_object_id?: string; catalog_object_type?: string; state?: string; location_id?: string; quantity?: string; calculated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{url}{body}`, base64, in the `x-square-hmacsha256-signature` header.
-Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{url}{body}` (base64) in `x-square-hmacsha256-signature`.
+Deduped on body `event_id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/square`.
+Webhook endpoint: `<baseUrl>/webhooks/square`.

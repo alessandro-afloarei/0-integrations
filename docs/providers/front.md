@@ -1,41 +1,41 @@
 # Front
 
-Generated from [`src/catalogue/front.ts`](../../src/catalogue/front.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/front.ts`](../../src/catalogue/front.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://dev.frontapp.com/docs/oauth>
-- Id: `front`, imported from `0-integrations/catalogue/front`
+- Import: `import { front } from '0-integrations/catalogue/front'`
 - Categories: support, mail
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api2.frontapp.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.front` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.front` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.frontapp.com/oauth/authorize`; the code is exchanged at `https://app.frontapp.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://app.frontapp.com/oauth/authorize`; the code is exchanged at `https://app.frontapp.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Only a Front admin can authorize it.”
+Before consenting, the user reads: “Only a Front admin can authorize it.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/front`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://app.frontapp.com/oauth/token`.
-- Revoke: RFC 7009 at `https://app.frontapp.com/oauth/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/front`.
+- Scopes: none.
+- Refresh: `https://app.frontapp.com/oauth/token`.
+- Revoke: RFC 7009 at `https://app.frontapp.com/oauth/revoke`, sending refresh token, else access token.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(front, 'key')` in `entries`.
+Use `signInWith(front, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API token | the person, secret |  |  | For your own Front instance: an app for every Front customer connects with the OAuth 2 sign-in, as Front requires. An admin makes the token under Settings, Developers, API Tokens, with Access resources and the read, write and send permissions on the inboxes the app uses. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API token | the user, secret | For your own Front instance: an app for every Front customer connects with the OAuth 2 sign-in, as Front requires. An admin makes the token under Settings, Developers, API Tokens, with Access resources and the read, write and send permissions on the inboxes the app uses. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
@@ -43,10 +43,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 100. |
-| `page_token` | query | a string | no | The page\_token of the last answer's \_pagination.next link. |
+| `limit` | query | `integer` | no | 50 by default, at most 100. |
+| `page_token` | query | `string` | no | The page\_token of the last answer's \_pagination.next link. |
 
-Returns an object with `_pagination?` (an object with `next?` (a string)), `_results` (a list, each an object with `id` (a string), `type` (a string), `subject` (a string), `status` (a string), `status_category?` (a string), `is_closed` (a boolean), `created_at?` (a number), `updated_at?` (a number)).
+Returns `{ _pagination?: { next?: string }; _results: { id: string; type: string; subject: string; status: string; status_category?: string; is_closed: boolean; created_at?: number; updated_at?: number }[] }`.
 
 ### `api.conversations.search(…)`
 
@@ -54,64 +54,64 @@ Returns an object with `_pagination?` (an object with `next?` (a string)), `_res
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | path | a string | yes |  |
-| `limit` | query | an integer | no | 50 by default, at most 100. |
-| `page_token` | query | a string | no | The page\_token of the last answer's \_pagination.next link. |
+| `query` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | 50 by default, at most 100. |
+| `page_token` | query | `string` | no | The page\_token of the last answer's \_pagination.next link. |
 
-Returns an object with `_pagination?` (an object with `next?` (a string)), `_total?` (an integer), `_results` (a list, each an object with `id` (a string), `type` (a string), `subject` (a string), `status` (a string), `status_category?` (a string), `is_closed` (a boolean), `created_at?` (a number), `updated_at?` (a number)).
+Returns `{ _pagination?: { next?: string }; _total?: integer; _results: { id: string; type: string; subject: string; status: string; status_category?: string; is_closed: boolean; created_at?: number; updated_at?: number }[] }`.
 
 ### `api.conversations.get(…)`
 
 `GET /conversations/{conversation_id}` · [docs](<https://dev.frontapp.com/reference/get-conversation-by-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversation_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `type` (a string), `subject` (a string), `status` (a string), `status_category?` (a string), `is_closed` (a boolean), `created_at?` (a number), `updated_at?` (a number), or `null` when it is not found.
+Returns `{ id: string; type: string; subject: string; status: string; status_category?: string; is_closed: boolean; created_at?: number; updated_at?: number }` (or `null` on 404).
 
 ### `api.inboxes.list(…)`
 
 `GET /inboxes` · [docs](<https://dev.frontapp.com/reference/list-inboxes>)
 
-Returns an object with `_results` (a list, each an object with `id` (a string), `name?` (a string), `is_private?` (a boolean), `is_public?` (a boolean)).
+Returns `{ _results: { id: string; name?: string; is_private?: boolean; is_public?: boolean }[] }`.
 
 ### `api.drafts.create(…)`
 
 `POST /channels/{channel_id}/drafts` · [docs](<https://dev.frontapp.com/reference/create-draft>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `channel_id` | path | a string | yes |  |
-| `to` | body | a list, each a string | no |  |
-| `cc` | body | a list, each a string | no |  |
-| `bcc` | body | a list, each a string | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | yes |  |
-| `author_id` | body | a string | no |  |
-| `mode` | body | a string, one of `private`, `shared` | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `channel_id` | path | `string` | yes |
+| `to` | body | `string[]` | no |
+| `cc` | body | `string[]` | no |
+| `bcc` | body | `string[]` | no |
+| `subject` | body | `string` | no |
+| `body` | body | `string` | yes |
+| `author_id` | body | `string` | no |
+| `mode` | body | `string` (`private`, `shared`) | no |
 
-Returns an object with `id` (a string), `type?` (a string), `subject?` (a string), `blurb?` (a string), `draft_mode?` (a string), `created_at?` (a number).
+Returns `{ id: string; type?: string; subject?: string; blurb?: string; draft_mode?: string; created_at?: number }`.
 
 ### `api.messages.create(…)`
 
 `POST /channels/{channel_id}/messages` · [docs](<https://dev.frontapp.com/reference/create-message>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `channel_id` | path | a string | yes |  |
-| `to` | body | a list, each a string | no |  |
-| `cc` | body | a list, each a string | no |  |
-| `bcc` | body | a list, each a string | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | yes |  |
-| `author_id` | body | a string | no |  |
-| `sender_name` | body | a string | no |  |
-| `text` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `channel_id` | path | `string` | yes |
+| `to` | body | `string[]` | no |
+| `cc` | body | `string[]` | no |
+| `bcc` | body | `string[]` | no |
+| `subject` | body | `string` | no |
+| `body` | body | `string` | yes |
+| `author_id` | body | `string` | no |
+| `sender_name` | body | `string` | no |
+| `text` | body | `string` | no |
 
-Give every argument of at least one set: `to`; or `cc`; or `bcc`.
+Require at least one set: `to`; or `cc`; or `bcc`.
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.conversations.update(…)`
 
@@ -119,14 +119,14 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `assignee_id` | body | a string, or null | no | A teammate's id; null unassigns. |
-| `inbox_id` | body | a string | no | Moves the conversation to this inbox. |
-| `status` | body | a string, one of `archived`, `open` | no | Give status or status\_id, not both. |
-| `status_id` | body | a string | no | A ticket status id (ticketing must be on); give status or status\_id. |
-| `tag_ids` | body | a list, each a string | no | Every tag of the conversation: replaces its tags. |
+| `conversation_id` | path | `string` | yes |  |
+| `assignee_id` | body | `string` or `null` | no | A teammate's id; null unassigns. |
+| `inbox_id` | body | `string` | no | Moves the conversation to this inbox. |
+| `status` | body | `string` (`archived`, `open`) | no | Give status or status\_id, not both. |
+| `status_id` | body | `string` | no | A ticket status id (ticketing must be on); give status or status\_id. |
+| `tag_ids` | body | `string[]` | no | Every tag of the conversation: replaces its tags. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.messages.list(…)`
 
@@ -134,11 +134,11 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `limit` | query | an integer | no | 50 by default, at most 100. |
-| `page_token` | query | a string | no | The page\_token of the last answer's \_pagination.next link. |
+| `conversation_id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | 50 by default, at most 100. |
+| `page_token` | query | `string` | no | The page\_token of the last answer's \_pagination.next link. |
 
-Returns an object with `_pagination?` (an object with `next?` (a string)), `_results` (a list, each an object with `id` (a string), `type?` (a string), `is_inbound?` (a boolean), `created_at?` (a number), `subject?` (a string), `blurb?` (a string), `body?` (any JSON value)).
+Returns `{ _pagination?: { next?: string }; _results: { id: string; type?: string; is_inbound?: boolean; created_at?: number; subject?: string; blurb?: string; body?: unknown }[] }`.
 
 ### `api.replies.create(…)`
 
@@ -146,29 +146,29 @@ Returns an object with `_pagination?` (an object with `next?` (a string)), `_res
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `to` | body | a list, each a string | no |  |
-| `cc` | body | a list, each a string | no |  |
-| `bcc` | body | a list, each a string | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | yes |  |
-| `channel_id` | body | a string | no | The channel to send from. |
-| `text` | body | a string | no |  |
-| `options` | body | an object with `tag_ids?` (a list, each a string), `archive?` (a boolean) | no | archive is true by default: the conversation is archived as the reply is sent. |
+| `conversation_id` | path | `string` | yes |  |
+| `to` | body | `string[]` | no |  |
+| `cc` | body | `string[]` | no |  |
+| `bcc` | body | `string[]` | no |  |
+| `subject` | body | `string` | no |  |
+| `body` | body | `string` | yes |  |
+| `channel_id` | body | `string` | no | The channel to send from. |
+| `text` | body | `string` | no |  |
+| `options` | body | `{ tag_ids?: string[]; archive?: boolean }` | no | archive is true by default: the conversation is archived as the reply is sent. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.comments.create(…)`
 
 `POST /conversations/{conversation_id}/comments` · [docs](<https://dev.frontapp.com/reference/add-comment>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `body` | body | a string | yes |  |
-| `is_pinned` | body | a boolean | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversation_id` | path | `string` | yes |
+| `body` | body | `string` | yes |
+| `is_pinned` | body | `boolean` | no |
 
-Returns an object with `id` (a string), `body` (any JSON value), `posted_at?` (a number), `is_pinned` (a boolean).
+Returns `{ id: string; body: unknown; posted_at?: number; is_pinned: boolean }`.
 
 ### `api.contacts.list(…)`
 
@@ -176,16 +176,16 @@ Returns an object with `id` (a string), `body` (any JSON value), `posted_at?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 100. |
-| `page_token` | query | a string | no | The page\_token of the last answer's \_pagination.next link. |
+| `limit` | query | `integer` | no | 50 by default, at most 100. |
+| `page_token` | query | `string` | no | The page\_token of the last answer's \_pagination.next link. |
 
-Returns an object with `_pagination?` (an object with `next?` (a string)), `_results` (a list, each an object with `id` (a string), `name?` (a string), `description?` (a string), `is_private?` (a boolean), `handles?` (a list, each an object with `handle` (a string), `source` (a string))).
+Returns `{ _pagination?: { next?: string }; _results: { id: string; name?: string; description?: string; is_private?: boolean; handles?: { handle: string; source: string }[] }[] }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}:{body}`, base64, in the `x-front-signature` header.
-The timestamp, in the `x-front-request-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `payload.id`; a delivery without it is not deduped.
-A handshake when the body's `type` is `sync` is answered with the `x-front-challenge` header as text.
+HMAC-SHA256 of `{timestamp}:{body}` (base64) in `x-front-signature`.
+Timestamp in `x-front-request-timestamp` (checked for age).
+Deduped on body `payload.id`; deliveries without it are not deduped.
+Handshake when the body's `type` is `sync` echoes header `x-front-challenge` as text.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/front`.
+Webhook endpoint: `<baseUrl>/webhooks/front`.

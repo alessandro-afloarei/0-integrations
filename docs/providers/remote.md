@@ -1,46 +1,46 @@
 # Remote
 
-Generated from [`src/catalogue/remote.ts`](../../src/catalogue/remote.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/remote.ts`](../../src/catalogue/remote.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.remote.com/docs/authorization-code-flow>
-- Id: `remote`, imported from `0-integrations/catalogue/remote`
+- Import: `import { remote } from '0-integrations/catalogue/remote'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.remote` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.remote` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{host}/auth/oauth2/authorize`; the code is exchanged at `https://{host}/auth/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{host}/auth/oauth2/authorize`; the code is exchanged at `https://{host}/auth/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `host` | Environment | the app (pin it in `oauth.remote.values`) | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox: the one your partner credentials were provisioned for. Each has its own data. |
 
-Before consenting, the person reads: “Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates.”
+Before consenting, the user reads: “Only an Owner or Admin of your Remote company can approve it. It acts as you for that one company and can also read employees' home addresses, bank account details, personal details such as dates of birth, tax details and emergency contacts, and contractors' pay rates.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/remote`.
-- Scopes asked: `employment:read`, `company_department:read`, `timeoff:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://{host}/auth/oauth2/token`.
+- Redirect URI: `<baseUrl>/callback/remote`.
+- Scopes: `employment:read`, `company_department:read`, `timeoff:read`.
+- Refresh: `https://{host}/auth/oauth2/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(remote, 'key')` in `entries`.
+Use `signInWith(remote, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `host` | Environment | the person | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox; each has its own tokens and data. |
-| `apiToken` | API token | the person, secret |  |  | For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations \& APIs, with read access to employments, departments and time off. It acts as that admin. ra\_live\_ tokens are for production, ra\_test\_ for the sandbox. A product for other companies uses the OAuth 2 sign-in. |
+| `host` | Environment | the user | `gateway.remote.com` | `gateway.remote.com`, `gateway.remote-sandbox.com` | Production, or the sandbox; each has its own tokens and data. |
+| `apiToken` | API token | the user, secret |  |  | For your own Remote company: a Customer API token a company admin or owner generates under Company Settings, then Integrations \& APIs, with read access to employments, departments and time off. It acts as that admin. ra\_live\_ tokens are for production, ra\_test\_ for the sandbox. A product for other companies uses the OAuth 2 sign-in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.employments.list(…)`
 
@@ -48,13 +48,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `company_id` | query | a string | no |  |
-| `email` | query | a string | no | The login email. |
-| `name` | query | a string | no | Words of the employee's name, each matched in part. |
-| `status` | query | a string | no | One or more statuses, comma separated (`active`, `incomplete`, …). |
-| `page_size` | query | an integer | no | 20 by default, at most 100. |
+| `company_id` | query | `string` | no |  |
+| `email` | query | `string` | no | The login email. |
+| `name` | query | `string` | no | Words of the employee's name, each matched in part. |
+| `status` | query | `string` | no | One or more statuses, comma separated (`active`, `incomplete`, …). |
+| `page_size` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `full_name` (a string), `status` (a string), `type` (a string), `job_title?` (a string), `employment_model?` (a string), `work_email?` (a string), `department_id?` (a string).
+Yields `{ id: string; full_name: string; status: string; type: string; job_title?: string; employment_model?: string; work_email?: string; department_id?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -62,11 +62,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/employments/{employment_id}` · [docs](<https://developer.remote.com/reference/get_v1_employments_employment_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `employment_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `employment_id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `employment` (an object with `id` (a string), `full_name` (a string), `status` (a string), `type` (a string), `job_title?` (a string), `employment_model?` (a string), `work_email?` (a string), `department_id?` (a string))), or `null` when it is not found.
+Returns `{ data: { employment: { id: string; full_name: string; status: string; type: string; job_title?: string; employment_model?: string; work_email?: string; department_id?: string } } }` (or `null` on 404).
 
 ### `api.companyDepartments.list(…)`
 
@@ -74,10 +74,10 @@ Returns an object with `data` (an object with `employment` (an object with `id` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `company_id` | query | a string | yes | The company's id (identify's). |
-| `page_size` | query | an integer | no | 20 by default, at most 100. |
+| `company_id` | query | `string` | yes | The company's id (identify's). |
+| `page_size` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `company_id` (a string), `name` (a string).
+Yields `{ id: string; company_id: string; name: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -87,13 +87,13 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `employment_id` | query | a string | no |  |
-| `status` | query | a string | no | `requested`, `approved`, `cancelled`, `declined`, `taken` or `cancel_requested`. |
-| `start_date` | query | a string | no | An ISO 8601 date; with `end_date`, the records overlapping the window. |
-| `end_date` | query | a string | no | An ISO 8601 date. |
-| `page_size` | query | an integer | no | 20 by default, at most 500. |
+| `employment_id` | query | `string` | no |  |
+| `status` | query | `string` | no | `requested`, `approved`, `cancelled`, `declined`, `taken` or `cancel_requested`. |
+| `start_date` | query | `string` | no | An ISO 8601 date; with `end_date`, the records overlapping the window. |
+| `end_date` | query | `string` | no | An ISO 8601 date. |
+| `page_size` | query | `integer` | no | 20 by default, at most 500. |
 
-Yields each record: an object with `id` (a string), `employment_id` (a string), `status` (a string), `start_date` (a string), `end_date` (a string), `leave_policy_variant_id?` (a string), `updated_at?` (a string).
+Yields `{ id: string; employment_id: string; status: string; start_date: string; end_date: string; leave_policy_variant_id?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -101,11 +101,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/timeoff/{id}` · [docs](<https://developer.remote.com/reference/get_v1_timeoff_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `timeoff` (an object with `id` (a string), `employment_id` (a string), `status` (a string), `start_date` (a string), `end_date` (a string), `leave_policy_variant_id?` (a string), `updated_at?` (a string))), or `null` when it is not found.
+Returns `{ data: { timeoff: { id: string; employment_id: string; status: string; start_date: string; end_date: string; leave_policy_variant_id?: string; updated_at?: string } } }` (or `null` on 404).
 
 ### `api.timeoffTypes.list(…)`
 
@@ -113,13 +113,13 @@ Returns an object with `data` (an object with `timeoff` (an object with `id` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | a string, one of `contractor`, `full_time` | no | Full-time types when not given. |
+| `type` | query | `string` (`contractor`, `full_time`) | no | Full-time types when not given. |
 
-Returns an object with `data` (an object with `timeoff_types` (a list, each an object with `name` (a string), `description?` (a string))).
+Returns `{ data: { timeoff_types: { name: string; description?: string }[] } }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{body}:{timestamp}`, hex, in the `x-remote-signature` header.
-The timestamp, in the `x-remote-timestamp` header, is checked for age.
+HMAC-SHA256 of `{body}:{timestamp}` (hex) in `x-remote-signature`.
+Timestamp in `x-remote-timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/remote`.
+Webhook endpoint: `<baseUrl>/webhooks/remote`.

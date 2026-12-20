@@ -1,29 +1,29 @@
 # RevenueCat
 
-Generated from [`src/catalogue/revenuecat.ts`](../../src/catalogue/revenuecat.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/revenuecat.ts`](../../src/catalogue/revenuecat.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.revenuecat.com/docs/projects/oauth-setup>
-- Id: `revenuecat`, imported from `0-integrations/catalogue/revenuecat`
+- Import: `import { revenuecat } from '0-integrations/catalogue/revenuecat'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.revenuecat.com/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.revenuecat` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.revenuecat` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.revenuecat.com/oauth2/authorize`; the code is exchanged at `https://api.revenuecat.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://api.revenuecat.com/oauth2/authorize`; the code is exchanged at `https://api.revenuecat.com/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/revenuecat`.
-- Scopes asked: `project_configuration:projects:read`, `customer_information:customers:read`, `customer_information:subscriptions:read`, `customer_information:invoices:read`, `project_configuration:products:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.revenuecat.com/oauth2/token`.
+- Redirect URI: `<baseUrl>/callback/revenuecat`.
+- Scopes: `project_configuration:projects:read`, `customer_information:customers:read`, `customer_information:subscriptions:read`, `customer_information:invoices:read`, `project_configuration:products:read`.
+- Refresh: `https://api.revenuecat.com/oauth2/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -31,11 +31,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `limit` | query | an integer | no | Records per page, 1 to 100 (20 by default). |
-| `search` | query | a string | no | Matched against the $email attribute (exact match), the app user IDs, store transaction ids and Apple order ids. |
+| `project_id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | Records per page, 1 to 100 (20 by default). |
+| `search` | query | `string` | no | Matched against the $email attribute (exact match), the app user IDs, store transaction ids and Apple order ids. |
 
-Yields each record: an object with `id` (a string), `project_id` (a string), `first_seen_at` (an integer), `last_seen_at?` (an integer), `last_seen_country?` (a string), `last_seen_platform?` (a string).
+Yields `{ id: string; project_id: string; first_seen_at: integer; last_seen_at?: integer; last_seen_country?: string; last_seen_platform?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -43,12 +43,12 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /projects/{project_id}/customers/{customer_id}` · [docs](<https://www.revenuecat.com/docs/api-v2/customer>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `customer_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `project_id` | path | `string` | yes |
+| `customer_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `project_id` (a string), `first_seen_at` (an integer), `last_seen_at?` (an integer), `last_seen_country?` (a string), `last_seen_platform?` (a string), or `null` when it is not found.
+Returns `{ id: string; project_id: string; first_seen_at: integer; last_seen_at?: integer; last_seen_country?: string; last_seen_platform?: string }` (or `null` on 404).
 
 ### `api.subscriptions.list(…)`
 
@@ -56,11 +56,11 @@ Returns an object with `id` (a string), `project_id` (a string), `first_seen_at`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `customer_id` | path | a string | yes |  |
-| `limit` | query | an integer | no | Records per page, 1 to 100 (20 by default). |
+| `project_id` | path | `string` | yes |  |
+| `customer_id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | Records per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `customer_id` (a string), `product_id?` (a string), `status` (a string), `starts_at` (an integer), `current_period_ends_at?` (an integer), `gives_access` (a boolean), `store` (a string).
+Yields `{ id: string; customer_id: string; product_id?: string; status: string; starts_at: integer; current_period_ends_at?: integer; gives_access: boolean; store: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -68,12 +68,12 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /projects/{project_id}/subscriptions/{subscription_id}` · [docs](<https://www.revenuecat.com/docs/api-v2/subscription>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `subscription_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `project_id` | path | `string` | yes |
+| `subscription_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `customer_id` (a string), `product_id?` (a string), `status` (a string), `starts_at` (an integer), `current_period_ends_at?` (an integer), `gives_access` (a boolean), `store` (a string), or `null` when it is not found.
+Returns `{ id: string; customer_id: string; product_id?: string; status: string; starts_at: integer; current_period_ends_at?: integer; gives_access: boolean; store: string }` (or `null` on 404).
 
 ### `api.invoices.list(…)`
 
@@ -81,11 +81,11 @@ Returns an object with `id` (a string), `customer_id` (a string), `product_id?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `customer_id` | path | a string | yes |  |
-| `limit` | query | an integer | no | Records per page, 1 to 100 (20 by default). |
+| `project_id` | path | `string` | yes |  |
+| `customer_id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | Records per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `total_amount` (an object with `currency` (a string), `gross` (a number), `tax` (a number), `proceeds` (a number)), `issued_at` (an integer), `paid_at?` (an integer), `invoice_url?` (a string).
+Yields `{ id: string; total_amount: { currency: string; gross: number; tax: number; proceeds: number }; issued_at: integer; paid_at?: integer; invoice_url?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -95,17 +95,17 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `limit` | query | an integer | no | Records per page, 1 to 100 (20 by default). |
+| `project_id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | Records per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `store_identifier` (a string), `type` (a string), `state` (a string), `created_at` (an integer), `app_id` (a string), `display_name?` (a string).
+Yields `{ id: string; store_identifier: string; type: string; state: string; created_at: integer; app_id: string; display_name?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-revenuecat-webhook-signature` header, any of its `v1` pieces.
-The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `event.id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-revenuecat-webhook-signature`, any `v1` piece.
+Timestamp in `t` piece (checked for age).
+Deduped on body `event.id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/revenuecat`.
+Webhook endpoint: `<baseUrl>/webhooks/revenuecat`.

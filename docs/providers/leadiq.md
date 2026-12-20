@@ -1,46 +1,46 @@
 # LeadIQ
 
-Generated from [`src/catalogue/leadiq.ts`](../../src/catalogue/leadiq.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/leadiq.ts`](../../src/catalogue/leadiq.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://leadiqhelp.zendesk.com/hc/en-us/articles/29375289152795-LeadIQ-Public-API-Guide>
-- Id: `leadiq`, imported from `0-integrations/catalogue/leadiq`
+- Import: `import { leadiq } from '0-integrations/catalogue/leadiq'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.leadiq.com/graphql`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header as `Basic {token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header as `Basic {token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings, then API, in LeadIQ, exactly as shown (it is already Base64-encoded). Searches and lookups spend the account's UC credits. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Settings, then API, in LeadIQ, exactly as shown (it is already Base64-encoded). Searches and lookups spend the account's UC credits. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.people.search(…)`
 
-GraphQL, `POST` to the base · [docs](<https://developer.leadiq.com/#query-flatAdvancedSearch>)
+GraphQL (`POST` to base) · [docs](<https://developer.leadiq.com/#query-flatAdvancedSearch>)
 
 ```graphql
 query FlatAdvancedSearch($input: FlatSearchInput!) { flatAdvancedSearch(input: $input) { people { id companyId name title linkedinUrl updatedAt } after { key value } } }
 ```
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `input` | variables | an object with `companyFilter?` (any JSON value), `contactFilter?` (any JSON value), `skip?` (an integer), `limit?` (an integer), `after?` (a list, each an object with `key` (a string), `value` (a string)) | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `input` | variables | `{ companyFilter?: unknown; contactFilter?: unknown; skip?: integer; limit?: integer; after?: { key: string; value: string }[] }` | yes |
 
-Returns an object with `data` (an object with `flatAdvancedSearch` (an object with `people` (a list, each an object with `id` (a string), `companyId` (a string), `name?` (a string), `title?` (a string), `linkedinUrl?` (a string), `updatedAt?` (any JSON value)), `after?` (a list, each an object with `key` (a string), `value` (a string)))).
+Returns `{ data: { flatAdvancedSearch: { people: { id: string; companyId: string; name?: string; title?: string; linkedinUrl?: string; updatedAt?: unknown }[]; after?: { key: string; value: string }[] } } }`.
 
 ### `api.people.get(…)`
 
-GraphQL, `POST` to the base · [docs](<https://developer.leadiq.com/#query-searchPeople>)
+GraphQL (`POST` to base) · [docs](<https://developer.leadiq.com/#query-searchPeople>)
 
 ```graphql
 query SearchPeople($input: SearchPeopleInput!) { searchPeople(input: $input) { totalResults hasMore results { id name { fullName } linkedin { linkedinUrl } currentPositions { companyId title } updatedAt } } }
@@ -48,27 +48,27 @@ query SearchPeople($input: SearchPeopleInput!) { searchPeople(input: $input) { t
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `input` | variables | an object with `email?` (a string), `linkedinUrl?` (a string), `id?` (a string), `firstName?` (a string), `lastName?` (a string), `company?` (an object with `name?` (a string), `domain?` (a string)) | yes | The person, by identifying information (name, company, social profiles, email); linkedinUrl is the most precise. |
+| `input` | variables | `{ email?: string; linkedinUrl?: string; id?: string; firstName?: string; lastName?: string; company?: { name?: string; domain?: string } }` | yes | The person, by identifying information (name, company, social profiles, email); linkedinUrl is the most precise. |
 
-Returns an object with `data` (an object with `searchPeople` (an object with `totalResults` (an integer), `hasMore` (a boolean), `results` (a list, each an object with `id` (a string), `name` (an object with `fullName` (a string)), `linkedin?` (an object with `linkedinUrl?` (a string)), `currentPositions` (a list, each an object with `companyId` (a string), `title?` (a string)), `updatedAt?` (any JSON value)))).
+Returns `{ data: { searchPeople: { totalResults: integer; hasMore: boolean; results: { id: string; name: { fullName: string }; linkedin?: { linkedinUrl?: string }; currentPositions: { companyId: string; title?: string }[]; updatedAt?: unknown }[] } } }`.
 
 ### `api.companies.search(…)`
 
-GraphQL, `POST` to the base · [docs](<https://developer.leadiq.com/#query-groupedAdvancedSearch>)
+GraphQL (`POST` to base) · [docs](<https://developer.leadiq.com/#query-groupedAdvancedSearch>)
 
 ```graphql
 query GroupedAdvancedSearch($input: GroupedSearchInput!) { groupedAdvancedSearch(input: $input) { companies { totalContactsInCompany company { id name domain industry employeeCount } } after { key value } } }
 ```
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `input` | variables | an object with `companyFilter?` (any JSON value), `contactFilter?` (any JSON value), `skip?` (an integer), `limit?` (an integer), `after?` (a list, each an object with `key` (a string), `value` (a string)) | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `input` | variables | `{ companyFilter?: unknown; contactFilter?: unknown; skip?: integer; limit?: integer; after?: { key: string; value: string }[] }` | yes |
 
-Returns an object with `data` (an object with `groupedAdvancedSearch` (an object with `companies` (a list, each an object with `totalContactsInCompany` (an integer), `company` (an object with `id` (a string), `name?` (a string), `domain?` (a string), `industry?` (a string), `employeeCount?` (an integer))), `after?` (a list, each an object with `key` (a string), `value` (a string)))).
+Returns `{ data: { groupedAdvancedSearch: { companies: { totalContactsInCompany: integer; company: { id: string; name?: string; domain?: string; industry?: string; employeeCount?: integer } }[]; after?: { key: string; value: string }[] } } }`.
 
 ### `api.companies.get(…)`
 
-GraphQL, `POST` to the base · [docs](<https://developer.leadiq.com/#query-searchCompany>)
+GraphQL (`POST` to base) · [docs](<https://developer.leadiq.com/#query-searchCompany>)
 
 ```graphql
 query SearchCompany($input: SearchCompanyInput!) { searchCompany(input: $input) { totalResults hasMore results { id name domain industry numberOfEmployees linkedinUrl updatedDate } } }
@@ -76,6 +76,6 @@ query SearchCompany($input: SearchCompanyInput!) { searchCompany(input: $input) 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `input` | variables | an object with `domain?` (a string), `name?` (a string), `id?` (a string), `linkedinUrl?` (a string) | yes | The company, by identifying information. |
+| `input` | variables | `{ domain?: string; name?: string; id?: string; linkedinUrl?: string }` | yes | The company, by identifying information. |
 
-Returns an object with `data` (an object with `searchCompany` (an object with `totalResults` (an integer), `hasMore` (a boolean), `results` (a list, each an object with `id` (a string), `name` (a string), `domain?` (a string), `industry?` (a string), `numberOfEmployees?` (an integer), `linkedinUrl?` (a string), `updatedDate?` (any JSON value)))).
+Returns `{ data: { searchCompany: { totalResults: integer; hasMore: boolean; results: { id: string; name: string; domain?: string; industry?: string; numberOfEmployees?: integer; linkedinUrl?: string; updatedDate?: unknown }[] } } }`.

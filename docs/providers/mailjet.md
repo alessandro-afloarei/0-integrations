@@ -1,30 +1,30 @@
 # Mailjet
 
-Generated from [`src/catalogue/mailjet.ts`](../../src/catalogue/mailjet.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/mailjet.ts`](../../src/catalogue/mailjet.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://dev.mailjet.com/openapi/openapi-mailjet/settings/get_v3_user>
-- Id: `mailjet`, imported from `0-integrations/catalogue/mailjet`
+- Import: `import { mailjet } from '0-integrations/catalogue/mailjet'`
 - Categories: marketing, mail
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{publicKey}` and password `{privateKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{publicKey}` and password `{privateKey}`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Mailjet host | the person | `api.mailjet.com` | `api.mailjet.com`, `api.us.mailjet.com` | api.mailjet.com, or api.us.mailjet.com for an account moved to Mailjet's US architecture. |
-| `publicKey` | Public API key | the person |  |  |  |
-| `privateKey` | Private API key | the person, secret |  |  | For your own Mailjet account: both keys are under Account Settings, then API Keys. A send must come from an active sender, and every email counts toward the plan (Free: 6,000 a month, 200 a day). |
+| `apiHost` | Mailjet host | the user | `api.mailjet.com` | `api.mailjet.com`, `api.us.mailjet.com` | api.mailjet.com, or api.us.mailjet.com for an account moved to Mailjet's US architecture. |
+| `publicKey` | Public API key | the user |  |  |  |
+| `privateKey` | Private API key | the user, secret |  |  | For your own Mailjet account: both keys are under Account Settings, then API Keys. A send must come from an active sender, and every email counts toward the plan (Free: 6,000 a month, 200 a day). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.messages.list(…)`
 
@@ -32,11 +32,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Limit` | query | an integer | no | 10 by default, at most 1000. |
-| `ShowSubject` | query | a boolean | no | True to read each message's Subject. |
-| `ShowContactAlt` | query | a boolean | no | True to read each recipient's address as ContactAlt. |
+| `Limit` | query | `integer` | no | 10 by default, at most 1000. |
+| `ShowSubject` | query | `boolean` | no | True to read each message's Subject. |
+| `ShowContactAlt` | query | `boolean` | no | True to read each recipient's address as ContactAlt. |
 
-Yields each record: an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer).
+Yields `{ ID: integer; UUID?: string; Status?: string; ArrivedAt?: string; Subject?: string; ContactAlt?: string; SenderID?: integer; ContactID?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -44,11 +44,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /v3/REST/message/{message_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/messages/get_v3_message_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `message_ID` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `message_ID` | path | `integer` | yes |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `UUID?` (a string), `Status?` (a string), `ArrivedAt?` (a string), `Subject?` (a string), `ContactAlt?` (a string), `SenderID?` (an integer), `ContactID?` (an integer)), or `null` when it is not found.
+Returns `{ Data: { ID: integer; UUID?: string; Status?: string; ArrivedAt?: string; Subject?: string; ContactAlt?: string; SenderID?: integer; ContactID?: integer }[] }` (or `null` on 404).
 
 ### `api.dns.list(…)`
 
@@ -56,9 +56,9 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `U
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Limit` | query | an integer | no | 10 by default, at most 1000. |
+| `Limit` | query | `integer` | no | 10 by default, at most 1000. |
 
-Yields each record: an object with `ID` (an integer), `Domain?` (a string), `DKIMStatus?` (a string), `SPFStatus?` (a string), `LastCheckAt?` (a string), `IsCheckInProgress?` (a boolean).
+Yields `{ ID: integer; Domain?: string; DKIMStatus?: string; SPFStatus?: string; LastCheckAt?: string; IsCheckInProgress?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -68,9 +68,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Messages` | body | a list, each an object with `From` (an object with `Email` (a string), `Name?` (a string)), `To` (a list, each an object with `Email` (a string), `Name?` (a string)), `Subject?` (a string), `TextPart?` (a string), `HTMLPart?` (a string) | yes | At most 50 messages; each needs a TextPart or an HTMLPart. |
+| `Messages` | body | `{ From: { Email: string; Name?: string }; To: { Email: string; Name?: string }[]; Subject?: string; TextPart?: string; HTMLPart?: string }[]` | yes | At most 50 messages; each needs a TextPart or an HTMLPart. |
 
-Returns an object with `Messages?` (a list, each an object with `Status?` (a string), `To?` (a list, each an object with `Email?` (a string), `MessageUUID?` (a string), `MessageID?` (an integer))).
+Returns `{ Messages?: { Status?: string; To?: { Email?: string; MessageUUID?: string; MessageID?: integer }[] }[] }`.
 
 ### `api.contactLists.list(…)`
 
@@ -78,11 +78,11 @@ Returns an object with `Messages?` (a list, each an object with `Status?` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Limit` | query | an integer | no | 10 by default, at most 1000. |
-| `Name` | query | a string | no |  |
-| `IsDeleted` | query | a boolean | no |  |
+| `Limit` | query | `integer` | no | 10 by default, at most 1000. |
+| `Name` | query | `string` | no |  |
+| `IsDeleted` | query | `boolean` | no |  |
 
-Yields each record: an object with `ID` (an integer), `Name?` (a string), `SubscriberCount?` (an integer), `IsDeleted?` (a boolean), `CreatedAt?` (a string), `Address?` (a string).
+Yields `{ ID: integer; Name?: string; SubscriberCount?: integer; IsDeleted?: boolean; CreatedAt?: string; Address?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -92,11 +92,11 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Limit` | query | an integer | no | 10 by default, at most 1000. |
-| `ContactsList` | query | an integer | no | Only the contacts of this contact list. |
-| `IsExcludedFromCampaigns` | query | a boolean | no |  |
+| `Limit` | query | `integer` | no | 10 by default, at most 1000. |
+| `ContactsList` | query | `integer` | no | Only the contacts of this contact list. |
+| `IsExcludedFromCampaigns` | query | `boolean` | no |  |
 
-Yields each record: an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string).
+Yields `{ ID: integer; Email?: string; Name?: string; IsExcludedFromCampaigns?: boolean; IsOptInPending?: boolean; CreatedAt?: string; LastUpdateAt?: string; UnsubscribedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -106,9 +106,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_ID` | path | a string | yes | The contact's ID (as text) or its email address. |
+| `contact_ID` | path | `string` | yes | The contact's ID (as text) or its email address. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)), or `null` when it is not found.
+Returns `{ Data: { ID: integer; Email?: string; Name?: string; IsExcludedFromCampaigns?: boolean; IsOptInPending?: boolean; CreatedAt?: string; LastUpdateAt?: string; UnsubscribedAt?: string }[] }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
@@ -116,11 +116,11 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Email` | body | a string | yes | Not already a contact of the account. |
-| `Name` | body | a string | no |  |
-| `IsExcludedFromCampaigns` | body | a boolean | no | True keeps the contact from every marketing email; false takes it off that exclusion list. No page says whether false re-subscribes a contact who unsubscribed. |
+| `Email` | body | `string` | yes | Not already a contact of the account. |
+| `Name` | body | `string` | no |  |
+| `IsExcludedFromCampaigns` | body | `boolean` | no | True keeps the contact from every marketing email; false takes it off that exclusion list. No page says whether false re-subscribes a contact who unsubscribed. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)).
+Returns `{ Data: { ID: integer; Email?: string; Name?: string; IsExcludedFromCampaigns?: boolean; IsOptInPending?: boolean; CreatedAt?: string; LastUpdateAt?: string; UnsubscribedAt?: string }[] }`.
 
 ### `api.contacts.update(…)`
 
@@ -128,11 +128,11 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_ID` | path | a string | yes | The contact's ID (as text) or its email address. |
-| `Name` | body | a string | no |  |
-| `IsExcludedFromCampaigns` | body | a boolean | no | True keeps the contact from every marketing email; false takes it off that exclusion list. No page says whether false re-subscribes a contact who unsubscribed. |
+| `contact_ID` | path | `string` | yes | The contact's ID (as text) or its email address. |
+| `Name` | body | `string` | no |  |
+| `IsExcludedFromCampaigns` | body | `boolean` | no | True keeps the contact from every marketing email; false takes it off that exclusion list. No page says whether false re-subscribes a contact who unsubscribed. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Email?` (a string), `Name?` (a string), `IsExcludedFromCampaigns?` (a boolean), `IsOptInPending?` (a boolean), `CreatedAt?` (a string), `LastUpdateAt?` (a string), `UnsubscribedAt?` (a string)).
+Returns `{ Data: { ID: integer; Email?: string; Name?: string; IsExcludedFromCampaigns?: boolean; IsOptInPending?: boolean; CreatedAt?: string; LastUpdateAt?: string; UnsubscribedAt?: string }[] }`.
 
 ### `api.campaigns.list(…)`
 
@@ -140,26 +140,26 @@ Returns an object with `Data` (a list, each an object with `ID` (an integer), `E
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Limit` | query | an integer | no | 10 by default, at most 1000. |
-| `Offset` | query | an integer | no | The index of the first campaign, 0 by default. |
-| `FromTS` | query | a string | no | Campaigns sent after this time (Unix or RFC 3339). With no query parameter, only the campaigns sent since 00:00 UTC today are answered. |
-| `FromType` | query | an integer | no | 1 transactional, 2 marketing, 3 unknown. |
-| `ContactsListID` | query | an integer | no | Only the campaigns sent to this contact list. |
+| `Limit` | query | `integer` | no | 10 by default, at most 1000. |
+| `Offset` | query | `integer` | no | The index of the first campaign, 0 by default. |
+| `FromTS` | query | `string` | no | Campaigns sent after this time (Unix or RFC 3339). With no query parameter, only the campaigns sent since 00:00 UTC today are answered. |
+| `FromType` | query | `integer` | no | 1 transactional, 2 marketing, 3 unknown. |
+| `ContactsListID` | query | `integer` | no | Only the campaigns sent to this contact list. |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Subject?` (a string), `Status?` (an integer), `CampaignType?` (an integer), `ListID?` (an integer), `FromEmail?` (a string), `CreatedAt?` (a string), `SendStartAt?` (a string)).
+Returns `{ Data: { ID: integer; Subject?: string; Status?: integer; CampaignType?: integer; ListID?: integer; FromEmail?: string; CreatedAt?: string; SendStartAt?: string }[] }`.
 
 ### `api.campaigns.get(…)`
 
 `GET /v3/REST/campaign/{campaign_ID}` · [docs](<https://dev.mailjet.com/openapi/openapi-mailjet/campaigns/get_v3_campaign_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `campaign_ID` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `campaign_ID` | path | `integer` | yes |
 
-Returns an object with `Data` (a list, each an object with `ID` (an integer), `Subject?` (a string), `Status?` (an integer), `CampaignType?` (an integer), `ListID?` (an integer), `FromEmail?` (a string), `CreatedAt?` (a string), `SendStartAt?` (a string)), or `null` when it is not found.
+Returns `{ Data: { ID: integer; Subject?: string; Status?: integer; CampaignType?: integer; ListID?: integer; FromEmail?: string; CreatedAt?: string; SendStartAt?: string }[] }` (or `null` on 404).
 
 ## Webhook
 
-HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
+HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/mailjet`.
+Webhook endpoint: `<baseUrl>/webhooks/mailjet`.

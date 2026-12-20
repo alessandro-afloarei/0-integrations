@@ -1,35 +1,35 @@
 # Baremetrics
 
-Generated from [`src/catalogue/baremetrics.ts`](../../src/catalogue/baremetrics.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/baremetrics.ts`](../../src/catalogue/baremetrics.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.baremetrics.com/reference/authentication>
-- Id: `baremetrics`, imported from `0-integrations/catalogue/baremetrics`
+- Import: `import { baremetrics } from '0-integrations/catalogue/baremetrics'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Environment | the person | `api.baremetrics.com` | `api.baremetrics.com`, `api-sandbox.baremetrics.com` | Production, or the sandbox for testing: each has its own API key. |
-| `apiKey` | API key | the person, secret |  |  | Your API key from Settings, API (the sandbox shows its own). |
+| `apiHost` | Environment | the user | `api.baremetrics.com` | `api.baremetrics.com`, `api-sandbox.baremetrics.com` | Production, or the sandbox for testing: each has its own API key. |
+| `apiKey` | API key | the user, secret |  |  | Your API key from Settings, API (the sandbox shows its own). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.sources.list(…)`
 
 `GET /sources` · [docs](<https://developers.baremetrics.com/reference/sources>)
 
-Returns an object with `sources` (a list, each an object with `id` (a string), `provider?` (a string)).
+Returns `{ sources: { id: string; provider?: string }[] }`.
 
 ### `api.customers.list(…)`
 
@@ -37,12 +37,12 @@ Returns an object with `sources` (a list, each an object with `id` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `search` | query | a string | no | Matches the oid, email, notes and name. |
-| `per_page` | query | an integer | no | 30 by default, 200 at most. |
-| `page` | query | an integer | no | The page to answer (no page says whether they count from 0 or 1). |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `search` | query | `string` | no | Matches the oid, email, notes and name. |
+| `per_page` | query | `integer` | no | 30 by default, 200 at most. |
+| `page` | query | `integer` | no | The page to answer (no page says whether they count from 0 or 1). |
 
-Returns an object with `customers` (a list, each an object with `oid` (a string), `source_id?` (a string), `name?` (a string), `email?` (a string), `notes?` (a string), `created?` (an integer), `is_active?` (a boolean), `current_mrr?` (an integer)), `meta?` (an object with `pagination?` (an object with `has_more?` (a boolean), `page?` (an integer), `per_page?` (an integer))).
+Returns `{ customers: { oid: string; source_id?: string; name?: string; email?: string; notes?: string; created?: integer; is_active?: boolean; current_mrr?: integer }[]; meta?: { pagination?: { has_more?: boolean; page?: integer; per_page?: integer } } }`.
 
 ### `api.customers.get(…)`
 
@@ -50,10 +50,10 @@ Returns an object with `customers` (a list, each an object with `oid` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `oid` | path | a string | yes |  |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `oid` | path | `string` | yes |  |
 
-Returns an object with `customer` (an object with `oid` (a string), `source_id?` (a string), `name?` (a string), `email?` (a string), `notes?` (a string), `created?` (an integer), `is_active?` (a boolean), `current_mrr?` (an integer)).
+Returns `{ customer: { oid: string; source_id?: string; name?: string; email?: string; notes?: string; created?: integer; is_active?: boolean; current_mrr?: integer } }`.
 
 ### `api.customers.create(…)`
 
@@ -61,13 +61,13 @@ Returns an object with `customer` (an object with `oid` (a string), `source_id?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `oid` | body | a string | yes | Your unique id for the customer. |
-| `name` | body | a string | no |  |
-| `email` | body | a string | no | Baremetrics uses it to look up extra profile information. |
-| `notes` | body | a string | no |  |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `oid` | body | `string` | yes | Your unique id for the customer. |
+| `name` | body | `string` | no |  |
+| `email` | body | `string` | no | Baremetrics uses it to look up extra profile information. |
+| `notes` | body | `string` | no |  |
 
-Returns an object with `customer` (an object with `oid` (a string), `source_id?` (a string), `name?` (a string), `email?` (a string), `notes?` (a string), `created?` (an integer), `is_active?` (a boolean), `current_mrr?` (an integer)).
+Returns `{ customer: { oid: string; source_id?: string; name?: string; email?: string; notes?: string; created?: integer; is_active?: boolean; current_mrr?: integer } }`.
 
 ### `api.subscriptions.list(…)`
 
@@ -75,12 +75,12 @@ Returns an object with `customer` (an object with `oid` (a string), `source_id?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `customer_oid` | query | a string | no |  |
-| `per_page` | query | an integer | no | 30 by default, 200 at most. |
-| `page` | query | an integer | no | The page to answer (no page says whether they count from 0 or 1). |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `customer_oid` | query | `string` | no |  |
+| `per_page` | query | `integer` | no | 30 by default, 200 at most. |
+| `page` | query | `integer` | no | The page to answer (no page says whether they count from 0 or 1). |
 
-Returns an object with `subscriptions` (a list, each an object with `oid` (a string), `source_id?` (a string), `customer?` (an object with `oid?` (a string), `email?` (a string)), `plan?` (an object with `oid?` (a string), `name?` (a string)), `active?` (a boolean), `started_at?` (an integer), `canceled_at?` (an integer), `quantity?` (an integer)), `meta?` (an object with `pagination?` (an object with `has_more?` (a boolean), `page?` (an integer), `per_page?` (an integer))).
+Returns `{ subscriptions: { oid: string; source_id?: string; customer?: { oid?: string; email?: string }; plan?: { oid?: string; name?: string }; active?: boolean; started_at?: integer; canceled_at?: integer; quantity?: integer }[]; meta?: { pagination?: { has_more?: boolean; page?: integer; per_page?: integer } } }`.
 
 ### `api.subscriptions.get(…)`
 
@@ -88,10 +88,10 @@ Returns an object with `subscriptions` (a list, each an object with `oid` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `oid` | path | a string | yes |  |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `oid` | path | `string` | yes |  |
 
-Returns an object with `subscription` (an object with `oid` (a string), `source_id?` (a string), `customer?` (an object with `oid?` (a string), `email?` (a string)), `plan?` (an object with `oid?` (a string), `name?` (a string)), `active?` (a boolean), `started_at?` (an integer), `canceled_at?` (an integer), `quantity?` (an integer)).
+Returns `{ subscription: { oid: string; source_id?: string; customer?: { oid?: string; email?: string }; plan?: { oid?: string; name?: string }; active?: boolean; started_at?: integer; canceled_at?: integer; quantity?: integer } }`.
 
 ### `api.plans.list(…)`
 
@@ -99,11 +99,11 @@ Returns an object with `subscription` (an object with `oid` (a string), `source_
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `per_page` | query | an integer | no | 30 by default, 200 at most. |
-| `page` | query | an integer | no | The page to answer (no page says whether they count from 0 or 1). |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `per_page` | query | `integer` | no | 30 by default, 200 at most. |
+| `page` | query | `integer` | no | The page to answer (no page says whether they count from 0 or 1). |
 
-Returns an object with `plans` (a list, each an object with `oid` (a string), `source_id?` (a string), `name?` (a string), `interval?` (a string), `interval_count?` (an integer), `active?` (a boolean)), `meta?` (an object with `pagination?` (an object with `has_more?` (a boolean), `page?` (an integer), `per_page?` (an integer))).
+Returns `{ plans: { oid: string; source_id?: string; name?: string; interval?: string; interval_count?: integer; active?: boolean }[]; meta?: { pagination?: { has_more?: boolean; page?: integer; per_page?: integer } } }`.
 
 ### `api.charges.list(…)`
 
@@ -111,13 +111,13 @@ Returns an object with `plans` (a list, each an object with `oid` (a string), `s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `customer_oid` | query | a string | no |  |
-| `subscription_oid` | query | a string | no |  |
-| `per_page` | query | an integer | no | 30 by default, 200 at most. |
-| `page` | query | an integer | no | The page to answer (no page says whether they count from 0 or 1). |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `customer_oid` | query | `string` | no |  |
+| `subscription_oid` | query | `string` | no |  |
+| `per_page` | query | `integer` | no | 30 by default, 200 at most. |
+| `page` | query | `integer` | no | The page to answer (no page says whether they count from 0 or 1). |
 
-Returns an object with `charges` (a list, each an object with `oid` (a string), `source_id?` (a string), `status?` (a string), `created?` (an integer), `amount?` (an integer), `currency?` (a string), `customer?` (an object with `oid?` (a string), `email?` (a string))), `meta?` (an object with `pagination?` (an object with `has_more?` (a boolean), `page?` (an integer), `per_page?` (an integer))).
+Returns `{ charges: { oid: string; source_id?: string; status?: string; created?: integer; amount?: integer; currency?: string; customer?: { oid?: string; email?: string } }[]; meta?: { pagination?: { has_more?: boolean; page?: integer; per_page?: integer } } }`.
 
 ### `api.charges.get(…)`
 
@@ -125,10 +125,10 @@ Returns an object with `charges` (a list, each an object with `oid` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `oid` | path | a string | yes |  |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `oid` | path | `string` | yes |  |
 
-Returns an object with `charge` (an object with `oid` (a string), `source_id?` (a string), `status?` (a string), `created?` (an integer), `amount?` (an integer), `currency?` (a string), `customer?` (an object with `oid?` (a string), `email?` (a string))).
+Returns `{ charge: { oid: string; source_id?: string; status?: string; created?: integer; amount?: integer; currency?: string; customer?: { oid?: string; email?: string } } }`.
 
 ### `api.refunds.list(…)`
 
@@ -136,11 +136,11 @@ Returns an object with `charge` (an object with `oid` (a string), `source_id?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `per_page` | query | an integer | no | 30 by default, 200 at most. |
-| `page` | query | an integer | no | The page to answer (no page says whether they count from 0 or 1). |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `per_page` | query | `integer` | no | 30 by default, 200 at most. |
+| `page` | query | `integer` | no | The page to answer (no page says whether they count from 0 or 1). |
 
-Returns an object with `refunds` (a list, each an object with `oid` (a string), `source_id?` (a string), `charge_oid?` (a string), `created?` (an integer), `amount?` (an integer), `customer?` (an object with `oid?` (a string), `email?` (a string))), `meta?` (an object with `pagination?` (an object with `has_more?` (a boolean), `page?` (an integer), `per_page?` (an integer))).
+Returns `{ refunds: { oid: string; source_id?: string; charge_oid?: string; created?: integer; amount?: integer; customer?: { oid?: string; email?: string } }[]; meta?: { pagination?: { has_more?: boolean; page?: integer; per_page?: integer } } }`.
 
 ### `api.refunds.get(…)`
 
@@ -148,7 +148,7 @@ Returns an object with `refunds` (a list, each an object with `oid` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `source_id` | path | a string | yes | The source the object belongs to: an id from sources.list. |
-| `oid` | path | a string | yes |  |
+| `source_id` | path | `string` | yes | The source the object belongs to: an id from sources.list. |
+| `oid` | path | `string` | yes |  |
 
-Returns an object with `oid` (a string), `source_id?` (a string), `charge_oid?` (a string), `created?` (an integer), `amount?` (an integer), `customer?` (an object with `oid?` (a string), `email?` (a string)).
+Returns `{ oid: string; source_id?: string; charge_oid?: string; created?: integer; amount?: integer; customer?: { oid?: string; email?: string } }`.

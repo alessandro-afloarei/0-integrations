@@ -1,30 +1,30 @@
 # HappyFox
 
-Generated from [`src/catalogue/happyfox.ts`](../../src/catalogue/happyfox.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/happyfox.ts`](../../src/catalogue/happyfox.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://support.happyfox.com/kb/article/1039-happyfox-api-documentation/>
-- Id: `happyfox`, imported from `0-integrations/catalogue/happyfox`
+- Import: `import { happyfox } from '0-integrations/catalogue/happyfox'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/api/1.1/json`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password `{token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiKey}` and password `{token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | HappyFox host | the person |  |  | Your HappyFox account's host, such as acme.happyfox.com, or acme.happyfox.net for an account hosted in the EU. |
-| `apiKey` | API key | the person |  |  | Made under Apps, Goodies, API, with its auth code; an account signed up recently may need HappyFox support to open the API settings. |
-| `authCode` | Auth code | the person, secret |  |  |  |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `host` | HappyFox host | the user | Your HappyFox account's host, such as acme.happyfox.com, or acme.happyfox.net for an account hosted in the EU. |
+| `apiKey` | API key | the user | Made under Apps, Goodies, API, with its auth code; an account signed up recently may need HappyFox support to open the API settings. |
+| `authCode` | Auth code | the user, secret |  |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tickets.list(…)`
 
@@ -32,13 +32,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
-| `status` | query | a string | no | \_all (the default), or a status ID. |
-| `category` | query | an integer | no |  |
-| `q` | query | a string | no | A search, such as contact:"james@example.com" or status:"New". |
-| `sort` | query | a string | no |  |
+| `size` | query | `integer` | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
+| `status` | query | `string` | no | \_all (the default), or a status ID. |
+| `category` | query | `integer` | no |  |
+| `q` | query | `string` | no | A search, such as contact:"james@example.com" or status:"New". |
+| `sort` | query | `string` | no |  |
 
-Yields each record: an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
+Yields `{ id: integer; display_id?: string; subject?: string; status?: { id?: integer; name?: string }; priority?: { id?: integer; name?: string }; user?: { id?: integer; email?: string }; created_at?: string; last_updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -48,9 +48,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_number` | path | a string | yes | The ticket number, or its ID such as HFS00000001. |
+| `ticket_number` | path | `string` | yes | The ticket number, or its ID such as HFS00000001. |
 
-Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
+Returns `{ id: integer; display_id?: string; subject?: string; status?: { id?: integer; name?: string }; priority?: { id?: integer; name?: string }; user?: { id?: integer; email?: string }; created_at?: string; last_updated_at?: string }`.
 
 ### `api.tickets.create(…)`
 
@@ -58,24 +58,24 @@ Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `subject` | body | a string | yes |  |
-| `category` | body | an integer | yes | The ID of a public category. |
-| `text` | body | a string | no |  |
-| `html` | body | a string | no |  |
-| `name` | body | a string | no | The contact's name; required for a new contact. |
-| `email` | body | a string | no | The contact's email address; required for a new contact. |
-| `phone` | body | a string | no |  |
-| `priority` | body | an integer | no |  |
-| `assignee` | body | an integer, or null | no |  |
-| `tags` | body | a string | no |  |
-| `cc` | body | a string | no |  |
-| `bcc` | body | a string | no |  |
-| `due_date` | body | a string | no |  |
-| `visible_only_staff` | body | a boolean | no | True makes the ticket private. |
+| `subject` | body | `string` | yes |  |
+| `category` | body | `integer` | yes | The ID of a public category. |
+| `text` | body | `string` | no |  |
+| `html` | body | `string` | no |  |
+| `name` | body | `string` | no | The contact's name; required for a new contact. |
+| `email` | body | `string` | no | The contact's email address; required for a new contact. |
+| `phone` | body | `string` | no |  |
+| `priority` | body | `integer` | no |  |
+| `assignee` | body | `integer` or `null` | no |  |
+| `tags` | body | `string` | no |  |
+| `cc` | body | `string` | no |  |
+| `bcc` | body | `string` | no |  |
+| `due_date` | body | `string` | no |  |
+| `visible_only_staff` | body | `boolean` | no | True makes the ticket private. |
 
-Give every argument of at least one set: `text`; or `html`.
+Require at least one set: `text`; or `html`.
 
-Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
+Returns `{ id: integer; display_id?: string; subject?: string; status?: { id?: integer; name?: string }; priority?: { id?: integer; name?: string }; user?: { id?: integer; email?: string }; created_at?: string; last_updated_at?: string }`.
 
 ### `api.tickets.update(…)`
 
@@ -83,22 +83,22 @@ Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_number` | path | a string | yes | The ticket number, or its ID such as HFS00000001. |
-| `staff` | body | an integer | yes | The ID of the agent adding it (from /staff/). |
-| `status` | body | an integer | no | A status ID (from /statuses/). |
-| `priority` | body | an integer | no | A priority ID (from /priorities/). |
-| `assignee` | body | an integer, or null | no | An agent ID; null leaves the ticket unassigned. |
-| `due_date` | body | a string | no | yyyy-mm-dd or dd/mm/yyyy. |
-| `tags` | body | a string | no | Tags separated by commas. |
-| `time_spent` | body | an integer | no | Minutes; required when the category asks for it. |
-| `html` | body | a string | no |  |
-| `plaintext` | body | a string | no |  |
-| `update_customer` | body | a boolean | no | True sends the reply to the ticket's contact; false by default. |
-| `subject` | body | a string | no | The reply's subject. |
-| `cc` | body | a string | no |  |
-| `bcc` | body | a string | no |  |
+| `ticket_number` | path | `string` | yes | The ticket number, or its ID such as HFS00000001. |
+| `staff` | body | `integer` | yes | The ID of the agent adding it (from /staff/). |
+| `status` | body | `integer` | no | A status ID (from /statuses/). |
+| `priority` | body | `integer` | no | A priority ID (from /priorities/). |
+| `assignee` | body | `integer` or `null` | no | An agent ID; null leaves the ticket unassigned. |
+| `due_date` | body | `string` | no | yyyy-mm-dd or dd/mm/yyyy. |
+| `tags` | body | `string` | no | Tags separated by commas. |
+| `time_spent` | body | `integer` | no | Minutes; required when the category asks for it. |
+| `html` | body | `string` | no |  |
+| `plaintext` | body | `string` | no |  |
+| `update_customer` | body | `boolean` | no | True sends the reply to the ticket's contact; false by default. |
+| `subject` | body | `string` | no | The reply's subject. |
+| `cc` | body | `string` | no |  |
+| `bcc` | body | `string` | no |  |
 
-Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (a string), `status?` (an object with `id?` (an integer), `name?` (a string)), `priority?` (an object with `id?` (an integer), `name?` (a string)), `user?` (an object with `id?` (an integer), `email?` (a string)), `created_at?` (a string), `last_updated_at?` (a string).
+Returns `{ id: integer; display_id?: string; subject?: string; status?: { id?: integer; name?: string }; priority?: { id?: integer; name?: string }; user?: { id?: integer; email?: string }; created_at?: string; last_updated_at?: string }`.
 
 ### `api.notes.create(…)`
 
@@ -106,19 +106,19 @@ Returns an object with `id` (an integer), `display_id?` (a string), `subject?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_number` | path | a string | yes | The ticket number, or its ID such as HFS00000001. |
-| `staff` | body | an integer | yes | The ID of the agent adding it (from /staff/). |
-| `status` | body | an integer | no | A status ID (from /statuses/). |
-| `priority` | body | an integer | no | A priority ID (from /priorities/). |
-| `assignee` | body | an integer, or null | no | An agent ID; null leaves the ticket unassigned. |
-| `due_date` | body | a string | no | yyyy-mm-dd or dd/mm/yyyy. |
-| `tags` | body | a string | no | Tags separated by commas. |
-| `time_spent` | body | an integer | no | Minutes; required when the category asks for it. |
-| `html` | body | a string | no |  |
-| `plaintext` | body | a string | no |  |
-| `alert` | body | a string | no | s alerts all subscribers, c the category's agents, or an agent ID. |
+| `ticket_number` | path | `string` | yes | The ticket number, or its ID such as HFS00000001. |
+| `staff` | body | `integer` | yes | The ID of the agent adding it (from /staff/). |
+| `status` | body | `integer` | no | A status ID (from /statuses/). |
+| `priority` | body | `integer` | no | A priority ID (from /priorities/). |
+| `assignee` | body | `integer` or `null` | no | An agent ID; null leaves the ticket unassigned. |
+| `due_date` | body | `string` | no | yyyy-mm-dd or dd/mm/yyyy. |
+| `tags` | body | `string` | no | Tags separated by commas. |
+| `time_spent` | body | `integer` | no | Minutes; required when the category asks for it. |
+| `html` | body | `string` | no |  |
+| `plaintext` | body | `string` | no |  |
+| `alert` | body | `string` | no | s alerts all subscribers, c the category's agents, or an agent ID. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.users.list(…)`
 
@@ -126,9 +126,9 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
-| `q` | query | a string | no | A search, such as email:adam@example.com. |
+| `size` | query | `integer` | no | 10 by default, at most 50; `page_info.page_count` counts pages of this size. |
+| `q` | query | `string` | no | A search, such as email:adam@example.com. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `tickets_count?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; name?: string; email?: string; tickets_count?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.

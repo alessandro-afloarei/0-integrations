@@ -1,28 +1,28 @@
 # Humaans
 
-Generated from [`src/catalogue/humaans.ts`](../../src/catalogue/humaans.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/humaans.ts`](../../src/catalogue/humaans.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.humaans.io/api/#authentication>
-- Id: `humaans`, imported from `0-integrations/catalogue/humaans`
+- Import: `import { humaans } from '0-integrations/catalogue/humaans'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://app.humaans.io/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | API access token | the person, secret |  |  | From the API tokens page in Humaans. This entry reads with the public:read scope, and orgModel:read for org units; a token acts within its creator's role, so make it as an Owner or Admin to read every profile. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | API access token | the user, secret | From the API tokens page in Humaans. This entry reads with the public:read scope, and orgModel:read for org units; a token acts within its creator's role, so make it as an Owner or Admin to read every profile. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.people.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | The work email. |
-| `status` | query | a string, one of `all`, `newHire`, `active`, `offboarded` | no | `active` by default. |
-| `$limit` | query | an integer | no | 100 by default, 250 at most. |
+| `email` | query | `string` | no | The work email. |
+| `status` | query | `string` (`all`, `newHire`, `active`, `offboarded`) | no | `active` by default. |
+| `$limit` | query | `integer` | no | 100 by default, 250 at most. |
 
-Yields each record: an object with `id` (a string), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `status?` (a string), `locationId?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; firstName?: string; lastName?: string; email?: string; status?: string; locationId?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /people/{id}` · [docs](<https://docs.humaans.io/api/#retrieve-a-person>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `status?` (a string), `locationId?` (a string), `createdAt?` (a string), `updatedAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; firstName?: string; lastName?: string; email?: string; status?: string; locationId?: string; createdAt?: string; updatedAt?: string }` (or `null` on 404).
 
 ### `api.orgUnits.list(…)`
 
@@ -54,9 +54,9 @@ Returns an object with `id` (a string), `firstName?` (a string), `lastName?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$limit` | query | an integer | no | 100 by default, 250 at most. |
+| `$limit` | query | `integer` | no | 100 by default, 250 at most. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `code?` (a string), `parentId?` (a string), `orgHierarchyId?` (a string), `isArchived?` (a boolean), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; name?: string; code?: string; parentId?: string; orgHierarchyId?: string; isArchived?: boolean; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -66,9 +66,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$limit` | query | an integer | no | 100 by default, 250 at most. |
+| `$limit` | query | `integer` | no | 100 by default, 250 at most. |
 
-Yields each record: an object with `id` (a string), `label?` (a string), `code?` (a string), `city?` (a string), `countryCode?` (a string), `timezone?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; label?: string; code?: string; city?: string; countryCode?: string; timezone?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -78,11 +78,11 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `personId` | query | a string | no |  |
-| `requestStatus` | query | a string | no | `pending`, `approved` or `declined`, where approvals are on. |
-| `$limit` | query | an integer | no | 100 by default, 250 at most. |
+| `personId` | query | `string` | no |  |
+| `requestStatus` | query | `string` | no | `pending`, `approved` or `declined`, where approvals are on. |
+| `$limit` | query | `integer` | no | 100 by default, 250 at most. |
 
-Yields each record: an object with `id` (a string), `personId?` (a string), `startDate?` (a string), `endDate?` (a string), `timeAwayTypeId?` (a string), `requestStatus?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; personId?: string; startDate?: string; endDate?: string; timeAwayTypeId?: string; requestStatus?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -90,11 +90,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /time-away/{id}` · [docs](<https://docs.humaans.io/api/#retrieve-a-time-away>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `personId?` (a string), `startDate?` (a string), `endDate?` (a string), `timeAwayTypeId?` (a string), `requestStatus?` (a string), `createdAt?` (a string), `updatedAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; personId?: string; startDate?: string; endDate?: string; timeAwayTypeId?: string; requestStatus?: string; createdAt?: string; updatedAt?: string }` (or `null` on 404).
 
 ### `api.timeAwayTypes.list(…)`
 
@@ -102,15 +102,15 @@ Returns an object with `id` (a string), `personId?` (a string), `startDate?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$limit` | query | an integer | no | 100 by default, 250 at most. |
+| `$limit` | query | `integer` | no | 100 by default, 250 at most. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `category?` (a string), `baseType?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; name?: string; category?: string; baseType?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
+Standard Webhooks: base64 secret (optional `whsec_` prefix).
+Deduped on `webhook-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/humaans`.
+Webhook endpoint: `<baseUrl>/webhooks/humaans`.

@@ -1,32 +1,32 @@
 # Discord
 
-Generated from [`src/catalogue/discord.ts`](../../src/catalogue/discord.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/discord.ts`](../../src/catalogue/discord.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.discord.com/developers/reference>
-- Id: `discord`, imported from `0-integrations/catalogue/discord`
+- Import: `import { discord } from '0-integrations/catalogue/discord'`
 - Categories: chat
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://discord.com/api/v10`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header as `Bot {token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header as `Bot {token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `botToken` | Bot token | the person, secret |  |  |  |
+| Field | Title | Entered by |
+|---|---|---|
+| `botToken` | Bot token | the user, secret |
 
 ## Operations
 
-Use [the client](../modules/client.md) for raw requests with `api.json(path)`.
+Use [the client](../modules/client.md) for raw requests via `api.json(path)`.
 
 ## Webhook
 
-Ed25519: the `x-signature-ed25519` header is the hex signature of `{timestamp}{body}`; the secret is the provider's public key in hex.
-The timestamp, in the `x-signature-timestamp` header, is checked for age.
-A handshake when the body's `type` is `1` is answered with the body's `type`.
+Ed25519: `x-signature-ed25519` is the hex signature of `{timestamp}{body}`; secret is the hex public key.
+Timestamp in `x-signature-timestamp` (checked for age).
+Handshake when the body's `type` is `1` echoes body `type`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/discord`.
+Webhook endpoint: `<baseUrl>/webhooks/discord`.

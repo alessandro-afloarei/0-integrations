@@ -1,28 +1,28 @@
 # Streak
 
-Generated from [`src/catalogue/streak.ts`](../../src/catalogue/streak.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/streak.ts`](../../src/catalogue/streak.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://streak.readme.io/docs/authentication>
-- Id: `streak`, imported from `0-integrations/catalogue/streak`
+- Import: `import { streak } from '0-integrations/catalogue/streak'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.streak.com/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Streak account. In Gmail, open the Streak sidebar's Integrations, then under Streak API: Create New Key. A key has all of the same privileges you have in Streak: every pipeline you can open, with the email threads and files in its boxes, and it can also change and delete boxes, pipelines, contacts and organizations, and share a pipeline with other people, who are emailed. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own Streak account. In Gmail, open the Streak sidebar's Integrations, then under Streak API: Create New Key. A key has all of the same privileges you have in Streak: every pipeline you can open, with the email threads and files in its boxes, and it can also change and delete boxes, pipelines, contacts and organizations, and share a pipeline with other people, who are emailed. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.search(…)`
 
@@ -30,19 +30,19 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | a string | yes | The search term, such as an email address; boxes and organizations match too. |
+| `query` | query | `string` | yes | The search term, such as an email address; boxes and organizations match too. |
 
-Returns an object with `results` (an object with `contacts?` (a list, each an object with `key` (a string), `teamKey?` (a string), `givenName?` (a string), `familyName?` (a string), `emailAddresses?` (a list, each a string), `title?` (a string), `creationDate?` (an integer), `lastSavedTimestamp?` (an integer))).
+Returns `{ results: { contacts?: { key: string; teamKey?: string; givenName?: string; familyName?: string; emailAddresses?: string[]; title?: string; creationDate?: integer; lastSavedTimestamp?: integer }[] } }`.
 
 ### `api.contacts.get(…)`
 
 `GET /v2/contacts/{contactKey}` · [docs](<https://streak.readme.io/reference/read-a-contact-1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contactKey` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contactKey` | path | `string` | yes |
 
-Returns an object with `key` (a string), `teamKey?` (a string), `givenName?` (a string), `familyName?` (a string), `emailAddresses?` (a list, each a string), `title?` (a string), `creationDate?` (an integer), `lastSavedTimestamp?` (an integer).
+Returns `{ key: string; teamKey?: string; givenName?: string; familyName?: string; emailAddresses?: string[]; title?: string; creationDate?: integer; lastSavedTimestamp?: integer }`.
 
 ### `api.contacts.create(…)`
 
@@ -50,13 +50,13 @@ Returns an object with `key` (a string), `teamKey?` (a string), `givenName?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `teamKey` | path | a string | yes |  |
-| `givenName` | body | a string | no |  |
-| `familyName` | body | a string | no |  |
-| `title` | body | a string | no |  |
-| `emailAddresses` | body | a list, each a string | yes | No address twice. |
+| `teamKey` | path | `string` | yes |  |
+| `givenName` | body | `string` | no |  |
+| `familyName` | body | `string` | no |  |
+| `title` | body | `string` | no |  |
+| `emailAddresses` | body | `string[]` | yes | No address twice. |
 
-Returns an object with `key` (a string), `teamKey?` (a string), `givenName?` (a string), `familyName?` (a string), `emailAddresses?` (a list, each a string), `title?` (a string), `creationDate?` (an integer), `lastSavedTimestamp?` (an integer).
+Returns `{ key: string; teamKey?: string; givenName?: string; familyName?: string; emailAddresses?: string[]; title?: string; creationDate?: integer; lastSavedTimestamp?: integer }`.
 
 ### `api.contacts.update(…)`
 
@@ -64,38 +64,38 @@ Returns an object with `key` (a string), `teamKey?` (a string), `givenName?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contactKey` | path | a string | yes |  |
-| `givenName` | body | a string | no |  |
-| `familyName` | body | a string | no |  |
-| `title` | body | a string | no |  |
-| `emailAddresses` | body | a list, each a string | no | The contact's only email addresses: send every address it keeps, not only a new one. |
+| `contactKey` | path | `string` | yes |  |
+| `givenName` | body | `string` | no |  |
+| `familyName` | body | `string` | no |  |
+| `title` | body | `string` | no |  |
+| `emailAddresses` | body | `string[]` | no | The contact's only email addresses: send every address it keeps, not only a new one. |
 
-Returns an object with `key` (a string), `teamKey?` (a string), `givenName?` (a string), `familyName?` (a string), `emailAddresses?` (a list, each a string), `title?` (a string), `creationDate?` (an integer), `lastSavedTimestamp?` (an integer).
+Returns `{ key: string; teamKey?: string; givenName?: string; familyName?: string; emailAddresses?: string[]; title?: string; creationDate?: integer; lastSavedTimestamp?: integer }`.
 
 ### `api.boxes.list(…)`
 
 `GET /v1/pipelines/{pipelineKey}/boxes` · [docs](<https://streak.readme.io/reference/list-all-boxes-in-pipeline>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `pipelineKey` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `pipelineKey` | path | `string` | yes |
 
-Returns a list, each an object with `boxKey` (a string), `name?` (a string), `pipelineKey?` (a string), `stageKey?` (a string), `creationTimestamp?` (an integer), `lastUpdatedTimestamp?` (an integer).
+Returns `{ boxKey: string; name?: string; pipelineKey?: string; stageKey?: string; creationTimestamp?: integer; lastUpdatedTimestamp?: integer }[]`.
 
 ### `api.pipelines.list(…)`
 
 `GET /v1/pipelines` · [docs](<https://streak.readme.io/reference/list-all-pipelines>)
 
-Returns a list, each an object with `pipelineKey` (a string), `name?` (a string), `creationTimestamp?` (an integer), `lastUpdatedTimestamp?` (an integer).
+Returns `{ pipelineKey: string; name?: string; creationTimestamp?: integer; lastUpdatedTimestamp?: integer }[]`.
 
 ### `api.teams.list(…)`
 
 `GET /v2/users/me/teams` · [docs](<https://streak.readme.io/reference/get-teams>)
 
-Returns an object with `results` (a list, each an object with `key` (a string), `name?` (a string), `creationDate?` (an integer)).
+Returns `{ results: { key: string; name?: string; creationDate?: integer }[] }`.
 
 ## Webhook
 
-The `x-streak-webhook-token` header is the secret itself.
+Header `x-streak-webhook-token` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/streak`.
+Webhook endpoint: `<baseUrl>/webhooks/streak`.

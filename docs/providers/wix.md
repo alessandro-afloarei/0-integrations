@@ -1,29 +1,29 @@
 # Wix
 
-Generated from [`src/catalogue/wix.ts`](../../src/catalogue/wix.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/wix.ts`](../../src/catalogue/wix.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://dev.wix.com/docs/overview/auth-permissions/authentication-methods>
-- Id: `wix`, imported from `0-integrations/catalogue/wix`
+- Import: `import { wix } from '0-integrations/catalogue/wix'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://www.wixapis.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `siteId` | Site ID | the person |  |  | In your site's dashboard address, the part after /dashboard/. |
-| `apiKey` | API key | the person, secret |  |  | An account owner or co-owner creates it in the API Keys Manager. Give it this site alone and the permissions Read v3 catalog (PII), Read products in v3 catalog, Read Orders and Read Contacts: a key can reach every site of the account and do what its permissions allow. Read Orders also shows each order's buyer, with their email, and its billing, shipping and recipient details, the final recipient's address and contact details among them. Read Contacts reads every contact of the site whole (names, emails, phones, addresses, birthdates, companies, job titles, pictures, labels, custom fields, marketing subscription status and last activity), each contact's activity log, and contacts deleted in the last 90 days. It stays valid until you revoke it. A store still on Wix Stores' first catalog version cannot use the product reads. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `siteId` | Site ID | the user | In your site's dashboard address, the part after /dashboard/. |
+| `apiKey` | API key | the user, secret | An account owner or co-owner creates it in the API Keys Manager. Give it this site alone and the permissions Read v3 catalog (PII), Read products in v3 catalog, Read Orders and Read Contacts: a key can reach every site of the account and do what its permissions allow. Read Orders also shows each order's buyer, with their email, and its billing, shipping and recipient details, the final recipient's address and contact details among them. Read Contacts reads every contact of the site whole (names, emails, phones, addresses, birthdates, companies, job titles, pictures, labels, custom fields, marketing subscription status and last activity), each contact's activity log, and contacts deleted in the last 90 days. It stays valid until you revoke it. A store still on Wix Stores' first catalog version cannot use the product reads. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.products.list(…)`
 
@@ -31,9 +31,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | an object with `cursorPaging?` (an object with `limit?` (an integer)) | no | cursorPaging.limit: how many records a page holds, at most 100. |
+| `query` | body | `{ cursorPaging?: { limit?: integer } }` | no | cursorPaging.limit: how many records a page holds, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `slug?` (a string), `visible?` (a boolean), `visibleInPos?` (a boolean), `createdDate?` (a string), `updatedDate?` (a string).
+Yields `{ id: string; name?: string; slug?: string; visible?: boolean; visibleInPos?: boolean; createdDate?: string; updatedDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -41,11 +41,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /stores/v3/products/{productId}` · [docs](<https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `productId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `productId` | path | `string` | yes |
 
-Returns an object with `product` (an object with `id` (a string), `name?` (a string), `slug?` (a string), `visible?` (a boolean), `visibleInPos?` (a boolean), `createdDate?` (a string), `updatedDate?` (a string)).
+Returns `{ product: { id: string; name?: string; slug?: string; visible?: boolean; visibleInPos?: boolean; createdDate?: string; updatedDate?: string } }`.
 
 ### `api.orders.search(…)`
 
@@ -53,9 +53,9 @@ Returns an object with `product` (an object with `id` (a string), `name?` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search` | body | an object with `cursorPaging?` (an object with `limit?` (an integer)) | no | cursorPaging.limit: how many records a page holds, at most 100. |
+| `search` | body | `{ cursorPaging?: { limit?: integer } }` | no | cursorPaging.limit: how many records a page holds, at most 100. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `paymentStatus?` (a string), `currency?` (a string), `priceSummary?` (an object with `total?` (an object with `amount?` (a string))), `createdDate?` (a string), `updatedDate?` (a string).
+Yields `{ id: string; status?: string; paymentStatus?: string; currency?: string; priceSummary?: { total?: { amount?: string } }; createdDate?: string; updatedDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -63,11 +63,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /ecom/v1/orders/{id}` · [docs](<https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/get-order>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `order` (an object with `id` (a string), `status?` (a string), `paymentStatus?` (a string), `currency?` (a string), `priceSummary?` (an object with `total?` (an object with `amount?` (a string))), `createdDate?` (a string), `updatedDate?` (a string)).
+Returns `{ order: { id: string; status?: string; paymentStatus?: string; currency?: string; priceSummary?: { total?: { amount?: string } }; createdDate?: string; updatedDate?: string } }`.
 
 ### `api.customers.list(…)`
 
@@ -75,9 +75,9 @@ Returns an object with `order` (an object with `id` (a string), `status?` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `paging.limit` | query | an integer | no | How many contacts a page holds, at most 1,000 (50 by default). |
+| `paging.limit` | query | `integer` | no | How many contacts a page holds, at most 1,000 (50 by default). |
 
-Yields each record: an object with `id` (a string), `createdDate?` (a string), `updatedDate?` (a string), `primaryInfo?` (an object with `email?` (a string), `phone?` (a string)), `info?` (an object with `name?` (an object with `first?` (a string), `last?` (a string))).
+Yields `{ id: string; createdDate?: string; updatedDate?: string; primaryInfo?: { email?: string; phone?: string }; info?: { name?: { first?: string; last?: string } } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -85,14 +85,14 @@ Paged (`offset`), read with `for await`.
 
 `GET /contacts/v4/contacts/{id}` · [docs](<https://dev.wix.com/docs/api-reference/crm/members-contacts/contacts/contacts/contact-v4/get-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `contact` (an object with `id` (a string), `createdDate?` (a string), `updatedDate?` (a string), `primaryInfo?` (an object with `email?` (a string), `phone?` (a string)), `info?` (an object with `name?` (an object with `first?` (a string), `last?` (a string)))).
+Returns `{ contact: { id: string; createdDate?: string; updatedDate?: string; primaryInfo?: { email?: string; phone?: string }; info?: { name?: { first?: string; last?: string } } } }`.
 
 ## Webhook
 
-JWT (RS256): the raw body is the signed JWT; the secret is the provider's public key, SPKI PEM.
+JWT (RS256): raw body is the signed JWT; secret is SPKI PEM public key.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/wix`.
+Webhook endpoint: `<baseUrl>/webhooks/wix`.

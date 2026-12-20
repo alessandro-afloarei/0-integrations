@@ -1,50 +1,50 @@
 # Gladly
 
-Generated from [`src/catalogue/gladly.ts`](../../src/catalogue/gladly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/gladly.ts`](../../src/catalogue/gladly.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.gladly.com/rest/#section/Authentication>
-- Id: `gladly`, imported from `0-integrations/catalogue/gladly`
+- Import: `import { gladly } from '0-integrations/catalogue/gladly'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{organization}.gladly.com/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{email}` and password `{token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{email}` and password `{token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `organization` | Gladly organization | the person |  |  | The first part of your Gladly address: example in https://example.gladly.com. A sandbox on gladly.qa cannot connect. |
-| `email` | Agent email | the person |  |  | The email of the Gladly user the token belongs to. |
-| `apiToken` | API token | the person, secret |  |  | For your own Gladly account: Gladly's terms license the service for your own internal use. A token of a user with the API User permission, under More settings \> API Tokens. It can make any API request without restriction, deleting customers and sending email and SMS included. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `organization` | Gladly organization | the user | The first part of your Gladly address: example in https://example.gladly.com. A sandbox on gladly.qa cannot connect. |
+| `email` | Agent email | the user | The email of the Gladly user the token belongs to. |
+| `apiToken` | API token | the user, secret | For your own Gladly account: Gladly's terms license the service for your own internal use. A token of a user with the API User permission, under More settings \> API Tokens. It can make any API request without restriction, deleting customers and sending email and SMS included. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
 `GET /customers/{customerId}/conversations` · [docs](<https://developer.gladly.com/rest/#operation/getConversations>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `customerId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `customerId` | path | `string` | yes |
 
-Returns a list, each an object with `id` (a string), `customerId` (a string), `inboxId` (a string), `status` (a string), `agentId?` (a string), `createdAt` (a string), `closedAt?` (a string).
+Returns `{ id: string; customerId: string; inboxId: string; status: string; agentId?: string; createdAt: string; closedAt?: string }[]`.
 
 ### `api.conversations.get(…)`
 
 `GET /conversations/{conversationId}` · [docs](<https://developer.gladly.com/rest/#operation/getConversation>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `customerId` (a string), `inboxId` (a string), `status` (a string), `agentId?` (a string), `createdAt` (a string), `closedAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; customerId: string; inboxId: string; status: string; agentId?: string; createdAt: string; closedAt?: string }` (or `null` on 404).
 
 ### `api.conversations.update(…)`
 
@@ -52,21 +52,21 @@ Returns an object with `id` (a string), `customerId` (a string), `inboxId` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
-| `assignee` | body | an object with `inboxId` (a string), `agentId?` (a string) | no | The inbox, and the agent in it. |
-| `status` | body | an object with `value` (a string), `force?` (a boolean) | no | value CLOSED or OPEN (the entry does not check it); force closes one still waiting for a reply. |
+| `conversationId` | path | `string` | yes |  |
+| `assignee` | body | `{ inboxId: string; agentId?: string }` | no | The inbox, and the agent in it. |
+| `status` | body | `{ value: string; force?: boolean }` | no | value CLOSED or OPEN (the entry does not check it); force closes one still waiting for a reply. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.conversationItems.list(…)`
 
 `GET /conversations/{conversationId}/items` · [docs](<https://developer.gladly.com/rest/#operation/getConversationItems>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `string` | yes |
 
-Returns a list, each an object with `id` (a string), `customerId` (a string), `conversationId?` (a string), `timestamp` (a string), `initiator?` (an object with `id?` (a string), `type?` (a string)), `content` (any JSON value).
+Returns `{ id: string; customerId: string; conversationId?: string; timestamp: string; initiator?: { id?: string; type?: string }; content: unknown }[]`.
 
 ### `api.replies.create(…)`
 
@@ -74,10 +74,10 @@ Returns a list, each an object with `id` (a string), `customerId` (a string), `c
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemId` | path | a string | yes | The conversation item replied to. |
-| `content` | body | an object with `type` (a string), `body` (a string), `bodyPlain?` (a string) | yes | type EMAIL, CHAT\_MESSAGE, FACEBOOK\_MESSAGE, INSTAGRAM\_DIRECT, SMS or WHATSAPP; body the text (HTML for EMAIL). |
+| `itemId` | path | `string` | yes | The conversation item replied to. |
+| `content` | body | `{ type: string; body: string; bodyPlain?: string }` | yes | type EMAIL, CHAT\_MESSAGE, FACEBOOK\_MESSAGE, INSTAGRAM\_DIRECT, SMS or WHATSAPP; body the text (HTML for EMAIL). |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.notes.create(…)`
 
@@ -85,10 +85,10 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
-| `content` | body | an object with `body` (a string) | yes | body: plain text or rich content. |
+| `conversationId` | path | `string` | yes |  |
+| `content` | body | `{ body: string }` | yes | body: plain text or rich content. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.customers.search(…)`
 
@@ -96,23 +96,23 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `phoneNumber` | query | a string | no | E.164. |
-| `externalCustomerId` | query | a string | no |  |
+| `email` | query | `string` | no |  |
+| `phoneNumber` | query | `string` | no | E.164. |
+| `externalCustomerId` | query | `string` | no |  |
 
-Give every argument of at least one set: `email`; or `phoneNumber`; or `externalCustomerId`.
+Require at least one set: `email`; or `phoneNumber`; or `externalCustomerId`.
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `emails?` (a list, each an object with `original` (a string), `primary?` (a boolean)), `phones?` (a list, each an object with `original` (a string), `primary?` (a boolean)), `createdAt?` (a string), `updatedAt?` (a string).
+Returns `{ id: string; name?: string; emails?: { original: string; primary?: boolean }[]; phones?: { original: string; primary?: boolean }[]; createdAt?: string; updatedAt?: string }[]`.
 
 ### `api.inboxes.list(…)`
 
 `GET /inboxes` · [docs](<https://developer.gladly.com/rest/#operation/getInboxes>)
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `disabled?` (a boolean).
+Returns `{ id: string; name?: string; disabled?: boolean }[]`.
 
 ## Webhook
 
-HTTP Basic: the `authorization` header is `Basic ` and the base64 of the secret, `user:password`.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/gladly`.
+Webhook endpoint: `<baseUrl>/webhooks/gladly`.

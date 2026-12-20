@@ -1,31 +1,31 @@
 # QuickBooks Online
 
-Generated from [`src/catalogue/quickbooks.ts`](../../src/catalogue/quickbooks.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/quickbooks.ts`](../../src/catalogue/quickbooks.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0>
-- Id: `quickbooks`, imported from `0-integrations/catalogue/quickbooks`
+- Import: `import { quickbooks } from '0-integrations/catalogue/quickbooks'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://quickbooks.api.intuit.com/v3/company/{realmId}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.quickbooks` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.quickbooks` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://appcenter.intuit.com/connect/oauth2`; the code is exchanged at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://appcenter.intuit.com/connect/oauth2`; the code is exchanged at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`; the access token is sent as a Bearer token in `authorization`.
 
 - `{realmId}`: kept at sign-in from the callback's `realmId`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/quickbooks`.
-- Scopes asked: `com.intuit.quickbooks.accounting`.
-- Refresh: a grant with a refresh token is refreshed at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
-- Revoke: RFC 7009 at `https://developer.api.intuit.com/v2/oauth2/tokens/revoke`, sending the refresh token.
+- Redirect URI: `<baseUrl>/callback/quickbooks`.
+- Scopes: `com.intuit.quickbooks.accounting`.
+- Refresh: `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer`.
+- Revoke: RFC 7009 at `https://developer.api.intuit.com/v2/oauth2/tokens/revoke`, sending refresh token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -33,9 +33,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM Customer MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 active customers. |
+| `query` | query | `"SELECT * FROM Customer MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 active customers. |
 
-Returns an object with `QueryResponse` (an object with `Customer?` (a list, each an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { Customer?: { Id: string; SyncToken?: string; DisplayName?: string; GivenName?: string; FamilyName?: string; CompanyName?: string; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.
 
 ### `api.customers.get(…)`
 
@@ -43,9 +43,9 @@ Returns an object with `QueryResponse` (an object with `Customer?` (a list, each
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The entity's id, a string. |
+| `id` | path | `string` | yes | The entity's id, a string. |
 
-Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
+Returns `{ Customer: { Id: string; SyncToken?: string; DisplayName?: string; GivenName?: string; FamilyName?: string; CompanyName?: string; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } } }`.
 
 ### `api.customers.create(…)`
 
@@ -53,15 +53,15 @@ Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `DisplayName` | body | a string | no | Unique across customers, vendors and employees. |
-| `GivenName` | body | a string | no |  |
-| `FamilyName` | body | a string | no |  |
-| `CompanyName` | body | a string | no |  |
-| `BillAddr` | body | an object with `Line1?` (a string), `City?` (a string), `Country?` (a string), `PostalCode?` (a string) | no |  |
+| `DisplayName` | body | `string` | no | Unique across customers, vendors and employees. |
+| `GivenName` | body | `string` | no |  |
+| `FamilyName` | body | `string` | no |  |
+| `CompanyName` | body | `string` | no |  |
+| `BillAddr` | body | `{ Line1?: string; City?: string; Country?: string; PostalCode?: string }` | no |  |
 
-Give every argument of at least one set: `DisplayName`; or `GivenName`; or `FamilyName`.
+Require at least one set: `DisplayName`; or `GivenName`; or `FamilyName`.
 
-Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
+Returns `{ Customer: { Id: string; SyncToken?: string; DisplayName?: string; GivenName?: string; FamilyName?: string; CompanyName?: string; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } } }`.
 
 ### `api.customers.update(…)`
 
@@ -69,16 +69,16 @@ Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Id` | body | a string | yes |  |
-| `SyncToken` | body | a string | yes | The customer's current SyncToken. |
+| `Id` | body | `string` | yes |  |
+| `SyncToken` | body | `string` | yes | The customer's current SyncToken. |
 | `sparse` | body | `true` | yes |  |
-| `DisplayName` | body | a string | no | Unique across customers, vendors and employees. |
-| `GivenName` | body | a string | no |  |
-| `FamilyName` | body | a string | no |  |
-| `CompanyName` | body | a string | no |  |
-| `BillAddr` | body | an object with `Line1?` (a string), `City?` (a string), `Country?` (a string), `PostalCode?` (a string) | no |  |
+| `DisplayName` | body | `string` | no | Unique across customers, vendors and employees. |
+| `GivenName` | body | `string` | no |  |
+| `FamilyName` | body | `string` | no |  |
+| `CompanyName` | body | `string` | no |  |
+| `BillAddr` | body | `{ Line1?: string; City?: string; Country?: string; PostalCode?: string }` | no |  |
 
-Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` (a string), `DisplayName?` (a string), `GivenName?` (a string), `FamilyName?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
+Returns `{ Customer: { Id: string; SyncToken?: string; DisplayName?: string; GivenName?: string; FamilyName?: string; CompanyName?: string; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } } }`.
 
 ### `api.invoices.list(…)`
 
@@ -86,9 +86,9 @@ Returns an object with `Customer` (an object with `Id` (a string), `SyncToken?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM Invoice MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 invoices. |
+| `query` | query | `"SELECT * FROM Invoice MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 invoices. |
 
-Returns an object with `QueryResponse` (an object with `Invoice?` (a list, each an object with `Id` (a string), `SyncToken?` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `CustomerRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { Invoice?: { Id: string; SyncToken?: string; DocNumber?: string; TxnDate?: string; DueDate?: string; CustomerRef?: { value?: string; name?: string }; TotalAmt?: number; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.
 
 ### `api.invoices.get(…)`
 
@@ -96,9 +96,9 @@ Returns an object with `QueryResponse` (an object with `Invoice?` (a list, each 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The entity's id, a string. |
+| `id` | path | `string` | yes | The entity's id, a string. |
 
-Returns an object with `Invoice` (an object with `Id` (a string), `SyncToken?` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `CustomerRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
+Returns `{ Invoice: { Id: string; SyncToken?: string; DocNumber?: string; TxnDate?: string; DueDate?: string; CustomerRef?: { value?: string; name?: string }; TotalAmt?: number; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } } }`.
 
 ### `api.accounts.list(…)`
 
@@ -106,9 +106,9 @@ Returns an object with `Invoice` (an object with `Id` (a string), `SyncToken?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM Account MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 active accounts. |
+| `query` | query | `"SELECT * FROM Account MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 active accounts. |
 
-Returns an object with `QueryResponse` (an object with `Account?` (a list, each an object with `Id` (a string), `Name?` (a string), `AccountType?` (a string), `AccountSubType?` (a string), `Classification?` (a string), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { Account?: { Id: string; Name?: string; AccountType?: string; AccountSubType?: string; Classification?: string; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.
 
 ### `api.bills.list(…)`
 
@@ -116,9 +116,9 @@ Returns an object with `QueryResponse` (an object with `Account?` (a list, each 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM Bill MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 bills. |
+| `query` | query | `"SELECT * FROM Bill MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 bills. |
 
-Returns an object with `QueryResponse` (an object with `Bill?` (a list, each an object with `Id` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `VendorRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { Bill?: { Id: string; DocNumber?: string; TxnDate?: string; DueDate?: string; VendorRef?: { value?: string; name?: string }; TotalAmt?: number; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.
 
 ### `api.bills.get(…)`
 
@@ -126,9 +126,9 @@ Returns an object with `QueryResponse` (an object with `Bill?` (a list, each an 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The entity's id, a string. |
+| `id` | path | `string` | yes | The entity's id, a string. |
 
-Returns an object with `Bill` (an object with `Id` (a string), `DocNumber?` (a string), `TxnDate?` (a string), `DueDate?` (a string), `VendorRef?` (an object with `value?` (a string), `name?` (a string)), `TotalAmt?` (a number), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string))).
+Returns `{ Bill: { Id: string; DocNumber?: string; TxnDate?: string; DueDate?: string; VendorRef?: { value?: string; name?: string }; TotalAmt?: number; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } } }`.
 
 ### `api.items.list(…)`
 
@@ -136,9 +136,9 @@ Returns an object with `Bill` (an object with `Id` (a string), `DocNumber?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM Item MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 active items. |
+| `query` | query | `"SELECT * FROM Item MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 active items. |
 
-Returns an object with `QueryResponse` (an object with `Item?` (a list, each an object with `Id` (a string), `Name?` (a string), `Description?` (a string), `Type?` (a string), `UnitPrice?` (a number), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { Item?: { Id: string; Name?: string; Description?: string; Type?: string; UnitPrice?: number; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.
 
 ### `api.taxRates.list(…)`
 
@@ -146,6 +146,6 @@ Returns an object with `QueryResponse` (an object with `Item?` (a list, each an 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | `SELECT * FROM TaxRate MAXRESULTS 1000` | yes | The statement, fixed: the first 1,000 active tax rates. |
+| `query` | query | `"SELECT * FROM TaxRate MAXRESULTS 1000"` | yes | The statement, fixed: the first 1,000 active tax rates. |
 
-Returns an object with `QueryResponse` (an object with `TaxRate?` (a list, each an object with `Id?` (a string), `Name?` (a string), `Description?` (a string), `RateValue?` (a number), `Active?` (a boolean), `MetaData?` (an object with `CreateTime?` (a string), `LastUpdatedTime?` (a string)))).
+Returns `{ QueryResponse: { TaxRate?: { Id?: string; Name?: string; Description?: string; RateValue?: number; Active?: boolean; MetaData?: { CreateTime?: string; LastUpdatedTime?: string } }[] } }`.

@@ -1,28 +1,28 @@
 # OnceHub
 
-Generated from [`src/catalogue/oncehub.ts`](../../src/catalogue/oncehub.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/oncehub.ts`](../../src/catalogue/oncehub.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://help.oncehub.com/developers/overview/authentication/>
-- Id: `oncehub`, imported from `0-integrations/catalogue/oncehub`
+- Import: `import { oncehub } from '0-integrations/catalogue/oncehub'`
 - Categories: calendar
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.oncehub.com/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own OnceHub account: OnceHub's API terms bar sharing the key, so no app for other accounts connects this way. The API needs the Enterprise plan or a trial account. Make a key under the gear icon, Account Integrations, then APIs \& Webhooks (shown once). The key reaches the whole account: besides what this connection reads and books, it can cancel, reassign and mark bookings as no-shows, ask guests to reschedule, make one-time booking links, add, change and delete users and contacts, change users' availability, read SMS notifications and manage webhooks. A booking emails the guest. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own OnceHub account: OnceHub's API terms bar sharing the key, so no app for other accounts connects this way. The API needs the Enterprise plan or a trial account. Make a key under the gear icon, Account Integrations, then APIs \& Webhooks (shown once). The key reaches the whole account: besides what this connection reads and books, it can cancel, reassign and mark bookings as no-shows, ask guests to reschedule, make one-time booking links, add, change and delete users and contacts, change users' availability, read SMS notifications and manage webhooks. A booking emails the guest. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.bookingCalendars.list(…)`
 
@@ -30,10 +30,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `host` | query | a string | no | A user or team id. |
-| `limit` | query | an integer | no | 10 by default, 1 to 100. |
+| `host` | query | `string` | no | A user or team id. |
+| `limit` | query | `integer` | no | 10 by default, 1 to 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `subject?` (a string), `host?` (a string), `published?` (a boolean), `duration_minutes?` (a number), `url?` (a string).
+Yields `{ id: string; name?: string; subject?: string; host?: string; published?: boolean; duration_minutes?: number; url?: string }`.
 
 Paged (`last`), read with `for await`.
 
@@ -43,14 +43,14 @@ Paged (`last`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | requested, scheduled, rescheduled, completed, canceled or no\_show. |
-| `booking_calendar` | query | a string | no |  |
-| `starting_time.gt` | query | a string | no |  |
-| `starting_time.lt` | query | a string | no |  |
-| `last_updated_time.gt` | query | a string | no |  |
-| `limit` | query | an integer | no | 10 by default, 1 to 100. |
+| `status` | query | `string` | no | requested, scheduled, rescheduled, completed, canceled or no\_show. |
+| `booking_calendar` | query | `string` | no |  |
+| `starting_time.gt` | query | `string` | no |  |
+| `starting_time.lt` | query | `string` | no |  |
+| `last_updated_time.gt` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 10 by default, 1 to 100. |
 
-Yields each record: an object with `id` (a string), `subject?` (a string), `status?` (a string), `starting_time?` (a string), `duration_minutes?` (an integer), `booking_calendar?` (a string), `creation_time?` (a string), `last_updated_time?` (a string).
+Yields `{ id: string; subject?: string; status?: string; starting_time?: string; duration_minutes?: integer; booking_calendar?: string; creation_time?: string; last_updated_time?: string }`.
 
 Paged (`last`), read with `for await`.
 
@@ -58,11 +58,11 @@ Paged (`last`), read with `for await`.
 
 `GET /bookings/{id}` · [docs](<https://help.oncehub.com/developers/api/#tag/bookings/GET/bookings/{id}>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `subject?` (a string), `status?` (a string), `starting_time?` (a string), `duration_minutes?` (an integer), `booking_calendar?` (a string), `creation_time?` (a string), `last_updated_time?` (a string), or `null` when it is not found.
+Returns `{ id: string; subject?: string; status?: string; starting_time?: string; duration_minutes?: integer; booking_calendar?: string; creation_time?: string; last_updated_time?: string }` (or `null` on 404).
 
 ### `api.bookings.create(…)`
 
@@ -70,17 +70,17 @@ Returns an object with `id` (a string), `subject?` (a string), `status?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The booking calendar. |
-| `start_time` | body | a string | yes | An available time slot, in full ISO 8601. |
-| `guest_time_zone` | body | a string | yes | The guest's IANA time zone. |
-| `booking_form` | body | an object with `name` (a string), `email` (a string) | yes | The guest's name and email. |
+| `id` | path | `string` | yes | The booking calendar. |
+| `start_time` | body | `string` | yes | An available time slot, in full ISO 8601. |
+| `guest_time_zone` | body | `string` | yes | The guest's IANA time zone. |
+| `booking_form` | body | `{ name: string; email: string }` | yes | The guest's name and email. |
 
-Returns an object with `id` (a string).
+Returns `{ id: string }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `oncehub-signature` header, any of its `s` pieces.
-The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `oncehub-signature`, any `s` piece.
+Timestamp in `t` piece (checked for age).
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/oncehub`.
+Webhook endpoint: `<baseUrl>/webhooks/oncehub`.

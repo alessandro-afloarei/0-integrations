@@ -1,44 +1,44 @@
 # Fatture in Cloud
 
-Generated from [`src/catalogue/fattureincloud.ts`](../../src/catalogue/fattureincloud.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/fattureincloud.ts`](../../src/catalogue/fattureincloud.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.fattureincloud.it/docs/authentication/code-flow/vanilla-code/>
-- Id: `fattureincloud`, imported from `0-integrations/catalogue/fattureincloud`
+- Import: `import { fattureincloud } from '0-integrations/catalogue/fattureincloud'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api-v2.fattureincloud.it/c/{companyId}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.fattureincloud` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.fattureincloud` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api-v2.fattureincloud.it/oauth/authorize`; the code is exchanged at `https://api-v2.fattureincloud.it/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://api-v2.fattureincloud.it/oauth/authorize`; the code is exchanged at `https://api-v2.fattureincloud.it/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `companyId` | Company ID | the person |  |  | The company's number: in the Fatture in Cloud web app, at the top left of the page, next to the company name. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `companyId` | Company ID | the user | The company's number: in the Fatture in Cloud web app, at the top left of the page, next to the company name. |
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/fattureincloud`.
-- Scopes asked: `entity.clients:r`, `entity.clients:a`, `issued_documents.invoices:r`, `received_documents:r`, `products:r`, `settings:r`.
-- Refresh: a grant with a refresh token is refreshed at `https://api-v2.fattureincloud.it/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/fattureincloud`.
+- Scopes: `entity.clients:r`, `entity.clients:a`, `issued_documents.invoices:r`, `received_documents:r`, `products:r`, `settings:r`.
+- Refresh: `https://api-v2.fattureincloud.it/oauth/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(fattureincloud, 'key')` in `entries`.
+Use `signInWith(fattureincloud, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `companyId` | Company ID | the person |  |  | The company's number: in the Fatture in Cloud web app, at the top left of the page, next to the company name. |
-| `accessToken` | Access token | the person, secret |  |  | Made in Fatture in Cloud under Settings, then Connected Applications, for the app's Client ID, with the company and these permissions: clients read and write, issued invoices read, received documents read, products read and settings read. It never expires. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `companyId` | Company ID | the user | The company's number: in the Fatture in Cloud web app, at the top left of the page, next to the company name. |
+| `accessToken` | Access token | the user, secret | Made in Fatture in Cloud under Settings, then Connected Applications, for the app's Client ID, with the company and these permissions: clients read and write, issued invoices read, received documents read, products read and settings read. It never expires. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.clients.list(…)`
 
@@ -46,11 +46,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sort` | query | a string | no | Comma-separated fields; a leading - descends. |
-| `q` | query | a string | no | A query that filters the results. |
-| `per_page` | query | an integer | no | At most 100. |
+| `sort` | query | `string` | no | Comma-separated fields; a leading - descends. |
+| `q` | query | `string` | no | A query that filters the results. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `code?` (a string), `name?` (a string), `type?` (a string), `vat_number?` (a string), `tax_code?` (a string), `email?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; code?: string; name?: string; type?: string; vat_number?: string; tax_code?: string; email?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -58,11 +58,11 @@ Paged (`page`), read with `for await`.
 
 `GET /entities/clients/{client_id}` · [docs](<https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `client_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `client_id` | path | `integer` | yes |
 
-Returns an object with `data` (an object with `id` (an integer), `code?` (a string), `name?` (a string), `type?` (a string), `vat_number?` (a string), `tax_code?` (a string), `email?` (a string), `updated_at?` (a string)).
+Returns `{ data: { id: integer; code?: string; name?: string; type?: string; vat_number?: string; tax_code?: string; email?: string; updated_at?: string } }`.
 
 ### `api.clients.create(…)`
 
@@ -70,9 +70,9 @@ Returns an object with `data` (an object with `id` (an integer), `code?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `name` (a string), `code?` (a string), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `contact_person?` (a string), `vat_number?` (a string), `tax_code?` (a string), `address_street?` (a string), `address_postal_code?` (a string), `address_city?` (a string), `address_province?` (a string), `country?` (a string), `country_iso?` (a string), `email?` (a string), `certified_email?` (a string), `phone?` (a string), `notes?` (a string) | yes | type is company, person, pa or condo. |
+| `data` | body | `{ name: string; code?: string; type?: string; first_name?: string; last_name?: string; contact_person?: string; vat_number?: string; tax_code?: string; address_street?: string; address_postal_code?: string; address_city?: string; address_province?: string; country?: string; country_iso?: string; email?: string; certified_email?: string; phone?: string; notes?: string }` | yes | type is company, person, pa or condo. |
 
-Returns an object with `data` (an object with `id` (an integer), `code?` (a string), `name?` (a string), `type?` (a string), `vat_number?` (a string), `tax_code?` (a string), `email?` (a string), `updated_at?` (a string)).
+Returns `{ data: { id: integer; code?: string; name?: string; type?: string; vat_number?: string; tax_code?: string; email?: string; updated_at?: string } }`.
 
 ### `api.invoices.list(…)`
 
@@ -80,12 +80,12 @@ Returns an object with `data` (an object with `id` (an integer), `code?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | `invoice` | yes | Issued documents of type invoice. |
-| `sort` | query | a string | no | Comma-separated fields; a leading - descends. |
-| `q` | query | a string | no | A query that filters the results. |
-| `per_page` | query | an integer | no | At most 100. |
+| `type` | query | `"invoice"` | yes | Issued documents of type invoice. |
+| `sort` | query | `string` | no | Comma-separated fields; a leading - descends. |
+| `q` | query | `string` | no | A query that filters the results. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `type?` (a string), `number?` (an integer), `numeration?` (a string), `date?` (a string), `entity?` (an object with `id?` (an integer), `name?` (a string)), `amount_gross?` (a number), `updated_at?` (a string).
+Yields `{ id: integer; type?: string; number?: integer; numeration?: string; date?: string; entity?: { id?: integer; name?: string }; amount_gross?: number; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -93,11 +93,11 @@ Paged (`page`), read with `for await`.
 
 `GET /issued_documents/{document_id}` · [docs](<https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `document_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `document_id` | path | `integer` | yes |
 
-Returns an object with `data` (an object with `id` (an integer), `type?` (a string), `number?` (an integer), `numeration?` (a string), `date?` (a string), `entity?` (an object with `id?` (an integer), `name?` (a string)), `amount_gross?` (a number), `updated_at?` (a string)).
+Returns `{ data: { id: integer; type?: string; number?: integer; numeration?: string; date?: string; entity?: { id?: integer; name?: string }; amount_gross?: number; updated_at?: string } }`.
 
 ### `api.expenses.list(…)`
 
@@ -105,12 +105,12 @@ Returns an object with `data` (an object with `id` (an integer), `type?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | query | `expense` | yes | Received documents of type expense. |
-| `sort` | query | a string | no | Comma-separated fields; a leading - descends. |
-| `q` | query | a string | no | A query that filters the results. |
-| `per_page` | query | an integer | no | At most 100. |
+| `type` | query | `"expense"` | yes | Received documents of type expense. |
+| `sort` | query | `string` | no | Comma-separated fields; a leading - descends. |
+| `q` | query | `string` | no | A query that filters the results. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `type?` (a string), `date?` (a string), `category?` (a string), `entity?` (an object with `id?` (an integer), `name?` (a string)), `amount_gross?` (a number), `updated_at?` (a string).
+Yields `{ id: integer; type?: string; date?: string; category?: string; entity?: { id?: integer; name?: string }; amount_gross?: number; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -118,11 +118,11 @@ Paged (`page`), read with `for await`.
 
 `GET /received_documents/{document_id}` · [docs](<https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `document_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `document_id` | path | `integer` | yes |
 
-Returns an object with `data` (an object with `id` (an integer), `type?` (a string), `date?` (a string), `category?` (a string), `entity?` (an object with `id?` (an integer), `name?` (a string)), `amount_gross?` (a number), `updated_at?` (a string)).
+Returns `{ data: { id: integer; type?: string; date?: string; category?: string; entity?: { id?: integer; name?: string }; amount_gross?: number; updated_at?: string } }`.
 
 ### `api.products.list(…)`
 
@@ -130,11 +130,11 @@ Returns an object with `data` (an object with `id` (an integer), `type?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sort` | query | a string | no | Comma-separated fields; a leading - descends. |
-| `q` | query | a string | no | A query that filters the results. |
-| `per_page` | query | an integer | no | At most 100. |
+| `sort` | query | `string` | no | Comma-separated fields; a leading - descends. |
+| `q` | query | `string` | no | A query that filters the results. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `code?` (a string), `net_price?` (a number), `gross_price?` (a number), `measure?` (a string), `category?` (a string).
+Yields `{ id: integer; name?: string; code?: string; net_price?: number; gross_price?: number; measure?: string; category?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -142,4 +142,4 @@ Paged (`page`), read with `for await`.
 
 `GET /info/vat_types` · [docs](<https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml>)
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `value?` (a number), `description?` (a string), `notes?` (a string), `e_invoice?` (a boolean)).
+Returns `{ data: { id: integer; value?: number; description?: string; notes?: string; e_invoice?: boolean }[] }`.

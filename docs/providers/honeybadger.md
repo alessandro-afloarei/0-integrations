@@ -1,40 +1,40 @@
 # Honeybadger
 
-Generated from [`src/catalogue/honeybadger.ts`](../../src/catalogue/honeybadger.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/honeybadger.ts`](../../src/catalogue/honeybadger.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.honeybadger.io/api/v3/authentication/>
-- Id: `honeybadger`, imported from `0-integrations/catalogue/honeybadger`
+- Import: `import { honeybadger } from '0-integrations/catalogue/honeybadger'`
 - Categories: monitoring
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/v3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Region | the person | `app.honeybadger.io` | `app.honeybadger.io`, `eu-app.honeybadger.io` | Where the account is hosted: the US (app.honeybadger.io) or the EU (eu-app.honeybadger.io). |
-| `apiToken` | API token | the person, secret |  |  | A user (hbu\_) or account (hba\_) API token, not the API v2 personal auth token, with the faults:read, faults:write and projects:read scopes: each scope is checked on its own. A token can be limited to some projects and can expire. |
+| `apiHost` | Region | the user | `app.honeybadger.io` | `app.honeybadger.io`, `eu-app.honeybadger.io` | Where the account is hosted: the US (app.honeybadger.io) or the EU (eu-app.honeybadger.io). |
+| `apiToken` | API token | the user, secret |  |  | A user (hbu\_) or account (hba\_) API token, not the API v2 personal auth token, with the faults:read, faults:write and projects:read scopes: each scope is checked on its own. A token can be limited to some projects and can expire. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.faults.list(…)`
 
 `GET /projects/{project_id}/faults` · [docs](<https://docs.honeybadger.io/api/v3/faults/list-faults/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `per_page` | query | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `project_id` | path | `string` | yes |
+| `per_page` | query | `integer` | no |
 
-Yields each record: an object with `id` (a string), `project_id` (a string), `message` (a string), `resolved?` (a boolean), `ignored?` (a boolean), `created_at` (a string), `last_notice_at?` (a string), `links` (an object with `web` (a string)).
+Yields `{ id: string; project_id: string; message: string; resolved?: boolean; ignored?: boolean; created_at: string; last_notice_at?: string; links: { web: string } }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -42,40 +42,40 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /projects/{project_id}/faults/{fault_id}` · [docs](<https://docs.honeybadger.io/api/v3/faults/get-fault/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `fault_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `project_id` | path | `string` | yes |
+| `fault_id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `project_id` (a string), `message` (a string), `resolved?` (a boolean), `ignored?` (a boolean), `created_at` (a string), `last_notice_at?` (a string), `links` (an object with `web` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; project_id: string; message: string; resolved?: boolean; ignored?: boolean; created_at: string; last_notice_at?: string; links: { web: string } } }` (or `null` on 404).
 
 ### `api.faults.update(…)`
 
 `PATCH /projects/{project_id}/faults/{fault_id}` · [docs](<https://docs.honeybadger.io/api/v3/faults/update-fault/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `project_id` | path | a string | yes |  |
-| `fault_id` | path | a string | yes |  |
-| `resolved` | body | a boolean | no |  |
-| `ignored` | body | a boolean | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `project_id` | path | `string` | yes |
+| `fault_id` | path | `string` | yes |
+| `resolved` | body | `boolean` | no |
+| `ignored` | body | `boolean` | no |
 
-Returns an object with `data` (an object with `id` (a string), `project_id` (a string), `message` (a string), `resolved?` (a boolean), `ignored?` (a boolean), `created_at` (a string), `last_notice_at?` (a string), `links` (an object with `web` (a string))).
+Returns `{ data: { id: string; project_id: string; message: string; resolved?: boolean; ignored?: boolean; created_at: string; last_notice_at?: string; links: { web: string } } }`.
 
 ### `api.projects.list(…)`
 
 `GET /projects` · [docs](<https://docs.honeybadger.io/api/v3/projects/list-projects/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `per_page` | query | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `per_page` | query | `integer` | no |
 
-Yields each record: an object with `id` (a string), `account_id` (a string), `name` (a string), `created_at` (a string), `links` (an object with `web` (a string)).
+Yields `{ id: string; account_id: string; name: string; created_at: string; links: { web: string } }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-The `honeybadger-token` header is the secret itself.
+Header `honeybadger-token` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/honeybadger`.
+Webhook endpoint: `<baseUrl>/webhooks/honeybadger`.

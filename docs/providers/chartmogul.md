@@ -1,28 +1,28 @@
 # ChartMogul
 
-Generated from [`src/catalogue/chartmogul.ts`](../../src/catalogue/chartmogul.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/chartmogul.ts`](../../src/catalogue/chartmogul.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://dev.chartmogul.com/docs/authentication>
-- Id: `chartmogul`, imported from `0-integrations/catalogue/chartmogul`
+- Import: `import { chartmogul } from '0-integrations/catalogue/chartmogul'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.chartmogul.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Under Settings, Your Account, API Keys. A read-only key cannot create or update customers. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Under Settings, Your Account, API Keys. A read-only key cannot create or update customers. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -30,13 +30,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Customers with this email address. |
-| `external_id` | query | a string | no |  |
-| `data_source_uuid` | query | a string | no |  |
-| `status` | query | a string | no | A lead status (New\_Lead, …) or Active, Past\_Due, Cancelled. |
-| `per_page` | query | an integer | no | Results a page: 200 at most, and by default. |
+| `email` | query | `string` | no | Customers with this email address. |
+| `external_id` | query | `string` | no |  |
+| `data_source_uuid` | query | `string` | no |  |
+| `status` | query | `string` | no | A lead status (New\_Lead, …) or Active, Past\_Due, Cancelled. |
+| `per_page` | query | `integer` | no | Results a page: 200 at most, and by default. |
 
-Yields each record: an object with `uuid` (a string), `id?` (an integer), `external_id?` (a string), `name?` (a string), `email?` (a string), `company?` (a string), `status?` (a string), `data_source_uuid?` (a string).
+Yields `{ uuid: string; id?: integer; external_id?: string; name?: string; email?: string; company?: string; status?: string; data_source_uuid?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -46,9 +46,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer_uuid` | path | a string | yes | The ChartMogul UUID of the customer (cus\_…). |
+| `customer_uuid` | path | `string` | yes | The ChartMogul UUID of the customer (cus\_…). |
 
-Returns an object with `uuid` (a string), `id?` (an integer), `external_id?` (a string), `name?` (a string), `email?` (a string), `company?` (a string), `status?` (a string), `data_source_uuid?` (a string), or `null` when it is not found.
+Returns `{ uuid: string; id?: integer; external_id?: string; name?: string; email?: string; company?: string; status?: string; data_source_uuid?: string }` (or `null` on 404).
 
 ### `api.customers.create(…)`
 
@@ -56,17 +56,17 @@ Returns an object with `uuid` (a string), `id?` (an integer), `external_id?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data_source_uuid` | body | a string | yes | The source the customer is from. |
-| `external_id` | body | a string | yes | Your own unique id for the customer. |
-| `name` | body | a string | no | Deprecated by ChartMogul in favour of a contact's name. |
-| `email` | body | a string | no | Deprecated by ChartMogul in favour of a contact's email. |
-| `company` | body | a string | no |  |
-| `country` | body | a string | no | ISO 3166 alpha-2, e.g. US. |
-| `state` | body | a string | no | The US state as ISO 3166-2, e.g. US-CA. |
-| `city` | body | a string | no |  |
-| `zip` | body | a string | no |  |
+| `data_source_uuid` | body | `string` | yes | The source the customer is from. |
+| `external_id` | body | `string` | yes | Your own unique id for the customer. |
+| `name` | body | `string` | no | Deprecated by ChartMogul in favour of a contact's name. |
+| `email` | body | `string` | no | Deprecated by ChartMogul in favour of a contact's email. |
+| `company` | body | `string` | no |  |
+| `country` | body | `string` | no | ISO 3166 alpha-2, e.g. US. |
+| `state` | body | `string` | no | The US state as ISO 3166-2, e.g. US-CA. |
+| `city` | body | `string` | no |  |
+| `zip` | body | `string` | no |  |
 
-Returns an object with `uuid` (a string), `id?` (an integer), `external_id?` (a string), `name?` (a string), `email?` (a string), `company?` (a string), `status?` (a string), `data_source_uuid?` (a string).
+Returns `{ uuid: string; id?: integer; external_id?: string; name?: string; email?: string; company?: string; status?: string; data_source_uuid?: string }`.
 
 ### `api.invoices.list(…)`
 
@@ -74,12 +74,12 @@ Returns an object with `uuid` (a string), `id?` (an integer), `external_id?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer_uuid` | query | a string | no |  |
-| `data_source_uuid` | query | a string | no |  |
-| `external_id` | query | a string | no |  |
-| `per_page` | query | an integer | no | Results a page: 200 at most, and by default. |
+| `customer_uuid` | query | `string` | no |  |
+| `data_source_uuid` | query | `string` | no |  |
+| `external_id` | query | `string` | no |  |
+| `per_page` | query | `integer` | no | Results a page: 200 at most, and by default. |
 
-Yields each record: an object with `uuid` (a string), `customer_uuid?` (a string), `external_id?` (a string), `date?` (a string), `due_date?` (a string), `currency?` (a string), `status?` (a string), `collection_method?` (a string).
+Yields `{ uuid: string; customer_uuid?: string; external_id?: string; date?: string; due_date?: string; currency?: string; status?: string; collection_method?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -87,21 +87,21 @@ Paged (`cursor`), read with `for await`.
 
 `GET /invoices/{invoice_uuid}` · [docs](<https://dev.chartmogul.com/reference/invoices/retrieve/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoice_uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoice_uuid` | path | `string` | yes |
 
-Returns an object with `uuid` (a string), `customer_uuid?` (a string), `external_id?` (a string), `date?` (a string), `due_date?` (a string), `currency?` (a string), `status?` (a string), `collection_method?` (a string), or `null` when it is not found.
+Returns `{ uuid: string; customer_uuid?: string; external_id?: string; date?: string; due_date?: string; currency?: string; status?: string; collection_method?: string }` (or `null` on 404).
 
 ### `api.transactions.get(…)`
 
 `GET /transactions/{transaction_uuid}` · [docs](<https://dev.chartmogul.com/reference/transactions/retrieve/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `transaction_uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `transaction_uuid` | path | `string` | yes |
 
-Returns an object with `uuid` (a string), `external_id?` (a string), `type?` (a string), `date?` (a string), `result?` (a string), `amount_in_cents?` (any JSON value), or `null` when it is not found.
+Returns `{ uuid: string; external_id?: string; type?: string; date?: string; result?: string; amount_in_cents?: unknown }` (or `null` on 404).
 
 ### `api.subscriptions.list(…)`
 
@@ -109,10 +109,10 @@ Returns an object with `uuid` (a string), `external_id?` (a string), `type?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer_uuid` | path | a string | yes | The ChartMogul UUID of the customer (cus\_…). |
-| `per_page` | query | an integer | no | Results a page: 200 at most, and by default. |
+| `customer_uuid` | path | `string` | yes | The ChartMogul UUID of the customer (cus\_…). |
+| `per_page` | query | `integer` | no | Results a page: 200 at most, and by default. |
 
-Yields each record: an object with `uuid` (a string), `id?` (an integer), `external_id?` (a string), `plan?` (a string), `status?` (a string), `mrr?` (a number), `start-date?` (a string), `end-date?` (a string).
+Yields `{ uuid: string; id?: integer; external_id?: string; plan?: string; status?: string; mrr?: number; "start-date"?: string; "end-date"?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -122,10 +122,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data_source_uuid` | query | a string | no |  |
-| `external_id` | query | a string | no |  |
-| `per_page` | query | an integer | no | Results a page: 200 at most, and by default. |
+| `data_source_uuid` | query | `string` | no |  |
+| `external_id` | query | `string` | no |  |
+| `per_page` | query | `integer` | no | Results a page: 200 at most, and by default. |
 
-Yields each record: an object with `uuid` (a string), `name?` (a string), `external_id?` (a string), `data_source_uuid?` (a string), `interval_count?` (an integer), `interval_unit?` (a string).
+Yields `{ uuid: string; name?: string; external_id?: string; data_source_uuid?: string; interval_count?: integer; interval_unit?: string }`.
 
 Paged (`cursor`), read with `for await`.

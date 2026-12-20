@@ -1,29 +1,29 @@
 # ActiveCampaign
 
-Generated from [`src/catalogue/activecampaign.ts`](../../src/catalogue/activecampaign.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/activecampaign.ts`](../../src/catalogue/activecampaign.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.activecampaign.com/reference/authentication>
-- Id: `activecampaign`, imported from `0-integrations/catalogue/activecampaign`
+- Import: `import { activecampaign } from '0-integrations/catalogue/activecampaign'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/api/3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `api-token` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `api-token` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | API URL host | the person |  |  | The host of the API URL in Settings, Developer tab, such as yourname.api-us1.com (no https:// and no /api/3). ActiveCampaign does not guarantee api-us1.com for every account, and the Developer tab is the source of truth: an API URL on another domain cannot connect here. |
-| `apiKey` | API key | the person, secret |  |  | Your API key from Settings, Developer tab. Each user has their own key, and calls run with that user's permissions (adding and editing contacts included). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `host` | API URL host | the user | The host of the API URL in Settings, Developer tab, such as yourname.api-us1.com (no https:// and no /api/3). ActiveCampaign does not guarantee api-us1.com for every account, and the Developer tab is the source of truth: an API URL on another domain cannot connect here. |
+| `apiKey` | API key | the user, secret | Your API key from Settings, Developer tab. Each user has their own key, and calls run with that user's permissions (adding and editing contacts included). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.lists.list(…)`
 
@@ -31,11 +31,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 20 by default, at most 100. |
-| `filters[name]` | query | a string | no |  |
-| `filters[channel]` | query | a string, one of `email`, `sms`, `all` | no | email by default. |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
+| `filters[name]` | query | `string` | no |  |
+| `filters[channel]` | query | `string` (`email`, `sms`, `all`) | no | email by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `stringid?` (a string), `cdate?` (a string), `udate?` (a string).
+Yields `{ id: string; name?: string; stringid?: string; cdate?: string; udate?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -45,12 +45,12 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 20 by default, at most 100. |
-| `email` | query | a string | no |  |
-| `listid` | query | a string | no |  |
-| `search` | query | a string | no | A full email address matches exactly; any other value matches email, names, phone and account name. |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
+| `email` | query | `string` | no |  |
+| `listid` | query | `string` | no |  |
+| `search` | query | `string` | no | A full email address matches exactly; any other value matches email, names, phone and account name. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string), `cdate?` (a string), `udate?` (a string).
+Yields `{ id: string; email?: string; firstName?: string; lastName?: string; phone?: string; cdate?: string; udate?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -58,21 +58,21 @@ Paged (`offset`), read with `for await`.
 
 `GET /contacts/{id}` · [docs](<https://developers.activecampaign.com/reference/get-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `contact` (an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string), `cdate?` (a string), `udate?` (a string)), or `null` when it is not found.
+Returns `{ contact: { id: string; email?: string; firstName?: string; lastName?: string; phone?: string; cdate?: string; udate?: string } }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
 `POST /contacts` · [docs](<https://developers.activecampaign.com/reference/create-a-new-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contact` | body | an object with `email` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string) | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contact` | body | `{ email: string; firstName?: string; lastName?: string; phone?: string }` | yes |
 
-Returns an object with `contact` (an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string), `cdate?` (a string), `udate?` (a string)).
+Returns `{ contact: { id: string; email?: string; firstName?: string; lastName?: string; phone?: string; cdate?: string; udate?: string } }`.
 
 ### `api.contacts.update(…)`
 
@@ -80,10 +80,10 @@ Returns an object with `contact` (an object with `id` (a string), `email?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `contact` | body | an object with `email?` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string) | yes | Fields left out keep their current values. |
+| `id` | path | `integer` | yes |  |
+| `contact` | body | `{ email?: string; firstName?: string; lastName?: string; phone?: string }` | yes | Fields left out keep their current values. |
 
-Returns an object with `contact` (an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `phone?` (a string), `cdate?` (a string), `udate?` (a string)).
+Returns `{ contact: { id: string; email?: string; firstName?: string; lastName?: string; phone?: string; cdate?: string; udate?: string } }`.
 
 ### `api.subscriptions.create(…)`
 
@@ -91,15 +91,15 @@ Returns an object with `contact` (an object with `id` (a string), `email?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contactList` | body | an object with `list` (a string), `contact` (a string), `status` (`1`), `suppressInstantAutoresponder?` (a boolean), `responder?` (an integer) | yes | list and contact are the ids the lists and contacts reads give. suppressInstantAutoresponder true does not send the list's subscribe autoresponders; responder 0 stops its later, scheduled ones. From unsubscribed (2) to active (1) it re-subscribes a contact to a list they had manually unsubscribed from, and needs the resubscribe permission. |
+| `contactList` | body | `{ list: string; contact: string; status: "1"; suppressInstantAutoresponder?: boolean; responder?: integer }` | yes | list and contact are the ids the lists and contacts reads give. suppressInstantAutoresponder true does not send the list's subscribe autoresponders; responder 0 stops its later, scheduled ones. From unsubscribed (2) to active (1) it re-subscribes a contact to a list they had manually unsubscribed from, and needs the resubscribe permission. |
 
-Returns an object with `contactList` (an object with `id?` (a string), `list?` (a string), `contact?` (a string), `sdate?` (a string)).
+Returns `{ contactList: { id?: string; list?: string; contact?: string; sdate?: string } }`.
 
 ### `api.campaigns.list(…)`
 
 `GET /campaigns` · [docs](<https://developers.activecampaign.com/reference/list-all-campaigns>)
 
-Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `cdate?` (a string), `sdate?` (a string), `mdate?` (a string).
+Yields `{ id: string; name?: string; type?: string; status?: string; cdate?: string; sdate?: string; mdate?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -107,8 +107,8 @@ Paged (`offset`), read with `for await`.
 
 `GET /campaigns/{id}` · [docs](<https://developers.activecampaign.com/reference/retrieve-a-campaign>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `campaign` (an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `cdate?` (a string), `sdate?` (a string), `mdate?` (a string)), or `null` when it is not found.
+Returns `{ campaign: { id: string; name?: string; type?: string; status?: string; cdate?: string; sdate?: string; mdate?: string } }` (or `null` on 404).

@@ -1,28 +1,28 @@
 # ShipStation
 
-Generated from [`src/catalogue/shipstation.ts`](../../src/catalogue/shipstation.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/shipstation.ts`](../../src/catalogue/shipstation.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.shipstation.com/authentication>
-- Id: `shipstation`, imported from `0-integrations/catalogue/shipstation`
+- Import: `import { shipstation } from '0-integrations/catalogue/shipstation'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.shipstation.com/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | The ShipStation V2 API key from Settings, API Settings (shown once; one V2 key at a time), on the Standard or Premium plan: Free and Starter include no API access. It has full access to the account: it can also buy labels, postage and freight shipments, void labels (a void asks the carrier for a refund), schedule pickups, create, change, hold and cancel shipments, create fulfillments that notify customers and marketplaces, change products, stock, purchase orders and suppliers, and add webhooks that send the account's data to any address. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | The ShipStation V2 API key from Settings, API Settings (shown once; one V2 key at a time), on the Standard or Premium plan: Free and Starter include no API access. It has full access to the account: it can also buy labels, postage and freight shipments, void labels (a void asks the carrier for a refund), schedule pickups, create, change, hold and cancel shipments, create fulfillments that notify customers and marketplaces, change products, stock, purchase orders and suppliers, and add webhooks that send the account's data to any address. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.shipments.list(…)`
 
@@ -30,16 +30,16 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shipment_status` | query | a string, one of `pending`, `processing`, `label_purchased`, `cancelled` | no |  |
-| `store_id` | query | a string | no |  |
-| `created_at_start` | query | a string | no | Created at or after this ISO 8601 time. |
-| `created_at_end` | query | a string | no | Created at or before this ISO 8601 time. |
-| `modified_at_start` | query | a string | no |  |
-| `modified_at_end` | query | a string | no |  |
-| `sort_by` | query | a string, one of `modified_at`, `created_at` | no |  |
-| `page_size` | query | an integer | no | 25 by default. |
+| `shipment_status` | query | `string` (`pending`, `processing`, `label_purchased`, `cancelled`) | no |  |
+| `store_id` | query | `string` | no |  |
+| `created_at_start` | query | `string` | no | Created at or after this ISO 8601 time. |
+| `created_at_end` | query | `string` | no | Created at or before this ISO 8601 time. |
+| `modified_at_start` | query | `string` | no |  |
+| `modified_at_end` | query | `string` | no |  |
+| `sort_by` | query | `string` (`modified_at`, `created_at`) | no |  |
+| `page_size` | query | `integer` | no | 25 by default. |
 
-Yields each record: an object with `shipment_id` (a string), `shipment_status` (a string), `carrier_id?` (a string), `service_code?` (a string), `store_id?` (a string), `shipment_number?` (a string), `created_at` (a string), `modified_at` (a string).
+Yields `{ shipment_id: string; shipment_status: string; carrier_id?: string; service_code?: string; store_id?: string; shipment_number?: string; created_at: string; modified_at: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -47,11 +47,11 @@ Paged (`page`), read with `for await`.
 
 `GET /shipments/{shipment_id}` · [docs](<https://docs.shipstation.com/apis/openapi/shipments/get_shipment_by_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `shipment_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `shipment_id` | path | `string` | yes |
 
-Returns an object with `shipment_id` (a string), `shipment_status` (a string), `carrier_id?` (a string), `service_code?` (a string), `store_id?` (a string), `shipment_number?` (a string), `created_at` (a string), `modified_at` (a string), or `null` when it is not found.
+Returns `{ shipment_id: string; shipment_status: string; carrier_id?: string; service_code?: string; store_id?: string; shipment_number?: string; created_at: string; modified_at: string }` (or `null` on 404).
 
 ### `api.carriers.list(…)`
 
@@ -59,9 +59,9 @@ Returns an object with `shipment_id` (a string), `shipment_status` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page_size` | query | an integer | no | 25 by default. |
+| `page_size` | query | `integer` | no | 25 by default. |
 
-Yields each record: an object with `carrier_id` (a string), `carrier_code?` (a string), `nickname?` (a string), `friendly_name?` (a string), `primary?` (a boolean), `connection_status?` (a string), `disabled_by_billing_plan?` (a boolean).
+Yields `{ carrier_id: string; carrier_code?: string; nickname?: string; friendly_name?: string; primary?: boolean; connection_status?: string; disabled_by_billing_plan?: boolean }`.
 
 Paged (`page`), read with `for await`.
 
@@ -69,7 +69,7 @@ Paged (`page`), read with `for await`.
 
 `GET /warehouses` · [docs](<https://docs.shipstation.com/apis/openapi/warehouses/list_warehouses>)
 
-Returns an object with `warehouses` (a list, each an object with `warehouse_id` (a string), `name?` (a string), `is_default?` (a boolean), `created_at?` (a string)).
+Returns `{ warehouses: { warehouse_id: string; name?: string; is_default?: boolean; created_at?: string }[] }`.
 
 ### `api.inventory.list(…)`
 
@@ -77,12 +77,12 @@ Returns an object with `warehouses` (a list, each an object with `warehouse_id` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sku` | query | a string | no |  |
-| `inventory_warehouse_id` | query | a string | no |  |
-| `inventory_location_id` | query | a string | no |  |
-| `page_size` | query | an integer | no | Records per page. |
+| `sku` | query | `string` | no |  |
+| `inventory_warehouse_id` | query | `string` | no |  |
+| `inventory_location_id` | query | `string` | no |  |
+| `page_size` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `sku?` (a string), `on_hand?` (an integer), `allocated?` (an integer), `available?` (an integer), `inventory_warehouse_id?` (a string), `inventory_location_id?` (a string).
+Yields `{ sku?: string; on_hand?: integer; allocated?: integer; available?: integer; inventory_warehouse_id?: string; inventory_location_id?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -92,11 +92,11 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sku` | query | a string | no |  |
-| `active` | query | a boolean | no |  |
-| `page_size` | query | an integer | no | 100 by default. |
+| `sku` | query | `string` | no |  |
+| `active` | query | `boolean` | no |  |
+| `page_size` | query | `integer` | no | 100 by default. |
 
-Yields each record: an object with `product_id` (an integer), `sku?` (a string), `name?` (a string), `active?` (a boolean), `product_type?` (a string), `price?` (an object with `currency?` (a string), `amount?` (a number)), `create_date?` (a string), `modify_date?` (a string).
+Yields `{ product_id: integer; sku?: string; name?: string; active?: boolean; product_type?: string; price?: { currency?: string; amount?: number }; create_date?: string; modify_date?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -104,16 +104,16 @@ Paged (`page`), read with `for await`.
 
 `GET /products/{product_id}` · [docs](<https://docs.shipstation.com/apis/openapi/products/getproduct>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `product_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `product_id` | path | `integer` | yes |
 
-Returns an object with `product_id` (an integer), `sku?` (a string), `name?` (a string), `active?` (a boolean), `product_type?` (a string), `price?` (an object with `currency?` (a string), `amount?` (a number)), `create_date?` (a string), `modify_date?` (a string), or `null` when it is not found.
+Returns `{ product_id: integer; sku?: string; name?: string; active?: boolean; product_type?: string; price?: { currency?: string; amount?: number }; create_date?: string; modify_date?: string }` (or `null` on 404).
 
 ## Webhook
 
-RSA (rsa-sha256): the `x-shipengine-rsa-sha256-signature` header is the base64 signature of `{timestamp}.{body}`; the secret is the provider's key set as JSON (`{ "keys": [...] }`), the key used the one whose `kid` the `x-shipengine-rsa-sha256-key-id` header names.
-The timestamp, in the `x-shipengine-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `data.event_id`; a delivery without it is not deduped.
+RSA (rsa-sha256): `x-shipengine-rsa-sha256-signature` is the base64 signature of `{timestamp}.{body}`; secret is JWKS JSON (`{ "keys": [...] }`) matched by `kid` from `x-shipengine-rsa-sha256-key-id`.
+Timestamp in `x-shipengine-timestamp` (checked for age).
+Deduped on body `data.event_id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/shipstation`.
+Webhook endpoint: `<baseUrl>/webhooks/shipstation`.

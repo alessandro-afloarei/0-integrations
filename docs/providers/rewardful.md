@@ -1,34 +1,34 @@
 # Rewardful
 
-Generated from [`src/catalogue/rewardful.ts`](../../src/catalogue/rewardful.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/rewardful.ts`](../../src/catalogue/rewardful.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.rewardful.com/rest-api/overview>
-- Id: `rewardful`, imported from `0-integrations/catalogue/rewardful`
+- Import: `import { rewardful } from '0-integrations/catalogue/rewardful'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.getrewardful.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiSecret}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiSecret}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiSecret` | API Secret | the person, secret |  |  | For your own Rewardful account: Rewardful offers no sign-in for an app that other Rewardful accounts use, and its API page says not to share the API Secret with third parties. Its terms bar developing "applications that interact with the Rewardful Platform without our prior written consent", while its developer pages invite your own application to call this API. The API Secret is on your Company Settings page. Rewardful says it grants full access to your account, and there is no narrower or read-only secret: besides reading your campaigns, affiliates (with their names, emails, PayPal and Wise emails and links), affiliate coupons (with their codes), referrals (with their customers' names and emails), sales, commissions and payouts, it creates and updates campaigns, affiliates and affiliate links, creates affiliate coupons, makes a one-time link that signs an affiliate in to their dashboard, turns referrals into leads, creates and updates sales (which commissions are calculated on), updates commissions (marking them paid) and deletes them for good, and marks payouts and all their commissions as paid. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiSecret` | API Secret | the user, secret | For your own Rewardful account: Rewardful offers no sign-in for an app that other Rewardful accounts use, and its API page says not to share the API Secret with third parties. Its terms bar developing "applications that interact with the Rewardful Platform without our prior written consent", while its developer pages invite your own application to call this API. The API Secret is on your Company Settings page. Rewardful says it grants full access to your account, and there is no narrower or read-only secret: besides reading your campaigns, affiliates (with their names, emails, PayPal and Wise emails and links), affiliate coupons (with their codes), referrals (with their customers' names and emails), sales, commissions and payouts, it creates and updates campaigns, affiliates and affiliate links, creates affiliate coupons, makes a one-time link that signs an affiliate in to their dashboard, turns referrals into leads, creates and updates sales (which commissions are calculated on), updates commissions (marking them paid) and deletes them for good, and marks payouts and all their commissions as paid. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.campaigns.list(…)`
 
 `GET /campaigns` · [docs](<https://developers.rewardful.com/rest-api/campaigns/list-campaigns>)
 
-Yields each record: an object with `id` (a string), `name?` (a string), `reward_type?` (a string), `commission_percent?` (a number), `commission_amount_cents?` (an integer), `commission_amount_currency?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; reward_type?: string; commission_percent?: number; commission_amount_cents?: integer; commission_amount_currency?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -38,11 +38,11 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `campaign_id` | query | a string | no | Only this campaign's affiliates. |
-| `email` | query | a string | no | The affiliate with this email: a list of one, or none. |
-| `limit` | query | an integer | no | 25 by default, at most 100. |
+| `campaign_id` | query | `string` | no | Only this campaign's affiliates. |
+| `email` | query | `string` | no | The affiliate with this email: a list of one, or none. |
+| `limit` | query | `integer` | no | 25 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `state?` (a string), `created_at?` (a string), `updated_at?` (a string), `campaign?` (an object with `id?` (a string), `name?` (a string)).
+Yields `{ id: string; first_name?: string; last_name?: string; email?: string; state?: string; created_at?: string; updated_at?: string; campaign?: { id?: string; name?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -50,11 +50,11 @@ Paged (`page`), read with `for await`.
 
 `GET /affiliates/{id}` · [docs](<https://developers.rewardful.com/rest-api/affiliates/retrieve>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `state?` (a string), `created_at?` (a string), `updated_at?` (a string), `campaign?` (an object with `id?` (a string), `name?` (a string)), or `null` when it is not found.
+Returns `{ id: string; first_name?: string; last_name?: string; email?: string; state?: string; created_at?: string; updated_at?: string; campaign?: { id?: string; name?: string } }` (or `null` on 404).
 
 ### `api.referrals.list(…)`
 
@@ -62,13 +62,13 @@ Returns an object with `id` (a string), `first_name?` (a string), `last_name?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `affiliate_id` | query | a string | no | Only this affiliate's. |
-| `conversion_state` | query | a string | no | visitor, lead or conversion; `conversion_state[]` for several. |
-| `updated_since` | query | a string | no | Updated after this ISO 8601 time. |
-| `updated_until` | query | a string | no | Updated before this ISO 8601 time. |
-| `limit` | query | an integer | no | 25 by default, at most 100. |
+| `affiliate_id` | query | `string` | no | Only this affiliate's. |
+| `conversion_state` | query | `string` | no | visitor, lead or conversion; `conversion_state[]` for several. |
+| `updated_since` | query | `string` | no | Updated after this ISO 8601 time. |
+| `updated_until` | query | `string` | no | Updated before this ISO 8601 time. |
+| `limit` | query | `integer` | no | 25 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `conversion_state?` (a string), `visits?` (an integer), `created_at?` (a string), `became_lead_at?` (a string), `became_conversion_at?` (a string), `expires_at?` (a string), `affiliate?` (an object with `id?` (a string)).
+Yields `{ id: string; conversion_state?: string; visits?: integer; created_at?: string; became_lead_at?: string; became_conversion_at?: string; expires_at?: string; affiliate?: { id?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -78,11 +78,11 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `affiliate_id` | query | a string | no | Only this affiliate's. |
-| `state` | query | a string, one of `due`, `pending`, `paid`, `voided` | no |  |
-| `limit` | query | an integer | no | 25 by default, at most 100. |
+| `affiliate_id` | query | `string` | no | Only this affiliate's. |
+| `state` | query | `string` (`due`, `pending`, `paid`, `voided`) | no |  |
+| `limit` | query | `integer` | no | 25 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `state?` (a string), `due_at?` (a string), `paid_at?` (a string), `voided_at?` (a string), `created_at?` (a string).
+Yields `{ id: string; amount?: integer; currency?: string; state?: string; due_at?: string; paid_at?: string; voided_at?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -92,16 +92,16 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `affiliate_id` | query | a string | no | Only this affiliate's. |
-| `state` | query | a string, one of `pending`, `due`, `processing`, `paid` | no |  |
+| `affiliate_id` | query | `string` | no | Only this affiliate's. |
+| `state` | query | `string` (`pending`, `due`, `processing`, `paid`) | no |  |
 
-Yields each record: an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `state?` (a string), `paid_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `affiliate?` (an object with `id?` (a string)).
+Yields `{ id: string; amount?: integer; currency?: string; state?: string; paid_at?: string; created_at?: string; updated_at?: string; affiliate?: { id?: string } }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-rewardful-signature` header.
-Each delivery is deduped on the body's `event.id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-rewardful-signature`.
+Deduped on body `event.id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/rewardful`.
+Webhook endpoint: `<baseUrl>/webhooks/rewardful`.

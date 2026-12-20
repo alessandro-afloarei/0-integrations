@@ -1,28 +1,28 @@
 # HelpCrunch
 
-Generated from [`src/catalogue/helpcrunch.ts`](../../src/catalogue/helpcrunch.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/helpcrunch.ts`](../../src/catalogue/helpcrunch.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.helpcrunch.com/en/rest-api-v1/api-setup-v1>
-- Id: `helpcrunch`, imported from `0-integrations/catalogue/helpcrunch`
+- Import: `import { helpcrunch } from '0-integrations/catalogue/helpcrunch'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.helpcrunch.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Your API key from Settings, Developers, Public API (not the Legacy API Key). It never expires. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Your API key from Settings, Developers, Public API (not the Legacy API Key). It never expires. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.chats.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sort` | query | a string, one of `chats.createdAt`, `chats.lastCustomerMessageAt`, `chats.lastMessageAt`, `chats.closedAt` | no |  |
-| `order` | query | a string, one of `asc`, `desc` | no |  |
-| `limit` | query | an integer | no | 100 by default, at most 100. |
+| `sort` | query | `string` (`chats.createdAt`, `chats.lastCustomerMessageAt`, `chats.lastMessageAt`, `chats.closedAt`) | no |  |
+| `order` | query | `string` (`asc`, `desc`) | no |  |
+| `limit` | query | `integer` | no | 100 by default, at most 100. |
 
-Yields each record: an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
+Yields `{ id: integer; status?: string; createdAt?: string; closedAt?: string; lastMessageAt?: string; customer?: { id?: integer; name?: string; email?: string }; assignee?: { id?: integer; name?: string }; department?: { id?: integer; name?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -44,13 +44,13 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | a list, each an object with `field` (a string), `operator` (a string), `value` (any JSON value) | no |  |
-| `comparison` | body | a string, one of `AND`, `OR` | no |  |
-| `sort` | body | a string | no |  |
-| `order` | body | a string | no | ASC or DESC; the examples use either case. |
-| `limit` | body | an integer | no | 100 by default. |
+| `filter` | body | `{ field: string; operator: string; value: unknown }[]` | no |  |
+| `comparison` | body | `string` (`AND`, `OR`) | no |  |
+| `sort` | body | `string` | no |  |
+| `order` | body | `string` | no | ASC or DESC; the examples use either case. |
+| `limit` | body | `integer` | no | 100 by default. |
 
-Yields each record: an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
+Yields `{ id: integer; status?: string; createdAt?: string; closedAt?: string; lastMessageAt?: string; customer?: { id?: integer; name?: string; email?: string }; assignee?: { id?: integer; name?: string }; department?: { id?: integer; name?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -58,11 +58,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /chats/{chat_id}` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-chat-v1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `chat_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `chat_id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)), or `null` when it is not found.
+Returns `{ id: integer; status?: string; createdAt?: string; closedAt?: string; lastMessageAt?: string; customer?: { id?: integer; name?: string; email?: string }; assignee?: { id?: integer; name?: string }; department?: { id?: integer; name?: string } }` (or `null` on 404).
 
 ### `api.chats.create(…)`
 
@@ -70,23 +70,23 @@ Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer` | body | an integer | yes |  |
-| `application` | body | an integer | yes | An id from applications.list. |
-| `assignee` | body | an integer | no |  |
-| `department` | body | an integer | no |  |
+| `customer` | body | `integer` | yes |  |
+| `application` | body | `integer` | yes | An id from applications.list. |
+| `assignee` | body | `integer` | no |  |
+| `department` | body | `integer` | no |  |
 
-Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
+Returns `{ id: integer; status?: string; createdAt?: string; closedAt?: string; lastMessageAt?: string; customer?: { id?: integer; name?: string; email?: string }; assignee?: { id?: integer; name?: string }; department?: { id?: integer; name?: string } }`.
 
 ### `api.chats.update(…)`
 
 `PUT /chats/status` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/update-chat-status-v1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | body | an integer | yes |  |
-| `status` | body | a string, one of `new`, `opened`, `pending`, `on hold`, `no communication`, `closed` | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | body | `integer` | yes |
+| `status` | body | `string` (`new`, `opened`, `pending`, `on hold`, `no communication`, `closed`) | yes |
 
-Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a string), `closedAt?` (a string), `lastMessageAt?` (a string), `customer?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `assignee?` (an object with `id?` (an integer), `name?` (a string)), `department?` (an object with `id?` (an integer), `name?` (a string)).
+Returns `{ id: integer; status?: string; createdAt?: string; closedAt?: string; lastMessageAt?: string; customer?: { id?: integer; name?: string; email?: string }; assignee?: { id?: integer; name?: string }; department?: { id?: integer; name?: string } }`.
 
 ### `api.messages.list(…)`
 
@@ -94,10 +94,10 @@ Returns an object with `id` (an integer), `status?` (a string), `createdAt?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `chat_id` | path | an integer | yes |  |
-| `limit` | query | an integer | no | 100 by default, at most 100. |
+| `chat_id` | path | `integer` | yes |  |
+| `limit` | query | `integer` | no | 100 by default, at most 100. |
 
-Yields each record: an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string)).
+Yields `{ id: integer; type?: string; text?: string; from?: string; chat?: integer; read?: boolean; createdAt?: string; agent?: { id?: integer; name?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -107,19 +107,19 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `chat` | body | an integer | yes |  |
-| `text` | body | a string | yes |  |
-| `markdownText` | body | a string | no |  |
-| `agent` | body | an integer | yes | The agent who sends it. |
-| `type` | body | a string, one of `message`, `private` | yes | `private` keeps the message an internal note, visible to agents only. |
+| `chat` | body | `integer` | yes |  |
+| `text` | body | `string` | yes |  |
+| `markdownText` | body | `string` | no |  |
+| `agent` | body | `integer` | yes | The agent who sends it. |
+| `type` | body | `string` (`message`, `private`) | yes | `private` keeps the message an internal note, visible to agents only. |
 
-Returns an object with `id` (an integer), `type?` (a string), `text?` (a string), `from?` (a string), `chat?` (an integer), `read?` (a boolean), `createdAt?` (a string), `agent?` (an object with `id?` (an integer), `name?` (a string)).
+Returns `{ id: integer; type?: string; text?: string; from?: string; chat?: integer; read?: boolean; createdAt?: string; agent?: { id?: integer; name?: string } }`.
 
 ### `api.applications.list(…)`
 
 `GET /applications` · [docs](<https://docs.helpcrunch.com/en/rest-api-v1/get-applications-v1>)
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `name?` (a string), `type?` (a string), `active?` (a boolean)).
+Returns `{ data: { id: integer; name?: string; type?: string; active?: boolean }[] }`.
 
 ### `api.customers.list(…)`
 
@@ -127,11 +127,11 @@ Returns an object with `data` (a list, each an object with `id` (an integer), `n
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sort` | query | a string, one of `customers.firstSeen`, `customers.lastSeen` | no |  |
-| `order` | query | a string, one of `asc`, `desc` | no |  |
-| `limit` | query | an integer | no | 100 by default, at most 100. |
+| `sort` | query | `string` (`customers.firstSeen`, `customers.lastSeen`) | no |  |
+| `order` | query | `string` (`asc`, `desc`) | no |  |
+| `limit` | query | `integer` | no | 100 by default, at most 100. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string).
+Yields `{ id: integer; name?: string; email?: string; userId?: string; company?: string; phone?: string; firstSeen?: string; lastSeen?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -141,18 +141,18 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | a list, each an object with `field` (a string), `operator` (a string), `value` (any JSON value) | no |  |
-| `comparison` | body | a string, one of `AND`, `OR` | no |  |
-| `sort` | body | a string | no |  |
-| `order` | body | a string | no | ASC or DESC; the examples use either case. |
-| `limit` | body | an integer | no | 100 by default. |
+| `filter` | body | `{ field: string; operator: string; value: unknown }[]` | no |  |
+| `comparison` | body | `string` (`AND`, `OR`) | no |  |
+| `sort` | body | `string` | no |  |
+| `order` | body | `string` | no | ASC or DESC; the examples use either case. |
+| `limit` | body | `integer` | no | 100 by default. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `userId?` (a string), `company?` (a string), `phone?` (a string), `firstSeen?` (a string), `lastSeen?` (a string).
+Yields `{ id: integer; name?: string; email?: string; userId?: string; company?: string; phone?: string; firstSeen?: string; lastSeen?: string }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA1 of the raw body, hex, in the `x-helpcrunch-signature` header.
+HMAC-SHA1 of the raw body (hex) in `x-helpcrunch-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/helpcrunch`.
+Webhook endpoint: `<baseUrl>/webhooks/helpcrunch`.

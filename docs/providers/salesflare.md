@@ -1,28 +1,28 @@
 # Salesflare
 
-Generated from [`src/catalogue/salesflare.ts`](../../src/catalogue/salesflare.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/salesflare.ts`](../../src/catalogue/salesflare.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://api.salesflare.com/docs>
-- Id: `salesflare`, imported from `0-integrations/catalogue/salesflare`
+- Import: `import { salesflare } from '0-integrations/catalogue/salesflare'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.salesflare.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Create it under Settings, then API keys. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Create it under Settings, then API keys. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -30,21 +30,21 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `limit` | query | a number | no | At least 1. |
-| `offset` | query | a number | no |  |
+| `email` | query | `string` | no |  |
+| `limit` | query | `number` | no | At least 1. |
+| `offset` | query | `number` | no |  |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.contacts.get(…)`
 
 `GET /contacts/{contact_id}` · [docs](<https://api.salesflare.com/docs#operation/getContactsContact_id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contact_id` | path | a number | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contact_id` | path | `number` | yes |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.contacts.create(…)`
 
@@ -52,14 +52,14 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | no |  |
-| `firstname` | body | a string | no |  |
-| `lastname` | body | a string | no |  |
-| `name` | body | a string | no |  |
-| `owner` | body | a number | no |  |
-| `account` | body | a number, or null | no | The account to link; null unlinks it. |
+| `email` | body | `string` | no |  |
+| `firstname` | body | `string` | no |  |
+| `lastname` | body | `string` | no |  |
+| `name` | body | `string` | no |  |
+| `owner` | body | `number` | no |  |
+| `account` | body | `number` or `null` | no | The account to link; null unlinks it. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.contacts.update(…)`
 
@@ -67,15 +67,15 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_id` | path | a number | yes |  |
-| `email` | body | a string | no |  |
-| `firstname` | body | a string | no |  |
-| `lastname` | body | a string | no |  |
-| `name` | body | a string | no |  |
-| `owner` | body | a number | no |  |
-| `account` | body | a number, or null | no | The account to link; null unlinks it. |
+| `contact_id` | path | `number` | yes |  |
+| `email` | body | `string` | no |  |
+| `firstname` | body | `string` | no |  |
+| `lastname` | body | `string` | no |  |
+| `name` | body | `string` | no |  |
+| `owner` | body | `number` | no |  |
+| `account` | body | `number` or `null` | no | The account to link; null unlinks it. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.accounts.list(…)`
 
@@ -83,10 +83,10 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | a number | no | At least 1. |
-| `offset` | query | a number | no |  |
+| `limit` | query | `number` | no | At least 1. |
+| `offset` | query | `number` | no |  |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.opportunities.list(…)`
 
@@ -94,7 +94,7 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | a number | no | At least 1. |
-| `offset` | query | a number | no |  |
+| `limit` | query | `number` | no | At least 1. |
+| `offset` | query | `number` | no |  |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).

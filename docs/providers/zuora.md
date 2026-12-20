@@ -1,30 +1,30 @@
 # Zuora
 
-Generated from [`src/catalogue/zuora.ts`](../../src/catalogue/zuora.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/zuora.ts`](../../src/catalogue/zuora.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.zuora.com/v1-api-reference/api/oauth/createtoken>
-- Id: `zuora`, imported from `0-integrations/catalogue/zuora`
+- Import: `import { zuora } from '0-integrations/catalogue/zuora'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{restHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{restHost}/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{restHost}/oauth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `restHost` | REST host | the person |  | `rest.zuora.com`, `rest.na.zuora.com`, `rest.eu.zuora.com`, `rest.ap.zuora.com`, `rest.test.zuora.com`, `rest.sandbox.na.zuora.com`, `rest.apisandbox.zuora.com`, `rest.test.eu.zuora.com`, `rest.sandbox.eu.zuora.com`, `rest.test.ap.zuora.com` | Your tenant's REST host, from the table of REST endpoints (rest.zuora.com is US production, Cloud 2). The wrong one refuses the client. |
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Client secret | the person, secret |  |  | An OAuth client your Zuora administrator creates for a user under Settings, Administration, Manage Users. It acts with that user's permissions: creating a standalone invoice needs Modify Invoice and Create Standalone Invoice. |
+| Field | Title | Entered by | Choices | Help |
+|---|---|---|---|---|
+| `restHost` | REST host | the user | `rest.zuora.com`, `rest.na.zuora.com`, `rest.eu.zuora.com`, `rest.ap.zuora.com`, `rest.test.zuora.com`, `rest.sandbox.na.zuora.com`, `rest.apisandbox.zuora.com`, `rest.test.eu.zuora.com`, `rest.sandbox.eu.zuora.com`, `rest.test.ap.zuora.com` | Your tenant's REST host, from the table of REST endpoints (rest.zuora.com is US production, Cloud 2). The wrong one refuses the client. |
+| `clientId` | Client ID | the user |  |  |
+| `clientSecret` | Client secret | the user, secret |  | An OAuth client your Zuora administrator creates for a user under Settings, Administration, Manage Users. It acts with that user's permissions: creating a standalone invoice needs Modify Invoice and Create Standalone Invoice. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
@@ -32,9 +32,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
+| `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
 
-Yields each record: an object with `id` (a string), `accountNumber?` (a string), `name?` (a string), `status?` (a string), `currency?` (a string), `balance?` (a number), `createdDate?` (a string), `updatedDate?` (a string).
+Yields `{ id: string; accountNumber?: string; name?: string; status?: string; currency?: string; balance?: number; createdDate?: string; updatedDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -44,9 +44,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path | a string | yes | The object's ID or number. |
+| `key` | path | `string` | yes | The object's ID or number. |
 
-Returns an object with `id` (a string), `accountNumber?` (a string), `name?` (a string), `status?` (a string), `currency?` (a string), `balance?` (a number), `createdDate?` (a string), `updatedDate?` (a string).
+Returns `{ id: string; accountNumber?: string; name?: string; status?: string; currency?: string; balance?: number; createdDate?: string; updatedDate?: string }`.
 
 ### `api.accounts.create(…)`
 
@@ -54,14 +54,14 @@ Returns an object with `id` (a string), `accountNumber?` (a string), `name?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `currency` | body | a string | yes |  |
-| `billToContact` | body | an object with `firstName` (a string), `lastName` (a string), `workEmail?` (a string), `personalEmail?` (a string), `address1?` (a string), `address2?` (a string), `city?` (a string), `state?` (a string), `zipCode?` (a string), `country?` (a string), `workPhone?` (a string), `mobilePhone?` (a string) | yes |  |
+| `name` | body | `string` | yes |  |
+| `currency` | body | `string` | yes |  |
+| `billToContact` | body | `{ firstName: string; lastName: string; workEmail?: string; personalEmail?: string; address1?: string; address2?: string; city?: string; state?: string; zipCode?: string; country?: string; workPhone?: string; mobilePhone?: string }` | yes |  |
 | `autoPay` | body | `false` | yes | Fixed: future payments are not billed automatically when due. |
-| `billCycleDay` | body | an integer | yes | The day bill runs invoice the account: 1 to 31 (31 the month's end), or 0 to set it automatically. |
-| `accountNumber` | body | a string | no | Zuora makes one when left out. |
+| `billCycleDay` | body | `integer` | yes | The day bill runs invoice the account: 1 to 31 (31 the month's end), or 0 to set it automatically. |
+| `accountNumber` | body | `string` | no | Zuora makes one when left out. |
 
-Returns an object with `success?` (a boolean), `accountId?` (a string), `accountNumber?` (a string).
+Returns `{ success?: boolean; accountId?: string; accountNumber?: string }`.
 
 ### `api.accounts.update(…)`
 
@@ -69,11 +69,11 @@ Returns an object with `success?` (a boolean), `accountId?` (a string), `account
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_key` | path | a string | yes | The account number or ID. |
-| `name` | body | a string | no |  |
-| `billToContact` | body | an object with `firstName?` (a string), `lastName?` (a string), `address1?` (a string), `address2?` (a string), `city?` (a string), `state?` (a string), `zipCode?` (a string), `country?` (a string), `workPhone?` (a string), `mobilePhone?` (a string) | no |  |
+| `account_key` | path | `string` | yes | The account number or ID. |
+| `name` | body | `string` | no |  |
+| `billToContact` | body | `{ firstName?: string; lastName?: string; address1?: string; address2?: string; city?: string; state?: string; zipCode?: string; country?: string; workPhone?: string; mobilePhone?: string }` | no |  |
 
-Returns an object with `success?` (a boolean).
+Returns `{ success?: boolean }`.
 
 ### `api.invoices.list(…)`
 
@@ -81,9 +81,9 @@ Returns an object with `success?` (a boolean).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
+| `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
 
-Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
+Yields `{ id: string; invoiceNumber?: string; status?: string; accountId?: string; amount?: number; balance?: number; currency?: string; invoiceDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -93,9 +93,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path | a string | yes | The object's ID or number. |
+| `key` | path | `string` | yes | The object's ID or number. |
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
+Returns `{ id: string; invoiceNumber?: string; status?: string; accountId?: string; amount?: number; balance?: number; currency?: string; invoiceDate?: string }`.
 
 ### `api.invoices.create(…)`
 
@@ -103,16 +103,16 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `accountId` | body | a string | no |  |
-| `accountNumber` | body | a string | no |  |
-| `invoiceDate` | body | a string | yes | yyyy-mm-dd, not in a closed accounting period. |
-| `status` | body | `Draft` | yes |  |
-| `dueDate` | body | a string | no | yyyy-mm-dd. |
-| `invoiceItems` | body | a list, each an object with `amount` (a number), `serviceStartDate` (a string), `chargeName?` (a string), `productRatePlanChargeId?` (a string), `description?` (a string), `quantity?` (a number), `unitPrice?` (a number) | no | At most 1,000; chargeName is needed on an item without productRatePlanChargeId. |
+| `accountId` | body | `string` | no |  |
+| `accountNumber` | body | `string` | no |  |
+| `invoiceDate` | body | `string` | yes | yyyy-mm-dd, not in a closed accounting period. |
+| `status` | body | `"Draft"` | yes |  |
+| `dueDate` | body | `string` | no | yyyy-mm-dd. |
+| `invoiceItems` | body | `{ amount: number; serviceStartDate: string; chargeName?: string; productRatePlanChargeId?: string; description?: string; quantity?: number; unitPrice?: number }[]` | no | At most 1,000; chargeName is needed on an item without productRatePlanChargeId. |
 
-Give every argument of at least one set: `accountId`; or `accountNumber`.
+Require at least one set: `accountId`; or `accountNumber`.
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `balance?` (a number), `currency?` (a string), `invoiceDate?` (a string).
+Returns `{ id: string; invoiceNumber?: string; status?: string; accountId?: string; amount?: number; balance?: number; currency?: string; invoiceDate?: string }`.
 
 ### `api.payments.list(…)`
 
@@ -120,9 +120,9 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
+| `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
 
-Yields each record: an object with `id` (a string), `paymentNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `currency?` (a string), `effectiveDate?` (a string), `createdDate?` (a string).
+Yields `{ id: string; paymentNumber?: string; status?: string; accountId?: string; amount?: number; currency?: string; effectiveDate?: string; createdDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -132,9 +132,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path | a string | yes | The object's ID or number. |
+| `key` | path | `string` | yes | The object's ID or number. |
 
-Returns an object with `id` (a string), `paymentNumber?` (a string), `status?` (a string), `accountId?` (a string), `amount?` (a number), `currency?` (a string), `effectiveDate?` (a string), `createdDate?` (a string).
+Returns `{ id: string; paymentNumber?: string; status?: string; accountId?: string; amount?: number; currency?: string; effectiveDate?: string; createdDate?: string }`.
 
 ### `api.subscriptions.list(…)`
 
@@ -142,9 +142,9 @@ Returns an object with `id` (a string), `paymentNumber?` (a string), `status?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
+| `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `accountId?` (a string), `termType?` (a string), `termEndDate?` (a string), `currency?` (a string), `createdDate?` (a string).
+Yields `{ id: string; name?: string; status?: string; accountId?: string; termType?: string; termEndDate?: string; currency?: string; createdDate?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -154,9 +154,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path | a string | yes | The object's ID or number. |
+| `key` | path | `string` | yes | The object's ID or number. |
 
-Returns an object with `id` (a string), `name?` (a string), `status?` (a string), `accountId?` (a string), `termType?` (a string), `termEndDate?` (a string), `currency?` (a string), `createdDate?` (a string).
+Returns `{ id: string; name?: string; status?: string; accountId?: string; termType?: string; termEndDate?: string; currency?: string; createdDate?: string }`.
 
 ### `api.products.list(…)`
 
@@ -164,8 +164,8 @@ Returns an object with `id` (a string), `name?` (a string), `status?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | 1 to 99; 10 by default. |
+| `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `description?` (a string), `effectiveStartDate?` (a string), `effectiveEndDate?` (a string), `createdDate?` (a string), `updatedDate?` (a string).
+Yields `{ id: string; name?: string; description?: string; effectiveStartDate?: string; effectiveEndDate?: string; createdDate?: string; updatedDate?: string }`.
 
 Paged (`cursor`), read with `for await`.

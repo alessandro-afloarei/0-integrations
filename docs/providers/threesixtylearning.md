@@ -1,30 +1,30 @@
 # 360Learning
 
-Generated from [`src/catalogue/threesixtylearning.ts`](../../src/catalogue/threesixtylearning.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/threesixtylearning.ts`](../../src/catalogue/threesixtylearning.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://360learning.readme.io/docs/authentication.md>
-- Id: `threesixtylearning`, imported from `0-integrations/catalogue/threesixtylearning`
+- Import: `import { threesixtylearning } from '0-integrations/catalogue/threesixtylearning'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{region}/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{region}/api/v2/oauth2/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{region}/api/v2/oauth2/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `region` | Region | the person |  | `app.360learning.com`, `app.us.360learning.com` | app.360learning.com in the EU, app.us.360learning.com in the US. |
-| `clientId` | Client ID | the person |  |  | API v2 credentials a platform owner or admin creates in Settings, then API v2, with users:read, groups:read, courses:read and paths:read. |
-| `clientSecret` | Client secret | the person, secret |  |  |  |
+| Field | Title | Entered by | Choices | Help |
+|---|---|---|---|---|
+| `region` | Region | the user | `app.360learning.com`, `app.us.360learning.com` | app.360learning.com in the EU, app.us.360learning.com in the US. |
+| `clientId` | Client ID | the user |  | API v2 credentials a platform owner or admin creates in Settings, then API v2, with users:read, groups:read, courses:read and paths:read. |
+| `clientSecret` | Client secret | the user, secret |  |  |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -32,10 +32,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `mail[eq]` | query | a string | no |  |
-| `status[eq]` | query | a string | no | `active`, `invited` or `deleted`. |
+| `mail[eq]` | query | `string` | no |  |
+| `status[eq]` | query | `string` | no | `active`, `invited` or `deleted`. |
 
-Yields each record: an object with `_id` (a string), `status` (a string), `lang` (a string), `mail?` (a string), `firstName?` (a string), `lastName?` (a string), `job?` (a string), `primaryGroupId?` (a string).
+Yields `{ _id: string; status: string; lang: string; mail?: string; firstName?: string; lastName?: string; job?: string; primaryGroupId?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -43,17 +43,17 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /users/{userId}` · [docs](<https://360learning.readme.io/reference/v2usersgetusercontroller_getuser.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `userId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `userId` | path | `string` | yes |
 
-Returns an object with `_id` (a string), `status` (a string), `lang` (a string), `mail?` (a string), `firstName?` (a string), `lastName?` (a string), `job?` (a string), `primaryGroupId?` (a string), or `null` when it is not found.
+Returns `{ _id: string; status: string; lang: string; mail?: string; firstName?: string; lastName?: string; job?: string; primaryGroupId?: string }` (or `null` on 404).
 
 ### `api.groups.list(…)`
 
 `GET /groups` · [docs](<https://360learning.readme.io/reference/v2groupsgetgroupscontroller_getgroups.md>)
 
-Yields each record: an object with `_id` (a string), `name` (a string), `public` (a boolean), `parentId?` (a string).
+Yields `{ _id: string; name: string; public: boolean; parentId?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -63,9 +63,9 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status[eq]` | query | a string | no | `archived`, `deleted` or `published`. |
+| `status[eq]` | query | `string` | no | `archived`, `deleted` or `published`. |
 
-Yields each record: an object with `_id` (a string), `name` (a string), `status` (a string), `type` (a string), `groupId` (a string), `authorId` (a string), `createdAt` (a string), `modifiedAt` (a string).
+Yields `{ _id: string; name: string; status: string; type: string; groupId: string; authorId: string; createdAt: string; modifiedAt: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -73,11 +73,11 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /courses/{courseId}` · [docs](<https://360learning.readme.io/reference/v2coursesgetcoursecontroller_getcourse.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `courseId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `courseId` | path | `string` | yes |
 
-Returns an object with `_id` (a string), `name` (a string), `status` (a string), `type` (a string), `groupId` (a string), `authorId` (a string), `createdAt` (a string), `modifiedAt` (a string), or `null` when it is not found.
+Returns `{ _id: string; name: string; status: string; type: string; groupId: string; authorId: string; createdAt: string; modifiedAt: string }` (or `null` on 404).
 
 ### `api.paths.list(…)`
 
@@ -85,9 +85,9 @@ Returns an object with `_id` (a string), `name` (a string), `status` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status[eq]` | query | a string | no | `archived` or `published`. |
+| `status[eq]` | query | `string` | no | `archived` or `published`. |
 
-Yields each record: an object with `_id` (a string), `name` (a string), `status` (a string), `groupId` (a string).
+Yields `{ _id: string; name: string; status: string; groupId: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -97,16 +97,16 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pathId` | path | a string | yes |  |
-| `status[eq]` | query | a string | no | `archived` or `published`. |
+| `pathId` | path | `string` | yes |  |
+| `status[eq]` | query | `string` | no | `archived` or `published`. |
 
-Yields each record: an object with `_id` (a string), `userId` (a string), `sessionId` (a string), `status` (a string), `isSelfEnrolled` (a boolean), `createdAt` (a string), `modifiedAt?` (a string), `archivedAt?` (a string).
+Yields `{ _id: string; userId: string; sessionId: string; status: string; isSelfEnrolled: boolean; createdAt: string; modifiedAt?: string; archivedAt?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
 ## Webhook
 
-Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
+Standard Webhooks: base64 secret (optional `whsec_` prefix).
+Deduped on `webhook-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/threesixtylearning`.
+Webhook endpoint: `<baseUrl>/webhooks/threesixtylearning`.

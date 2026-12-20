@@ -1,53 +1,53 @@
 # Brevo
 
-Generated from [`src/catalogue/brevo.ts`](../../src/catalogue/brevo.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/brevo.ts`](../../src/catalogue/brevo.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.brevo.com/docs/apps-public-apps>
-- Id: `brevo`, imported from `0-integrations/catalogue/brevo`
+- Import: `import { brevo } from '0-integrations/catalogue/brevo'`
 - Categories: mail
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.brevo.com/v3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.brevo` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.brevo` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://oauth.brevo.com/realms/partner/oauth/authorize`; the code is exchanged at `https://oauth.brevo.com/realms/partner/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://oauth.brevo.com/realms/partner/oauth/authorize`; the code is exchanged at `https://oauth.brevo.com/realms/partner/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/brevo`.
-- Scopes asked: `account:read`, `transactional.email:read`, `transactional.email:write`.
+- Redirect URI: `<baseUrl>/callback/brevo`.
+- Scopes: `account:read`, `transactional.email:read`, `transactional.email:write`.
 - Optional scope sets (`withScopes`): `marketing` (`contacts:read`, `campaigns.email:read`).
-- Refresh: a grant with a refresh token is refreshed at `https://oauth.brevo.com/realms/partner/oauth/token`.
-- Revoke: RFC 7009 at `https://oauth.brevo.com/realms/partner/oauth/revoke`, sending the refresh token, else the access token.
+- Refresh: `https://oauth.brevo.com/realms/partner/oauth/token`.
+- Revoke: RFC 7009 at `https://oauth.brevo.com/realms/partner/oauth/revoke`, sending refresh token, else access token.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(brevo, 'key')` in `entries`.
+Use `signInWith(brevo, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call in the `api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Brevo account (an app for other Brevo accounts connects with the OAuth 2 sign-in): an API key from SMTP \& API settings, then API keys (shown once). Every send uses the plan's email credits. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own Brevo account (an app for other Brevo accounts connects with the OAuth 2 sign-in): an API key from SMTP \& API settings, then API keys (shown once). Every send uses the plan's email credits. |
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(brevo, 'token')` in `entries`.
+Use `signInWith(brevo, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://api.brevo.com/realms/partner/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://api.brevo.com/realms/partner/oauth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `clientId` | Client ID | the person |  |  | For your own Brevo account: the client ID of a machine-to-machine app (private, never public) granted account:read, transactional.email:read and transactional.email:write. |
-| `clientSecret` | Client secret | the person, secret |  |  | The same app's client secret. Every send uses the plan's email credits. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `clientId` | Client ID | the user | For your own Brevo account: the client ID of a machine-to-machine app (private, never public) granted account:read, transactional.email:read and transactional.email:write. |
+| `clientSecret` | Client secret | the user, secret | The same app's client secret. Every send uses the plan's email credits. |
 
-- Scopes asked: `account:read`, `transactional.email:read`, `transactional.email:write`.
+- Scopes: `account:read`, `transactional.email:read`, `transactional.email:write`.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.emails.list(…)`
 
@@ -55,16 +55,16 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | The recipient. |
-| `templateId` | query | an integer | no |  |
-| `messageId` | query | a string | no |  |
-| `startDate` | query | a string | no | YYYY-MM-DD; needs `endDate`, at most a month apart (else the last 30 days). |
-| `endDate` | query | a string | no | YYYY-MM-DD; needs `startDate`. |
-| `limit` | query | an integer | no | 500 by default. |
+| `email` | query | `string` | no | The recipient. |
+| `templateId` | query | `integer` | no |  |
+| `messageId` | query | `string` | no |  |
+| `startDate` | query | `string` | no | YYYY-MM-DD; needs `endDate`, at most a month apart (else the last 30 days). |
+| `endDate` | query | `string` | no | YYYY-MM-DD; needs `startDate`. |
+| `limit` | query | `integer` | no | 500 by default. |
 
-Give every argument of at least one set: `email`; or `templateId`; or `messageId`.
+Require at least one set: `email`; or `templateId`; or `messageId`.
 
-Yields each record: an object with `uuid?` (a string), `messageId?` (a string), `email?` (a string), `subject?` (a string), `date?` (a string), `from?` (a string), `templateId?` (an integer).
+Yields `{ uuid?: string; messageId?: string; email?: string; subject?: string; date?: string; from?: string; templateId?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -72,17 +72,17 @@ Paged (`offset`), read with `for await`.
 
 `GET /smtp/emails/{uuid}` · [docs](<https://developers.brevo.com/reference/get-transac-email-content>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uuid` | path | `string` | yes |
 
-Returns an object with `date` (a string), `email` (a string), `events` (a list, each an object with `name` (a string), `time` (a string)), `subject` (a string), `attachmentCount?` (an integer), `body?` (a string), `templateId?` (an integer), or `null` when it is not found.
+Returns `{ date: string; email: string; events: { name: string; time: string }[]; subject: string; attachmentCount?: integer; body?: string; templateId?: integer }` (or `null` on 404).
 
 ### `api.domains.list(…)`
 
 `GET /senders/domains` · [docs](<https://developers.brevo.com/reference/get-domains>)
 
-Returns an object with `domains` (a list, each an object with `id` (a string), `domain_name?` (a string), `authenticated?` (a boolean), `verified?` (a boolean), `provider?` (a string)), `count?` (an integer), `current_page?` (an integer), `total_pages?` (an integer).
+Returns `{ domains: { id: string; domain_name?: string; authenticated?: boolean; verified?: boolean; provider?: string }[]; count?: integer; current_page?: integer; total_pages?: integer }`.
 
 ### `api.emails.create(…)`
 
@@ -90,18 +90,18 @@ Returns an object with `domains` (a list, each an object with `id` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sender` | body | an object with `email` (a string), `name?` (a string) | yes | The sender's address, and its name. |
-| `to` | body | a list, each an object with `email` (a string), `name?` (a string) | yes |  |
-| `subject` | body | a string | yes |  |
-| `htmlContent` | body | a string | no | The HTML body, inline (no template): this or `textContent`, one of them. |
-| `textContent` | body | a string | no | The plain-text body, inline: this or `htmlContent`, one of them. |
+| `sender` | body | `{ email: string; name?: string }` | yes | The sender's address, and its name. |
+| `to` | body | `{ email: string; name?: string }[]` | yes |  |
+| `subject` | body | `string` | yes |  |
+| `htmlContent` | body | `string` | no | The HTML body, inline (no template): this or `textContent`, one of them. |
+| `textContent` | body | `string` | no | The plain-text body, inline: this or `htmlContent`, one of them. |
 
-Give every argument of at least one set: `htmlContent`; or `textContent`.
+Require at least one set: `htmlContent`; or `textContent`.
 
-Returns an object with `messageId?` (a string).
+Returns `{ messageId?: string }`.
 
 ## Webhook
 
-The `client-secret` header is the secret itself.
+Header `client-secret` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/brevo`.
+Webhook endpoint: `<baseUrl>/webhooks/brevo`.

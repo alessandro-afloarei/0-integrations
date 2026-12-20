@@ -1,40 +1,40 @@
 # Razorpay
 
-Generated from [`src/catalogue/razorpay.ts`](../../src/catalogue/razorpay.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/razorpay.ts`](../../src/catalogue/razorpay.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://razorpay.com/docs/api/authentication>
-- Id: `razorpay`, imported from `0-integrations/catalogue/razorpay`
+- Import: `import { razorpay } from '0-integrations/catalogue/razorpay'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.razorpay.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.razorpay` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.razorpay` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.razorpay.com/authorize`; the code is exchanged at `https://auth.razorpay.com/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://auth.razorpay.com/authorize`; the code is exchanged at `https://auth.razorpay.com/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/razorpay`.
-- Scopes asked: `read_only`.
-- Refresh: a grant with a refresh token is refreshed at `https://auth.razorpay.com/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://auth.razorpay.com/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/razorpay`.
+- Scopes: `read_only`.
+- Refresh: `https://auth.razorpay.com/token`.
+- Revoke: client-authenticated `POST https://auth.razorpay.com/revoke` with refresh token (`{clientId}` is the OAuth client id).
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(razorpay, 'key')` in `entries`.
+Use `signInWith(razorpay, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call by HTTP Basic, user `{keyId}` and password `{keySecret}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{keyId}` and password `{keySecret}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `keyId` | Key ID | the person |  |  |  |
-| `keySecret` | Key secret | the person, secret |  |  | For your own Razorpay account: the key id and secret from API Keys in the Dashboard (live or test mode). A Technology Partner's app for other businesses connects with OAuth 2, as Razorpay requires. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `keyId` | Key ID | the user |  |
+| `keySecret` | Key secret | the user, secret | For your own Razorpay account: the key id and secret from API Keys in the Dashboard (live or test mode). A Technology Partner's app for other businesses connects with OAuth 2, as Razorpay requires. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -42,9 +42,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | no | Records per page: 10 by default, at most 100. |
+| `count` | query | `integer` | no | Records per page: 10 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `email?` (a string), `contact?` (a string), `gstin?` (a string), `created_at?` (an integer).
+Yields `{ id: string; name?: string; email?: string; contact?: string; gstin?: string; created_at?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -52,11 +52,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /customers/{id}` · [docs](<https://razorpay.com/docs/api/customers/fetch-with-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `contact?` (a string), `gstin?` (a string), `created_at?` (an integer), or `null` when it is not found.
+Returns `{ id: string; name?: string; email?: string; contact?: string; gstin?: string; created_at?: integer }` (or `null` on 404).
 
 ### `api.invoices.list(…)`
 
@@ -64,10 +64,10 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | no | Records per page: 10 by default, at most 100. |
-| `customer_id` | query | a string | no | Only the invoices of this customer. |
+| `count` | query | `integer` | no | Records per page: 10 by default, at most 100. |
+| `customer_id` | query | `string` | no | Only the invoices of this customer. |
 
-Yields each record: an object with `id` (a string), `invoice_number?` (a string), `customer_id?` (a string), `status?` (a string), `amount?` (an integer), `currency?` (a string), `short_url?` (a string), `issued_at?` (an integer).
+Yields `{ id: string; invoice_number?: string; customer_id?: string; status?: string; amount?: integer; currency?: string; short_url?: string; issued_at?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -75,11 +75,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /invoices/{id}` · [docs](<https://razorpay.com/docs/api/payments/invoices/fetch-with-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `invoice_number?` (a string), `customer_id?` (a string), `status?` (a string), `amount?` (an integer), `currency?` (a string), `short_url?` (a string), `issued_at?` (an integer), or `null` when it is not found.
+Returns `{ id: string; invoice_number?: string; customer_id?: string; status?: string; amount?: integer; currency?: string; short_url?: string; issued_at?: integer }` (or `null` on 404).
 
 ### `api.payments.list(…)`
 
@@ -87,9 +87,9 @@ Returns an object with `id` (a string), `invoice_number?` (a string), `customer_
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | no | Records per page: 10 by default, at most 100. |
+| `count` | query | `integer` | no | Records per page: 10 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `status?` (a string), `method?` (a string), `order_id?` (a string), `captured?` (a boolean), `created_at?` (an integer).
+Yields `{ id: string; amount?: integer; currency?: string; status?: string; method?: string; order_id?: string; captured?: boolean; created_at?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -97,11 +97,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /payments/{id}` · [docs](<https://razorpay.com/docs/api/payments/fetch-with-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `amount?` (an integer), `currency?` (a string), `status?` (a string), `method?` (a string), `order_id?` (a string), `captured?` (a boolean), `created_at?` (an integer), or `null` when it is not found.
+Returns `{ id: string; amount?: integer; currency?: string; status?: string; method?: string; order_id?: string; captured?: boolean; created_at?: integer }` (or `null` on 404).
 
 ### `api.subscriptions.list(…)`
 
@@ -109,10 +109,10 @@ Returns an object with `id` (a string), `amount?` (an integer), `currency?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | no | Records per page: 10 by default, at most 100. |
-| `plan_id` | query | a string | no |  |
+| `count` | query | `integer` | no | Records per page: 10 by default, at most 100. |
+| `plan_id` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `plan_id?` (a string), `customer_id?` (a string), `status?` (a string), `current_start?` (an integer), `current_end?` (an integer), `total_count?` (an integer), `paid_count?` (an integer).
+Yields `{ id: string; plan_id?: string; customer_id?: string; status?: string; current_start?: integer; current_end?: integer; total_count?: integer; paid_count?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -120,11 +120,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /subscriptions/{id}` · [docs](<https://razorpay.com/docs/api/payments/subscriptions/fetch-subscription-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `plan_id?` (a string), `customer_id?` (a string), `status?` (a string), `current_start?` (an integer), `current_end?` (an integer), `total_count?` (an integer), `paid_count?` (an integer), or `null` when it is not found.
+Returns `{ id: string; plan_id?: string; customer_id?: string; status?: string; current_start?: integer; current_end?: integer; total_count?: integer; paid_count?: integer }` (or `null` on 404).
 
 ### `api.plans.list(…)`
 
@@ -132,14 +132,14 @@ Returns an object with `id` (a string), `plan_id?` (a string), `customer_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `count` | query | an integer | no | Records per page: 10 by default, at most 100. |
+| `count` | query | `integer` | no | Records per page: 10 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `period?` (a string), `interval?` (an integer), `item?` (any JSON value), `created_at?` (an integer).
+Yields `{ id: string; period?: string; interval?: integer; item?: unknown; created_at?: integer }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-razorpay-signature` header.
+HMAC-SHA256 of the raw body (hex) in `x-razorpay-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/razorpay`.
+Webhook endpoint: `<baseUrl>/webhooks/razorpay`.

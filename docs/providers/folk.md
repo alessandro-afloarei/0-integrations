@@ -1,28 +1,28 @@
 # folk
 
-Generated from [`src/catalogue/folk.ts`](../../src/catalogue/folk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/folk.ts`](../../src/catalogue/folk.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.folk.app/api-reference/authentication>
-- Id: `folk`, imported from `0-integrations/catalogue/folk`
+- Import: `import { folk } from '0-integrations/catalogue/folk'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.folk.app`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From your workspace settings, under API. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From your workspace settings, under API. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.people.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Items per page, 1 to 100 (20 by default). |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string).
+Yields `{ id: string; fullName: string; firstName: string; lastName: string; jobTitle?: string; emails: string[]; companies: { id: string; name?: string }[]; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -42,10 +42,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[emails][eq]` | query | a string | yes | An email the person has: the list filtered to the people who have it. |
-| `limit` | query | an integer | no | Items per page, 1 to 100 (20 by default). |
+| `filter[emails][eq]` | query | `string` | yes | An email the person has: the list filtered to the people who have it. |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string).
+Yields `{ id: string; fullName: string; firstName: string; lastName: string; jobTitle?: string; emails: string[]; companies: { id: string; name?: string }[]; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -53,11 +53,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /v1/people/{personId}` · [docs](<https://developer.folk.app/api-reference/people/get-a-person>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `personId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `personId` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; fullName: string; firstName: string; lastName: string; jobTitle?: string; emails: string[]; companies: { id: string; name?: string }[]; createdAt?: string } }` (or `null` on 404).
 
 ### `api.people.create(…)`
 
@@ -65,14 +65,14 @@ Returns an object with `data` (an object with `id` (a string), `fullName` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `fullName` | body | a string | no |  |
-| `jobTitle` | body | a string | no |  |
-| `emails` | body | a list, each a string | no | At most 20; the first is the primary email. |
-| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `fullName` | body | `string` | no |  |
+| `jobTitle` | body | `string` | no |  |
+| `emails` | body | `string[]` | no | At most 20; the first is the primary email. |
+| `companies` | body | `{ id?: string; name?: string }[]` | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
 
-Returns an object with `data` (an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string)).
+Returns `{ data: { id: string; fullName: string; firstName: string; lastName: string; jobTitle?: string; emails: string[]; companies: { id: string; name?: string }[]; createdAt?: string } }`.
 
 ### `api.people.update(…)`
 
@@ -80,15 +80,15 @@ Returns an object with `data` (an object with `id` (a string), `fullName` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `personId` | path | a string | yes |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `fullName` | body | a string | no |  |
-| `jobTitle` | body | a string | no |  |
-| `emails` | body | a list, each a string | no | At most 20; the first is the primary email. |
-| `companies` | body | a list, each an object with `id?` (a string), `name?` (a string) | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
+| `personId` | path | `string` | yes |  |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `fullName` | body | `string` | no |  |
+| `jobTitle` | body | `string` | no |  |
+| `emails` | body | `string[]` | no | At most 20; the first is the primary email. |
+| `companies` | body | `{ id?: string; name?: string }[]` | no | Each an `id`, or a `name` (a company of that name is made if none exists); the first is the primary. |
 
-Returns an object with `data` (an object with `id` (a string), `fullName` (a string), `firstName` (a string), `lastName` (a string), `jobTitle?` (a string), `emails` (a list, each a string), `companies` (a list, each an object with `id` (a string), `name?` (a string)), `createdAt?` (a string)).
+Returns `{ data: { id: string; fullName: string; firstName: string; lastName: string; jobTitle?: string; emails: string[]; companies: { id: string; name?: string }[]; createdAt?: string } }`.
 
 ### `api.companies.list(…)`
 
@@ -96,9 +96,9 @@ Returns an object with `data` (an object with `id` (a string), `fullName` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Items per page, 1 to 100 (20 by default). |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `name` (a string), `createdAt?` (a string).
+Yields `{ id: string; name: string; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -108,17 +108,17 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `groupId` | path | a string | yes |  |
-| `objectType` | path | a string | yes | The object type as the group names it, case-sensitive: `Deals` by folk's convention. |
-| `limit` | query | an integer | no | Items per page, 1 to 100 (20 by default). |
+| `groupId` | path | `string` | yes |  |
+| `objectType` | path | `string` | yes | The object type as the group names it, case-sensitive: `Deals` by folk's convention. |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (20 by default). |
 
-Yields each record: an object with `id` (a string), `name` (a string), `createdAt?` (a string).
+Yields `{ id: string; name: string; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
+Standard Webhooks: base64 secret (optional `whsec_` prefix).
+Deduped on `webhook-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/folk`.
+Webhook endpoint: `<baseUrl>/webhooks/folk`.

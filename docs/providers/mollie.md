@@ -1,41 +1,41 @@
 # Mollie
 
-Generated from [`src/catalogue/mollie.ts`](../../src/catalogue/mollie.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/mollie.ts`](../../src/catalogue/mollie.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.mollie.com/reference/authentication>
-- Id: `mollie`, imported from `0-integrations/catalogue/mollie`
+- Import: `import { mollie } from '0-integrations/catalogue/mollie'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.mollie.com/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.mollie` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.mollie` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://my.mollie.com/oauth2/authorize`; the code is exchanged at `https://api.mollie.com/oauth2/tokens`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://my.mollie.com/oauth2/authorize`; the code is exchanged at `https://api.mollie.com/oauth2/tokens`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Its customer permission also lets it change and delete customers, which cancels their mandates and subscriptions; its sales invoice permission lets it change and delete draft invoices, and issue an invoice by email or mark it paid.”
+Before consenting, the user reads: “Its customer permission also lets it change and delete customers, which cancels their mandates and subscriptions; its sales invoice permission lets it change and delete draft invoices, and issue an invoice by email or mark it paid.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/mollie`.
-- Scopes asked: `organizations.read`, `customers.read`, `customers.write`, `payments.read`, `subscriptions.read`, `sales-invoices.read`, `sales-invoices.write`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.mollie.com/oauth2/tokens`.
-- Revoke: a request the app's OAuth client signs, `DELETE https://api.mollie.com/oauth2/tokens`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/mollie`.
+- Scopes: `organizations.read`, `customers.read`, `customers.write`, `payments.read`, `subscriptions.read`, `sales-invoices.read`, `sales-invoices.write`.
+- Refresh: `https://api.mollie.com/oauth2/tokens`.
+- Revoke: client-authenticated `DELETE https://api.mollie.com/oauth2/tokens` with refresh token (`{clientId}` is the OAuth client id).
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(mollie, 'key')` in `entries`.
+Use `signInWith(mollie, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Advanced access token | the person, secret |  |  | For your own Mollie organization: an advanced access token (access\_…) made under Developers \> API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Advanced access token | the user, secret | For your own Mollie organization: an advanced access token (access\_…) made under Developers \> API access tokens in the Web app (only an Admin can make one), with the permissions organizations.read, which sign-in reads, and customers.read, customers.write, payments.read, subscriptions.read, sales-invoices.read and sales-invoices.write. An app that talks to the Mollie API on behalf of other users connects with the OAuth 2 sign-in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -43,10 +43,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 250. |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `limit` | query | `integer` | no | 50 by default, at most 250. |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string).
+Yields `{ id: string; name?: string; email?: string; mode?: string; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -56,10 +56,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customerId` | path | a string | yes |  |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `customerId` | path | `string` | yes |  |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; name?: string; email?: string; mode?: string; createdAt?: string }` (or `null` on 404).
 
 ### `api.customers.create(…)`
 
@@ -67,11 +67,11 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | no |  |
-| `email` | body | a string | no |  |
-| `testmode` | body | a boolean | no | true creates it in test mode. |
+| `name` | body | `string` | no |  |
+| `email` | body | `string` | no |  |
+| `testmode` | body | `boolean` | no | true creates it in test mode. |
 
-Returns an object with `id` (a string), `name?` (a string), `email?` (a string), `mode?` (a string), `createdAt?` (a string).
+Returns `{ id: string; name?: string; email?: string; mode?: string; createdAt?: string }`.
 
 ### `api.salesInvoices.list(…)`
 
@@ -79,10 +79,10 @@ Returns an object with `id` (a string), `name?` (a string), `email?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 250. |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `limit` | query | `integer` | no | 50 by default, at most 250. |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Yields each record: an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string).
+Yields `{ id: string; invoiceNumber?: string; status?: string; recipientIdentifier?: string; totalAmount?: { currency?: string; value?: string }; profileId?: string; createdAt?: string; issuedAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -92,10 +92,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `salesInvoiceId` | path | a string | yes |  |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `salesInvoiceId` | path | `string` | yes |  |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; invoiceNumber?: string; status?: string; recipientIdentifier?: string; totalAmount?: { currency?: string; value?: string }; profileId?: string; createdAt?: string; issuedAt?: string }` (or `null` on 404).
 
 ### `api.salesInvoices.create(…)`
 
@@ -103,17 +103,17 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | body | `draft` | yes | draft: not sent, not paid, editable. |
-| `recipientIdentifier` | body | a string | yes | Your own unique id for the recipient. |
-| `recipient` | body | an object with `type` (a string), `givenName?` (a string), `familyName?` (a string), `organizationName?` (a string), `organizationNumber?` (a string), `vatNumber?` (a string), `email` (a string), `phone?` (a string), `streetAndNumber` (a string), `streetAdditional?` (a string), `postalCode` (a string), `city` (a string), `region?` (a string), `country` (a string), `locale` (a string) | yes | type is consumer (givenName, familyName) or business (organizationName, with organizationNumber or vatNumber). |
-| `lines` | body | a list, each an object with `description` (a string), `quantity` (an integer), `vatRate` (a string), `unitPrice` (an object with `currency` (a string), `value` (a string)) | yes | Every line in the invoice's one currency. |
-| `paymentTerm` | body | a string, one of `7 days`, `14 days`, `30 days`, `45 days`, `60 days`, `90 days`, `120 days` | no |  |
-| `vatMode` | body | a string, one of `exclusive`, `inclusive` | no |  |
-| `memo` | body | a string | no | Shown on the invoice PDF. |
-| `profileId` | body | a string | yes | The profile (pfl\_…) it belongs to. |
-| `testmode` | body | a boolean | no | true creates it in test mode. |
+| `status` | body | `"draft"` | yes | draft: not sent, not paid, editable. |
+| `recipientIdentifier` | body | `string` | yes | Your own unique id for the recipient. |
+| `recipient` | body | `{ type: string; givenName?: string; familyName?: string; organizationName?: string; organizationNumber?: string; vatNumber?: string; email: string; phone?: string; streetAndNumber: string; streetAdditional?: string; postalCode: string; city: string; region?: string; country: string; locale: string }` | yes | type is consumer (givenName, familyName) or business (organizationName, with organizationNumber or vatNumber). |
+| `lines` | body | `{ description: string; quantity: integer; vatRate: string; unitPrice: { currency: string; value: string } }[]` | yes | Every line in the invoice's one currency. |
+| `paymentTerm` | body | `string` (`7 days`, `14 days`, `30 days`, `45 days`, `60 days`, `90 days`, `120 days`) | no |  |
+| `vatMode` | body | `string` (`exclusive`, `inclusive`) | no |  |
+| `memo` | body | `string` | no | Shown on the invoice PDF. |
+| `profileId` | body | `string` | yes | The profile (pfl\_…) it belongs to. |
+| `testmode` | body | `boolean` | no | true creates it in test mode. |
 
-Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (a string), `recipientIdentifier?` (a string), `totalAmount?` (an object with `currency?` (a string), `value?` (a string)), `profileId?` (a string), `createdAt?` (a string), `issuedAt?` (a string).
+Returns `{ id: string; invoiceNumber?: string; status?: string; recipientIdentifier?: string; totalAmount?: { currency?: string; value?: string }; profileId?: string; createdAt?: string; issuedAt?: string }`.
 
 ### `api.payments.list(…)`
 
@@ -121,11 +121,11 @@ Returns an object with `id` (a string), `invoiceNumber?` (a string), `status?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 250. |
-| `profileId` | query | a string | yes | The profile (pfl\_…) it belongs to. |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `limit` | query | `integer` | no | 50 by default, at most 250. |
+| `profileId` | query | `string` | yes | The profile (pfl\_…) it belongs to. |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string).
+Yields `{ id: string; status?: string; description?: string; amount?: { currency?: string; value?: string }; customerId?: string; subscriptionId?: string; profileId?: string; createdAt?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -135,10 +135,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `paymentId` | path | a string | yes |  |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `paymentId` | path | `string` | yes |  |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Returns an object with `id` (a string), `status?` (a string), `description?` (a string), `amount?` (an object with `currency?` (a string), `value?` (a string)), `customerId?` (a string), `subscriptionId?` (a string), `profileId?` (a string), `createdAt?` (a string), or `null` when it is not found.
+Returns `{ id: string; status?: string; description?: string; amount?: { currency?: string; value?: string }; customerId?: string; subscriptionId?: string; profileId?: string; createdAt?: string }` (or `null` on 404).
 
 ### `api.subscriptions.list(…)`
 
@@ -146,11 +146,11 @@ Returns an object with `id` (a string), `status?` (a string), `description?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 250. |
-| `profileId` | query | a string | no | With OAuth, one profile; left out, every profile. |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `limit` | query | `integer` | no | 50 by default, at most 250. |
+| `profileId` | query | `string` | no | With OAuth, one profile; left out, every profile. |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Yields each record: an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string).
+Yields `{ id: string; status: string; amount: { currency?: string; value?: string }; interval: string; startDate: string; nextPaymentDate?: string; customerId: string; createdAt: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -160,8 +160,8 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customerId` | path | a string | yes |  |
-| `subscriptionId` | path | a string | yes |  |
-| `testmode` | query | a boolean | no | true reads test mode. |
+| `customerId` | path | `string` | yes |  |
+| `subscriptionId` | path | `string` | yes |  |
+| `testmode` | query | `boolean` | no | true reads test mode. |
 
-Returns an object with `id` (a string), `status` (a string), `amount` (an object with `currency?` (a string), `value?` (a string)), `interval` (a string), `startDate` (a string), `nextPaymentDate?` (a string), `customerId` (a string), `createdAt` (a string), or `null` when it is not found.
+Returns `{ id: string; status: string; amount: { currency?: string; value?: string }; interval: string; startDate: string; nextPaymentDate?: string; customerId: string; createdAt: string }` (or `null` on 404).

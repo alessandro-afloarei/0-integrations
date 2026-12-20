@@ -1,29 +1,29 @@
 # Nutshell
 
-Generated from [`src/catalogue/nutshell.ts`](../../src/catalogue/nutshell.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/nutshell.ts`](../../src/catalogue/nutshell.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.nutshell.com/docs/api-authentication>
-- Id: `nutshell`, imported from `0-integrations/catalogue/nutshell`
+- Import: `import { nutshell } from '0-integrations/catalogue/nutshell'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://app.nutshell.com/rest`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{email}` and password `{apiKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{email}` and password `{apiKey}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `email` | Nutshell email | the person |  |  | The email address you sign in to Nutshell with. |
-| `apiKey` | API key | the person, secret |  |  | Create it under Setup, then API keys, and choose the API access permission type: a web-only key (for HTML forms) cannot sign in. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `email` | Nutshell email | the user | The email address you sign in to Nutshell with. |
+| `apiKey` | API key | the user, secret | Create it under Setup, then API keys, and choose the API access permission type: a web-only key (for HTML forms) cannot sign in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -31,10 +31,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Only the contacts with this email address. |
-| `page[limit]` | query | an integer | no | Results a page. |
+| `email` | query | `string` | no | Only the contacts with this email address. |
+| `page[limit]` | query | `integer` | no | Results a page. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each an object with `value?` (a string), `isPrimary?` (a boolean)), `htmlUrl?` (a string), `createdTime?` (an integer).
+Yields `{ id: string; name?: string; firstName?: string; lastName?: string; emails?: { value?: string; isPrimary?: boolean }[]; htmlUrl?: string; createdTime?: integer }`.
 
 Paged (`page`), read with `for await`.
 
@@ -44,9 +44,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | An API ID such as 3-contacts. |
+| `id` | path | `string` | yes | An API ID such as 3-contacts. |
 
-Returns an object with `contacts` (a list, each an object with `id` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each an object with `value?` (a string), `isPrimary?` (a boolean)), `htmlUrl?` (a string), `createdTime?` (an integer)).
+Returns `{ contacts: { id: string; name?: string; firstName?: string; lastName?: string; emails?: { value?: string; isPrimary?: boolean }[]; htmlUrl?: string; createdTime?: integer }[] }`.
 
 ### `api.contacts.create(…)`
 
@@ -54,9 +54,9 @@ Returns an object with `contacts` (a list, each an object with `id` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contacts` | body | a list, each an object with `name?` (a string), `description?` (a string), `emails?` (a list, each an object with `value?` (a string), `isPrimary?` (a boolean)), `links?` (an object with `accounts?` (a list, each a string), `owner?` (a string)) | no | One contact: only one is created at a time. |
+| `contacts` | body | `{ name?: string; description?: string; emails?: { value?: string; isPrimary?: boolean }[]; links?: { accounts?: string[]; owner?: string } }[]` | no | One contact: only one is created at a time. |
 
-Returns an object with `contacts` (a list, each an object with `id` (a string), `name?` (a string), `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each an object with `value?` (a string), `isPrimary?` (a boolean)), `htmlUrl?` (a string), `createdTime?` (an integer)).
+Returns `{ contacts: { id: string; name?: string; firstName?: string; lastName?: string; emails?: { value?: string; isPrimary?: boolean }[]; htmlUrl?: string; createdTime?: integer }[] }`.
 
 ### `api.accounts.list(…)`
 
@@ -64,9 +64,9 @@ Returns an object with `contacts` (a list, each an object with `id` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[limit]` | query | a string | no | Results a page. |
+| `page[limit]` | query | `string` | no | Results a page. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `description?` (a string), `htmlUrl?` (a string), `createdTime?` (an integer).
+Yields `{ id: string; name?: string; description?: string; htmlUrl?: string; createdTime?: integer }`.
 
 Paged (`page`), read with `for await`.
 
@@ -76,8 +76,8 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[limit]` | query | an integer | no | Results a page. |
+| `page[limit]` | query | `integer` | no | Results a page. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `htmlUrl?` (a string), `createdTime?` (an object with `timestamp?` (a number)).
+Yields `{ id: string; name?: string; status?: string; htmlUrl?: string; createdTime?: { timestamp?: number } }`.
 
 Paged (`page`), read with `for await`.

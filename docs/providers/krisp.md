@@ -1,28 +1,28 @@
 # Krisp
 
-Generated from [`src/catalogue/krisp.ts`](../../src/catalogue/krisp.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/krisp.ts`](../../src/catalogue/krisp.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://meeting-api-docs.krisp.ai/reference/get_me>
-- Id: `krisp`, imported from `0-integrations/catalogue/krisp`
+- Import: `import { krisp } from '0-integrations/catalogue/krisp'`
 - Categories: meetings
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://meeting-api.krisp.ai/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | A personal API key from Settings, Integrations, API (krsp\_u\_…) with the Read scope. It acts as you, can expire after 90 days, and needs a paid plan (Core, Advanced or Trial). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | A personal API key from Settings, Integrations, API (krsp\_u\_…) with the Read scope. It acts as you, can expire after 90 days, and needs a paid plan (Core, Advanced or Trial). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.meetings.list(…)`
 
@@ -30,12 +30,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ownership` | query | a string, one of `all`, `mine`, `shared` | no | all by default. |
-| `from` | query | a string | no |  |
-| `to` | query | a string | no |  |
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `ownership` | query | `string` (`all`, `mine`, `shared`) | no | all by default. |
+| `from` | query | `string` | no |  |
+| `to` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `started_at?` (a string), `duration?` (an integer), `status?` (a string), `source?` (a string), `ownership?` (a string), `transcript?` (any JSON value).
+Yields `{ id: string; title?: string; started_at?: string; duration?: integer; status?: string; source?: string; ownership?: string; transcript?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -45,13 +45,13 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `fields` | query | a string | no | Comma-separated; transcript and notes come only when named. |
+| `id` | path | `string` | yes |  |
+| `fields` | query | `string` | no | Comma-separated; transcript and notes come only when named. |
 
-Returns an object with `id` (a string), `title?` (a string), `started_at?` (a string), `duration?` (an integer), `status?` (a string), `source?` (a string), `ownership?` (a string), `transcript?` (any JSON value), or `null` when it is not found.
+Returns `{ id: string; title?: string; started_at?: string; duration?: integer; status?: string; source?: string; ownership?: string; transcript?: unknown }` (or `null` on 404).
 
 ## Webhook
 
-The `authorization` header is the secret itself.
+Header `authorization` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/krisp`.
+Webhook endpoint: `<baseUrl>/webhooks/krisp`.

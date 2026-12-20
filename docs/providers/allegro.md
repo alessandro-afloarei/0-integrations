@@ -1,31 +1,31 @@
 # Allegro
 
-Generated from [`src/catalogue/allegro.ts`](../../src/catalogue/allegro.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/allegro.ts`](../../src/catalogue/allegro.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR>
-- Id: `allegro`, imported from `0-integrations/catalogue/allegro`
+- Import: `import { allegro } from '0-integrations/catalogue/allegro'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.allegro.pl`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.allegro` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.allegro` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://allegro.pl/auth/oauth/authorize`; the code is exchanged at `https://allegro.pl/auth/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://allegro.pl/auth/oauth/authorize`; the code is exchanged at `https://allegro.pl/auth/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Sign in with the Allegro account that sells. The grant reads the account's profile (login, name, company, extra email addresses, ratings and their statistics); its offers with their events and listing statistics, promotions, offer bundles and forecast fees, and Allegro's product catalogue; and its orders and their event log, with buyers' names, emails, phone numbers, addresses and PESEL numbers, its transaction discount claims, and its shipments' details, protocols and labels. It changes nothing. A connection unused for 3 months ends.”
+Before consenting, the user reads: “Sign in with the Allegro account that sells. The grant reads the account's profile (login, name, company, extra email addresses, ratings and their statistics); its offers with their events and listing statistics, promotions, offer bundles and forecast fees, and Allegro's product catalogue; and its orders and their event log, with buyers' names, emails, phone numbers, addresses and PESEL numbers, its transaction discount claims, and its shipments' details, protocols and labels. It changes nothing. A connection unused for 3 months ends.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/allegro`.
-- Scopes asked: `allegro:api:profile:read`, `allegro:api:orders:read`, `allegro:api:sale:offers:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://allegro.pl/auth/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/allegro`.
+- Scopes: `allegro:api:profile:read`, `allegro:api:orders:read`, `allegro:api:sale:offers:read`.
+- Refresh: `https://allegro.pl/auth/oauth/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.checkoutForms.list(…)`
 
@@ -33,9 +33,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many orders a page holds, 1 to 100 (100 by default). |
+| `limit` | query | `integer` | no | How many orders a page holds, 1 to 100 (100 by default). |
 
-Yields each record: an object with `id` (a string), `status` (a string), `buyer` (an object with `id` (a string)), `fulfillment?` (an object with `status?` (a string)), `summary` (an object with `totalToPay` (an object with `amount` (a string), `currency` (a string))), `marketplace?` (an object with `id?` (a string)), `updatedAt?` (a string).
+Yields `{ id: string; status: string; buyer: { id: string }; fulfillment?: { status?: string }; summary: { totalToPay: { amount: string; currency: string } }; marketplace?: { id?: string }; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /order/checkout-forms/{id}` · [docs](<https://developer.allegro.pl/documentation#operation/getOrdersDetailsUsingGET>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `status` (a string), `buyer` (an object with `id` (a string)), `fulfillment?` (an object with `status?` (a string)), `summary` (an object with `totalToPay` (an object with `amount` (a string), `currency` (a string))), `marketplace?` (an object with `id?` (a string)), `updatedAt?` (a string).
+Returns `{ id: string; status: string; buyer: { id: string }; fulfillment?: { status?: string }; summary: { totalToPay: { amount: string; currency: string } }; marketplace?: { id?: string }; updatedAt?: string }`.
 
 ### `api.offers.list(…)`
 
@@ -55,8 +55,8 @@ Returns an object with `id` (a string), `status` (a string), `buyer` (an object 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many offers a page holds, 1 to 1000 (20 by default). |
+| `limit` | query | `integer` | no | How many offers a page holds, 1 to 1000 (20 by default). |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `category?` (an object with `id?` (a string)), `sellingMode?` (an object with `format?` (a string), `price?` (an object with `amount` (a string), `currency` (a string))), `stock?` (an object with `available?` (an integer), `sold?` (an integer)), `publication?` (an object with `status?` (a string)).
+Yields `{ id: string; name?: string; category?: { id?: string }; sellingMode?: { format?: string; price?: { amount: string; currency: string } }; stock?: { available?: integer; sold?: integer }; publication?: { status?: string } }`.
 
 Paged (`offset`), read with `for await`.

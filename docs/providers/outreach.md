@@ -1,29 +1,29 @@
 # Outreach
 
-Generated from [`src/catalogue/outreach.ts`](../../src/catalogue/outreach.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/outreach.ts`](../../src/catalogue/outreach.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.outreach.io/api/getting-started>
-- Id: `outreach`, imported from `0-integrations/catalogue/outreach`
+- Import: `import { outreach } from '0-integrations/catalogue/outreach'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.outreach.io/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.outreach` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.outreach` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.outreach.io/oauth/authorize`; the code is exchanged at `https://api.outreach.io/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://api.outreach.io/oauth/authorize`; the code is exchanged at `https://api.outreach.io/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/outreach`.
-- Scopes asked: `prospects.read`, `prospects.write`, `sequences.read`, `sequenceStates.write`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.outreach.io/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/outreach`.
+- Scopes: `prospects.read`, `prospects.write`, `sequences.read`, `sequenceStates.write`.
+- Refresh: `https://api.outreach.io/oauth/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.sequences.list(…)`
 
@@ -31,9 +31,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[size]` | query | an integer | yes | Records per page; it selects the cursor paging. |
+| `page[size]` | query | `integer` | yes | Records per page; it selects the cursor paging. |
 
-Yields each record: an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `enabled?` (a boolean), `createdAt?` (a string), `updatedAt?` (a string)).
+Yields `{ id: integer; attributes?: { name?: string; enabled?: boolean; createdAt?: string; updatedAt?: string } }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -43,9 +43,9 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[size]` | query | an integer | yes | Records per page; it selects the cursor paging. |
+| `page[size]` | query | `integer` | yes | Records per page; it selects the cursor paging. |
 
-Yields each record: an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Yields `{ id: integer; attributes?: { name?: string; emails?: string[]; title?: string; company?: string; createdAt?: string; updatedAt?: string } }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -53,11 +53,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /prospects/{id}` · [docs](<https://developers.outreach.io/api/reference/prospect/paths/~1prospects~1%7Bid%7D/get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: integer; attributes?: { name?: string; emails?: string[]; title?: string; company?: string; createdAt?: string; updatedAt?: string } } }` (or `null` on 404).
 
 ### `api.prospects.create(…)`
 
@@ -65,9 +65,9 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `type` (a string), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: `type` is `prospect`. |
+| `data` | body | `{ type: string; attributes?: { firstName?: string; lastName?: string; emails?: string[]; title?: string; company?: string } }` | yes | The resource object: `type` is `prospect`. |
 
-Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
+Returns `{ data: { id: integer; attributes?: { name?: string; emails?: string[]; title?: string; company?: string; createdAt?: string; updatedAt?: string } } }`.
 
 ### `api.prospects.update(…)`
 
@@ -75,10 +75,10 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `data` | body | an object with `type` (a string), `id` (an integer), `attributes?` (an object with `firstName?` (a string), `lastName?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string)) | yes | The resource object: `type` is `prospect`, `id` the same as the path's. |
+| `id` | path | `integer` | yes |  |
+| `data` | body | `{ type: string; id: integer; attributes?: { firstName?: string; lastName?: string; emails?: string[]; title?: string; company?: string } }` | yes | The resource object: `type` is `prospect`, `id` the same as the path's. |
 
-Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `name?` (a string), `emails?` (a list, each a string), `title?` (a string), `company?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
+Returns `{ data: { id: integer; attributes?: { name?: string; emails?: string[]; title?: string; company?: string; createdAt?: string; updatedAt?: string } } }`.
 
 ### `api.sequenceStates.create(…)`
 
@@ -86,12 +86,12 @@ Returns an object with `data` (an object with `id` (an integer), `attributes?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `data` | body | an object with `type` (a string), `relationships` (an object with `prospect` (an object with `data` (an object with `type` (a string), `id` (an integer))), `sequence` (an object with `data` (an object with `type` (a string), `id` (an integer))), `mailbox` (an object with `data` (an object with `type` (a string), `id` (an integer)))) | yes | The resource object: `type` is `sequenceState`; each relationship's `data.type` is its name. |
+| `data` | body | `{ type: string; relationships: { prospect: { data: { type: string; id: integer } }; sequence: { data: { type: string; id: integer } }; mailbox: { data: { type: string; id: integer } } } }` | yes | The resource object: `type` is `sequenceState`; each relationship's `data.type` is its name. |
 
-Returns an object with `data` (an object with `id` (an integer), `attributes?` (an object with `state?` (a string), `createdAt?` (a string), `updatedAt?` (a string))).
+Returns `{ data: { id: integer; attributes?: { state?: string; createdAt?: string; updatedAt?: string } } }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `outreach-webhook-signature` header.
+HMAC-SHA256 of the raw body (hex) in `outreach-webhook-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/outreach`.
+Webhook endpoint: `<baseUrl>/webhooks/outreach`.

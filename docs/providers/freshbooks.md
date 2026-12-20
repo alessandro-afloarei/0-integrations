@@ -1,34 +1,34 @@
 # FreshBooks
 
-Generated from [`src/catalogue/freshbooks.ts`](../../src/catalogue/freshbooks.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/freshbooks.ts`](../../src/catalogue/freshbooks.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.freshbooks.com/api/authentication>
-- Id: `freshbooks`, imported from `0-integrations/catalogue/freshbooks`
+- Import: `import { freshbooks } from '0-integrations/catalogue/freshbooks'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.freshbooks.com/accounting/account/{accountId}`
-- The `api` base: `https://api.freshbooks.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.freshbooks` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Base `api`: `https://api.freshbooks.com`
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.freshbooks` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.freshbooks.com/oauth/authorize/`; the code is exchanged at `https://api.freshbooks.com/auth/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://auth.freshbooks.com/oauth/authorize/`; the code is exchanged at `https://api.freshbooks.com/auth/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{accountId}`: kept at sign-in from the account lookup's answer at `response.business_memberships.0.business.account_id`.
 
-Before consenting, the person reads: “Its client and invoice permissions let it change clients and invoices in any way, archiving and deleting included, and mark an invoice as sent or email it to its recipients.”
+Before consenting, the user reads: “Its client and invoice permissions let it change clients and invoices in any way, archiving and deleting included, and mark an invoice as sent or email it to its recipients.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/freshbooks`.
-- Scopes asked: `user:profile:read`, `user:clients:read`, `user:clients:write`, `user:invoices:read`, `user:invoices:write`, `user:bills:read`, `user:billable_items:read`, `user:taxes:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.freshbooks.com/auth/oauth/token`.
-- Revoke: RFC 7009 at `https://api.freshbooks.com/auth/oauth/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/freshbooks`.
+- Scopes: `user:profile:read`, `user:clients:read`, `user:clients:write`, `user:invoices:read`, `user:invoices:write`, `user:bills:read`, `user:billable_items:read`, `user:taxes:read`.
+- Refresh: `https://api.freshbooks.com/auth/oauth/token`.
+- Revoke: RFC 7009 at `https://api.freshbooks.com/auth/oauth/revoke`, sending refresh token, else access token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.clients.list(…)`
 
@@ -36,10 +36,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search[email]` | query | a string | no | Matches the exact email. |
-| `per_page` | query | an integer | no | At most 100. |
+| `search[email]` | query | `string` | no | Matches the exact email. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `fname?` (a string), `lname?` (a string), `organization?` (a string), `email?` (a string), `currency_code?` (a string), `vis_state?` (an integer), `updated?` (a string).
+Yields `{ id: integer; fname?: string; lname?: string; organization?: string; email?: string; currency_code?: string; vis_state?: integer; updated?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -47,21 +47,21 @@ Paged (`page`), read with `for await`.
 
 `GET /users/clients/{clientId}` · [docs](<https://www.freshbooks.com/api/clients>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `clientId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `clientId` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `result` (an object with `client` (an object with `id` (an integer), `fname?` (a string), `lname?` (a string), `organization?` (a string), `email?` (a string), `currency_code?` (a string), `vis_state?` (an integer), `updated?` (a string)))).
+Returns `{ response: { result: { client: { id: integer; fname?: string; lname?: string; organization?: string; email?: string; currency_code?: string; vis_state?: integer; updated?: string } } } }`.
 
 ### `api.clients.create(…)`
 
 `POST /users/clients` · [docs](<https://www.freshbooks.com/api/clients>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `client` | body | an object with `fname?` (a string), `lname?` (a string), `organization?` (a string), `email?` (a string), `bus_phone?` (a string), `mob_phone?` (a string), `p_street?` (a string), `p_street2?` (a string), `p_city?` (a string), `p_province?` (a string), `p_code?` (a string), `p_country?` (a string), `currency_code?` (a string), `note?` (a string) | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `client` | body | `{ fname?: string; lname?: string; organization?: string; email?: string; bus_phone?: string; mob_phone?: string; p_street?: string; p_street2?: string; p_city?: string; p_province?: string; p_code?: string; p_country?: string; currency_code?: string; note?: string }` | yes |
 
-Returns an object with `response` (an object with `result` (an object with `client` (an object with `id` (an integer), `fname?` (a string), `lname?` (a string), `organization?` (a string), `email?` (a string), `currency_code?` (a string), `vis_state?` (an integer), `updated?` (a string)))).
+Returns `{ response: { result: { client: { id: integer; fname?: string; lname?: string; organization?: string; email?: string; currency_code?: string; vis_state?: integer; updated?: string } } } }`.
 
 ### `api.invoices.list(…)`
 
@@ -69,11 +69,11 @@ Returns an object with `response` (an object with `result` (an object with `clie
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search[customerid]` | query | an integer | no | Matches the exact client id. |
-| `search[v3_status]` | query | a string | no | Matches the exact v3 status, such as draft or paid. |
-| `per_page` | query | an integer | no | At most 100. |
+| `search[customerid]` | query | `integer` | no | Matches the exact client id. |
+| `search[v3_status]` | query | `string` | no | Matches the exact v3 status, such as draft or paid. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `invoice_number?` (a string), `customerid?` (an integer), `create_date?` (a string), `due_date?` (a string), `v3_status?` (a string), `amount?` (an object with `amount?` (a string), `code?` (a string)), `updated?` (a string).
+Yields `{ id: integer; invoice_number?: string; customerid?: integer; create_date?: string; due_date?: string; v3_status?: string; amount?: { amount?: string; code?: string }; updated?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -81,11 +81,11 @@ Paged (`page`), read with `for await`.
 
 `GET /invoices/invoices/{invoiceId}` · [docs](<https://www.freshbooks.com/api/invoices>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoiceId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoiceId` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `result` (an object with `invoice` (an object with `id` (an integer), `invoice_number?` (a string), `customerid?` (an integer), `create_date?` (a string), `due_date?` (a string), `v3_status?` (a string), `amount?` (an object with `amount?` (a string), `code?` (a string)), `updated?` (a string)))).
+Returns `{ response: { result: { invoice: { id: integer; invoice_number?: string; customerid?: integer; create_date?: string; due_date?: string; v3_status?: string; amount?: { amount?: string; code?: string }; updated?: string } } } }`.
 
 ### `api.invoices.create(…)`
 
@@ -93,9 +93,9 @@ Returns an object with `response` (an object with `result` (an object with `invo
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `invoice` | body | an object with `customerid` (an integer), `create_date` (a string), `invoice_number?` (a string), `currency_code?` (a string), `notes?` (a string), `terms?` (a string), `po_number?` (a string), `due_offset_days?` (an integer), `lines?` (a list, each an object with `name?` (a string), `description?` (a string), `qty?` (a number), `unit_cost?` (an object with `amount?` (a string), `code?` (a string)), `taxName1?` (a string), `taxAmount1?` (a number), `taxName2?` (a string), `taxAmount2?` (a number)) | yes | customerid and create\_date (YYYY-MM-DD) are required; a line unit\_cost is an amount string and a currency code. |
+| `invoice` | body | `{ customerid: integer; create_date: string; invoice_number?: string; currency_code?: string; notes?: string; terms?: string; po_number?: string; due_offset_days?: integer; lines?: { name?: string; description?: string; qty?: number; unit_cost?: { amount?: string; code?: string }; taxName1?: string; taxAmount1?: number; taxName2?: string; taxAmount2?: number }[] }` | yes | customerid and create\_date (YYYY-MM-DD) are required; a line unit\_cost is an amount string and a currency code. |
 
-Returns an object with `response` (an object with `result` (an object with `invoice` (an object with `id` (an integer), `invoice_number?` (a string), `customerid?` (an integer), `create_date?` (a string), `due_date?` (a string), `v3_status?` (a string), `amount?` (an object with `amount?` (a string), `code?` (a string)), `updated?` (a string)))).
+Returns `{ response: { result: { invoice: { id: integer; invoice_number?: string; customerid?: integer; create_date?: string; due_date?: string; v3_status?: string; amount?: { amount?: string; code?: string }; updated?: string } } } }`.
 
 ### `api.bills.list(…)`
 
@@ -103,9 +103,9 @@ Returns an object with `response` (an object with `result` (an object with `invo
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | At most 100. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `bill_number?` (a string), `status?` (a string), `issue_date?` (a string), `due_date?` (a string), `currency_code?` (a string), `amount?` (an object with `amount?` (a string), `code?` (a string)), `updated_at?` (a string).
+Yields `{ id: integer; bill_number?: string; status?: string; issue_date?: string; due_date?: string; currency_code?: string; amount?: { amount?: string; code?: string }; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -113,11 +113,11 @@ Paged (`page`), read with `for await`.
 
 `GET /bills/bills/{billId}` · [docs](<https://www.freshbooks.com/api/bills>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `billId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `billId` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `result` (an object with `bill` (an object with `id` (an integer), `bill_number?` (a string), `status?` (a string), `issue_date?` (a string), `due_date?` (a string), `currency_code?` (a string), `amount?` (an object with `amount?` (a string), `code?` (a string)), `updated_at?` (a string)))).
+Returns `{ response: { result: { bill: { id: integer; bill_number?: string; status?: string; issue_date?: string; due_date?: string; currency_code?: string; amount?: { amount?: string; code?: string }; updated_at?: string } } } }`.
 
 ### `api.items.list(…)`
 
@@ -125,9 +125,9 @@ Returns an object with `response` (an object with `result` (an object with `bill
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | At most 100. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `description?` (a string), `sku?` (a string), `unit_cost?` (an object with `amount?` (a string), `code?` (a string)), `vis_state?` (an integer), `updated?` (a string).
+Yields `{ id: integer; name?: string; description?: string; sku?: string; unit_cost?: { amount?: string; code?: string }; vis_state?: integer; updated?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -137,8 +137,8 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | At most 100. |
+| `per_page` | query | `integer` | no | At most 100. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `number?` (a string), `amount?` (a string), `compound?` (a boolean), `updated?` (a string).
+Yields `{ id: integer; name?: string; number?: string; amount?: string; compound?: boolean; updated?: string }`.
 
 Paged (`page`), read with `for await`.

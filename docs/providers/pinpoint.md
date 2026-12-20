@@ -1,30 +1,30 @@
 # Pinpoint
 
-Generated from [`src/catalogue/pinpoint.ts`](../../src/catalogue/pinpoint.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/pinpoint.ts`](../../src/catalogue/pinpoint.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.pinpointhq.com/docs/authentication>
-- Id: `pinpoint`, imported from `0-integrations/catalogue/pinpoint`
+- Import: `import { pinpoint } from '0-integrations/catalogue/pinpoint'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{subdomain}.pinpointhq.com/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `subdomain` | Subdomain | the person |  |  | The subdomain you see when you sign in to Pinpoint: the acme of acme.pinpointhq.com. |
-| `vendorName` | Vendor name | the person |  |  | The name of the app calling Pinpoint for the company (Pinpoint asks third parties to send it on every request), such as awesome-hris. |
-| `apiKey` | API key | the person, secret |  |  | From Settings \> API \& Webhooks \> API Keys in Pinpoint, with the Pinpoint API toggle on: a key with Read on jobs, candidates, applications, hiring workflows and users. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `subdomain` | Subdomain | the user | The subdomain you see when you sign in to Pinpoint: the acme of acme.pinpointhq.com. |
+| `vendorName` | Vendor name | the user | The name of the app calling Pinpoint for the company (Pinpoint asks third parties to send it on every request), such as awesome-hris. |
+| `apiKey` | API key | the user, secret | From Settings \> API \& Webhooks \> API Keys in Pinpoint, with the Pinpoint API toggle on: a key with Read on jobs, candidates, applications, hiring workflows and users. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.jobs.list(…)`
 
@@ -32,9 +32,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[size]` | query | an integer | no | 100 by default, 1000 at most. |
+| `page[size]` | query | `integer` | no | 100 by default, 1000 at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `title?` (a string), `status?` (a string), `visibility?` (a string), `opened_at?` (a string), `closed_at?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Yields `{ id: string; attributes?: { title?: string; status?: string; visibility?: string; opened_at?: string; closed_at?: string; created_at?: string; updated_at?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`page`), read with `for await`.
 
 `GET /jobs/{id}` · [docs](<https://developers.pinpointhq.com/reference/get-job>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `attributes?` (an object with `title?` (a string), `status?` (a string), `visibility?` (a string), `opened_at?` (a string), `closed_at?` (a string), `created_at?` (a string), `updated_at?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; attributes?: { title?: string; status?: string; visibility?: string; opened_at?: string; closed_at?: string; created_at?: string; updated_at?: string } } }` (or `null` on 404).
 
 ### `api.candidates.list(…)`
 
@@ -54,10 +54,10 @@ Returns an object with `data` (an object with `id` (a string), `attributes?` (an
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[updated_at][gt]` | query | a string | no | Only those updated after this time. |
-| `page[size]` | query | an integer | no | 100 by default, 1000 at most. |
+| `filter[updated_at][gt]` | query | `string` | no | Only those updated after this time. |
+| `page[size]` | query | `integer` | no | 100 by default, 1000 at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `first_name?` (a string), `last_name?` (a string), `full_name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Yields `{ id: string; attributes?: { first_name?: string; last_name?: string; full_name?: string; email?: string; phone?: string; created_at?: string; updated_at?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -65,11 +65,11 @@ Paged (`page`), read with `for await`.
 
 `GET /candidates/{id}` · [docs](<https://developers.pinpointhq.com/reference/get-candidate>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `attributes?` (an object with `first_name?` (a string), `last_name?` (a string), `full_name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; attributes?: { first_name?: string; last_name?: string; full_name?: string; email?: string; phone?: string; created_at?: string; updated_at?: string } } }` (or `null` on 404).
 
 ### `api.applications.list(…)`
 
@@ -77,12 +77,12 @@ Returns an object with `data` (an object with `id` (a string), `attributes?` (an
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[job_id]` | query | a string | no |  |
-| `filter[candidate_id]` | query | a string | no |  |
-| `filter[stage_id]` | query | a string | no |  |
-| `page[size]` | query | an integer | no | 100 by default, 1000 at most. |
+| `filter[job_id]` | query | `string` | no |  |
+| `filter[candidate_id]` | query | `string` | no |  |
+| `filter[stage_id]` | query | `string` | no |  |
+| `page[size]` | query | `integer` | no | 100 by default, 1000 at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `candidate_id?` (an integer), `job_id?` (an integer), `stage_id?` (an integer), `hired_at?` (a string), `rejected_at?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Yields `{ id: string; attributes?: { candidate_id?: integer; job_id?: integer; stage_id?: integer; hired_at?: string; rejected_at?: string; created_at?: string; updated_at?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -92,9 +92,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[size]` | query | an integer | no | 100 by default, 1000 at most. |
+| `page[size]` | query | `integer` | no | 100 by default, 1000 at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `name?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Yields `{ id: string; attributes?: { name?: string; created_at?: string; updated_at?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -104,14 +104,14 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page[size]` | query | an integer | no | 100 by default, 1000 at most. |
+| `page[size]` | query | `integer` | no | 100 by default, 1000 at most. |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `first_name?` (a string), `last_name?` (a string), `email?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Yields `{ id: string; attributes?: { first_name?: string; last_name?: string; email?: string; created_at?: string; updated_at?: string } }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, base64, in the `pinpoint-hmac-sha256` header.
+HMAC-SHA256 of the raw body (base64) in `pinpoint-hmac-sha256`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/pinpoint`.
+Webhook endpoint: `<baseUrl>/webhooks/pinpoint`.

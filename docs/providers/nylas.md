@@ -1,33 +1,33 @@
 # Nylas
 
-Generated from [`src/catalogue/nylas.ts`](../../src/catalogue/nylas.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/nylas.ts`](../../src/catalogue/nylas.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.nylas.com/docs/v3/auth/hosted-oauth-accesstoken/>
-- Id: `nylas`, imported from `0-integrations/catalogue/nylas`
+- Import: `import { nylas } from '0-integrations/catalogue/nylas'`
 - Categories: mail, calendar
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/v3/grants/me`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.nylas` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.nylas` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{apiHost}/v3/connect/auth`; the code is exchanged at `https://{apiHost}/v3/connect/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{apiHost}/v3/connect/auth`; the code is exchanged at `https://{apiHost}/v3/connect/token`; the access token is sent as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `apiHost` | Nylas region | the app (pin it in `oauth.nylas.values`) | `api.us.nylas.com` | `api.us.nylas.com`, `api.eu.nylas.com` | The region your Nylas application was created in, which cannot change: api.us.nylas.com for the U.S., api.eu.nylas.com for Europe. |
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/nylas`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://{apiHost}/v3/connect/token`.
+- Redirect URI: `<baseUrl>/callback/nylas`.
+- Scopes: none.
+- Refresh: `https://{apiHost}/v3/connect/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.messages.list(…)`
 
@@ -35,13 +35,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `in` | query | a string | no | A folder or label id. |
-| `unread` | query | a boolean | no |  |
-| `thread_id` | query | a string | no |  |
-| `search_query_native` | query | a string | no |  |
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `in` | query | `string` | no | A folder or label id. |
+| `unread` | query | `boolean` | no |  |
+| `thread_id` | query | `string` | no |  |
+| `search_query_native` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `thread_id?` (a string), `subject?` (a string), `snippet?` (a string), `date?` (an integer), `unread?` (a boolean), `folders?` (a list, each a string), `from?` (a list, each an object with `name?` (a string), `email?` (a string)).
+Yields `{ id: string; thread_id?: string; subject?: string; snippet?: string; date?: integer; unread?: boolean; folders?: string[]; from?: { name?: string; email?: string }[] }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -49,11 +49,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /messages/{message_id}` · [docs](<https://developer.nylas.com/docs/reference/api/messages/get-messages-id/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `message_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `message_id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `thread_id?` (a string), `subject?` (a string), `snippet?` (a string), `date?` (an integer), `unread?` (a boolean), `folders?` (a list, each a string), `from?` (a list, each an object with `name?` (a string), `email?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; thread_id?: string; subject?: string; snippet?: string; date?: integer; unread?: boolean; folders?: string[]; from?: { name?: string; email?: string }[] } }` (or `null` on 404).
 
 ### `api.folders.list(…)`
 
@@ -61,9 +61,9 @@ Returns an object with `data` (an object with `id` (a string), `thread_id?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `parent_id?` (a string), `system_folder?` (a boolean), `total_count?` (an integer), `unread_count?` (an integer).
+Yields `{ id: string; name?: string; parent_id?: string; system_folder?: boolean; total_count?: integer; unread_count?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -71,16 +71,16 @@ Paged (`cursor`), read with `for await`.
 
 `POST /drafts` · [docs](<https://developer.nylas.com/docs/reference/api/drafts/post-draft/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `to` | body | a list, each an object with `name?` (a string), `email` (a string) | no |  |
-| `cc` | body | a list, each an object with `name?` (a string), `email` (a string) | no |  |
-| `bcc` | body | a list, each an object with `name?` (a string), `email` (a string) | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | no |  |
-| `reply_to_message_id` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `to` | body | `{ name?: string; email: string }[]` | no |
+| `cc` | body | `{ name?: string; email: string }[]` | no |
+| `bcc` | body | `{ name?: string; email: string }[]` | no |
+| `subject` | body | `string` | no |
+| `body` | body | `string` | no |
+| `reply_to_message_id` | body | `string` | no |
 
-Returns an object with `data` (an object with `id` (a string), `thread_id?` (a string), `subject?` (a string)).
+Returns `{ data: { id: string; thread_id?: string; subject?: string } }`.
 
 ### `api.messages.create(…)`
 
@@ -88,17 +88,17 @@ Returns an object with `data` (an object with `id` (a string), `thread_id?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `to` | body | a list, each an object with `name?` (a string), `email?` (a string) | no |  |
-| `cc` | body | a list, each an object with `name?` (a string), `email?` (a string) | no |  |
-| `bcc` | body | a list, each an object with `name?` (a string), `email?` (a string) | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | no | HTML. |
-| `reply_to_message_id` | body | a string | no |  |
-| `send_at` | body | an integer | no | Unix seconds. |
+| `to` | body | `{ name?: string; email?: string }[]` | no |  |
+| `cc` | body | `{ name?: string; email?: string }[]` | no |  |
+| `bcc` | body | `{ name?: string; email?: string }[]` | no |  |
+| `subject` | body | `string` | no |  |
+| `body` | body | `string` | no | HTML. |
+| `reply_to_message_id` | body | `string` | no |  |
+| `send_at` | body | `integer` | no | Unix seconds. |
 
-Give every argument of at least one set: `to`; or `cc`; or `bcc`.
+Require at least one set: `to`; or `cc`; or `bcc`.
 
-Returns an object with `data` (an object with `id` (a string), `thread_id?` (a string), `subject?` (a string), `snippet?` (a string), `date?` (an integer), `unread?` (a boolean), `folders?` (a list, each a string), `from?` (a list, each an object with `name?` (a string), `email?` (a string))).
+Returns `{ data: { id: string; thread_id?: string; subject?: string; snippet?: string; date?: integer; unread?: boolean; folders?: string[]; from?: { name?: string; email?: string }[] } }`.
 
 ### `api.calendars.list(…)`
 
@@ -106,9 +106,9 @@ Returns an object with `data` (an object with `id` (a string), `thread_id?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `description?` (a string), `is_primary?` (a boolean), `read_only?` (a boolean), `timezone?` (a string).
+Yields `{ id: string; name?: string; description?: string; is_primary?: boolean; read_only?: boolean; timezone?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -118,12 +118,12 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
-| `start` | query | an integer | no | Unix seconds; now by default. |
-| `end` | query | an integer | no | Unix seconds; a month from now by default. |
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `calendar_id` | query | `string` | yes | A calendar id, or `primary`. |
+| `start` | query | `integer` | no | Unix seconds; now by default. |
+| `end` | query | `integer` | no | Unix seconds; a month from now by default. |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `calendar_id?` (a string), `title?` (a string), `when?` (an object with `object?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string)), `participants?` (any JSON value), `description?` (any JSON value), `recurrence?` (any JSON value), `conferencing?` (any JSON value).
+Yields `{ id: string; calendar_id?: string; title?: string; when?: { object?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }; participants?: unknown; description?: unknown; recurrence?: unknown; conferencing?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -133,10 +133,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `event_id` | path | a string | yes |  |
-| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
+| `event_id` | path | `string` | yes |  |
+| `calendar_id` | query | `string` | yes | A calendar id, or `primary`. |
 
-Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a string), `title?` (a string), `when?` (an object with `object?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string)), `participants?` (any JSON value), `description?` (any JSON value), `recurrence?` (any JSON value), `conferencing?` (any JSON value)), or `null` when it is not found.
+Returns `{ data: { id: string; calendar_id?: string; title?: string; when?: { object?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }; participants?: unknown; description?: unknown; recurrence?: unknown; conferencing?: unknown } }` (or `null` on 404).
 
 ### `api.events.create(…)`
 
@@ -144,17 +144,17 @@ Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
-| `notify_participants` | query | a boolean | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
-| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | yes | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
-| `title` | body | a string | no |  |
-| `description` | body | a string | no |  |
-| `location` | body | a string | no |  |
-| `busy` | body | a boolean | no |  |
-| `participants` | body | a list, each an object with `email` (a string), `name?` (a string) | no |  |
-| `recurrence` | body | a list, each a string | no | RRULE and EXDATE strings. |
+| `calendar_id` | query | `string` | yes | A calendar id, or `primary`. |
+| `notify_participants` | query | `boolean` | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
+| `when` | body | `{ time?: integer; timezone?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }` | yes | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
+| `title` | body | `string` | no |  |
+| `description` | body | `string` | no |  |
+| `location` | body | `string` | no |  |
+| `busy` | body | `boolean` | no |  |
+| `participants` | body | `{ email: string; name?: string }[]` | no |  |
+| `recurrence` | body | `string[]` | no | RRULE and EXDATE strings. |
 
-Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a string), `title?` (a string), `when?` (an object with `object?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string)), `participants?` (any JSON value), `description?` (any JSON value), `recurrence?` (any JSON value), `conferencing?` (any JSON value)).
+Returns `{ data: { id: string; calendar_id?: string; title?: string; when?: { object?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }; participants?: unknown; description?: unknown; recurrence?: unknown; conferencing?: unknown } }`.
 
 ### `api.events.update(…)`
 
@@ -162,22 +162,22 @@ Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `event_id` | path | a string | yes |  |
-| `calendar_id` | query | a string | yes | A calendar id, or `primary`. |
-| `notify_participants` | query | a boolean | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
-| `when` | body | an object with `time?` (an integer), `timezone?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string) | no | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
-| `title` | body | a string | no |  |
-| `description` | body | a string | no |  |
-| `location` | body | a string | no |  |
-| `busy` | body | a boolean | no |  |
-| `participants` | body | a list, each an object with `email` (a string), `name?` (a string) | no |  |
-| `recurrence` | body | a list, each a string | no | RRULE and EXDATE strings. |
+| `event_id` | path | `string` | yes |  |
+| `calendar_id` | query | `string` | yes | A calendar id, or `primary`. |
+| `notify_participants` | query | `boolean` | no | True by default; false asks to make the change without notifying participants. Microsoft refuses false (400); iCloud ignores the setting and notifies participants (an address registered with iCloud gets the event in its calendar instead of a notification). |
+| `when` | body | `{ time?: integer; timezone?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }` | no | One of: `time`; `start_time` and `end_time` (Unix seconds, zones optional); `date`; `start_date` and `end_date`. |
+| `title` | body | `string` | no |  |
+| `description` | body | `string` | no |  |
+| `location` | body | `string` | no |  |
+| `busy` | body | `boolean` | no |  |
+| `participants` | body | `{ email: string; name?: string }[]` | no |  |
+| `recurrence` | body | `string[]` | no | RRULE and EXDATE strings. |
 
-Returns an object with `data` (an object with `id` (a string), `calendar_id?` (a string), `title?` (a string), `when?` (an object with `object?` (a string), `start_time?` (an integer), `end_time?` (an integer), `start_timezone?` (a string), `end_timezone?` (a string), `date?` (a string), `start_date?` (a string), `end_date?` (a string)), `participants?` (any JSON value), `description?` (any JSON value), `recurrence?` (any JSON value), `conferencing?` (any JSON value)).
+Returns `{ data: { id: string; calendar_id?: string; title?: string; when?: { object?: string; start_time?: integer; end_time?: integer; start_timezone?: string; end_timezone?: string; date?: string; start_date?: string; end_date?: string }; participants?: unknown; description?: unknown; recurrence?: unknown; conferencing?: unknown } }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-nylas-signature` header.
-A handshake is answered with the `challenge` query parameter as text; it carries no signature.
+HMAC-SHA256 of the raw body (hex) in `x-nylas-signature`.
+Handshake echoes query `challenge` as text (unsigned).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/nylas`.
+Webhook endpoint: `<baseUrl>/webhooks/nylas`.

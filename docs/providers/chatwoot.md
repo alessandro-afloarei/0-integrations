@@ -1,29 +1,29 @@
 # Chatwoot
 
-Generated from [`src/catalogue/chatwoot.ts`](../../src/catalogue/chatwoot.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/chatwoot.ts`](../../src/catalogue/chatwoot.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.chatwoot.com/api-reference/profile/fetch-user-profile>
-- Id: `chatwoot`, imported from `0-integrations/catalogue/chatwoot`
+- Import: `import { chatwoot } from '0-integrations/catalogue/chatwoot'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | Chatwoot host | the person | `app.chatwoot.com` |  | app.chatwoot.com, or the host name of your own Chatwoot (4.19.0 or later), without https://, with its port if it is not 443 (chat.example.com:8443). A server on plain HTTP (such as an installation reached at http://\<IP address\>:3000, before a domain is set up), or one with a certificate that is not publicly trusted, cannot connect. |
-| `accessToken` | Access token | the person, secret |  |  | Your user access token, under Profile Settings. |
+| Field | Title | Entered by | Default | Help |
+|---|---|---|---|---|
+| `host` | Chatwoot host | the user | `app.chatwoot.com` | app.chatwoot.com, or the host name of your own Chatwoot (4.19.0 or later), without https://, with its port if it is not 443 (chat.example.com:8443). A server on plain HTTP (such as an installation reached at http://\<IP address\>:3000, before a domain is set up), or one with a certificate that is not publicly trusted, cannot connect. |
+| `accessToken` | Access token | the user, secret |  | Your user access token, under Profile Settings. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
@@ -31,14 +31,14 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `assignee_type` | query | a string, one of `me`, `unassigned`, `all`, `assigned` | no |  |
-| `status` | query | a string, one of `all`, `open`, `resolved`, `pending`, `snoozed` | no | open by default. |
-| `q` | query | a string | no | Conversations with messages holding this term. |
-| `inbox_id` | query | an integer | no |  |
-| `team_id` | query | an integer | no |  |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `assignee_type` | query | `string` (`me`, `unassigned`, `all`, `assigned`) | no |  |
+| `status` | query | `string` (`all`, `open`, `resolved`, `pending`, `snoozed`) | no | open by default. |
+| `q` | query | `string` | no | Conversations with messages holding this term. |
+| `inbox_id` | query | `integer` | no |  |
+| `team_id` | query | `integer` | no |  |
 
-Yields each record: an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a number), `status?` (a string), `priority?` (a string), `created_at?` (a number), `updated_at?` (a number), `last_activity_at?` (a number).
+Yields `{ id: number; account_id?: number; inbox_id?: number; status?: string; priority?: string; created_at?: number; updated_at?: number; last_activity_at?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -48,10 +48,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `conversation_id` | path | an integer | yes |  |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `conversation_id` | path | `integer` | yes |  |
 
-Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a number), `status?` (a string), `priority?` (a string), `created_at?` (a number), `updated_at?` (a number), `last_activity_at?` (a number), or `null` when it is not found.
+Returns `{ id: number; account_id?: number; inbox_id?: number; status?: string; priority?: string; created_at?: number; updated_at?: number; last_activity_at?: number }` (or `null` on 404).
 
 ### `api.conversations.create(…)`
 
@@ -59,16 +59,16 @@ Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `source_id` | body | a string | yes |  |
-| `inbox_id` | body | an integer | no |  |
-| `contact_id` | body | an integer | no |  |
-| `status` | body | a string, one of `open`, `resolved`, `pending` | no |  |
-| `assignee_id` | body | an integer | no |  |
-| `team_id` | body | an integer | no |  |
-| `message` | body | an object with `content` (a string) | no | The first message, sent to the conversation. |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `source_id` | body | `string` | yes |  |
+| `inbox_id` | body | `integer` | no |  |
+| `contact_id` | body | `integer` | no |  |
+| `status` | body | `string` (`open`, `resolved`, `pending`) | no |  |
+| `assignee_id` | body | `integer` | no |  |
+| `team_id` | body | `integer` | no |  |
+| `message` | body | `{ content: string }` | no | The first message, sent to the conversation. |
 
-Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a number), `status?` (a string), `priority?` (a string), `created_at?` (a number), `updated_at?` (a number), `last_activity_at?` (a number).
+Returns `{ id: number; account_id?: number; inbox_id?: number; status?: string; priority?: string; created_at?: number; updated_at?: number; last_activity_at?: number }`.
 
 ### `api.conversations.update(…)`
 
@@ -76,11 +76,11 @@ Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `conversation_id` | path | an integer | yes |  |
-| `priority` | body | a string, one of `urgent`, `high`, `medium`, `low`, or null | no | null clears it. |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `conversation_id` | path | `integer` | yes |  |
+| `priority` | body | `string` (`urgent`, `high`, `medium`, `low`) or `null` | no | null clears it. |
 
-Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a number), `status?` (a string), `priority?` (a string), `created_at?` (a number), `updated_at?` (a number), `last_activity_at?` (a number).
+Returns `{ id: number; account_id?: number; inbox_id?: number; status?: string; priority?: string; created_at?: number; updated_at?: number; last_activity_at?: number }`.
 
 ### `api.messages.list(…)`
 
@@ -88,12 +88,12 @@ Returns an object with `id` (a number), `account_id?` (a number), `inbox_id?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `conversation_id` | path | an integer | yes |  |
-| `after` | query | an integer | no | A message id: up to 100 messages after it, oldest first. |
-| `before` | query | an integer | no | A message id: up to 20 messages before it, oldest first. |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `conversation_id` | path | `integer` | yes |  |
+| `after` | query | `integer` | no | A message id: up to 100 messages after it, oldest first. |
+| `before` | query | `integer` | no | A message id: up to 20 messages before it, oldest first. |
 
-Returns an object with `payload` (a list, each an object with `id` (a number), `conversation_id?` (a number), `content?` (any JSON value), `message_type?` (an integer), `private?` (a boolean), `status?` (a string), `created_at?` (an integer)).
+Returns `{ payload: { id: number; conversation_id?: number; content?: unknown; message_type?: integer; private?: boolean; status?: string; created_at?: integer }[] }`.
 
 ### `api.messages.create(…)`
 
@@ -101,13 +101,13 @@ Returns an object with `payload` (a list, each an object with `id` (a number), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `conversation_id` | path | an integer | yes |  |
-| `content` | body | a string | yes |  |
-| `message_type` | body | `outgoing` | no | The agent's message. |
-| `private` | body | a boolean | no | true makes it a private note. |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `conversation_id` | path | `integer` | yes |  |
+| `content` | body | `string` | yes |  |
+| `message_type` | body | `"outgoing"` | no | The agent's message. |
+| `private` | body | `boolean` | no | true makes it a private note. |
 
-Returns an object with `id` (a number), `conversation_id?` (a number), `content?` (any JSON value), `message_type?` (an integer), `private?` (a boolean), `status?` (a string), `created_at?` (an integer).
+Returns `{ id: number; conversation_id?: number; content?: unknown; message_type?: integer; private?: boolean; status?: string; created_at?: integer }`.
 
 ### `api.contacts.list(…)`
 
@@ -115,16 +115,16 @@ Returns an object with `id` (a number), `conversation_id?` (a number), `content?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | an integer | yes | The numeric ID of the account. |
-| `sort` | query | a string, one of `name`, `email`, `phone_number`, `last_activity_at`, `-name`, `-email`, `-phone_number`, `-last_activity_at` | no |  |
+| `account_id` | path | `integer` | yes | The numeric ID of the account. |
+| `sort` | query | `string` (`name`, `email`, `phone_number`, `last_activity_at`, `-name`, `-email`, `-phone_number`, `-last_activity_at`) | no |  |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `phone_number?` (a string), `identifier?` (a string), `blocked?` (a boolean), `created_at?` (an integer), `last_activity_at?` (an integer).
+Yields `{ id: integer; name?: string; email?: string; phone_number?: string; identifier?: string; blocked?: boolean; created_at?: integer; last_activity_at?: integer }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-chatwoot-signature` header after `sha256=`.
-The timestamp, in the `x-chatwoot-timestamp` header, is checked for age.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-chatwoot-signature` after `sha256=`.
+Timestamp in `x-chatwoot-timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/chatwoot`.
+Webhook endpoint: `<baseUrl>/webhooks/chatwoot`.

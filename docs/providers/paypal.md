@@ -1,30 +1,30 @@
 # PayPal
 
-Generated from [`src/catalogue/paypal.ts`](../../src/catalogue/paypal.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/paypal.ts`](../../src/catalogue/paypal.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.paypal.com/api/rest/authentication/>
-- Id: `paypal`, imported from `0-integrations/catalogue/paypal`
+- Import: `import { paypal } from '0-integrations/catalogue/paypal'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{apiHost}/v1/oauth2/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{apiHost}/v1/oauth2/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Environment | the person | `api-m.paypal.com` | `api-m.paypal.com`, `api-m.sandbox.paypal.com` | Live, or the sandbox for testing. |
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Secret | the person, secret |  |  | Your own app's secret, for your own PayPal account: to use the API on behalf of other merchants, PayPal asks you to be part of its partner network. |
+| `apiHost` | Environment | the user | `api-m.paypal.com` | `api-m.paypal.com`, `api-m.sandbox.paypal.com` | Live, or the sandbox for testing. |
+| `clientId` | Client ID | the user |  |  |  |
+| `clientSecret` | Secret | the user, secret |  |  | Your own app's secret, for your own PayPal account: to use the API on behalf of other merchants, PayPal asks you to be part of its partner network. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.invoices.list(…)`
 
@@ -32,9 +32,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page_size` | query | an integer | no | 1 to 100, 20 by default. |
+| `page_size` | query | `integer` | no | 1 to 100, 20 by default. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `detail?` (an object with `invoice_number?` (a string), `invoice_date?` (a string), `currency_code?` (a string), `reference?` (a string)), `amount?` (an object with `currency_code?` (a string), `value?` (a string)), `due_amount?` (an object with `currency_code?` (a string), `value?` (a string)).
+Yields `{ id: string; status?: string; detail?: { invoice_number?: string; invoice_date?: string; currency_code?: string; reference?: string }; amount?: { currency_code?: string; value?: string }; due_amount?: { currency_code?: string; value?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v2/invoicing/invoices/{invoice_id}` · [docs](<https://developer.paypal.com/api/invoicing/v2/invoices-get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoice_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoice_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `status?` (a string), `detail?` (an object with `invoice_number?` (a string), `invoice_date?` (a string), `currency_code?` (a string), `reference?` (a string)), `amount?` (an object with `currency_code?` (a string), `value?` (a string)), `due_amount?` (an object with `currency_code?` (a string), `value?` (a string)).
+Returns `{ id: string; status?: string; detail?: { invoice_number?: string; invoice_date?: string; currency_code?: string; reference?: string }; amount?: { currency_code?: string; value?: string }; due_amount?: { currency_code?: string; value?: string } }`.
 
 ### `api.invoices.create(…)`
 
@@ -54,11 +54,11 @@ Returns an object with `id` (a string), `status?` (a string), `detail?` (an obje
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `detail` | body | an object with `currency_code` (a string), `invoice_number?` (a string), `invoice_date?` (a string), `reference?` (a string), `note?` (a string), `memo?` (a string) | yes | currency\_code is a three-letter ISO 4217 code; invoice\_date is a date (YYYY-MM-DD); note is shown to the recipient, memo is private. |
-| `items` | body | a list, each an object with `name` (a string), `quantity` (a string), `unit_amount` (an object with `currency_code` (a string), `value` (a string)), `description?` (a string) | yes | The line items; quantity and value are decimal strings. |
-| `primary_recipients` | body | a list, each an object with `billing_info?` (an object with `email_address?` (a string), `name?` (an object with `given_name?` (a string), `surname?` (a string))) | no |  |
+| `detail` | body | `{ currency_code: string; invoice_number?: string; invoice_date?: string; reference?: string; note?: string; memo?: string }` | yes | currency\_code is a three-letter ISO 4217 code; invoice\_date is a date (YYYY-MM-DD); note is shown to the recipient, memo is private. |
+| `items` | body | `{ name: string; quantity: string; unit_amount: { currency_code: string; value: string }; description?: string }[]` | yes | The line items; quantity and value are decimal strings. |
+| `primary_recipients` | body | `{ billing_info?: { email_address?: string; name?: { given_name?: string; surname?: string } } }[]` | no |  |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.transactions.list(…)`
 
@@ -66,13 +66,13 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_date` | query | a string | yes | An RFC 3339 date and time, seconds included. |
-| `end_date` | query | a string | yes | An RFC 3339 date and time, at most 31 days after start\_date. |
-| `transaction_id` | query | a string | no |  |
-| `page` | query | an integer | no | The page number, from 1. |
-| `page_size` | query | an integer | no | 1 to 500, 100 by default. |
+| `start_date` | query | `string` | yes | An RFC 3339 date and time, seconds included. |
+| `end_date` | query | `string` | yes | An RFC 3339 date and time, at most 31 days after start\_date. |
+| `transaction_id` | query | `string` | no |  |
+| `page` | query | `integer` | no | The page number, from 1. |
+| `page_size` | query | `integer` | no | 1 to 500, 100 by default. |
 
-Returns an object with `transaction_details?` (a list, each an object with `transaction_info` (an object with `transaction_id` (a string), `transaction_event_code?` (a string), `transaction_initiation_date?` (a string), `transaction_amount?` (an object with `currency_code?` (a string), `value?` (a string)), `transaction_status?` (a string), `invoice_id?` (a string))), `page?` (an integer), `total_pages?` (an integer).
+Returns `{ transaction_details?: { transaction_info: { transaction_id: string; transaction_event_code?: string; transaction_initiation_date?: string; transaction_amount?: { currency_code?: string; value?: string }; transaction_status?: string; invoice_id?: string } }[]; page?: integer; total_pages?: integer }`.
 
 ### `api.subscriptions.list(…)`
 
@@ -80,11 +80,11 @@ Returns an object with `transaction_details?` (a list, each an object with `tran
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `statuses` | query | a string | no | A comma-separated list of ACTIVE, SUSPENDED, CANCELLED and EXPIRED. |
-| `plan_ids` | query | a string | no | A comma-separated list of up to 70 plan IDs. |
-| `page_size` | query | an integer | no | 1 to 20, 10 by default. |
+| `statuses` | query | `string` | no | A comma-separated list of ACTIVE, SUSPENDED, CANCELLED and EXPIRED. |
+| `plan_ids` | query | `string` | no | A comma-separated list of up to 70 plan IDs. |
+| `page_size` | query | `integer` | no | 1 to 20, 10 by default. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `plan_id?` (a string), `start_time?` (a string), `quantity?` (a string), `create_time?` (a string), `update_time?` (a string).
+Yields `{ id: string; status?: string; plan_id?: string; start_time?: string; quantity?: string; create_time?: string; update_time?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -92,11 +92,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/billing/subscriptions/{id}` · [docs](<https://developer.paypal.com/api/subscriptions/v1/subscriptions-get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `status?` (a string), `plan_id?` (a string), `start_time?` (a string), `quantity?` (a string), `create_time?` (a string), `update_time?` (a string).
+Returns `{ id: string; status?: string; plan_id?: string; start_time?: string; quantity?: string; create_time?: string; update_time?: string }`.
 
 ### `api.products.list(…)`
 
@@ -104,7 +104,7 @@ Returns an object with `id` (a string), `status?` (a string), `plan_id?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page` | query | an integer | no | The page number, from 1. |
-| `page_size` | query | an integer | no | 1 to 20, 10 by default. |
+| `page` | query | `integer` | no | The page number, from 1. |
+| `page_size` | query | `integer` | no | 1 to 20, 10 by default. |
 
-Returns an object with `products?` (a list, each an object with `id` (a string), `name?` (a string), `description?` (a string), `create_time?` (a string)).
+Returns `{ products?: { id: string; name?: string; description?: string; create_time?: string }[] }`.

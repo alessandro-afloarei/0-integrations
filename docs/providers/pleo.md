@@ -1,39 +1,39 @@
 # Pleo
 
-Generated from [`src/catalogue/pleo.ts`](../../src/catalogue/pleo.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/pleo.ts`](../../src/catalogue/pleo.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration>
-- Id: `pleo`, imported from `0-integrations/catalogue/pleo`
+- Import: `import { pleo } from '0-integrations/catalogue/pleo'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://external.pleo.io`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.pleo` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.pleo` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.pleo.io/oauth/authorize`; the code is exchanged at `https://auth.pleo.io/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://auth.pleo.io/oauth/authorize`; the code is exchanged at `https://auth.pleo.io/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/pleo`.
-- Scopes asked: `users:read`, `vendors:read`, `accounting-entries:read`, `company-balance:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://auth.pleo.io/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/pleo`.
+- Scopes: `users:read`, `vendors:read`, `accounting-entries:read`, `company-balance:read`.
+- Refresh: `https://auth.pleo.io/oauth/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
 `GET /v1/companies/{companyId}/balance` · [docs](<https://developers.pleo.io/reference/company-balance/get-the-balance-for-a-company>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `companyId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `companyId` | path | `string` | yes |
 
-Returns an object with `data` (an object with `companyId` (a string), `accounts` (a list, each an object with `id` (a string), `isPrimary` (a boolean), `balance` (any JSON value))).
+Returns `{ data: { companyId: string; accounts: { id: string; isPrimary: boolean; balance: unknown }[] } }`.
 
 ### `api.transactions.list(…)`
 
@@ -41,11 +41,11 @@ Returns an object with `data` (an object with `companyId` (a string), `accounts`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `company_id` | query | a string | yes | The company the records belong to. |
-| `limit` | query | an integer | no | The most records a page returns. |
-| `includeDeleted` | body | a boolean | yes |  |
+| `company_id` | query | `string` | yes | The company the records belong to. |
+| `limit` | query | `integer` | no | The most records a page returns. |
+| `includeDeleted` | body | `boolean` | yes |  |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value).
+Yields `{ id: string; companyId: string; status: string; family: string; performedAt: string; transactionValue: unknown; employeeId?: string; merchant?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -53,11 +53,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /v1/accounting-entries/{accountingEntryId}` · [docs](<https://developers.pleo.io/reference/accounting-entries/v1/get-accounting-entry-by-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `accountingEntryId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `accountingEntryId` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `status` (a string), `family` (a string), `performedAt` (a string), `transactionValue` (any JSON value), `employeeId?` (a string), `merchant?` (any JSON value)), or `null` when it is not found.
+Returns `{ data: { id: string; companyId: string; status: string; family: string; performedAt: string; transactionValue: unknown; employeeId?: string; merchant?: unknown } }` (or `null` on 404).
 
 ### `api.users.list(…)`
 
@@ -65,11 +65,11 @@ Returns an object with `data` (an object with `id` (a string), `companyId` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | The most records a page returns. |
-| `companyId` | query | a string | no |  |
-| `email` | query | a string | no |  |
+| `limit` | query | `integer` | no | The most records a page returns. |
+| `companyId` | query | `string` | no |  |
+| `email` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `email` (a string), `firstName` (a string), `lastName` (a string), `isDeleted` (a boolean), `jobTitle?` (a string), `role?` (a string).
+Yields `{ id: string; companyId: string; email: string; firstName: string; lastName: string; isDeleted: boolean; jobTitle?: string; role?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -79,11 +79,11 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `company_id` | query | a string | yes | The company the records belong to. |
-| `limit` | query | an integer | no | The most records a page returns. |
-| `name` | body | a string | no |  |
+| `company_id` | query | `string` | yes | The company the records belong to. |
+| `limit` | query | `integer` | no | The most records a page returns. |
+| `name` | body | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string).
+Yields `{ id: string; companyId: string; name: string; state: string; defaultCurrency: string; country?: string; taxRegistrationNumber?: string; createdAt?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -91,8 +91,8 @@ Paged (`cursor`), read with `for await`.
 
 `GET /v1/vendors/{id}` · [docs](<https://developers.pleo.io/reference/external-vendors/retrieves-a-vendor-in-pleo-by-its-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `companyId` (a string), `name` (a string), `state` (a string), `defaultCurrency` (a string), `country?` (a string), `taxRegistrationNumber?` (a string), `createdAt?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; companyId: string; name: string; state: string; defaultCurrency: string; country?: string; taxRegistrationNumber?: string; createdAt?: string } }` (or `null` on 404).

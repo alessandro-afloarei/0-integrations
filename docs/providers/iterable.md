@@ -1,35 +1,35 @@
 # Iterable
 
-Generated from [`src/catalogue/iterable.ts`](../../src/catalogue/iterable.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/iterable.ts`](../../src/catalogue/iterable.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://api.iterable.com/api/docs>
-- Id: `iterable`, imported from `0-integrations/catalogue/iterable`
+- Import: `import { iterable } from '0-integrations/catalogue/iterable'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `api-key` header; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Data center | the person | `api.iterable.com` | `api.iterable.com`, `api.eu.iterable.com` | Where the project is hosted: api.iterable.com in the US, api.eu.iterable.com in the EU. |
-| `apiKey` | API key | the person, secret |  |  | A Server-side API key of the project (a Read-only key reads lists and campaigns but cannot get or write users), not a key that requires a JWT Authorization header. The key reads the project's lists to sign in. |
+| `apiHost` | Data center | the user | `api.iterable.com` | `api.iterable.com`, `api.eu.iterable.com` | Where the project is hosted: api.iterable.com in the US, api.eu.iterable.com in the EU. |
+| `apiKey` | API key | the user, secret |  |  | A Server-side API key of the project (a Read-only key reads lists and campaigns but cannot get or write users), not a key that requires a JWT Authorization header. The key reads the project's lists to sign in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.lists.list(…)`
 
 `GET /api/lists` · [docs](<https://api.iterable.com/api-docs>)
 
-Returns an object with `lists` (a list, each an object with `id` (an integer), `name?` (a string), `listType?` (a string), `description?` (a string), `createdAt?` (an integer)).
+Returns `{ lists: { id: integer; name?: string; listType?: string; description?: string; createdAt?: integer }[] }`.
 
 ### `api.users.get(…)`
 
@@ -37,9 +37,9 @@ Returns an object with `lists` (a list, each an object with `id` (an integer), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | path | a string | yes | The user's email address. |
+| `email` | path | `string` | yes | The user's email address. |
 
-Returns an object with `user?` (an object with `email` (a string), `userId?` (a string), `dataFields?` (any JSON value)).
+Returns `{ user?: { email: string; userId?: string; dataFields?: unknown } }`.
 
 ### `api.users.create(…)`
 
@@ -47,15 +47,15 @@ Returns an object with `user?` (an object with `email` (a string), `userId?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | no |  |
-| `userId` | body | a string | no |  |
-| `dataFields` | body | any JSON value | no | The data stored on the user profile; merged, so missing fields are kept. |
-| `mergeNestedObjects` | body | a boolean | no |  |
-| `preferUserId` | body | a boolean | no | Creates a user whose new userId the request names (email-based projects). |
+| `email` | body | `string` | no |  |
+| `userId` | body | `string` | no |  |
+| `dataFields` | body | `unknown` | no | The data stored on the user profile; merged, so missing fields are kept. |
+| `mergeNestedObjects` | body | `boolean` | no |  |
+| `preferUserId` | body | `boolean` | no | Creates a user whose new userId the request names (email-based projects). |
 
-Give every argument of at least one set: `email`; or `userId`.
+Require at least one set: `email`; or `userId`.
 
-Returns an object with `code` (a string), `msg` (a string).
+Returns `{ code: string; msg: string }`.
 
 ### `api.subscriptions.create(…)`
 
@@ -63,11 +63,11 @@ Returns an object with `code` (a string), `msg` (a string).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `listId` | body | an integer | yes |  |
-| `subscribers` | body | a list, each an object with `email?` (a string), `userId?` (a string), `dataFields?` (any JSON value) | yes | Each subscriber names an email or a userId, as the project identifies users; no page says whether this re-subscribes a person who unsubscribed. |
-| `updateExistingUsersOnly` | body | a boolean | no | true skips users who do not exist yet (userID-based and hybrid projects). |
+| `listId` | body | `integer` | yes |  |
+| `subscribers` | body | `{ email?: string; userId?: string; dataFields?: unknown }[]` | yes | Each subscriber names an email or a userId, as the project identifies users; no page says whether this re-subscribes a person who unsubscribed. |
+| `updateExistingUsersOnly` | body | `boolean` | no | true skips users who do not exist yet (userID-based and hybrid projects). |
 
-Returns an object with `successCount` (an integer), `failCount` (an integer).
+Returns `{ successCount: integer; failCount: integer }`.
 
 ### `api.events.create(…)`
 
@@ -75,16 +75,16 @@ Returns an object with `successCount` (an integer), `failCount` (an integer).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `eventName` | body | a string | yes |  |
-| `email` | body | a string | no |  |
-| `userId` | body | a string | no |  |
-| `dataFields` | body | any JSON value | no |  |
-| `createdAt` | body | an integer | no | When the event happened, a Unix timestamp; the time received by default. |
-| `id` | body | a string | no | An event of that id is updated. |
+| `eventName` | body | `string` | yes |  |
+| `email` | body | `string` | no |  |
+| `userId` | body | `string` | no |  |
+| `dataFields` | body | `unknown` | no |  |
+| `createdAt` | body | `integer` | no | When the event happened, a Unix timestamp; the time received by default. |
+| `id` | body | `string` | no | An event of that id is updated. |
 
-Give every argument of at least one set: `email`; or `userId`.
+Require at least one set: `email`; or `userId`.
 
-Returns an object with `code` (a string), `msg` (a string).
+Returns `{ code: string; msg: string }`.
 
 ### `api.campaigns.list(…)`
 
@@ -92,10 +92,10 @@ Returns an object with `code` (a string), `msg` (a string).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | yes | Campaigns a page, at most 1000. It turns paging on: a project may answer every campaign without it. |
-| `sort` | query | a string | no | id, name, createdAt, updatedAt or startAt, - first for descending. |
+| `pageSize` | query | `integer` | yes | Campaigns a page, at most 1000. It turns paging on: a project may answer every campaign without it. |
+| `sort` | query | `string` | no | id, name, createdAt, updatedAt or startAt, - first for descending. |
 
-Yields each record: an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer).
+Yields `{ id: number; name?: string; campaignState?: string; type?: string; messageMedium?: string; createdAt?: integer; updatedAt?: integer; startAt?: integer }`.
 
 Paged (`page`), read with `for await`.
 
@@ -103,11 +103,11 @@ Paged (`page`), read with `for await`.
 
 `GET /api/campaigns/{id}` · [docs](<https://api.iterable.com/api-docs>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (a number), `name?` (a string), `campaignState?` (a string), `type?` (a string), `messageMedium?` (a string), `createdAt?` (an integer), `updatedAt?` (an integer), `startAt?` (an integer), or `null` when it is not found.
+Returns `{ id: number; name?: string; campaignState?: string; type?: string; messageMedium?: string; createdAt?: integer; updatedAt?: integer; startAt?: integer }` (or `null` on 404).
 
 ### `api.campaigns.create(…)`
 
@@ -115,16 +115,16 @@ Returns an object with `id` (a number), `name?` (a string), `campaignState?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `templateId` | body | a number | yes | The campaign gets a copy of this template. |
-| `listIds` | body | a list, each an integer | yes | The lists the campaign is for (a blast campaign). |
+| `name` | body | `string` | yes |  |
+| `templateId` | body | `number` | yes | The campaign gets a copy of this template. |
+| `listIds` | body | `integer[]` | yes | The lists the campaign is for (a blast campaign). |
 | `scheduleSend` | body | `false` | yes | false: the campaign is created without being scheduled. |
-| `suppressionListIds` | body | a list, each an integer | no | Global suppression lists are not added on their own. |
+| `suppressionListIds` | body | `integer[]` | no | Global suppression lists are not added on their own. |
 
-Returns an object with `campaignId` (a number).
+Returns `{ campaignId: number }`.
 
 ## Webhook
 
-The `authorization` header is the secret itself.
+Header `authorization` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/iterable`.
+Webhook endpoint: `<baseUrl>/webhooks/iterable`.

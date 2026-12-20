@@ -1,29 +1,29 @@
 # Lattice
 
-Generated from [`src/catalogue/lattice.ts`](../../src/catalogue/lattice.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/lattice.ts`](../../src/catalogue/lattice.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.lattice.com/docs/authentication-1.md>
-- Id: `lattice`, imported from `0-integrations/catalogue/lattice`
+- Import: `import { lattice } from '0-integrations/catalogue/lattice'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiHost` | Data residency | the person |  | `api.latticehq.com`, `api.emea.latticehq.com` | Your company's data residency: the US (api.latticehq.com) or EMEA (api.emea.latticehq.com). |
-| `apiKey` | API key | the person, secret |  |  | For your own Lattice account: Lattice's API Terms of Use license the key for integrations within your company's own tech stack; another company's app may hold it only with Lattice's written authorization or for an integration Lattice has approved, and the Talent API documents no other sign-in. A Lattice admin generates the key under Admin, Platform, API keys. It carries the privileges of the user who created it and stops working once that user is no longer active. It can read every object the Talent API lists (users with their birth dates and gender, custom attributes, reviews with their ratings and comments, feedback with its text, updates, tasks and goals), and it can create and update goals and post goal progress updates. |
+| Field | Title | Entered by | Choices | Help |
+|---|---|---|---|---|
+| `apiHost` | Data residency | the user | `api.latticehq.com`, `api.emea.latticehq.com` | Your company's data residency: the US (api.latticehq.com) or EMEA (api.emea.latticehq.com). |
+| `apiKey` | API key | the user, secret |  | For your own Lattice account: Lattice's API Terms of Use license the key for integrations within your company's own tech stack; another company's app may hold it only with Lattice's written authorization or for an integration Lattice has approved, and the Talent API documents no other sign-in. A Lattice admin generates the key under Admin, Platform, API keys. It carries the privileges of the user who created it and stops working once that user is no longer active. It can read every object the Talent API lists (users with their birth dates and gender, custom attributes, reviews with their ratings and comments, feedback with its text, updates, tasks and goals), and it can create and update goals and post goal progress updates. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -31,10 +31,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
-| `status` | query | a string, one of `ACTIVE`, `INVITED`, `CREATED`, `DEACTIVATED`, `NULL` | no | Active users by default; NULL for every status. |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
+| `status` | query | `string` (`ACTIVE`, `INVITED`, `CREATED`, `DEACTIVATED`, `NULL`) | no | Active users by default; NULL for every status. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `email` (a string), `title` (a string), `status` (a string), `department?` (an object with `id` (a string)), `manager?` (an object with `id` (a string)), `createdAt?` (an integer).
+Yields `{ id: string; name?: string; email: string; title: string; status: string; department?: { id: string }; manager?: { id: string }; createdAt?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /user/{id}` · [docs](<https://developers.lattice.com/reference/api_user-1.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `email` (a string), `title` (a string), `status` (a string), `department?` (an object with `id` (a string)), `manager?` (an object with `id` (a string)), `createdAt?` (an integer), or `null` when it is not found.
+Returns `{ id: string; name?: string; email: string; title: string; status: string; department?: { id: string }; manager?: { id: string }; createdAt?: integer }` (or `null` on 404).
 
 ### `api.departments.list(…)`
 
@@ -54,9 +54,9 @@ Returns an object with `id` (a string), `name?` (a string), `email` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `createdAt` (an integer).
+Yields `{ id: string; name: string; createdAt: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -66,10 +66,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
-| `recurringReviewCycleRuleId` | query | a string | no |  |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
+| `recurringReviewCycleRuleId` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `name` (a string), `stage` (a string), `reviewsStartedAt?` (an integer), `reviewsEndedAt?` (an integer), `createdAt` (an integer), `updatedAt` (an integer).
+Yields `{ id: string; name: string; stage: string; reviewsStartedAt?: integer; reviewsEndedAt?: integer; createdAt: integer; updatedAt: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -79,11 +79,11 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
-| `orderDirection` | query | a string, one of `asc`, `desc` | no |  |
+| `id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
+| `orderDirection` | query | `string` (`asc`, `desc`) | no |  |
 
-Yields each record: an object with `id` (a string), `reviewee` (an object with `id` (a string)), `reviewer` (an object with `id` (a string)), `question` (an object with `id` (a string)), `reviewType` (a string), `submittedAt?` (an integer), `declinedAt?` (an integer).
+Yields `{ id: string; reviewee: { id: string }; reviewer: { id: string }; question: { id: string }; reviewType: string; submittedAt?: integer; declinedAt?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -93,10 +93,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
-| `state` | query | a string, one of `Draft`, `Active`, `Ended`, `Archived` | no |  |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
+| `state` | query | `string` (`Draft`, `Active`, `Ended`, `Archived`) | no |  |
 
-Yields each record: an object with `id` (a string), `name` (a string), `state` (a string), `status?` (a string), `goalType` (a string), `isPrivate` (a boolean), `dueDate` (a string), `updatedAt` (an integer).
+Yields `{ id: string; name: string; state: string; status?: string; goalType: string; isPrivate: boolean; dueDate: string; updatedAt: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -104,11 +104,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /goal/{id}` · [docs](<https://developers.lattice.com/reference/api_goal.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name` (a string), `state` (a string), `status?` (a string), `goalType` (a string), `isPrivate` (a boolean), `dueDate` (a string), `updatedAt` (an integer), or `null` when it is not found.
+Returns `{ id: string; name: string; state: string; status?: string; goalType: string; isPrivate: boolean; dueDate: string; updatedAt: integer }` (or `null` on 404).
 
 ### `api.feedbacks.list(…)`
 
@@ -116,8 +116,8 @@ Returns an object with `id` (a string), `name` (a string), `state` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100, 10 by default. |
+| `limit` | query | `integer` | no | 1 to 100, 10 by default. |
 
-Yields each record: an object with `id` (a string), `author` (an object with `id` (a string)), `isPublic` (a boolean), `visibility?` (a string), `createdAt` (an integer).
+Yields `{ id: string; author: { id: string }; isPublic: boolean; visibility?: string; createdAt: integer }`.
 
 Paged (`cursor`), read with `for await`.

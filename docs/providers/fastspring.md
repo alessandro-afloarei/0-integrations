@@ -1,29 +1,29 @@
 # FastSpring
 
-Generated from [`src/catalogue/fastspring.ts`](../../src/catalogue/fastspring.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/fastspring.ts`](../../src/catalogue/fastspring.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.fastspring.com/reference/api-overview>
-- Id: `fastspring`, imported from `0-integrations/catalogue/fastspring`
+- Import: `import { fastspring } from '0-integrations/catalogue/fastspring'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.fastspring.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `username` | API username | the person |  |  |  |
-| `password` | API password | the person, secret |  |  | From Developer Tools, APIs, API Credentials, where Create generates a username and password; the password is shown once. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `username` | API username | the user |  |
+| `password` | API password | the user, secret | From Developer Tools, APIs, API Credentials, where Create generates a username and password; the password is shown once. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
@@ -31,21 +31,21 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Only accounts with this email address. |
-| `limit` | query | an integer | no | 50 by default. |
-| `page` | query | an integer | no | Which page of results. |
+| `email` | query | `string` | no | Only accounts with this email address. |
+| `limit` | query | `integer` | no | 50 by default. |
+| `page` | query | `integer` | no | Which page of results. |
 
-Returns an object with `page?` (an integer), `nextPage?` (an integer), `total?` (an integer), `accounts` (a list, each a string).
+Returns `{ page?: integer; nextPage?: integer; total?: integer; accounts: string[] }`.
 
 ### `api.accounts.get(…)`
 
 `GET /accounts/{account_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-an-account>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `account_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `contact?` (an object with `first?` (a string), `last?` (a string), `email?` (a string), `company?` (a string), `phone?` (a string)), `country?` (a string), `language?` (a string), `url?` (a string).
+Returns `{ id: string; contact?: { first?: string; last?: string; email?: string; company?: string; phone?: string }; country?: string; language?: string; url?: string }`.
 
 ### `api.accounts.create(…)`
 
@@ -53,11 +53,11 @@ Returns an object with `id` (a string), `contact?` (an object with `first?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact` | body | an object with `first` (a string), `last` (a string), `email` (a string), `company?` (a string), `phone?` (a string) | no |  |
-| `country` | body | a string | no | Two letters (ISO 3166-1 alpha-2); FastSpring recommends it. |
-| `language` | body | a string | no | Two letters (ISO 639). |
+| `contact` | body | `{ first: string; last: string; email: string; company?: string; phone?: string }` | no |  |
+| `country` | body | `string` | no | Two letters (ISO 3166-1 alpha-2); FastSpring recommends it. |
+| `language` | body | `string` | no | Two letters (ISO 639). |
 
-Returns an object with `id` (a string), `account?` (a string), `result?` (a string).
+Returns `{ id: string; account?: string; result?: string }`.
 
 ### `api.accounts.update(…)`
 
@@ -65,13 +65,13 @@ Returns an object with `id` (a string), `account?` (a string), `result?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `contact` | body | an object with `email` (a string), `first?` (a string), `last?` (a string), `company?` (a string), `phone?` (a string) | no | Its email is required whenever the contact is sent. |
-| `address` | body | an object with `line1?` (a string), `line2?` (a string), `city?` (a string), `region?` (a string), `country?` (a string), `postalCode?` (a string) | no |  |
-| `country` | body | a string | no |  |
-| `language` | body | a string | no |  |
+| `account_id` | path | `string` | yes |  |
+| `contact` | body | `{ email: string; first?: string; last?: string; company?: string; phone?: string }` | no | Its email is required whenever the contact is sent. |
+| `address` | body | `{ line1?: string; line2?: string; city?: string; region?: string; country?: string; postalCode?: string }` | no |  |
+| `country` | body | `string` | no |  |
+| `language` | body | `string` | no |  |
 
-Returns an object with `id` (a string), `account?` (a string), `result?` (a string).
+Returns `{ id: string; account?: string; result?: string }`.
 
 ### `api.orders.list(…)`
 
@@ -79,10 +79,10 @@ Returns an object with `id` (a string), `account?` (a string), `result?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `scope` | query | a string, one of `all`, `live`, `test` | no |  |
-| `limit` | query | an integer | no | 50 by default. |
+| `scope` | query | `string` (`all`, `live`, `test`) | no |  |
+| `limit` | query | `integer` | no | 50 by default. |
 
-Yields each record: a string.
+Yields `string`.
 
 Paged (`page`), read with `for await`.
 
@@ -90,11 +90,11 @@ Paged (`page`), read with `for await`.
 
 `GET /orders/{order_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-an-order>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `order_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `order_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `reference?` (a string), `completed?` (a boolean), `live?` (a boolean), `account?` (a string), `currency?` (a string), `total?` (a number), `changedInSeconds?` (an integer).
+Returns `{ id: string; reference?: string; completed?: boolean; live?: boolean; account?: string; currency?: string; total?: number; changedInSeconds?: integer }`.
 
 ### `api.subscriptions.list(…)`
 
@@ -102,10 +102,10 @@ Returns an object with `id` (a string), `reference?` (a string), `completed?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `accountId` | query | a string | no |  |
-| `limit` | query | an integer | no | 50 by default. |
+| `accountId` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 50 by default. |
 
-Yields each record: an object with `id` (a string), `state?` (a string), `active?` (a boolean), `account?` (a string), `product?` (a string), `currency?` (a string), `autoRenew?` (a boolean), `changedInSeconds?` (an integer).
+Yields `{ id: string; state?: string; active?: boolean; account?: string; product?: string; currency?: string; autoRenew?: boolean; changedInSeconds?: integer }`.
 
 Paged (`page`), read with `for await`.
 
@@ -113,31 +113,31 @@ Paged (`page`), read with `for await`.
 
 `GET /subscriptions/{subscription_id}` · [docs](<https://developer.fastspring.com/reference/retrieve-a-subscription>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `subscription_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `subscription_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `state?` (a string), `active?` (a boolean), `account?` (a string), `product?` (a string), `currency?` (a string), `autoRenew?` (a boolean), `changedInSeconds?` (an integer).
+Returns `{ id: string; state?: string; active?: boolean; account?: string; product?: string; currency?: string; autoRenew?: boolean; changedInSeconds?: integer }`.
 
 ### `api.products.list(…)`
 
 `GET /products` · [docs](<https://developer.fastspring.com/reference/list-all-product-paths>)
 
-Returns an object with `page?` (an integer), `nextPage?` (an integer), `total?` (an integer), `products` (a list, each a string).
+Returns `{ page?: integer; nextPage?: integer; total?: integer; products: string[] }`.
 
 ### `api.invoices.get(…)`
 
 `GET /invoices/{invoiceId}` · [docs](<https://developer.fastspring.com/reference/getinvoicebyid>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoiceId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoiceId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `status?` (a string), `orderReference?` (a string), `companyName?` (a string), `currency?` (a string), `totalOrderValue?` (a number), `createdOn?` (a string), `dueDate?` (a string).
+Returns `{ id: string; status?: string; orderReference?: string; companyName?: string; currency?: string; totalOrderValue?: number; createdOn?: string; dueDate?: string }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, base64, in the `x-fs-signature` header.
-Each delivery is deduped on the body's `id`, each event of `events` on its own; an event without it is not deduped.
+HMAC-SHA256 of the raw body (base64) in `x-fs-signature`.
+Deduped on body `id` (per item in `events`); events without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/fastspring`.
+Webhook endpoint: `<baseUrl>/webhooks/fastspring`.

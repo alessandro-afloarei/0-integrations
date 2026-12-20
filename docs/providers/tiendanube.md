@@ -1,33 +1,33 @@
 # Tiendanube
 
-Generated from [`src/catalogue/tiendanube.ts`](../../src/catalogue/tiendanube.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/tiendanube.ts`](../../src/catalogue/tiendanube.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://nuvemshop.dev/en-US/api/authentication>
-- Id: `tiendanube`, imported from `0-integrations/catalogue/tiendanube`
+- Import: `import { tiendanube } from '0-integrations/catalogue/tiendanube'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.tiendanube.com/2026-11/{userId}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.tiendanube` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.tiendanube` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://www.tiendanube.com/apps/{clientId}/authorize`; the code is exchanged at `https://www.tiendanube.com/apps/authorize/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://www.tiendanube.com/apps/{clientId}/authorize`; the code is exchanged at `https://www.tiendanube.com/apps/authorize/token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{userId}`: kept at sign-in from the token answer's `user_id`, else the token answer's `store_id`.
 
-Before consenting, the person reads: “The store owner approves the scopes the app set in Tiendanube's Partners Portal: read\_products, read\_orders and read\_customers for these reads. Orders show buyers' names, emails, phones, identification numbers and addresses; customers their names, emails, phones, identification numbers and addresses. The token does not expire: a new connection of the same app to the store, or uninstalling the app, ends it. A public app is listed after Tiendanube's homologation.”
+Before consenting, the user reads: “The store owner approves the scopes the app set in Tiendanube's Partners Portal: read\_products, read\_orders and read\_customers for these reads. Orders show buyers' names, emails, phones, identification numbers and addresses; customers their names, emails, phones, identification numbers and addresses. The token does not expire: a new connection of the same app to the store, or uninstalling the app, ends it. A public app is listed after Tiendanube's homologation.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/tiendanube`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://www.tiendanube.com/apps/authorize/token`.
+- Redirect URI: `<baseUrl>/callback/tiendanube`.
+- Scopes: none.
+- Refresh: `https://www.tiendanube.com/apps/authorize/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.products.list(…)`
 
@@ -35,9 +35,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
+| `per_page` | query | `integer` | no | How many records a page holds, 30 by default, at most 200. |
 
-Yields each record: an object with `id` (an integer), `brand?` (a string), `published?` (a boolean), `visibility?` (a string), `requires_shipping?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; brand?: string; published?: boolean; visibility?: string; requires_shipping?: boolean; created_at?: string; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -45,11 +45,11 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /products/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/product>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `brand?` (a string), `published?` (a boolean), `visibility?` (a string), `requires_shipping?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; brand?: string; published?: boolean; visibility?: string; requires_shipping?: boolean; created_at?: string; updated_at?: string }`.
 
 ### `api.orders.list(…)`
 
@@ -57,11 +57,11 @@ Returns an object with `id` (an integer), `brand?` (a string), `published?` (a b
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `created_at_min` | query | a string | no | Orders created after this ISO 8601 date. |
-| `created_at_max` | query | a string | no | Orders created before this ISO 8601 date. |
-| `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
+| `created_at_min` | query | `string` | no | Orders created after this ISO 8601 date. |
+| `created_at_max` | query | `string` | no | Orders created before this ISO 8601 date. |
+| `per_page` | query | `integer` | no | How many records a page holds, 30 by default, at most 200. |
 
-Yields each record: an object with `id` (an integer), `status?` (a string), `payment_status?` (a string), `total?` (a string), `currency?` (a string), `created_at?` (a string), `updated_at?` (a string), `customer?` (an object with `id?` (an integer)).
+Yields `{ id: integer; status?: string; payment_status?: string; total?: string; currency?: string; created_at?: string; updated_at?: string; customer?: { id?: integer } }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -69,11 +69,11 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /orders/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/order>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `status?` (a string), `payment_status?` (a string), `total?` (a string), `currency?` (a string), `created_at?` (a string), `updated_at?` (a string), `customer?` (an object with `id?` (an integer)).
+Returns `{ id: integer; status?: string; payment_status?: string; total?: string; currency?: string; created_at?: string; updated_at?: string; customer?: { id?: integer } }`.
 
 ### `api.customers.list(…)`
 
@@ -81,9 +81,9 @@ Returns an object with `id` (an integer), `status?` (a string), `payment_status?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | How many records a page holds, 30 by default, at most 200. |
+| `per_page` | query | `integer` | no | How many records a page holds, 30 by default, at most 200. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; name?: string; email?: string; phone?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -91,14 +91,14 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /customers/{id}` · [docs](<https://nuvemshop.dev/en-US/api/resources/2026-11/customer>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `name?` (a string), `email?` (a string), `phone?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; name?: string; email?: string; phone?: string; created_at?: string; updated_at?: string }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-linkedstore-hmac-sha256` header.
+HMAC-SHA256 of the raw body (hex) in `x-linkedstore-hmac-sha256`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/tiendanube`.
+Webhook endpoint: `<baseUrl>/webhooks/tiendanube`.

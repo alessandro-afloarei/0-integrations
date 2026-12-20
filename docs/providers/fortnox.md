@@ -1,31 +1,31 @@
 # Fortnox
 
-Generated from [`src/catalogue/fortnox.ts`](../../src/catalogue/fortnox.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/fortnox.ts`](../../src/catalogue/fortnox.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.fortnox.se/developer/authorization>
-- Id: `fortnox`, imported from `0-integrations/catalogue/fortnox`
+- Import: `import { fortnox } from '0-integrations/catalogue/fortnox'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.fortnox.se/3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.fortnox` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.fortnox` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://apps.fortnox.se/oauth-v1/auth`; the code is exchanged at `https://apps.fortnox.se/oauth-v1/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://apps.fortnox.se/oauth-v1/auth`; the code is exchanged at `https://apps.fortnox.se/oauth-v1/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, and the ones it asks cover your company information, customers, invoices, bookkeeping, supplier invoices and articles.”
+Before consenting, the user reads: “Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, and the ones it asks cover your company information, customers, invoices, bookkeeping, supplier invoices and articles.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/fortnox`.
-- Scopes asked: `companyinformation`, `customer`, `invoice`, `bookkeeping`, `supplierinvoice`, `article`.
-- Refresh: a grant with a refresh token is refreshed at `https://apps.fortnox.se/oauth-v1/token`.
-- Revoke: RFC 7009 at `https://apps.fortnox.se/oauth-v1/revoke`, sending the refresh token.
+- Redirect URI: `<baseUrl>/callback/fortnox`.
+- Scopes: `companyinformation`, `customer`, `invoice`, `bookkeeping`, `supplierinvoice`, `article`.
+- Refresh: `https://apps.fortnox.se/oauth-v1/token`.
+- Revoke: RFC 7009 at `https://apps.fortnox.se/oauth-v1/revoke`, sending refresh token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -33,14 +33,14 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string, one of `active`, `inactive` | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `name` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `email` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `organisationnumber` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `lastmodified` | query | a string | no | Records changed since this time, such as 2019-03-10 12:30. |
-| `limit` | query | an integer | no | 100 by default, 1 to 500. |
+| `filter` | query | `string` (`active`, `inactive`) | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `name` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `email` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `organisationnumber` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `lastmodified` | query | `string` | no | Records changed since this time, such as 2019-03-10 12:30. |
+| `limit` | query | `integer` | no | 100 by default, 1 to 500. |
 
-Yields each record: an object with `CustomerNumber` (a string), `Name` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `City?` (a string), `ZipCode?` (a string), `Active?` (a boolean), `@url?` (a string).
+Yields `{ CustomerNumber: string; Name: string; Email?: string; OrganisationNumber?: string; City?: string; ZipCode?: string; Active?: boolean; "@url"?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -48,11 +48,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /customers/{CustomerNumber}` · [docs](<https://apps.fortnox.se/apidocs#tag/fortnox_Customers/operation/CustomerController_doShow>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `CustomerNumber` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `CustomerNumber` | path | `string` | yes |
 
-Returns an object with `Customer` (an object with `CustomerNumber` (a string), `Name` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `City?` (a string), `ZipCode?` (a string), `Active?` (a boolean), `@url?` (a string)), or `null` when it is not found.
+Returns `{ Customer: { CustomerNumber: string; Name: string; Email?: string; OrganisationNumber?: string; City?: string; ZipCode?: string; Active?: boolean; "@url"?: string } }` (or `null` on 404).
 
 ### `api.customers.create(…)`
 
@@ -60,9 +60,9 @@ Returns an object with `Customer` (an object with `CustomerNumber` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Customer` | body | an object with `Name` (a string), `CustomerNumber?` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `Address1?` (a string), `Address2?` (a string), `ZipCode?` (a string), `City?` (a string), `Country?` (a string), `CountryCode?` (a string), `Phone1?` (a string), `Phone2?` (a string), `VATNumber?` (a string), `Type?` (a string), `YourReference?` (a string), `OurReference?` (a string) | yes | CustomerNumber is the next free one when left out. Type is PRIVATE or COMPANY. |
+| `Customer` | body | `{ Name: string; CustomerNumber?: string; Email?: string; OrganisationNumber?: string; Address1?: string; Address2?: string; ZipCode?: string; City?: string; Country?: string; CountryCode?: string; Phone1?: string; Phone2?: string; VATNumber?: string; Type?: string; YourReference?: string; OurReference?: string }` | yes | CustomerNumber is the next free one when left out. Type is PRIVATE or COMPANY. |
 
-Returns an object with `Customer` (an object with `CustomerNumber` (a string), `Name` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `City?` (a string), `ZipCode?` (a string), `Active?` (a boolean), `@url?` (a string)).
+Returns `{ Customer: { CustomerNumber: string; Name: string; Email?: string; OrganisationNumber?: string; City?: string; ZipCode?: string; Active?: boolean; "@url"?: string } }`.
 
 ### `api.customers.update(…)`
 
@@ -70,10 +70,10 @@ Returns an object with `Customer` (an object with `CustomerNumber` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `CustomerNumber` | path | a string | yes |  |
-| `Customer` | body | an object with `Name?` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `Address1?` (a string), `Address2?` (a string), `ZipCode?` (a string), `City?` (a string), `Country?` (a string), `CountryCode?` (a string), `Phone1?` (a string), `Phone2?` (a string), `VATNumber?` (a string), `Type?` (a string), `YourReference?` (a string), `OurReference?` (a string) | yes | Type is PRIVATE or COMPANY. |
+| `CustomerNumber` | path | `string` | yes |  |
+| `Customer` | body | `{ Name?: string; Email?: string; OrganisationNumber?: string; Address1?: string; Address2?: string; ZipCode?: string; City?: string; Country?: string; CountryCode?: string; Phone1?: string; Phone2?: string; VATNumber?: string; Type?: string; YourReference?: string; OurReference?: string }` | yes | Type is PRIVATE or COMPANY. |
 
-Returns an object with `Customer` (an object with `CustomerNumber` (a string), `Name` (a string), `Email?` (a string), `OrganisationNumber?` (a string), `City?` (a string), `ZipCode?` (a string), `Active?` (a boolean), `@url?` (a string)).
+Returns `{ Customer: { CustomerNumber: string; Name: string; Email?: string; OrganisationNumber?: string; City?: string; ZipCode?: string; Active?: boolean; "@url"?: string } }`.
 
 ### `api.invoices.list(…)`
 
@@ -81,14 +81,14 @@ Returns an object with `Customer` (an object with `CustomerNumber` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string, one of `cancelled`, `fullypaid`, `unpaid`, `unpaidoverdue`, `unbooked` | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `customernumber` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `fromdate` | query | a string | no |  |
-| `todate` | query | a string | no |  |
-| `lastmodified` | query | a string | no | Records changed since this time, such as 2019-03-10 12:30. |
-| `limit` | query | an integer | no | 100 by default, 1 to 500. |
+| `filter` | query | `string` (`cancelled`, `fullypaid`, `unpaid`, `unpaidoverdue`, `unbooked`) | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `customernumber` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `fromdate` | query | `string` | no |  |
+| `todate` | query | `string` | no |  |
+| `lastmodified` | query | `string` | no | Records changed since this time, such as 2019-03-10 12:30. |
+| `limit` | query | `integer` | no | 100 by default, 1 to 500. |
 
-Yields each record: an object with `DocumentNumber` (a string), `CustomerNumber?` (a string), `CustomerName?` (a string), `InvoiceDate?` (a string), `DueDate?` (a string), `Total?` (a number), `Booked?` (a boolean), `Cancelled?` (a boolean).
+Yields `{ DocumentNumber: string; CustomerNumber?: string; CustomerName?: string; InvoiceDate?: string; DueDate?: string; Total?: number; Booked?: boolean; Cancelled?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -96,11 +96,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /invoices/{DocumentNumber}` · [docs](<https://apps.fortnox.se/apidocs#tag/fortnox_Invoices/operation/InvoiceController_doShow>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `DocumentNumber` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `DocumentNumber` | path | `string` | yes |
 
-Returns an object with `Invoice` (an object with `DocumentNumber` (a string), `CustomerNumber?` (a string), `CustomerName?` (a string), `InvoiceDate?` (a string), `DueDate?` (a string), `Total?` (a number), `Booked?` (a boolean), `Cancelled?` (a boolean)), or `null` when it is not found.
+Returns `{ Invoice: { DocumentNumber: string; CustomerNumber?: string; CustomerName?: string; InvoiceDate?: string; DueDate?: string; Total?: number; Booked?: boolean; Cancelled?: boolean } }` (or `null` on 404).
 
 ### `api.accounts.list(…)`
 
@@ -108,10 +108,10 @@ Returns an object with `Invoice` (an object with `DocumentNumber` (a string), `C
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `lastmodified` | query | a string | no | Records changed since this time, such as 2019-03-10 12:30. |
-| `limit` | query | an integer | no | 100 by default, 1 to 500. |
+| `lastmodified` | query | `string` | no | Records changed since this time, such as 2019-03-10 12:30. |
+| `limit` | query | `integer` | no | 100 by default, 1 to 500. |
 
-Yields each record: an object with `Number` (an integer), `Description` (a string), `Active?` (a boolean), `VATCode?` (a string), `Year?` (an integer), `@url?` (a string).
+Yields `{ Number: integer; Description: string; Active?: boolean; VATCode?: string; Year?: integer; "@url"?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -121,14 +121,14 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string, one of `cancelled`, `fullypaid`, `unpaid`, `unpaidoverdue`, `unbooked`, `pendingpayment`, `authorizepending` | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `suppliernumber` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `fromdate` | query | a string | no |  |
-| `todate` | query | a string | no |  |
-| `lastmodified` | query | a string | no | Records changed since this time, such as 2019-03-10 12:30. |
-| `limit` | query | an integer | no | 100 by default, 1 to 500. |
+| `filter` | query | `string` (`cancelled`, `fullypaid`, `unpaid`, `unpaidoverdue`, `unbooked`, `pendingpayment`, `authorizepending`) | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `suppliernumber` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `fromdate` | query | `string` | no |  |
+| `todate` | query | `string` | no |  |
+| `lastmodified` | query | `string` | no | Records changed since this time, such as 2019-03-10 12:30. |
+| `limit` | query | `integer` | no | 100 by default, 1 to 500. |
 
-Yields each record: an object with `GivenNumber` (a string), `SupplierNumber` (a string), `SupplierName?` (a string), `InvoiceNumber?` (a string), `InvoiceDate?` (a string), `DueDate?` (a string), `Total?` (a string), `Booked?` (a boolean).
+Yields `{ GivenNumber: string; SupplierNumber: string; SupplierName?: string; InvoiceNumber?: string; InvoiceDate?: string; DueDate?: string; Total?: string; Booked?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -136,11 +136,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /supplierinvoices/{GivenNumber}` · [docs](<https://apps.fortnox.se/apidocs#tag/fortnox_SupplierInvoices/operation/SupplierInvoiceController_doShow>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `GivenNumber` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `GivenNumber` | path | `string` | yes |
 
-Returns an object with `SupplierInvoice` (an object with `GivenNumber` (a string), `SupplierNumber` (a string), `SupplierName?` (a string), `InvoiceNumber?` (a string), `InvoiceDate?` (a string), `DueDate?` (a string), `Total?` (a string), `Booked?` (a boolean)), or `null` when it is not found.
+Returns `{ SupplierInvoice: { GivenNumber: string; SupplierNumber: string; SupplierName?: string; InvoiceNumber?: string; InvoiceDate?: string; DueDate?: string; Total?: string; Booked?: boolean } }` (or `null` on 404).
 
 ### `api.articles.list(…)`
 
@@ -148,11 +148,11 @@ Returns an object with `SupplierInvoice` (an object with `GivenNumber` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string, one of `active`, `inactive` | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `description` | query | a string | no | One resource-specific filter at a time; lastmodified combines with it. |
-| `lastmodified` | query | a string | no | Records changed since this time, such as 2019-03-10 12:30. |
-| `limit` | query | an integer | no | 100 by default, 1 to 500. |
+| `filter` | query | `string` (`active`, `inactive`) | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `description` | query | `string` | no | One resource-specific filter at a time; lastmodified combines with it. |
+| `lastmodified` | query | `string` | no | Records changed since this time, such as 2019-03-10 12:30. |
+| `limit` | query | `integer` | no | 100 by default, 1 to 500. |
 
-Yields each record: an object with `ArticleNumber` (a string), `Description` (a string), `SalesPrice?` (a string), `Unit?` (a string), `Active?` (a boolean), `Type?` (a string), `@url?` (a string).
+Yields `{ ArticleNumber: string; Description: string; SalesPrice?: string; Unit?: string; Active?: boolean; Type?: string; "@url"?: string }`.
 
 Paged (`offset`), read with `for await`.

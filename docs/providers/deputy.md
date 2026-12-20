@@ -1,46 +1,46 @@
 # Deputy
 
-Generated from [`src/catalogue/deputy.ts`](../../src/catalogue/deputy.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/deputy.ts`](../../src/catalogue/deputy.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.deputy.com/docs/using-oauth-20>
-- Id: `deputy`, imported from `0-integrations/catalogue/deputy`
+- Import: `import { deputy } from '0-integrations/catalogue/deputy'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{endpoint}/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.deputy` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.deputy` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://once.deputy.com/my/oauth/login`; the code is exchanged at `https://once.deputy.com/my/oauth/access_token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://once.deputy.com/my/oauth/login`; the code is exchanged at `https://once.deputy.com/my/oauth/access_token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{endpoint}`: kept at sign-in from the token answer's `endpoint`.
 
-Before consenting, the person reads: “It acts in your Deputy install with your user's access, reading and posting data, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs.”
+Before consenting, the user reads: “It acts in your Deputy install with your user's access, reading and posting data, which can include employees' dates of birth, genders, home addresses, pay rates and labor costs.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/deputy`.
-- Scopes asked: `longlife_refresh_token`; each must be granted.
-- Refresh: a grant with a refresh token is refreshed at `https://{endpoint}/oauth/access_token`.
+- Redirect URI: `<baseUrl>/callback/deputy`.
+- Scopes: `longlife_refresh_token` (all required).
+- Refresh: `https://{endpoint}/oauth/access_token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(deputy, 'key')` in `entries`.
+Use `signInWith(deputy, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 This sign-in calls `https://{host}/api/v1`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | Install address | the person |  |  | Your Deputy install's address, such as acme.au.deputy.com: the name and the region in the address you sign in at. |
-| `accessToken` | Permanent token | the person, secret |  |  | For your own Deputy install: an admin adds an OAuth client in the admin area of the install, at https://{install}.{geo}.deputy.com/exec/devapp/oauth\_clients, then Get an Access Token on its page (shown once). It reads as the user who made it. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `host` | Install address | the user | Your Deputy install's address, such as acme.au.deputy.com: the name and the region in the address you sign in at. |
+| `accessToken` | Permanent token | the user, secret | For your own Deputy install: an admin adds an OAuth client in the admin area of the install, at https://{install}.{geo}.deputy.com/exec/devapp/oauth\_clients, then Get an Access Token on its page (shown once). It reads as the user who made it. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.employees.list(…)`
 
@@ -48,9 +48,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
+| `max` | body | `integer` | no | 100 by default, at most 500. |
 
-Yields each record: an object with `Id` (an integer), `FirstName?` (a string), `LastName?` (a string), `DisplayName?` (a string), `Active?` (a boolean), `Company?` (an integer), `UserId?` (an integer), `Modified?` (a string).
+Yields `{ Id: integer; FirstName?: string; LastName?: string; DisplayName?: string; Active?: boolean; Company?: integer; UserId?: integer; Modified?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -60,9 +60,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
+| `max` | body | `integer` | no | 100 by default, at most 500. |
 
-Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `TotalTime?` (a number), `OperationalUnit?` (an integer), `TimeApproved?` (a boolean).
+Yields `{ Id: integer; Employee?: integer; Date?: string; StartTime?: integer; EndTime?: integer; TotalTime?: number; OperationalUnit?: integer; TimeApproved?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -70,11 +70,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /resource/Timesheet/{id}` · [docs](<https://developer.deputy.com/reference/gettimesheetbyid-1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `TotalTime?` (a number), `OperationalUnit?` (an integer), `TimeApproved?` (a boolean).
+Returns `{ Id: integer; Employee?: integer; Date?: string; StartTime?: integer; EndTime?: integer; TotalTime?: number; OperationalUnit?: integer; TimeApproved?: boolean }`.
 
 ### `api.rosters.list(…)`
 
@@ -82,9 +82,9 @@ Returns an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
+| `max` | body | `integer` | no | 100 by default, at most 500. |
 
-Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Date?` (a string), `StartTime?` (an integer), `EndTime?` (an integer), `OperationalUnit?` (an integer), `Published?` (a boolean), `Open?` (a boolean).
+Yields `{ Id: integer; Employee?: integer; Date?: string; StartTime?: integer; EndTime?: integer; OperationalUnit?: integer; Published?: boolean; Open?: boolean }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -94,9 +94,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `max` | body | an integer | no | 100 by default, at most 500. |
+| `max` | body | `integer` | no | 100 by default, at most 500. |
 
-Yields each record: an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
+Yields `{ Id: integer; Employee?: integer; Company?: integer; LeaveRule?: integer; Start?: integer; End?: integer; Status?: integer; Modified?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -104,11 +104,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /resource/Leave/{id}` · [docs](<https://developer.deputy.com/reference/getleavebyid-1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
+Returns `{ Id: integer; Employee?: integer; Company?: integer; LeaveRule?: integer; Start?: integer; End?: integer; Status?: integer; Modified?: string }`.
 
 ### `api.leaveRequests.create(…)`
 
@@ -116,25 +116,25 @@ Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Employee` | body | an integer | yes | The employee requesting leave. |
-| `LeaveRule` | body | an integer | yes | The leave rule (type), from leaveRules.list. |
-| `Company` | body | an integer | yes | The location the leave is applied against for unavailability and timesheets, from locations.list. |
-| `DateStart` | body | a string | yes | YYYY-MM-DD. |
-| `Start` | body | an integer | yes | The start time, a Unix timestamp. |
-| `DateEnd` | body | a string | yes | YYYY-MM-DD. |
-| `End` | body | an integer | yes | The end time, a Unix timestamp. |
-| `Comment` | body | a string | yes | The employee's comment to the manager. |
+| `Employee` | body | `integer` | yes | The employee requesting leave. |
+| `LeaveRule` | body | `integer` | yes | The leave rule (type), from leaveRules.list. |
+| `Company` | body | `integer` | yes | The location the leave is applied against for unavailability and timesheets, from locations.list. |
+| `DateStart` | body | `string` | yes | YYYY-MM-DD. |
+| `Start` | body | `integer` | yes | The start time, a Unix timestamp. |
+| `DateEnd` | body | `string` | yes | YYYY-MM-DD. |
+| `End` | body | `integer` | yes | The end time, a Unix timestamp. |
+| `Comment` | body | `string` | yes | The employee's comment to the manager. |
 
-Returns an object with `Id` (an integer), `Employee?` (an integer), `Company?` (an integer), `LeaveRule?` (an integer), `Start?` (an integer), `End?` (an integer), `Status?` (an integer), `Modified?` (a string).
+Returns `{ Id: integer; Employee?: integer; Company?: integer; LeaveRule?: integer; Start?: integer; End?: integer; Status?: integer; Modified?: string }`.
 
 ### `api.leaveRules.list(…)`
 
 `GET /resource/LeaveRules` · [docs](<https://developer.deputy.com/reference/listleaverules-1>)
 
-Returns a list, each an object with `Id` (an integer), `Name?` (a string), `Visible?` (a boolean), `Modified?` (a string).
+Returns `{ Id: integer; Name?: string; Visible?: boolean; Modified?: string }[]`.
 
 ### `api.locations.list(…)`
 
 `GET /resource/Company` · [docs](<https://developer.deputy.com/reference/listcompany-1>)
 
-Returns a list, each an object with `Id` (an integer), `Code?` (a string), `CompanyName?` (a string), `Active?` (a boolean), `Modified?` (a string).
+Returns `{ Id: integer; Code?: string; CompanyName?: string; Active?: boolean; Modified?: string }[]`.

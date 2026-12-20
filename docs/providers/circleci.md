@@ -1,39 +1,39 @@
 # CircleCI
 
-Generated from [`src/catalogue/circleci.ts`](../../src/catalogue/circleci.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/circleci.ts`](../../src/catalogue/circleci.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://circleci.com/docs/api/v3/conventions.md>
-- Id: `circleci`, imported from `0-integrations/catalogue/circleci`
+- Import: `import { circleci } from '0-integrations/catalogue/circleci'`
 - Categories: code
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://circleci.com/api/v3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | Personal API token | the person, secret |  |  | Create it under User Settings, then Personal API Tokens: it has your full read and write permissions and expires on the date you set, at most a year ahead. In an organization that uses SSO, select the organization in the token's SSO column, or it reaches none of its resources. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | Personal API token | the user, secret | Create it under User Settings, then Personal API Tokens: it has your full read and write permissions and expires on the date you set, at most a year ahead. In an organization that uses SSO, select the organization in the token's SSO column, or it reaches none of its resources. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.runs.list(…)`
 
 `GET /runs` · [docs](<https://circleci.com/docs/api/v3/runs.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `filter[project_id]` | query | a string | yes |  |
-| `page[limit]` | query | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `filter[project_id]` | query | `string` | yes |
+| `page[limit]` | query | `integer` | no |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `number?` (an integer), `phase?` (a string), `current_outcome?` (a string), `created_at?` (a string)), `references?` (an object with `project?` (an object with `id?` (a string)), `pipeline?` (an object with `id?` (a string))).
+Yields `{ id: string; attributes?: { number?: integer; phase?: string; current_outcome?: string; created_at?: string }; references?: { project?: { id?: string }; pipeline?: { id?: string } } }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -41,38 +41,38 @@ Paged (`cursor`), read with `for await`.
 
 `GET /runs/{id}` · [docs](<https://circleci.com/docs/api/v3/runs.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `attributes?` (an object with `number?` (an integer), `phase?` (a string), `current_outcome?` (a string), `created_at?` (a string)), `references?` (an object with `project?` (an object with `id?` (a string)), `pipeline?` (an object with `id?` (a string)))).
+Returns `{ data: { id: string; attributes?: { number?: integer; phase?: string; current_outcome?: string; created_at?: string }; references?: { project?: { id?: string }; pipeline?: { id?: string } } } }`.
 
 ### `api.runs.create(…)`
 
 `POST /runs` · [docs](<https://circleci.com/docs/api/v3/runs.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `data` | body | an object with `attributes` (an object with `checkout?` (an object with `branch?` (a string), `tag?` (a string)), `config?` (an object with `branch?` (a string), `tag?` (a string)), `parameters?` (any JSON value)), `references` (an object with `pipeline` (an object with `id` (a string))) | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `data` | body | `{ attributes: { checkout?: { branch?: string; tag?: string }; config?: { branch?: string; tag?: string }; parameters?: unknown }; references: { pipeline: { id: string } } }` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `attributes?` (an object with `number?` (an integer), `phase?` (a string), `current_outcome?` (a string), `created_at?` (a string)), `references?` (an object with `project?` (an object with `id?` (a string)), `pipeline?` (an object with `id?` (a string)))).
+Returns `{ data: { id: string; attributes?: { number?: integer; phase?: string; current_outcome?: string; created_at?: string }; references?: { project?: { id?: string }; pipeline?: { id?: string } } } }`.
 
 ### `api.projects.list(…)`
 
 `GET /projects` · [docs](<https://circleci.com/docs/api/v3/projects.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `filter[org_id]` | query | a string | yes |  |
-| `page[limit]` | query | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `filter[org_id]` | query | `string` | yes |
+| `page[limit]` | query | `integer` | no |
 
-Yields each record: an object with `id` (a string), `attributes?` (an object with `name?` (a string)), `references?` (an object with `org?` (an object with `id?` (a string))).
+Yields `{ id: string; attributes?: { name?: string }; references?: { org?: { id?: string } } }`.
 
 Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `circleci-signature` header, any of its `v1` pieces.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `circleci-signature`, any `v1` piece.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/circleci`.
+Webhook endpoint: `<baseUrl>/webhooks/circleci`.

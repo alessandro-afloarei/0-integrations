@@ -1,28 +1,28 @@
 # Cognism
 
-Generated from [`src/catalogue/cognism.ts`](../../src/catalogue/cognism.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/cognism.ts`](../../src/catalogue/cognism.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.cognism.com/#authentication>
-- Id: `cognism`, imported from `0-integrations/catalogue/cognism`
+- Import: `import { cognism } from '0-integrations/catalogue/cognism'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://app.cognism.com/api/search`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Assigned by Cognism, or made in Cognism Prospector or Refresh; it lives six months, and the API cannot be used until Cognism Support has set up its entitlements. Searches and enrichments count against the account's preview limit, which its credits set. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Assigned by Cognism, or made in Cognism Prospector or Refresh; it lives six months, and the API cannot be used until Cognism Support has set up its entitlements. Searches and enrichments count against the account's preview limit, which its credits set. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.search(…)`
 
@@ -30,15 +30,15 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `indexSize` | query | an integer | no | Records per call, 20 to 100. |
-| `lastReturnedKey` | query | a string | no | The previous answer's `lastReturnedKey`, for the next page. |
-| `fullName` | body | a string | no |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `jobTitles` | body | a list, each a string | no |  |
-| `linkedinUrl` | body | a string | no |  |
+| `indexSize` | query | `integer` | no | Records per call, 20 to 100. |
+| `lastReturnedKey` | query | `string` | no | The previous answer's `lastReturnedKey`, for the next page. |
+| `fullName` | body | `string` | no |  |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `jobTitles` | body | `string[]` | no |  |
+| `linkedinUrl` | body | `string` | no |  |
 
-Returns an object with `lastReturnedKey?` (a string), `totalResults?` (an integer), `results` (a list, each an object with `id` (a string), `fullName?` (a string), `firstName?` (a string), `lastName?` (a string), `jobTitle?` (a string), `redeemId?` (a string), `account?` (an object with `id?` (a string), `name?` (a string))).
+Returns `{ lastReturnedKey?: string; totalResults?: integer; results: { id: string; fullName?: string; firstName?: string; lastName?: string; jobTitle?: string; redeemId?: string; account?: { id?: string; name?: string } }[] }`.
 
 ### `api.contacts.get(…)`
 
@@ -46,11 +46,11 @@ Returns an object with `lastReturnedKey?` (a string), `totalResults?` (an intege
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | no | The contact's email. |
-| `sha256` | body | a string | no | The email's hash, in hexadecimal. |
-| `linkedinUrl` | body | a string | no | The contact's LinkedIn URL. |
+| `email` | body | `string` | no | The contact's email. |
+| `sha256` | body | `string` | no | The email's hash, in hexadecimal. |
+| `linkedinUrl` | body | `string` | no | The contact's LinkedIn URL. |
 
-Returns an object with `matchScore?` (a number), `results?` (a list, each an object with `id` (a string), `fullName?` (a string), `firstName?` (a string), `lastName?` (a string), `jobTitle?` (a string), `redeemId?` (a string), `account?` (an object with `id?` (a string), `name?` (a string))).
+Returns `{ matchScore?: number; results?: { id: string; fullName?: string; firstName?: string; lastName?: string; jobTitle?: string; redeemId?: string; account?: { id?: string; name?: string } }[] }`.
 
 ### `api.accounts.search(…)`
 
@@ -58,12 +58,12 @@ Returns an object with `matchScore?` (a number), `results?` (a list, each an obj
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `indexSize` | query | an integer | no | Records per call, 20 to 100. |
-| `lastReturnedKey` | query | a string | no | The previous answer's `lastReturnedKey`, for the next page. |
-| `names` | body | a list, each a string | no |  |
-| `domains` | body | a list, each a string | no |  |
+| `indexSize` | query | `integer` | no | Records per call, 20 to 100. |
+| `lastReturnedKey` | query | `string` | no | The previous answer's `lastReturnedKey`, for the next page. |
+| `names` | body | `string[]` | no |  |
+| `domains` | body | `string[]` | no |  |
 
-Returns an object with `lastReturnedKey?` (a string), `totalResults?` (an integer), `results` (a list, each an object with `id` (a string), `name?` (a string)).
+Returns `{ lastReturnedKey?: string; totalResults?: integer; results: { id: string; name?: string }[] }`.
 
 ### `api.accounts.get(…)`
 
@@ -71,8 +71,8 @@ Returns an object with `lastReturnedKey?` (a string), `totalResults?` (an intege
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `website` | body | a string | no | The account's website. |
-| `domain` | body | a string | no | The account's domain. |
-| `linkedinUrl` | body | a string | no | The account's LinkedIn URL. |
+| `website` | body | `string` | no | The account's website. |
+| `domain` | body | `string` | no | The account's domain. |
+| `linkedinUrl` | body | `string` | no | The account's LinkedIn URL. |
 
-Returns an object with `matchScore?` (a number), `results?` (a list, each an object with `id` (a string), `name?` (a string)).
+Returns `{ matchScore?: number; results?: { id: string; name?: string }[] }`.

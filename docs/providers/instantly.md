@@ -1,28 +1,28 @@
 # Instantly
 
-Generated from [`src/catalogue/instantly.ts`](../../src/catalogue/instantly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/instantly.ts`](../../src/catalogue/instantly.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.instantly.ai/getting-started/authorization>
-- Id: `instantly`, imported from `0-integrations/catalogue/instantly`
+- Import: `import { instantly } from '0-integrations/catalogue/instantly'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.instantly.ai/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | An API v2 key, under Settings, then Integrations, then API Keys, with the workspaces:read, campaigns:read, leads:read, leads:create and leads:update scopes. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | An API v2 key, under Settings, then Integrations, then API Keys, with the workspaces:read, campaigns:read, leads:read, leads:create and leads:update scopes. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.campaigns.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 100. |
+| `limit` | query | `integer` | no | 1 to 100. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `status` (a number), `timestamp_created` (a string), `timestamp_updated` (a string).
+Yields `{ id: string; name: string; status: number; timestamp_created: string; timestamp_updated: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -42,10 +42,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `campaign` | body | a string | no |  |
-| `limit` | body | an integer | no | 1 to 100. |
+| `campaign` | body | `string` | no |  |
+| `limit` | body | `integer` | no | 1 to 100. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `campaign?` (a string), `timestamp_created` (a string), `timestamp_updated` (a string).
+Yields `{ id: string; email?: string; first_name?: string; last_name?: string; company_name?: string; campaign?: string; timestamp_created: string; timestamp_updated: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -53,41 +53,41 @@ Paged (`cursor`), read with `for await`.
 
 `GET /leads/{id}` · [docs](<https://developer.instantly.ai/api-reference/lead/get-lead>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `campaign?` (a string), `timestamp_created` (a string), `timestamp_updated` (a string), or `null` when it is not found.
+Returns `{ id: string; email?: string; first_name?: string; last_name?: string; company_name?: string; campaign?: string; timestamp_created: string; timestamp_updated: string }` (or `null` on 404).
 
 ### `api.leads.create(…)`
 
 `POST /leads` · [docs](<https://developer.instantly.ai/api-reference/lead/create-lead>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `email` | body | a string | no |  |
-| `campaign` | body | a string | no |  |
-| `first_name` | body | a string | no |  |
-| `last_name` | body | a string | no |  |
-| `company_name` | body | a string | no |  |
-| `job_title` | body | a string | no |  |
-| `phone` | body | a string | no |  |
-| `website` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `email` | body | `string` | no |
+| `campaign` | body | `string` | no |
+| `first_name` | body | `string` | no |
+| `last_name` | body | `string` | no |
+| `company_name` | body | `string` | no |
+| `job_title` | body | `string` | no |
+| `phone` | body | `string` | no |
+| `website` | body | `string` | no |
 
-Returns an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `campaign?` (a string), `timestamp_created` (a string), `timestamp_updated` (a string).
+Returns `{ id: string; email?: string; first_name?: string; last_name?: string; company_name?: string; campaign?: string; timestamp_created: string; timestamp_updated: string }`.
 
 ### `api.leads.update(…)`
 
 `PATCH /leads/{id}` · [docs](<https://developer.instantly.ai/api-reference/lead/patch-lead>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `first_name` | body | a string, or null | no |  |
-| `last_name` | body | a string, or null | no |  |
-| `company_name` | body | a string, or null | no |  |
-| `job_title` | body | a string, or null | no |  |
-| `phone` | body | a string, or null | no |  |
-| `website` | body | a string, or null | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
+| `first_name` | body | `string` or `null` | no |
+| `last_name` | body | `string` or `null` | no |
+| `company_name` | body | `string` or `null` | no |
+| `job_title` | body | `string` or `null` | no |
+| `phone` | body | `string` or `null` | no |
+| `website` | body | `string` or `null` | no |
 
-Returns an object with `id` (a string), `email?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `campaign?` (a string), `timestamp_created` (a string), `timestamp_updated` (a string).
+Returns `{ id: string; email?: string; first_name?: string; last_name?: string; company_name?: string; campaign?: string; timestamp_created: string; timestamp_updated: string }`.

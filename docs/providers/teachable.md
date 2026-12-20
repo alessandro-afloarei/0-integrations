@@ -1,28 +1,28 @@
 # Teachable
 
-Generated from [`src/catalogue/teachable.ts`](../../src/catalogue/teachable.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/teachable.ts`](../../src/catalogue/teachable.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.teachable.com/docs/authentication.md>
-- Id: `teachable`, imported from `0-integrations/catalogue/teachable`
+- Import: `import { teachable } from '0-integrations/catalogue/teachable'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://developers.teachable.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `apikey` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `apikey` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Teachable school: Teachable's terms keep the API to your school's internal business use. A school owner creates the key under Settings, then API, on the Growth plan or higher. It can also create and update users, enroll and unenroll them, mark lectures complete, and read the school's sales, pricing plans, quiz responses and users' last sign-in IPs. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own Teachable school: Teachable's terms keep the API to your school's internal business use. A school owner creates the key under Settings, then API, on the Growth plan or higher. It can also create and update users, enroll and unenroll them, mark lectures complete, and read the school's sales, pricing plans, quiz responses and users' last sign-in IPs. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -30,10 +30,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `per` | query | an integer | no | 20 at most. |
+| `email` | query | `string` | no |  |
+| `per` | query | `integer` | no | 20 at most. |
 
-Yields each record: an object with `id` (an integer), `email` (a string), `name?` (a string).
+Yields `{ id: integer; email: string; name?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -41,11 +41,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/users/{user_id}` · [docs](<https://docs.teachable.com/reference/showuser.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `user_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `user_id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `email` (a string), `name?` (a string), or `null` when it is not found.
+Returns `{ id: integer; email: string; name?: string }` (or `null` on 404).
 
 ### `api.courses.list(…)`
 
@@ -53,11 +53,11 @@ Returns an object with `id` (an integer), `email` (a string), `name?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | query | a string | no |  |
-| `is_published` | query | a boolean | no |  |
-| `per` | query | an integer | no | 20 at most. |
+| `name` | query | `string` | no |  |
+| `is_published` | query | `boolean` | no |  |
+| `per` | query | `integer` | no | 20 at most. |
 
-Yields each record: an object with `id` (an integer), `name` (a string), `heading?` (a string), `is_published` (a boolean), `image_url?` (a string).
+Yields `{ id: integer; name: string; heading?: string; is_published: boolean; image_url?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -65,11 +65,11 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/courses/{course_id}` · [docs](<https://docs.teachable.com/reference/showcourse.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `course_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `course_id` | path | `integer` | yes |
 
-Returns an object with `course` (an object with `id` (an integer), `name` (a string), `heading?` (a string), `is_published` (a boolean), `image_url?` (a string)), or `null` when it is not found.
+Returns `{ course: { id: integer; name: string; heading?: string; is_published: boolean; image_url?: string } }` (or `null` on 404).
 
 ### `api.enrollments.list(…)`
 
@@ -77,9 +77,9 @@ Returns an object with `course` (an object with `id` (an integer), `name` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `course_id` | path | an integer | yes |  |
-| `enrolled_in_after` | query | a string | no | ISO 8601. |
-| `enrolled_in_before` | query | a string | no | ISO 8601. |
-| `sort_direction` | query | a string, one of `asc`, `desc` | no |  |
+| `course_id` | path | `integer` | yes |  |
+| `enrolled_in_after` | query | `string` | no | ISO 8601. |
+| `enrolled_in_before` | query | `string` | no | ISO 8601. |
+| `sort_direction` | query | `string` (`asc`, `desc`) | no |  |
 
-Returns an object with `enrollments` (a list, each an object with `user_id` (an integer), `enrolled_at` (a string), `expires_at?` (a string), `completed_at?` (a string), `percent_complete` (an integer)), `meta` (an object with `total` (an integer), `number_of_pages` (an integer)).
+Returns `{ enrollments: { user_id: integer; enrolled_at: string; expires_at?: string; completed_at?: string; percent_complete: integer }[]; meta: { total: integer; number_of_pages: integer } }`.

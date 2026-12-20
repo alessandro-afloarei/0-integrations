@@ -1,28 +1,28 @@
 # Buttondown
 
-Generated from [`src/catalogue/buttondown.ts`](../../src/catalogue/buttondown.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/buttondown.ts`](../../src/catalogue/buttondown.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.buttondown.com/api-authentication>
-- Id: `buttondown`, imported from `0-integrations/catalogue/buttondown`
+- Import: `import { buttondown } from '0-integrations/catalogue/buttondown'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.buttondown.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header as `Token {apiKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header as `Token {apiKey}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Manage your keys under API, Keys. A key other than the primary one needs subscriber\_access and email\_access set to write; no call here needs sending\_access. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Manage your keys under API, Keys. A key other than the primary one needs subscriber\_access and email\_access set to write; no call here needs sending\_access. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tags.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page_size` | query | an integer | no | Results a page, 100 by default. |
+| `page_size` | query | `integer` | no | Results a page, 100 by default. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `color` (a string), `creation_date` (a string), `description?` (a string).
+Yields `{ id: string; name: string; color: string; creation_date: string; description?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email_address` | query | a string | no | Subscribers whose email address contains the given string. |
-| `tag` | query | a string | no | Subscribers with this tag. |
-| `type` | query | a string | no | Subscribers of this type (regular, unsubscribed, unactivated, …). |
+| `email_address` | query | `string` | no | Subscribers whose email address contains the given string. |
+| `tag` | query | `string` | no | Subscribers with this tag. |
+| `type` | query | `string` | no | Subscribers of this type (regular, unsubscribed, unactivated, …). |
 
-Yields each record: an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
+Yields `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -56,9 +56,9 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id_or_email` | path | a string | yes | The ID or email address of the subscriber. |
+| `id_or_email` | path | `string` | yes | The ID or email address of the subscriber. |
 
-Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string), or `null` when it is not found.
+Returns `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }` (or `null` on 404).
 
 ### `api.subscribers.create(…)`
 
@@ -66,13 +66,13 @@ Returns an object with `id` (a string), `email_address` (a string), `type` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email_address` | body | a string | yes |  |
-| `tags` | body | a list, each a string | no | Tag names; a tag that does not exist is created, which needs a plan with tags. |
-| `notes` | body | a string | no |  |
-| `metadata` | body | any JSON value | no |  |
-| `type` | body | `regular` | no | Skips the confirmation email: "disable it on a per-subscriber basis by providing a type of regular". |
+| `email_address` | body | `string` | yes |  |
+| `tags` | body | `string[]` | no | Tag names; a tag that does not exist is created, which needs a plan with tags. |
+| `notes` | body | `string` | no |  |
+| `metadata` | body | `unknown` | no |  |
+| `type` | body | `"regular"` | no | Skips the confirmation email: "disable it on a per-subscriber basis by providing a type of regular". |
 
-Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
+Returns `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }`.
 
 ### `api.subscribers.update(…)`
 
@@ -80,14 +80,14 @@ Returns an object with `id` (a string), `email_address` (a string), `type` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id_or_email` | path | a string | yes | The ID or email address of the subscriber. |
-| `email_address` | body | a string | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `notes` | body | a string | no |  |
-| `metadata` | body | any JSON value | no |  |
-| `type` | body | a string, one of `regular`, `unsubscribed` | no | regular reactivates an unsubscribed subscriber with no confirmation email; unsubscribed applies only to an active subscriber and cancels a premium one's Stripe subscription. |
+| `id_or_email` | path | `string` | yes | The ID or email address of the subscriber. |
+| `email_address` | body | `string` | no |  |
+| `tags` | body | `string[]` | no |  |
+| `notes` | body | `string` | no |  |
+| `metadata` | body | `unknown` | no |  |
+| `type` | body | `string` (`regular`, `unsubscribed`) | no | regular reactivates an unsubscribed subscriber with no confirmation email; unsubscribed applies only to an active subscriber and cancels a premium one's Stripe subscription. |
 
-Returns an object with `id` (a string), `email_address` (a string), `type` (a string), `tags` (a list, each a string), `creation_date` (a string), `notes?` (a string), `metadata?` (any JSON value), `unsubscription_date?` (a string).
+Returns `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }`.
 
 ### `api.emails.list(…)`
 
@@ -95,9 +95,9 @@ Returns an object with `id` (a string), `email_address` (a string), `type` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | Emails with this status (draft, scheduled, sent, …). |
+| `status` | query | `string` | no | Emails with this status (draft, scheduled, sent, …). |
 
-Yields each record: an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string).
+Yields `{ id: string; subject: string; status: string; creation_date: string; modification_date: string; absolute_url: string; publish_date?: string; slug?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -105,11 +105,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /emails/{id}` · [docs](<https://docs.buttondown.com/api-emails-retrieve>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string), or `null` when it is not found.
+Returns `{ id: string; subject: string; status: string; creation_date: string; modification_date: string; absolute_url: string; publish_date?: string; slug?: string }` (or `null` on 404).
 
 ### `api.emails.create(…)`
 
@@ -117,15 +117,15 @@ Returns an object with `id` (a string), `subject` (a string), `status` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `subject` | body | a string | yes |  |
-| `status` | body | `draft` | yes |  |
-| `body` | body | a string | no | Markdown or HTML. |
+| `subject` | body | `string` | yes |  |
+| `status` | body | `"draft"` | yes |  |
+| `body` | body | `string` | no | Markdown or HTML. |
 
-Returns an object with `id` (a string), `subject` (a string), `status` (a string), `creation_date` (a string), `modification_date` (a string), `absolute_url` (a string), `publish_date?` (a string), `slug?` (a string).
+Returns `{ id: string; subject: string; status: string; creation_date: string; modification_date: string; absolute_url: string; publish_date?: string; slug?: string }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-buttondown-signature` header after `sha256=`.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-buttondown-signature` after `sha256=`.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/buttondown`.
+Webhook endpoint: `<baseUrl>/webhooks/buttondown`.

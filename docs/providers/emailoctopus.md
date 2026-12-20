@@ -1,28 +1,28 @@
 # EmailOctopus
 
-Generated from [`src/catalogue/emailoctopus.ts`](../../src/catalogue/emailoctopus.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/emailoctopus.ts`](../../src/catalogue/emailoctopus.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://emailoctopus.com/api-documentation/v2>
-- Id: `emailoctopus`, imported from `0-integrations/catalogue/emailoctopus`
+- Import: `import { emailoctopus } from '0-integrations/catalogue/emailoctopus'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.emailoctopus.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Generate it in your account settings, API keys. A key made before API v2 (labelled legacy) must be replaced. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Generate it in your account settings, API keys. A key made before API v2 (labelled legacy) must be replaced. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.lists.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | At most 100 results per page. |
+| `limit` | query | `integer` | no | At most 100 results per page. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `double_opt_in?` (a boolean), `created_at?` (a string), `last_updated_at?` (a string).
+Yields `{ id: string; name: string; double_opt_in?: boolean; created_at?: string; last_updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -42,12 +42,12 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `list_id` | path | a string | yes |  |
-| `status` | query | a string, one of `subscribed`, `unsubscribed`, `pending` | no |  |
-| `tag` | query | a string | no |  |
-| `limit` | query | an integer | no | At most 100 results per page. |
+| `list_id` | path | `string` | yes |  |
+| `status` | query | `string` (`subscribed`, `unsubscribed`, `pending`) | no |  |
+| `tag` | query | `string` | no |  |
+| `limit` | query | `integer` | no | At most 100 results per page. |
 
-Yields each record: an object with `id` (a string), `email_address` (a string), `status?` (a string), `tags?` (a list, each a string), `fields?` (any JSON value), `created_at?` (a string), `last_updated_at?` (a string).
+Yields `{ id: string; email_address: string; status?: string; tags?: string[]; fields?: unknown; created_at?: string; last_updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -57,10 +57,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `list_id` | path | a string | yes |  |
-| `contact_id` | path | a string | yes | The contact's id, or the MD5 hash of the lowercase email address. |
+| `list_id` | path | `string` | yes |  |
+| `contact_id` | path | `string` | yes | The contact's id, or the MD5 hash of the lowercase email address. |
 
-Returns an object with `id` (a string), `email_address` (a string), `status?` (a string), `tags?` (a list, each a string), `fields?` (any JSON value), `created_at?` (a string), `last_updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: string; email_address: string; status?: string; tags?: string[]; fields?: unknown; created_at?: string; last_updated_at?: string }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
@@ -68,13 +68,13 @@ Returns an object with `id` (a string), `email_address` (a string), `status?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `list_id` | path | a string | yes |  |
-| `email_address` | body | a string | yes |  |
-| `fields` | body | any JSON value | no | Field values keyed by each field's tag. |
-| `tags` | body | a list, each a string | no |  |
-| `status` | body | a string, one of `pending`, `subscribed`, `unsubscribed` | no | No page says whether a status skips the double opt-in email, or whether subscribed re-subscribes a person who unsubscribed. |
+| `list_id` | path | `string` | yes |  |
+| `email_address` | body | `string` | yes |  |
+| `fields` | body | `unknown` | no | Field values keyed by each field's tag. |
+| `tags` | body | `string[]` | no |  |
+| `status` | body | `string` (`pending`, `subscribed`, `unsubscribed`) | no | No page says whether a status skips the double opt-in email, or whether subscribed re-subscribes a person who unsubscribed. |
 
-Returns an object with `id` (a string), `email_address` (a string), `status?` (a string), `tags?` (a list, each a string), `fields?` (any JSON value), `created_at?` (a string), `last_updated_at?` (a string).
+Returns `{ id: string; email_address: string; status?: string; tags?: string[]; fields?: unknown; created_at?: string; last_updated_at?: string }`.
 
 ### `api.contacts.update(…)`
 
@@ -82,14 +82,14 @@ Returns an object with `id` (a string), `email_address` (a string), `status?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `list_id` | path | a string | yes |  |
-| `contact_id` | path | a string | yes | The contact's id, or the MD5 hash of the lowercase email address. |
-| `email_address` | body | a string | no |  |
-| `fields` | body | any JSON value | no | Field values keyed by each field's tag. |
-| `tags` | body | any JSON value | no | Tag names as keys: true adds the tag, false removes it. |
-| `status` | body | a string, one of `pending`, `subscribed`, `unsubscribed` | no | No page says whether a status skips the double opt-in email, or whether subscribed re-subscribes a person who unsubscribed. |
+| `list_id` | path | `string` | yes |  |
+| `contact_id` | path | `string` | yes | The contact's id, or the MD5 hash of the lowercase email address. |
+| `email_address` | body | `string` | no |  |
+| `fields` | body | `unknown` | no | Field values keyed by each field's tag. |
+| `tags` | body | `unknown` | no | Tag names as keys: true adds the tag, false removes it. |
+| `status` | body | `string` (`pending`, `subscribed`, `unsubscribed`) | no | No page says whether a status skips the double opt-in email, or whether subscribed re-subscribes a person who unsubscribed. |
 
-Returns an object with `id` (a string), `email_address` (a string), `status?` (a string), `tags?` (a list, each a string), `fields?` (any JSON value), `created_at?` (a string), `last_updated_at?` (a string).
+Returns `{ id: string; email_address: string; status?: string; tags?: string[]; fields?: unknown; created_at?: string; last_updated_at?: string }`.
 
 ### `api.campaigns.list(…)`
 
@@ -97,9 +97,9 @@ Returns an object with `id` (a string), `email_address` (a string), `status?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | At most 100 results per page. |
+| `limit` | query | `integer` | no | At most 100 results per page. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `name?` (a string), `subject?` (a string), `to?` (a list, each a string), `from?` (an object with `name?` (a string), `email_address?` (a string)), `created_at?` (a string), `sent_at?` (a string).
+Yields `{ id: string; status?: string; name?: string; subject?: string; to?: string[]; from?: { name?: string; email_address?: string }; created_at?: string; sent_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -107,15 +107,15 @@ Paged (`cursor`), read with `for await`.
 
 `GET /campaigns/{campaign_id}` · [docs](<https://emailoctopus.com/api-documentation/v2#tag/Campaign/operation/api_campaigns_campaign_id_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `campaign_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `campaign_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `status?` (a string), `name?` (a string), `subject?` (a string), `to?` (a list, each a string), `from?` (an object with `name?` (a string), `email_address?` (a string)), `created_at?` (a string), `sent_at?` (a string), or `null` when it is not found.
+Returns `{ id: string; status?: string; name?: string; subject?: string; to?: string[]; from?: { name?: string; email_address?: string }; created_at?: string; sent_at?: string }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `emailoctopus-signature` header after `sha256=`.
-Each delivery is deduped on the body's `id`, each event of the body on its own; an event without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `emailoctopus-signature` after `sha256=`.
+Deduped on body `id` (per item in body); events without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/emailoctopus`.
+Webhook endpoint: `<baseUrl>/webhooks/emailoctopus`.

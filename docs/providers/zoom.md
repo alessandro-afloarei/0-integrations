@@ -1,44 +1,44 @@
 # Zoom
 
-Generated from [`src/catalogue/zoom.ts`](../../src/catalogue/zoom.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/zoom.ts`](../../src/catalogue/zoom.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.zoom.us/docs/integrations/oauth/>
-- Id: `zoom`, imported from `0-integrations/catalogue/zoom`
+- Import: `import { zoom } from '0-integrations/catalogue/zoom'`
 - Categories: meetings
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.zoom.us/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.zoom` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.zoom` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://zoom.us/oauth/authorize`; the code is exchanged at `https://zoom.us/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://zoom.us/oauth/authorize`; the code is exchanged at `https://zoom.us/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “A Zoom account may require a Marketplace admin to pre-approve the app before you can authorize it.”
+Before consenting, the user reads: “A Zoom account may require a Marketplace admin to pre-approve the app before you can authorize it.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/zoom`.
-- Scopes asked: `meeting:write:meeting`, `meeting:update:meeting`, `user:read:user`.
+- Redirect URI: `<baseUrl>/callback/zoom`.
+- Scopes: `meeting:write:meeting`, `meeting:update:meeting`, `user:read:user`.
 - Optional scope sets (`withScopes`): `read` (`meeting:read:list_meetings`, `meeting:read:meeting`, `cloud_recording:read:list_user_recordings`); `delete` (`meeting:delete:meeting`).
-- Refresh: a grant with a refresh token is refreshed at `https://zoom.us/oauth/token`.
-- Revoke: RFC 7009 at `https://zoom.us/oauth/revoke`, sending the access token.
+- Refresh: `https://zoom.us/oauth/token`.
+- Revoke: RFC 7009 at `https://zoom.us/oauth/revoke`, sending access token.
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(zoom, 'token')` in `entries`.
+Use `signInWith(zoom, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://zoom.us/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://zoom.us/oauth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accountId` | Account ID | the person |  |  |  |
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Client secret | the person, secret |  |  |  |
+| Field | Title | Entered by |
+|---|---|---|
+| `accountId` | Account ID | the user |
+| `clientId` | Client ID | the user |
+| `clientSecret` | Client secret | the user, secret |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.meetings.list(…)`
 
@@ -46,14 +46,14 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
-| `type` | query | a string, one of `scheduled`, `live`, `upcoming`, `upcoming_meetings`, `previous_meetings` | no | scheduled by default. |
-| `from` | query | a string | no | yyyy-mm-dd. |
-| `to` | query | a string | no | yyyy-mm-dd. |
-| `timezone` | query | a string | no | The time zone of `from` and `to`. |
-| `page_size` | query | an integer | no |  |
+| `userId` | path | `string` | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
+| `type` | query | `string` (`scheduled`, `live`, `upcoming`, `upcoming_meetings`, `previous_meetings`) | no | scheduled by default. |
+| `from` | query | `string` | no | yyyy-mm-dd. |
+| `to` | query | `string` | no | yyyy-mm-dd. |
+| `timezone` | query | `string` | no | The time zone of `from` and `to`. |
+| `page_size` | query | `integer` | no |  |
 
-Yields each record: an object with `id` (an integer), `topic?` (a string), `start_time?` (a string), `duration?` (an integer), `timezone?` (a string), `join_url?` (a string), `uuid?` (a string), `type?` (an integer).
+Yields `{ id: integer; topic?: string; start_time?: string; duration?: integer; timezone?: string; join_url?: string; uuid?: string; type?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -61,11 +61,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /meetings/{meetingId}` · [docs](<https://developers.zoom.us/docs/api/meetings/#tag/meetings/GET/meetings/%7BmeetingId%7D>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `meetingId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `meetingId` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a string), `duration?` (an integer), `timezone?` (a string), `join_url?` (a string).
+Returns `{ id: integer; topic?: string; start_time?: string; duration?: integer; timezone?: string; join_url?: string }`.
 
 ### `api.recordings.list(…)`
 
@@ -73,12 +73,12 @@ Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
-| `from` | query | a string | no | yyyy-mm-dd UTC; today by default; at most a month before `to`. |
-| `to` | query | a string | no | yyyy-mm-dd. |
-| `page_size` | query | an integer | no |  |
+| `userId` | path | `string` | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
+| `from` | query | `string` | no | yyyy-mm-dd UTC; today by default; at most a month before `to`. |
+| `to` | query | `string` | no | yyyy-mm-dd. |
+| `page_size` | query | `integer` | no |  |
 
-Yields each record: an object with `uuid` (a string), `id?` (an integer), `topic?` (a string), `start_time?` (a string), `duration?` (an integer), `recording_count?` (an integer).
+Yields `{ uuid: string; id?: integer; topic?: string; start_time?: string; duration?: integer; recording_count?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -88,15 +88,15 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `userId` | path | a string | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
-| `topic` | body | a string | no |  |
-| `start_time` | body | a string | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
-| `duration` | body | an integer | no | Minutes, from 1 to 1440. |
-| `timezone` | body | a string | no | A Zoom time zone ID for `start_time`. |
-| `settings` | body | an object with `email_notification?` (a boolean) | no | `email_notification: false` sends no email to alternative hosts and users with scheduling privileges; true by default. |
-| `type` | body | an integer | no | 2, a scheduled meeting, by default. |
+| `userId` | path | `string` | yes | `me` for a user-managed OAuth 2 app; a user ID or email address for an admin-managed app or the Server-to-Server token. |
+| `topic` | body | `string` | no |  |
+| `start_time` | body | `string` | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
+| `duration` | body | `integer` | no | Minutes, from 1 to 1440. |
+| `timezone` | body | `string` | no | A Zoom time zone ID for `start_time`. |
+| `settings` | body | `{ email_notification?: boolean }` | no | `email_notification: false` sends no email to alternative hosts and users with scheduling privileges; true by default. |
+| `type` | body | `integer` | no | 2, a scheduled meeting, by default. |
 
-Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a string), `duration?` (an integer), `timezone?` (a string), `join_url?` (a string).
+Returns `{ id: integer; topic?: string; start_time?: string; duration?: integer; timezone?: string; join_url?: string }`.
 
 ### `api.meetings.update(…)`
 
@@ -104,14 +104,14 @@ Returns an object with `id` (an integer), `topic?` (a string), `start_time?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `meetingId` | path | an integer | yes |  |
-| `topic` | body | a string | no |  |
-| `start_time` | body | a string | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
-| `duration` | body | an integer | no | Minutes, from 1 to 1440. |
-| `timezone` | body | a string | no | A Zoom time zone ID for `start_time`. |
-| `settings` | body | an object with `email_notification?` (a boolean) | no | `email_notification: false` sends no email to alternative hosts and users with scheduling privileges; true by default. |
+| `meetingId` | path | `integer` | yes |  |
+| `topic` | body | `string` | no |  |
+| `start_time` | body | `string` | no | yyyy-MM-ddTHH:mm:ssZ in GMT, or yyyy-MM-ddTHH:mm:ss in `timezone`. |
+| `duration` | body | `integer` | no | Minutes, from 1 to 1440. |
+| `timezone` | body | `string` | no | A Zoom time zone ID for `start_time`. |
+| `settings` | body | `{ email_notification?: boolean }` | no | `email_notification: false` sends no email to alternative hosts and users with scheduling privileges; true by default. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.meetings.delete(…)`
 
@@ -119,17 +119,17 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `meetingId` | path | an integer | yes |  |
-| `schedule_for_reminder` | query | a boolean | no | `true` emails the host and alternative hosts that the meeting was cancelled; `false` sends no email. |
+| `meetingId` | path | `integer` | yes |  |
+| `schedule_for_reminder` | query | `boolean` | no | `true` emails the host and alternative hosts that the meeting was cancelled; `false` sends no email. |
 
-Returns the answer as the provider sends it, or `null` when it is empty, or `null` when it is not found.
+Returns provider response as-is (or `null` when empty) (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-zm-signature` header after `v0=`.
-The timestamp, in the `x-zm-request-timestamp` header, is checked for age.
-Each delivery is deduped on the body's `payload.signature`; a delivery without it is not deduped.
-A handshake when the body's `event` is `endpoint.url_validation` is answered with the body's `payload.plainToken` and, under `encryptedToken`, its HMAC-SHA256 keyed with the secret, hex.
-When the body's `event` is `app_deauthorized`, the handler removes matching OAuth 2 grants across owners before `onDelivery`. It matches the account at `payload.user_id` and preserves grants authorized after `payload.deauthorization_time` or, if absent, the first delivery. Retries reuse that cutoff.
+HMAC-SHA256 of `v0:{timestamp}:{body}` (hex) in `x-zm-signature` after `v0=`.
+Timestamp in `x-zm-request-timestamp` (checked for age).
+Deduped on body `payload.signature`; deliveries without it are not deduped.
+Handshake when the body's `event` is `endpoint.url_validation` echoes body `payload.plainToken` plus hex HMAC-SHA256 under `encryptedToken`.
+Deauthorization when the body's `event` is `app_deauthorized`: removes matching OAuth 2 grants across owners before `onDelivery` by account `payload.user_id`, preserving grants authorized after `payload.deauthorization_time` (or first receipt if absent).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/zoom`.
+Webhook endpoint: `<baseUrl>/webhooks/zoom`.

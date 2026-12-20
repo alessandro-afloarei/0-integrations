@@ -1,28 +1,28 @@
 # Givebutter
 
-Generated from [`src/catalogue/givebutter.ts`](../../src/catalogue/givebutter.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/givebutter.ts`](../../src/catalogue/givebutter.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.givebutter.com/api-reference/authentication>
-- Id: `givebutter`, imported from `0-integrations/catalogue/givebutter`
+- Import: `import { givebutter } from '0-integrations/catalogue/givebutter'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.givebutter.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Under Settings, then Integrations, then API Keys; it is shown once. Sign-in reads your campaigns with it. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Under Settings, then Integrations, then API Keys; it is shown once. Sign-in reads your campaigns with it. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `type` | query | a string, one of `individual`, `company` | no |  |
-| `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
+| `email` | query | `string` | no |  |
+| `type` | query | `string` (`individual`, `company`) | no |  |
+| `per_page` | query | `integer` | no | 20 by default; more than 100 is an error. |
 
-Yields each record: an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
+Yields `{ id: unknown; type?: string; first_name?: string; last_name?: string; company_name?: string; primary_email?: string; primary_phone?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`page`), read with `for await`.
 
 `GET /contacts/{contact}` · [docs](<https://docs.givebutter.com/api-reference/contacts/get-a-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contact` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contact` | path | `integer` | yes |
 
-Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
+Returns `{ id: unknown; type?: string; first_name?: string; last_name?: string; company_name?: string; primary_email?: string; primary_phone?: string; created_at?: string }`.
 
 ### `api.contacts.create(…)`
 
@@ -54,20 +54,20 @@ Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `first_name` | body | a string | no | At most 255 characters. |
-| `last_name` | body | a string | no | At most 255 characters. |
-| `company_name` | body | a string | no | At most 255 characters. |
-| `primary_email` | body | a string | no |  |
-| `primary_phone` | body | a string | no |  |
-| `type` | body | a string, one of `individual`, `company` | no |  |
-| `address_1` | body | a string | no | At most 255 characters. |
-| `address_2` | body | a string | no | At most 255 characters. |
-| `city` | body | a string | no | At most 255 characters. |
-| `state` | body | a string | no | At most 255 characters. |
-| `zipcode` | body | a string | no | At most 255 characters. |
-| `country` | body | a string | no |  |
+| `first_name` | body | `string` | no | At most 255 characters. |
+| `last_name` | body | `string` | no | At most 255 characters. |
+| `company_name` | body | `string` | no | At most 255 characters. |
+| `primary_email` | body | `string` | no |  |
+| `primary_phone` | body | `string` | no |  |
+| `type` | body | `string` (`individual`, `company`) | no |  |
+| `address_1` | body | `string` | no | At most 255 characters. |
+| `address_2` | body | `string` | no | At most 255 characters. |
+| `city` | body | `string` | no | At most 255 characters. |
+| `state` | body | `string` | no | At most 255 characters. |
+| `zipcode` | body | `string` | no | At most 255 characters. |
+| `country` | body | `string` | no |  |
 
-Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` (a string), `last_name?` (a string), `company_name?` (a string), `primary_email?` (a string), `primary_phone?` (a string), `created_at?` (a string).
+Returns `{ id: unknown; type?: string; first_name?: string; last_name?: string; company_name?: string; primary_email?: string; primary_phone?: string; created_at?: string }`.
 
 ### `api.transactions.list(…)`
 
@@ -75,11 +75,11 @@ Returns an object with `id` (any JSON value), `type?` (a string), `first_name?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `transactedAfter` | query | a string | no | An ISO 8601 date and time. |
-| `transactedBefore` | query | a string | no | An ISO 8601 date and time. |
-| `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
+| `transactedAfter` | query | `string` | no | An ISO 8601 date and time. |
+| `transactedBefore` | query | `string` | no | An ISO 8601 date and time. |
+| `per_page` | query | `integer` | no | 20 by default; more than 100 is an error. |
 
-Yields each record: an object with `id` (a string), `contact_id?` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `currency?` (a string), `transacted_at?` (a string), `created_at?` (a string).
+Yields `{ id: string; contact_id?: string; campaign_id?: string; status?: string; amount?: number; currency?: string; transacted_at?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -87,11 +87,11 @@ Paged (`page`), read with `for await`.
 
 `GET /transactions/{transaction}` · [docs](<https://docs.givebutter.com/api-reference/transactions/get-a-transaction>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `transaction` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `transaction` | path | `string` | yes |
 
-Returns an object with `id` (a string), `contact_id?` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `currency?` (a string), `transacted_at?` (a string), `created_at?` (a string).
+Returns `{ id: string; contact_id?: string; campaign_id?: string; status?: string; amount?: number; currency?: string; transacted_at?: string; created_at?: string }`.
 
 ### `api.plans.list(…)`
 
@@ -99,9 +99,9 @@ Returns an object with `id` (a string), `contact_id?` (a string), `campaign_id?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
+| `per_page` | query | `integer` | no | 20 by default; more than 100 is an error. |
 
-Yields each record: an object with `id` (a string), `contact_id?` (a string), `frequency?` (a string), `status?` (a string), `amount?` (a string), `start_at?` (a string), `next_bill_date?` (a string), `created_at?` (a string).
+Yields `{ id: string; contact_id?: string; frequency?: string; status?: string; amount?: string; start_at?: string; next_bill_date?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -109,11 +109,11 @@ Paged (`page`), read with `for await`.
 
 `GET /plans/{plan}` · [docs](<https://docs.givebutter.com/api-reference/recurring-plans/get-a-recurring-plan>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `plan` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `plan` | path | `string` | yes |
 
-Returns an object with `id` (a string), `contact_id?` (a string), `frequency?` (a string), `status?` (a string), `amount?` (a string), `start_at?` (a string), `next_bill_date?` (a string), `created_at?` (a string).
+Returns `{ id: string; contact_id?: string; frequency?: string; status?: string; amount?: string; start_at?: string; next_bill_date?: string; created_at?: string }`.
 
 ### `api.payouts.list(…)`
 
@@ -121,9 +121,9 @@ Returns an object with `id` (a string), `contact_id?` (a string), `frequency?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 20 by default; more than 100 is an error. |
+| `per_page` | query | `integer` | no | 20 by default; more than 100 is an error. |
 
-Yields each record: an object with `id` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `payout?` (a number), `currency?` (a string), `paid_at?` (a string), `created_at?` (a string).
+Yields `{ id: string; campaign_id?: string; status?: string; amount?: number; payout?: number; currency?: string; paid_at?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -131,8 +131,8 @@ Paged (`page`), read with `for await`.
 
 `GET /payouts/{payout}` · [docs](<https://docs.givebutter.com/api-reference/payouts/get-a-payout>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `payout` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `payout` | path | `string` | yes |
 
-Returns an object with `id` (a string), `campaign_id?` (a string), `status?` (a string), `amount?` (a number), `payout?` (a number), `currency?` (a string), `paid_at?` (a string), `created_at?` (a string).
+Returns `{ id: string; campaign_id?: string; status?: string; amount?: number; payout?: number; currency?: string; paid_at?: string; created_at?: string }`.

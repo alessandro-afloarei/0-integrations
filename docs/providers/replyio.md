@@ -1,29 +1,29 @@
 # Reply.io
 
-Generated from [`src/catalogue/replyio.ts`](../../src/catalogue/replyio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/replyio.ts`](../../src/catalogue/replyio.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.reply.io/api-reference/authentication>
-- Id: `replyio`, imported from `0-integrations/catalogue/replyio`
+- Import: `import { replyio } from '0-integrations/catalogue/replyio'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.reply.io`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | A user API key, under Settings, then API Key, which acts as you: a Team key also works but acts as the workspace owner, and an Organization key needs the acting user ID below. Give it the contacts:write and sequences:operate scopes (each also covers reading). |
-| `userId` | Acting user ID | the person, optional |  |  | Only for an Organization API key, which must name on every request the Reply user it acts as: that user's ID. Leave it blank for a user API key. Given with a Team key, the key acts as that user. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | A user API key, under Settings, then API Key, which acts as you: a Team key also works but acts as the workspace owner, and an Organization key needs the acting user ID below. Give it the contacts:write and sequences:operate scopes (each also covers reading). |
+| `userId` | Acting user ID | the user, optional | Only for an Organization API key, which must name on every request the Reply user it acts as: that user's ID. Leave it blank for a user API key. Given with a Team key, the key acts as that user. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.sequences.list(…)`
 
@@ -31,9 +31,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `top` | query | an integer | no | At most 1000, 25 by default. |
+| `top` | query | `integer` | no | At most 1000, 25 by default. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `status?` (a string), `isArchived?` (a boolean), `ownerUserId?` (an integer), `created?` (a string).
+Yields `{ id: integer; name?: string; status?: string; isArchived?: boolean; ownerUserId?: integer; created?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -43,9 +43,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `top` | query | an integer | no | At most 1000, 25 by default. |
+| `top` | query | `integer` | no | At most 1000, 25 by default. |
 
-Yields each record: an object with `id` (an integer), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `company?` (a string), `ownerUserId?` (an integer), `createdAt?` (a string), `lastModifiedAt?` (a string).
+Yields `{ id: integer; email?: string; firstName?: string; lastName?: string; company?: string; ownerUserId?: integer; createdAt?: string; lastModifiedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -53,11 +53,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /v3/contacts/{id}` · [docs](<https://docs.reply.io/api-reference/contacts/get-a-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `company?` (a string), `ownerUserId?` (an integer), `createdAt?` (a string), `lastModifiedAt?` (a string), or `null` when it is not found.
+Returns `{ id: integer; email?: string; firstName?: string; lastName?: string; company?: string; ownerUserId?: integer; createdAt?: string; lastModifiedAt?: string }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
@@ -65,34 +65,34 @@ Returns an object with `id` (an integer), `email?` (a string), `firstName?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `title` | body | a string | no |  |
-| `company` | body | a string | no |  |
-| `phone` | body | a string | no |  |
-| `linkedInUrl` | body | a string | no | The LinkedIn profile URL. |
-| `email` | body | a string | no | The email. |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `title` | body | `string` | no |  |
+| `company` | body | `string` | no |  |
+| `phone` | body | `string` | no |  |
+| `linkedInUrl` | body | `string` | no | The LinkedIn profile URL. |
+| `email` | body | `string` | no | The email. |
 
-Give every argument of at least one set: `email`; or `linkedInUrl`.
+Require at least one set: `email`; or `linkedInUrl`.
 
-Returns an object with `id` (an integer), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `company?` (a string), `ownerUserId?` (an integer), `createdAt?` (a string), `lastModifiedAt?` (a string).
+Returns `{ id: integer; email?: string; firstName?: string; lastName?: string; company?: string; ownerUserId?: integer; createdAt?: string; lastModifiedAt?: string }`.
 
 ### `api.contacts.update(…)`
 
 `PATCH /v3/contacts/{id}` · [docs](<https://docs.reply.io/api-reference/contacts/update-a-contact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `email` | body | a string | no |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `title` | body | a string | no |  |
-| `company` | body | a string | no |  |
-| `phone` | body | a string | no |  |
-| `linkedInUrl` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
+| `email` | body | `string` | no |
+| `firstName` | body | `string` | no |
+| `lastName` | body | `string` | no |
+| `title` | body | `string` | no |
+| `company` | body | `string` | no |
+| `phone` | body | `string` | no |
+| `linkedInUrl` | body | `string` | no |
 
-Returns an object with `id` (an integer), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `company?` (a string), `ownerUserId?` (an integer), `createdAt?` (a string), `lastModifiedAt?` (a string).
+Returns `{ id: integer; email?: string; firstName?: string; lastName?: string; company?: string; ownerUserId?: integer; createdAt?: string; lastModifiedAt?: string }`.
 
 ### `api.contactLinks.create(…)`
 
@@ -100,7 +100,7 @@ Returns an object with `id` (an integer), `email?` (a string), `firstName?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `contactIds` | body | a list, each an integer | yes | Up to 10,000 contact ids. |
+| `id` | path | `integer` | yes |  |
+| `contactIds` | body | `integer[]` | yes | Up to 10,000 contact ids. |
 
-Returns an object with `added?` (a list, each an integer), `notProcessed?` (any JSON value).
+Returns `{ added?: integer[]; notProcessed?: unknown }`.
