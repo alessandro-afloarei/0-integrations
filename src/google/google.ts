@@ -76,7 +76,7 @@ const time = (value: z.infer<typeof eventTime>): MailboxEventTime =>
 function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
   const solution = event.conferenceData?.conferenceSolution;
   const url = event.hangoutLink ?? event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri ?? null;
-  return conferenceOf(url, solution?.name?.toLowerCase(), event.hangoutLink || solution?.key?.type === 'hangoutsMeet' ? 'google_meet' : undefined);
+  return conferenceOf(url, solution?.name?.toLowerCase(), event.hangoutLink || solution?.key?.type === 'hangoutsMeet' ? 'google_meet' : undefined, true);
 }
 
 async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {

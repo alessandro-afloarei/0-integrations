@@ -12,7 +12,7 @@
 | `kitValues(entry)` | Returns deterministic stand-in `values` for an entry's plain/saved fields. |
 | `memoryStore()` / `memoryKeys()` / `memoryLock()` / `openLock()` | In-memory `ConnectionStore`, `Keys` (driven by `Date.now()`), and locks for tests and local dev. |
 | `checkConnectionStore(store)` | Contract suite for any custom `ConnectionStore` (concurrency, CAS, case sensitivity, isolation, and `withAccount`). |
-| `checkKeys(keys)` | Contract suite for TTL, invalid TTL rejection, atomic `add`/`take`, non-consuming `get`, and lock leases. |
+| `checkKeys(keys)` | Contract suite for TTL, atomic `add`/`take`, non-consuming `get`, and lock leases. |
 
 Deep provider modules also ship tailored fakes at `0-integrations/<id>/fake` (for example `fakeHubSpot`, `fakeNotion`).
 

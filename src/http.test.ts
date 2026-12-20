@@ -79,7 +79,13 @@ describe('guard & sigv4', () => {
   test('guardedFetch refuses private hosts, non-https schemes, and invalid content-length', async () => {
     await expect(guardedFetch('http://127.0.0.1/x')).rejects.toThrow();
     await expect(guardedFetch('https://169.254.169.254/latest')).rejects.toSatisfy(refused);
-    await expect(guardedFetch('https://api.example.com/upload', { method: 'POST', headers: { 'content-length': 'abc' }, body: 'hi' })).rejects.toThrow('body_length_mismatch');
+    let canceled = false;
+    const stream = new ReadableStream({ cancel() { canceled = true; } });
+    await expect(guardedFetch('https://api.example.com/upload', { method: 'POST', headers: { 'content-length': 'abc' }, body: stream, duplex: 'half' })).rejects.toThrow('body_length_mismatch');
+    expect(canceled).toBe(true);
+    const leadingZero = await guardedFetch('https://nonexistent.invalid/upload', { method: 'POST', headers: { 'content-length': '01' }, body: 'a' }).catch((error: unknown) => error);
+    expect(leadingZero).toBeInstanceOf(TypeError);
+    expect((leadingZero as Error).message).not.toBe('body_length_mismatch');
     expect(refused(refusal())).toBe(true);
   });
 

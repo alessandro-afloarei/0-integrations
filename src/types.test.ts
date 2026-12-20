@@ -121,9 +121,8 @@ function checkTypes() {
   const clientCp: ClientCheckpoint | null = cp;
   expectTypeOf<ConnectAccount>().toEqualTypeOf<VaultAccount>();
   expectTypeOf<FirefliesTranscript['id']>().toEqualTypeOf<string>();
-  // @ts-expect-error foreignFetch is not a public ClientOptions property
-  const badClientOpts: ClientOptions = { token: 'k', foreignFetch: fetch };
-  return [clientCp, badClientOpts,
+  expectTypeOf<{ token: string; foreignFetch?: typeof fetch }>().toExtend<ClientOptions>();
+  return [clientCp,
     startConnect(key), finishConnect<typeof key>(key, { secret: { apiKey: 'k' } }),
     startConnect(s2s), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
     exchangeCode(oauth, oauthClient, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v' }),

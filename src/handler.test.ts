@@ -480,6 +480,10 @@ describe('handler, stores & testing contracts', () => {
       return Promise.resolve(null);
     };
     const rk = redisKeys(run);
+    for (const ttl of [0, -1, 1.5, Number.NaN]) {
+      await expect(memoryKeys().add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+      await expect(rk.add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+    }
     expect(await rk.add('a', '1', 60)).toBe(true);
     expect(await rk.add('a', '2', 60)).toBe(false);
     expect(await rk.take('a', 'wrong')).toBeNull();
@@ -505,6 +509,9 @@ describe('handler, stores & testing contracts', () => {
       const store = postgresStore(query);
       expect(await store.connections.get('legacy')).toMatchObject({ provider: 'exa', status: 'active', unverified: true });
       const pgKeys = postgresKeys(query);
+      for (const ttl of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+        await expect(pgKeys.add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+      }
       await checkKeys(pgKeys);
       expect(await pgKeys.prune()).toBeGreaterThanOrEqual(0);
       await checkConnectionStore(store);

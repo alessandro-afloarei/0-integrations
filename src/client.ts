@@ -40,7 +40,12 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   paginate(paging: keyof NonNullable<E['paging']> & string, path: string, options?: RequestOptions): AsyncGenerator<unknown, void, undefined> };
 
-export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey' | 'foreignFetch'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey' | 'foreignFetch'> & {
+  token: string | undefined | HttpOptions['token'];
+  fetch?: typeof fetch;
+  /** @deprecated Ignored; pass `fetch` instead. */
+  foreignFetch?: typeof fetch;
+};
 type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
 type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }
   : [Extract<Headed<E>, `${string}{clientId}${string}`>] extends [never] ? { clientId?: never } : { clientId: string }

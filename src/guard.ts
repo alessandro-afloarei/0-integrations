@@ -72,12 +72,13 @@ function guardedLookup(host: string, options: LookupOptions,
 
 export const guardedFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
-  request.signal.throwIfAborted();
+  const failEarly = (error: unknown): never => { void request.body?.cancel().catch(() => undefined); throw error; };
+  if (request.signal.aborted) failEarly(request.signal.reason);
   const url = new URL(request.url);
-  if (url.protocol !== 'https:' || blockedHost(url.hostname)) throw refusal();
+  if (url.protocol !== 'https:' || blockedHost(url.hostname)) failEarly(refusal());
   const rawLength = request.headers.get('content-length')?.trim() ?? null;
-  const contentLength = rawLength !== null && /^(?:0|[1-9]\d*)$/u.test(rawLength) ? Number(rawLength) : null;
-  if (rawLength !== null && (contentLength === null || !Number.isSafeInteger(contentLength))) throw new TypeError('body_length_mismatch');
+  const contentLength = rawLength !== null && /^\d+$/u.test(rawLength) ? Number(rawLength) : null;
+  if (rawLength !== null && (contentLength === null || !Number.isSafeInteger(contentLength))) failEarly(new TypeError('body_length_mismatch'));
   const streamed = request.body !== null && contentLength !== null ? { body: request.body, length: contentLength } : null;
   const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity');

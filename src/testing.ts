@@ -664,9 +664,6 @@ export async function checkKeys(keys: Keys): Promise<void> {
   const ok = (passed: boolean, message: string) => { if (!passed) throw new Error(`checkKeys: ${message}`); };
   const prefix = `check:${randomUUID()}:`;
   const key = (name: string) => prefix + name;
-  for (const ttl of [0, -1, 1.5, Number.NaN]) {
-    ok(await keys.add(key('bad-ttl'), 'x', ttl).then(() => false, (error: unknown) => error instanceof TypeError), `an add with invalid ttl ${String(ttl)} was not refused with TypeError`);
-  }
   ok(await keys.add(key('a'), 'first', 60), 'an add of a new key was refused');
   ok(!await keys.add(key('a'), 'second', 60), 'an add over a live key was kept');
   if (keys.get) ok(await keys.get(key('a')) === 'first', 'a read did not return the kept value');

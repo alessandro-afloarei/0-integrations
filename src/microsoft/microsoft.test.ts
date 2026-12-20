@@ -52,3 +52,24 @@ test('Microsoft Graph OAuth 2 PKCE sign-in, token rotation, mailbox identify, th
   await expect(mb.messages({ cursor: 'https://evil.test/v1.0/me/messages' })).rejects.toThrow();
   await expect(mb.messages({ cursor: 'https://graph.microsoft.com/v1.0/me/../other/messages' })).rejects.toThrow();
 });
+
+test('Microsoft Graph conference classification preserves Graph fallback and requires exact domain boundaries', async () => {
+  const baseEvent = (id: string, joinUrl: string, onlineMeetingProvider?: string) => ({
+    id, createdDateTime: '2026-01-01T00:00:00Z', lastModifiedDateTime: '2026-01-01T00:00:00Z',
+    subject: 'Sync', isCancelled: false, isAllDay: false, sensitivity: 'normal',
+    start: { dateTime: '2026-01-01T10:00:00', timeZone: 'UTC' }, end: { dateTime: '2026-01-01T10:30:00', timeZone: 'UTC' },
+    organizer: { emailAddress: { address: 'org@example.test' } },
+    onlineMeeting: { joinUrl }, ...(onlineMeetingProvider ? { onlineMeetingProvider } : {}),
+  });
+  const { fetch } = fakeFetch([
+    { url: 'https://graph.microsoft.com/v1.0/me', respond: () => Response.json({ mail: 'user@example.test' }) },
+    { url: 'https://graph.microsoft.com/v1.0/me/calendars/primary/calendarView', respond: () => Response.json({ value: [
+      baseEvent('e1', 'https://meet.google.com/abc-defg-hij', 'customProvider'),
+      baseEvent('e2', 'https://evilzoom.us/j/123'),
+      baseEvent('e3', 'https://us02web.zoom.us/j/456'),
+    ] }) },
+  ]);
+  const { items } = await graphMailbox({ token: () => Promise.resolve('tok'), fetch })
+    .events('primary', { start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z' });
+  expect(items.map(event => event.conference?.provider)).toEqual(['customProvider', 'unknown', 'zoom']);
+});

@@ -1,12 +1,11 @@
 # Changelog
 
 > [!NOTE]
-> **Full release history.** Entries are ordered newest-first, with migration notes next to every breaking change.
-
+> Release history, newest first, with upgrade notes for breaking changes.
 
 ## Unreleased
 
-- Hardened runtime edge cases: bounded all OAuth response bodies at 10 MiB, normalized JSON media-type checks, restricted Granola `413` fallback to transcript-inclusive requests, validated `ttlSeconds` in Postgres/Redis `Keys.add`, validated stored secret shapes and sealed vault format, rejected non-finite `sync` deadlines and non-numeric `content-length` in `guardedFetch`, normalized trailing slashes in `screen`, and removed ignored `foreignFetch` from `ClientOptions`.
+- Hardened runtime edge cases: bounded all OAuth response bodies at 10 MiB, normalized JSON media-type checks, restricted Granola `413` fallback to transcript-inclusive requests, validated `ttlSeconds` in Postgres (`1..2147483647`) and Redis `Keys.add`, validated stored secret shapes and sealed vault format, rejected non-finite `sync` deadlines and non-numeric `content-length` in `guardedFetch`, normalized trailing slashes in `screen`, and deprecated ignored `foreignFetch` on `ClientOptions`.
 - Exported named types `Account` (`connect`, `vault`), `Checkpoint` (`client`), and `FirefliesTranscript` (`fireflies`).
 - Added `--auth key|oauth2|token` to `pnpm new <id>`, simplified generated provider pages, and trimmed documentation.
 
@@ -154,7 +153,7 @@
 
 ## 0.14.0
 
-Includes all changes from unpublished `0.13.0`.
+Includes all changes from unpublished `0.13.0`. Summary below; for the complete per-provider entry log between `0.12.0` and `0.14.0`, see the `v0.14.0` tag history.
 
 ### Highlights
 
@@ -167,7 +166,7 @@ Includes all changes from unpublished `0.13.0`.
 - **Entries replace `0-integrations/providers`:** Import entries from `0-integrations/catalogue/<id>`. `ProviderDefinition` → `Entry`, `OAuth2Definition` → `Auth` (`oauth2`), `RetryPolicy` → `Retry`, `HmacScheme` → `Webhook`. `GOOGLE_SCOPES`, `MICROSOFT_SCOPES`, `HUBSPOT_SCOPES`, `SLACK_SCOPES`, and `GOOGLE_CALENDAR_BASE` move onto `<entry>.scopes.default` and `google.http.bases.calendar`.
 - **Connect:** `startConnect(entry, options?)` and `finishConnect(entry, input)` take catalogue entries directly; `googleConnect`, `microsoftConnect`, `hubspotConnect`, and `slackConnect` are removed. `finishConnect` returns `{ secret, values, account }` (`values` replaces `details`), validates declared fields strictly, and supports numeric account IDs.
 - **Multi-auth entries & `app: true` fields:** Entries declaring OAuth 2 first (Attio, GitHub, Firecrawl, Intercom, Outline, Trello) require `signInWith(entry, 'key')` for API-key usage. App-registration fields (`app: true` on Cronofy, Nylas, Remote, Slack, Square OAuth 2) are configured in `oauth.<id>.values` rather than user forms.
-- **Client replaces `0-integrations/http`:** Use `client(entry, options)` (`Client<E>`) from `0-integrations/client`. Rejects blank tokens (`token_missing`), relative paths (`url_path_relative`), cross-origin URLs (`url_outside_origin`), undeclared `values`, and `walk` operation-name clashes. Reads `values` once on build, reads `token` lazily on first request, caps non-download response bodies, and drops retries for `idempotent: false` GETs and waits exceeding `retry.maxWaitMs`.
+- **Client replaces `0-integrations/http`:** Use `client(entry, options)` (`Client<E>`) from `0-integrations/client`. Rejects blank tokens (`token_missing`), relative paths (`url_path_relative`), cross-origin URLs (`url_outside_origin`), undeclared `values`, and `walk` operation-name clashes. Reads `values` once on build, reads `token` lazily on first request, caps non-download response bodies, maps unexpected custom `fetch` rejections to `unavailable`, returns async iterators for paged list operations, and drops retries for `idempotent: false` GETs and waits exceeding `retry.maxWaitMs`.
 - **OAuth & credentials:** `authorizeUrl`, `exchangeCode`, `refreshGrant`, `revokeGrant(entry, options)`, and `accessToken` take entries. `google` declares no revoke (project-wide revocation). `exchangeCode` returns only `extras` read by `identify`/`save`/`requireGranted`; `refreshMarginMs` is removed.
 - **Webhooks:** `verifyWebhook`, `challengeAnswer`, and `deliveryId` take `entry.webhook`. `challengeAnswer` verifies signatures unless `unsigned: true`. Unknown webhook kinds return `false`. Signed schemes dedupe on signed body paths; Breakcold `parseWebhook` is removed.
 - **Testing & stores:** `memoryStores()` → `memoryStore()`; `memoryLock()` → `lockFrom(memoryKeys())`.

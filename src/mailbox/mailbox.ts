@@ -34,11 +34,16 @@ export const keptHeaders = (headers: readonly { name: string; value: string }[])
   .filter(h => KEPT_HEADERS.has(h.name))
   .map(h => (h.name === 'list-unsubscribe' ? { ...h, value: '' } : h));
 
-export function conferenceOf(url: string | null, fallback?: string | null, known?: string): MailboxEvent['conference'] {
+const onDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+export function conferenceOf(url: string | null, fallback?: string | null, known?: string, includeMeet = false): MailboxEvent['conference'] {
   if (url === null) return null;
-  const host = parseUrl(url)?.hostname ?? '';
+  const host = parseUrl(url)?.hostname.toLowerCase() ?? '';
   const provider = known
-    ?? (host === 'meet.google.com' ? 'google_meet' : host.endsWith('teams.microsoft.com') ? 'teams' : host.endsWith('zoom.us') ? 'zoom' : fallback ?? 'unknown');
+    ?? (includeMeet && host === 'meet.google.com' ? 'google_meet'
+      : onDomain(host, 'teams.microsoft.com') ? 'teams'
+      : onDomain(host, 'zoom.us') ? 'zoom'
+      : fallback ?? 'unknown');
   return { provider, url };
 }
 

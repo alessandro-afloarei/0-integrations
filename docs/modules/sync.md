@@ -22,7 +22,7 @@ const run = await sync({
 
 ## The one rule
 
-Store an integer `revision` (starting at `0`) in the same row as your `Checkpoint` (`next`). Inside `onPage`, upsert the page's records and save `next` in **one atomic write** that increments `revision` only if it still matches what the run read at startup. If 0 rows update, another run overtook this one — throw out of `onPage` so this run stops.
+Store an integer `revision` (starting at `0`) in the same row as your `Checkpoint` (`next`), and read it at startup as your expected revision. Inside `onPage`, upsert the page's records and save `next` in **one atomic write** that increments `revision` only if it matches your expected revision, then advance your local expected revision after each successful write. If 0 rows update, another run overtook this one — throw out of `onPage` so this run stops.
 
 - **Why a revision instead of comparing `next`?** When a list finishes, `next` returns to `null` (or the same `since` bound), so a stalled run could see the same `next` value and overwrite newer data.
 - **At-least-once delivery:** Upsert records by provider ID and never swallow write failures. Use the same revision check when resetting `next` to `null` after `from_invalid`.
