@@ -44,7 +44,7 @@ export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey' | 'fo
   token: string | undefined | HttpOptions['token'];
   fetch?: typeof fetch;
   /** @deprecated Ignored; pass `fetch` instead. */
-  foreignFetch?: typeof fetch;
+  foreignFetch?: typeof fetch | undefined;
 };
 type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
 type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }

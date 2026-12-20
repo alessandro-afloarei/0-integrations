@@ -121,7 +121,8 @@ function checkTypes() {
   const clientCp: ClientCheckpoint | null = cp;
   expectTypeOf<ConnectAccount>().toEqualTypeOf<VaultAccount>();
   expectTypeOf<FirefliesTranscript['id']>().toEqualTypeOf<string>();
-  expectTypeOf<{ token: string; foreignFetch?: typeof fetch }>().toExtend<ClientOptions>();
+  expectTypeOf<Pick<ClientOptions, 'foreignFetch'>>().toEqualTypeOf<{ foreignFetch?: typeof fetch | undefined }>();
+  expectTypeOf<{ foreignFetch: undefined }>().toExtend<Pick<ClientOptions, 'foreignFetch'>>();
   return [clientCp,
     startConnect(key), finishConnect<typeof key>(key, { secret: { apiKey: 'k' } }),
     startConnect(s2s), authorizeUrl(oauth, { clientId: 'id', redirectUri: 'https://app.test/cb', scopes: [], state: 's' }),
