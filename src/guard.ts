@@ -75,17 +75,17 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   request.signal.throwIfAborted();
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || blockedHost(url.hostname)) throw refusal();
-  const rawLength = request.headers.get('content-length');
-  const contentLength = rawLength !== null && /^(?:0|[1-9]\d*)$/u.test(rawLength.trim()) ? Number(rawLength.trim()) : null;
+  const rawLength = request.headers.get('content-length')?.trim() ?? null;
+  const contentLength = rawLength !== null && /^(?:0|[1-9]\d*)$/u.test(rawLength) ? Number(rawLength) : null;
   if (rawLength !== null && (contentLength === null || !Number.isSafeInteger(contentLength))) throw new TypeError('body_length_mismatch');
-  const streamed = request.body !== null && contentLength !== null ? request.body : null;
+  const streamed = request.body !== null && contentLength !== null ? { body: request.body, length: contentLength } : null;
   const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity');
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
-    const uploaded = streamed === null || contentLength === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
-      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(contentLength), outgoing,
+    const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
+      pipeline(Readable.fromWeb(streamed.body as WebStream<Uint8Array>), exactly(streamed.length), outgoing,
         error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
     });
     uploaded.catch(() => undefined);

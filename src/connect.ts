@@ -1,10 +1,11 @@
 import { identifyAccount, type Account } from './account.js';
-export type { Account };
 import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, Values, ValuesOption } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';
 import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { callbackNames, checkHosts, exchangeParamsOf, hostPart, namedHosts, plainFields, plainValue, readPath, secretFields } from './rules.js';
+
+export type { Account };
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
