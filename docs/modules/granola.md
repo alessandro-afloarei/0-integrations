@@ -1,6 +1,7 @@
 # Granola
 
-`granolaClient({ apiKey, fetch })` (`0-integrations/granola`) reads Granola `notes(options?)` and `note(id)` (with transcript fallback on `413`) using Granola's own field names.
+`granolaClient({ apiKey, fetch })` from `0-integrations/granola` reads notes and transcripts.
 
-- **Paging:** Lists return `{ items, skipped, cursor }`; walk pages with [`paginate`](paginate.md).
-- **Fake (`0-integrations/granola/fake`):** `fakeGranola` serves caller-supplied fixture data (inlines transcripts, never returns `413`).
+- `notes({})` returns `{ items, skipped, cursor }`. Pass `createdAfter`, `updatedAfter`, or `cursor` to filter or [page](paginate.md).
+- `note(id)` returns `{ note, transcriptCut }`. If the inline transcript gets HTTP 413, the client fetches up to 50 transcript pages. `transcriptCut` flags a truncated result.
+- `fakeGranola` from `0-integrations/granola/fake` always returns transcripts inline.

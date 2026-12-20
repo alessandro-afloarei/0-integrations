@@ -3,7 +3,7 @@
 ## Guides
 
 - [README](../README.md) — Install, quickstart, and overview
-- [Providers](providers.md) — Generated index of all 362 providers (`docs/providers/<id>.md`)
+- [Providers](providers.md) — Generated index of all providers (`docs/providers/<id>.md`)
 - [Entry rules](entry-rules.md) — Authoring rules and safety limits for catalogue entries
 - [Roadmap](../ROADMAP.md) — Goals, non-goals, and provider tiers
 - [Contributing](../CONTRIBUTING.md) — Local checks and adding a provider

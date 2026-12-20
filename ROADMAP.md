@@ -21,7 +21,7 @@
 
 | Tier | What it proves |
 |---|---|
-| `declared` | Passes the entry schema, table tests, and derived-fake e2e sweep against official docs. |
+| `declared` | Based on provider docs. Passes schema and table tests and an end-to-end sweep using fakes derived from the entry. |
 | `recorded` | A real test-account sign-in and first business call replay cleanly (OAuth requires a real code exchange). |
 | `verified` (planned) | Nightly live check passes in CI (drops a tier after two consecutive failures). |
 

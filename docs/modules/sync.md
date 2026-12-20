@@ -1,6 +1,6 @@
 # `sync`
 
-`sync(input)` runs a resumable, lease-guarded paged read of one operation inside your own job runner (cron, queue worker, or serverless function). It wraps [`client.walk`](client.md#a-walk-that-resumes), hands each page to `onPage`, and stops cleanly before `until`.
+`sync(input)` runs a resumable, lease-guarded paged read of one operation inside your own job runner (cron, queue worker, or serverless function). It wraps [`client.walk`](client.md#a-walk-that-resumes), hands each page to `onPage`, and finishes any page in flight at `until`.
 
 ```ts
 import { lockFrom } from '0-integrations/credentials';
@@ -32,7 +32,7 @@ Store an integer `revision` (starting at `0`) in the same row as your `Checkpoin
 
 - **Deadlines (`until`):** Measured on a monotonic clock from start; no new page starts after `until`. Non-finite values throw `TypeError('until_invalid')`.
 - **Lease (`lock` + `key`):** Acquires a lease for remaining time + 4 minutes of slack, returns `'busy'` if held, and releases on exit. The lease avoids duplicate work; the revision check ensures correctness if a slow run outlives the lease.
-- **Incremental sync (`since`):** Operations declaring [`since`](client.md#a-list-that-reads-only-what-changed) return a non-null `next` on `done: true` for the next incremental pass. Run a periodic full pass (`from: null`) to catch deletions.
+- **Incremental sync (`since`):** Operations declaring [`since`](client.md#a-list-that-reads-only-what-changed) return a non-null `next` on completion only if a time bound is available. Run a periodic full pass (`from: null`) to catch deletions.
 - **Errors:** Provider errors (including `rate_limited` with `retryAfterMs`), `from_invalid`, and `onPage` errors propagate as-is.
 
 ## Runner pattern

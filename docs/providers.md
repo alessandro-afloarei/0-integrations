@@ -2,6 +2,7 @@
 
 Generated from `src/catalogue/` by `pnpm providers`. Declares 362 providers and 1975 operations (62 untyped).
 Links to 17 typed modules appear beside catalogue operations. A `(since)` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).
+In operation signatures, `integer` means a safe whole `number` in TypeScript.
 All entries are declared from official provider docs (no live test-account replays yet; see [tiers](../ROADMAP.md#tiers)).
 
 Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, token 20.

@@ -43,7 +43,7 @@ const api = client(metabase, { token: tokenSource(metabase, { secret, values }),
    - On scope or identify failure, revokes the new grant best-effort (unless `reusesGrant: true`) and reports errors to `onRevokeFailed`.
    - Pass `callback: url.searchParams` for entries that save callback params (like QuickBooks' `realmId`). For `form_post` callbacks, set `SameSite=None; Secure` on your state cookie.
 
-Pass `appKey` when entry templates reference `{appKey}`. `fetch` defaults to [`guardedFetch`](client.md#the-address-guard) on user-typed hosts (`http.host: '*'`). Override scopes with `withScopes(entry, ['...'])` or `defineProvider({ ...entry, scopes: { default: [...] } })`. See [HubSpot](hubspot.md) for a full OAuth test example.
+Pass `appKey` when entry templates reference `{appKey}`. `fetch` defaults to [`guardedFetch`](client.md#the-address-guard) on user-typed hosts (`http.host: '*'`). Add scope sets with `withScopes(entry, ['...'])`. To replace defaults, use `defineProvider({ ...entry, scopes: { default: [...] } })`. See the [HubSpot OAuth test](../../src/hubspot/hubspot.test.ts).
 
 ## An entry with two sign-ins
 
@@ -57,7 +57,7 @@ import { finishConnect } from '0-integrations/connect';
 
 const key = signInWith(linear, 'key');
 const { secret } = await finishConnect(key, { secret: { apiKey } });
-const api = client(signInWith(linear, kept.kind), { token: kept.token });
+const api = client(key, { token: secret.apiKey });
 ```
 
 ## Self-hosted OAuth 2 servers

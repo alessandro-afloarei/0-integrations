@@ -6,11 +6,19 @@
 
 Wrap your Postgres client as `Query = (text, params) => Promise<rows>`:
 
-```ts
-// With `pg`:
-const query: Query = (text, params) => pool.query(text, params).then(result => result.rows);
+With `pg`
 
-// With `postgres`:
+```ts
+import type { Query } from '0-integrations/postgres';
+
+const query: Query = (text, params) => pool.query(text, params).then(result => result.rows);
+```
+
+With `postgres`
+
+```ts
+import type { Query } from '0-integrations/postgres';
+
 const query: Query = (text, params) => sql.unsafe(text, params);
 ```
 

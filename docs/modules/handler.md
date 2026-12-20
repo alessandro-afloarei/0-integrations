@@ -42,7 +42,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 
 ## The config
 
-`integrations()` copies the config once at startup; invalid options throw a `TypeError` whose message is the error code. Pass `entries` directly or `as const` so TypeScript infers each OAuth client shape (public clients accept `{ clientId }`; confidential clients also require `clientSecret`). For a separately typed config, use `IntegrationsConfig<typeof entries>`.
+`integrations()` copies OAuth settings, app keys, and webhook secrets at startup. Invalid options throw a `TypeError` whose message is the error code. Pass `entries` directly or `as const` so TypeScript infers each OAuth client shape (public clients accept `{ clientId }`; confidential clients also require `clientSecret`). For a separately typed config, use `IntegrationsConfig<typeof entries>`.
 
 | Field | Type | Required | Purpose | Validation errors |
 |---|---|---|---|---|
@@ -79,12 +79,12 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 
 ### Errors
 
-`errorResponse(error)` (exported for your own routes) maps `ProviderHttpError` to HTTP status: `rejected` → `401`, `rate_limited` → `429` (with `retry-after`), `not_found` → `404`, others → `502`. User-input `TypeError` codes (`connect_field_required`, `connect_field_invalid`, `value_undeclared`, `base_value_invalid`, `base_host_refused`, `header_value_invalid`, `param_missing`, `param_invalid`, `param_group_missing`) map to `400` (code only). Config bugs and storage/hook errors propagate to your server's `500` handler.
+`errorResponse(error)` (exported for your own routes) maps `ProviderHttpError` to HTTP status: `rejected` → `401`, `rate_limited` → `429` (with `retry-after` when known), `not_found` → `404`, others → `502`. User-input `TypeError` codes (`connect_field_required`, `connect_field_invalid`, `value_undeclared`, `base_value_invalid`, `base_host_refused`, `header_value_invalid`, `param_missing`, `param_invalid`, `param_group_missing`) map to `400` (code only). Config bugs and storage/hook errors propagate to your server's `500` handler.
 
 ## Security model
 
 - **CSRF & Origin:** `POST /connect/:id` and `DELETE /connections/:id` require an exact `Origin` match against `new URL(baseUrl).origin` before reading session or body.
-- **State & PKCE:** OAuth 2 starts generate a 32-byte random state, seal `{ entry, owner, codeVerifier, values }` in `keys` (`connect:<state>`, 10 min TTL), and keep `codeVerifier` strictly on the server.
+- **State & PKCE:** OAuth 2 starts generate a 32-byte random state, seal `{ provider, ownerId, codeVerifier, values, reconnectId? }` in `keys` (`connect:<state>`, 10 min TTL), and keep `codeVerifier` strictly on the server.
 - **Callback binding:** State is consumed once (`take`) before checking the state cookie (`__Host-integrations-connect`, `SameSite=Lax` or `SameSite=None; Secure` for `form_post`, non-prefixed on loopback HTTP) and cleared on every outcome. If a session is present on callback, it must match the initiating owner (`user_mismatch`).
 - **Trusted URLs:** Redirect URI (`<baseUrl>/callback/<id>`) and `returnTo` come only from config.
 - **Webhook dedupe:** Bodies (≤ 1 MiB) are verified raw before reading IDs (`webhook:claim:<sha256>` for 5 min, `webhook:done:<sha256>` for 7 days). Concurrent duplicates get `503 delivery_in_progress`; completed duplicates get `200` without calling `onDelivery`.
@@ -105,12 +105,12 @@ Use `GET P/providers` to inspect start form fields (such as Shopify's `shop`). P
 
 ## `open`, `disconnect` & lifecycle helpers
 
-- **`open(entry, connectionId, owner)`** — Returns a typed client narrowed to the connection's sign-in kind, or `null` if missing, another user's, or another provider's. Call once per request or job (reuses token sources per connection version, up to 256 entries for 5 minutes). OAuth 2 refresh uses `lockFrom(keys)` with CAS saves; definitive `GrantRevoked` or rejected token exchange marks the version `needs_reauth`. Pass the client to [`slackClient`](slack.md) or [`graphMailbox`](microsoft.md) for specialist methods.
+- **`open(entry, connectionId, owner)`** — Returns a typed client narrowed to the connection's sign-in kind, or `null` if missing, another user's, or another provider's. Missing or blank stored key or token fields throw `SecretUnavailable`. Call once per request or job. Token exchanges are cached per connection version (256 entries for 5 minutes). OAuth 2 refresh uses `lockFrom(keys)` with CAS saves; definitive `GrantRevoked` or rejected token exchange marks the version `needs_reauth`. Pass the client to [`slackClient`](slack.md) or [`graphMailbox`](microsoft.md) for specialist methods.
 - **`disconnect(connectionId, owner)`** — Returns `false` if gone, not owned, or modified concurrently (`409 connection_changed` on the HTTP route). OAuth 2 revoke is best-effort (10s, no retries) and errors go to `onRevokeFailed`.
 - **`markNeedsReauth(connectionId, owner, reason?, options?)`** — Marks a connection `needs_reauth` (`'grant_revoked' | 'rejected' | 'reauth_required'`, optional `{ expectedVersion }`).
 - **`pruneKeys()`** — Deletes expired rows from `keys` when supported (such as `postgresKeys`).
 - **`rewrapTenantKey(tenantId)` / `rewrapAllTenantKeys()`** — Re-wraps tenant DEKs under `keySource.current` for zero-downtime KEK rotation.
-- **Reconnecting:** Reconnecting the same `(owner, provider, kind, accountId, values)` — or targeting an OAuth 2 row via `POST P/connect/:id?reconnect=<connectionId>` — keeps `connectionId`, replaces the secret, and resets status to `active`.
+- **Reconnecting:** With a stable account ID, matching `(owner, provider, kind, accountId, values)` reuses the connection and resets its status to `active`. To target an OAuth 2 row, use `POST P/connect/:id?reconnect=<connectionId>`. Its values and any existing account ID must match.
 
 ## The Node bridge
 

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { signInWith, type Auth, type Entry, type Field, type Operation, type Shape, type Value, type Webhook, type When } from './catalogue.js';
@@ -33,6 +33,7 @@ function providersPage(entries: readonly Entry[], evidence: readonly Evidence[])
   return ['# Providers', '',
     `Generated from \`src/catalogue/\` by \`pnpm providers\`. Declares ${String(sorted.length)} providers and ${String(operations.length)} operations (${String(raw)} untyped).`,
     `Links to ${String(modules.size)} typed modules appear beside catalogue operations. A \`(since)\` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).`,
+    'In operation signatures, `integer` means a safe whole `number` in TypeScript.',
     replayLine, '',
     `Webhook schemes: ${webhooks}.`, '',
     '| Provider | Categories | Sign-in | Operations | Webhook |', '|---|---|---|---|---|',
@@ -265,9 +266,7 @@ function headingAnchors(markdown: string): Set<string> {
 
 test('all docs and generated provider pages resolve every relative link and heading anchor', () => {
   const generated = new Map(pages);
-  const humanDocs = ['README.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'SECURITY.md', 'CHANGELOG.md',
-    'docs/README.md', 'docs/entry-rules.md', 'examples/reference-app/README.md',
-    ...readdirSync('docs/modules').filter(file => file.endsWith('.md')).map(file => `docs/modules/${file}`)];
+  const humanDocs = globSync(['*.md', 'docs/**/*.md', 'examples/**/*.md', '.github/**/*.md']).filter(path => !generated.has(path));
   const anchorCache = new Map<string, Set<string>>();
   const anchorsOf = (file: string) => {
     let set = anchorCache.get(file);

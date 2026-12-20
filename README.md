@@ -107,10 +107,10 @@ import { finishConnect, startConnect } from '0-integrations/connect';
 // Connect an API-key provider (narrow Attio from OAuth 2 to API key):
 const key = signInWith(attio, 'key');
 const { fields } = await startConnect(key);
-const { secret, account } = await finishConnect(key, { secret: { apiKey }, fetch });
+const { secret, account } = await finishConnect(key, { secret: { apiKey: attioKey }, fetch });
 
 // Call typed operations or raw HTTP:
-const api = client(notion, { token: apiKey });
+const api = client(notion, { token: notionKey });
 const page = await api.pages.markdown({ pageId });
 const me = await api.json('/users/me');
 ```
@@ -119,9 +119,9 @@ See [`client`](docs/modules/client.md), [`connect`](docs/modules/connect.md), an
 
 ## Providers
 
-Browse all **362 providers** in [`docs/providers.md`](docs/providers.md) (exported as `0-integrations/catalogue/<id>` and `0-integrations/catalogue.json`). Entries are declared from official provider documentation — see [tiers](ROADMAP.md#tiers).
+Browse the [provider catalogue](docs/providers.md) (exported as `0-integrations/catalogue/<id>` and `0-integrations/catalogue.json`). Entries are declared from official provider documentation — see [tiers](ROADMAP.md#tiers).
 
-17 providers also ship a dedicated **deep module** and test fake (`0-integrations/<id>/fake`):
+These providers also ship a dedicated module and test fake (`0-integrations/<id>/fake`).
 
 | Module | Auth | Highlights |
 |---|---|---|
