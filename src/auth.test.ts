@@ -204,13 +204,7 @@ describe('oauth, connect & account', () => {
       await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: revokedFetch })).rejects.toBeInstanceOf(GrantRevoked);
       await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: revokedFetch })).resolves.toBeUndefined();
     }
-    const hugeBody = new ReadableStream({
-      start(controller) {
-        const chunk = new Uint8Array(1024 * 1024);
-        for (let i = 0; i < 11; i++) controller.enqueue(chunk);
-        controller.close();
-      },
-    });
+    const hugeBody = JSON.stringify({ access_token: 'valid' }).padEnd(10 * 1024 * 1024 + 1);
     await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, {
       code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v',
       fetch: () => Promise.resolve(new Response(hugeBody, { status: 200, headers: { 'content-type': 'application/json' } })),

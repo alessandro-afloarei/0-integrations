@@ -90,6 +90,12 @@ test('refuses a list or a note in the wrong shape', async () => {
   await expect(client(fake).note('not_1')).rejects.toMatchObject({ code: 'invalid_response' });
 });
 
+test('a null note is invalid and does not trigger transcript paging', async () => {
+  const fake = fakeFetch([{ url: `${NOTES}/not_1`, respond: () => Response.json(null) }]);
+  await expect(client(fake).note('not_1')).rejects.toMatchObject({ code: 'invalid_response' });
+  expect(fake.calls).toHaveLength(1);
+});
+
 test('says when it stopped a transcript at its 50-page cap, whatever the pages held', async () => {
   const pages = (more: (page: number) => boolean) => fakeFetch([{ url: /\/v1\/notes\/not_1/u, respond: request => {
     const url = new URL(request.url);

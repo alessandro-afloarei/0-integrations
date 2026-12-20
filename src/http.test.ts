@@ -83,9 +83,6 @@ describe('guard & sigv4', () => {
     const stream = new ReadableStream({ cancel() { canceled = true; } });
     await expect(guardedFetch('https://api.example.com/upload', { method: 'POST', headers: { 'content-length': 'abc' }, body: stream, duplex: 'half' })).rejects.toThrow('body_length_mismatch');
     expect(canceled).toBe(true);
-    const leadingZero = await guardedFetch('https://nonexistent.invalid/upload', { method: 'POST', headers: { 'content-length': '01' }, body: 'a' }).catch((error: unknown) => error);
-    expect(leadingZero).toBeInstanceOf(TypeError);
-    expect((leadingZero as Error).message).not.toBe('body_length_mismatch');
     expect(refused(refusal())).toBe(true);
   });
 

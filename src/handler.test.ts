@@ -821,17 +821,18 @@ test('open throws SecretUnavailable when stored key or token secret has an inval
   const store = memoryStore(), ks = keySource({ 1: keyB64() });
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: ks });
   const keyEntry = signInWith(acme, 'key');
-  const tokEntry = defineProvider({
-    id: 'tok', name: 'Tok', fields: [{ name: 'apiSecret', title: 'Secret', secret: true }],
-    auth: [{ kind: 'token', request: { url: 'https://api.tok.test/token', body: { secret: '{apiSecret}' } } }],
-    http: { baseUrl: 'https://api.tok.test/v1' },
-  });
-  await store.connections.insert({ id: 'bad-key', tenantId: 't1', ownerId: 'u1', provider: keyEntry.id, kind: 'key', account: null, values: {}, accountKey: null, sealed: await vault.seal('t1', 'bad-key', null) });
-  await store.connections.insert({ id: 'bad-tok', tenantId: 't1', ownerId: 'u1', provider: tokEntry.id, kind: 'token', account: null, values: {}, accountKey: null, sealed: await vault.seal('t1', 'bad-tok', { apiSecret: 123 }) });
+  const tokEntry = signInWith(zoom, 'token');
   const app = integrations({
     entries: [keyEntry, tokEntry], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: ks,
     user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
   });
-  await expect(app.open(keyEntry, 'bad-key', owner)).rejects.toBeInstanceOf(SecretUnavailable);
-  await expect(app.open(tokEntry, 'bad-tok', owner)).rejects.toBeInstanceOf(SecretUnavailable);
+  for (const [id, entry, value] of [
+    ['null', keyEntry, null], ['blank-key', keyEntry, { apiKey: ' ' }],
+    ['number', tokEntry, { clientSecret: 123 }], ['missing', tokEntry, {}], ['blank-token', tokEntry, { clientSecret: ' ' }],
+  ] as const) {
+    const sealed = await vault.seal(owner.tenantId, id, value);
+    await store.connections.insert({ ...owner, id, provider: entry.id, kind: entry.auth[0].kind, account: null, accountKey: null,
+      values: entry === tokEntry ? { clientId: 'app', accountId: 'account' } : {}, sealed });
+    await expect(app.open(entry, id, owner), id).rejects.toBeInstanceOf(SecretUnavailable);
+  }
 });

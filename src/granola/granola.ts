@@ -50,11 +50,12 @@ export function granolaClient(input: { apiKey: string; fetch: typeof fetch; minI
     },
     async note(id) {
       const path = `/notes/${encodeURIComponent(id)}`;
-      const inline = await http.json(path, { query: { include: 'transcript' } }).catch((error: unknown) => {
-        if (error instanceof ProviderHttpError && error.status === 413) return null;
-        throw error;
-      });
-      if (inline !== null) return { note: parseAnswer(noteSchema, inline), transcriptCut: false };
+      try {
+        const inline = await http.json(path, { query: { include: 'transcript' } });
+        return { note: parseAnswer(noteSchema, inline), transcriptCut: false };
+      } catch (error) {
+        if (!(error instanceof ProviderHttpError && error.status === 413)) throw error;
+      }
       const note = parseAnswer(noteSchema, await http.json(path));
       const transcript: GranolaTranscriptItem[] = [];
       let pages = 0, transcriptCut = false;

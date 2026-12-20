@@ -3,12 +3,19 @@ import { createServer, type AddressInfo } from 'node:net';
 import { expect, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
 import { gitlab } from '0-integrations/catalogue/gitlab';
-import { client } from '0-integrations/client';
+import { client, guardedFetch } from '0-integrations/client';
 import { finishConnect } from '0-integrations/connect';
 import { fakeProvider } from '0-integrations/testing';
 import { openWorld } from '../support/world.js';
 
 const key = signInWith(gitlab, 'key');
+
+test('guardedFetch checks Content-Length before dialing and accepts leading zeros', async () => {
+  const url = 'https://localhost/upload';
+  await expect(guardedFetch(url, { method: 'POST', headers: { 'content-length': '1' } })).rejects.toThrow('body_length_mismatch');
+  await expect(guardedFetch(url, { method: 'POST', headers: { 'content-length': '01' }, body: 'a' }))
+    .rejects.toMatchObject({ detail: 'address_blocked' });
+});
 
 test("GitLab on `localhost`, with no fetch, is `address_blocked`, never a failed fetch", async () => {
   await expect(client(key, { token: 'k', values: { host: 'localhost' } }).json('/user'))

@@ -5,7 +5,7 @@
 
 ## Unreleased
 
-- Hardened runtime edge cases: bounded all OAuth response bodies at 10 MiB, normalized JSON media-type checks, restricted Granola `413` fallback to transcript-inclusive requests, validated `ttlSeconds` in Postgres (`1..2147483647`) and Redis `Keys.add`, validated stored secret shapes and sealed vault format, rejected non-finite `sync` deadlines and non-numeric `content-length` in `guardedFetch`, normalized trailing slashes in `screen`, and deprecated ignored `foreignFetch` on `ClientOptions`.
+- Hardened runtime edge cases: bounded all OAuth response bodies at 10 MiB, normalized JSON media-type checks, restricted Granola `413` fallback to transcript-inclusive requests, validated `ttlSeconds` in Postgres (`1..2147483647`) and Redis `Keys.add`, validated stored secret shapes and sealed vault format, rejected non-finite `sync` deadlines and invalid `content-length` in `guardedFetch`, normalized trailing slashes in `screen`, and deprecated ignored `foreignFetch` on `ClientOptions`.
 - Exported named types `Account` (`connect`, `vault`), `Checkpoint` (`client`), and `FirefliesTranscript` (`fireflies`).
 - Added `--auth key|oauth2|token` to `pnpm new <id>`, simplified generated provider pages, and trimmed documentation.
 

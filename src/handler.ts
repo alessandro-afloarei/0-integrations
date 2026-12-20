@@ -453,19 +453,22 @@ export function integrations(config: IntegrationsConfig): Integrations {
       });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
+    const { value, version } = await readSecret(stored);
+    if (!isRecord(value)) throw new SecretUnavailable();
+    const credentials = secretFields(provider).map(({ name }) => {
+      const item = value[name];
+      if (typeof item !== 'string' || item.trim() === '') throw new SecretUnavailable();
+      return [name, item] as const;
+    });
+    const key = credentials[0]?.[1];
+    if (key === undefined) throw new SecretUnavailable();
     if (row.kind === 'token') {
-      const { value, version } = await readSecret(stored);
-      if (!isRecord(value) || !Object.values(value).every(item => typeof item === 'string')) throw new SecretUnavailable();
       const kept = sources.get(connectionId);
       const token = kept?.version === version ? kept.token : exchangeSource(provider,
-        { secret: value as Record<string, string>, values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
+        { secret: Object.fromEntries(credentials), values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
       if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
-    const { value } = await readSecret(stored);
-    const field = secretFields(provider)[0]?.name ?? '';
-    const key = isRecord(value) ? value[field] : undefined;
-    if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
     return client(provider, { token: key, values, ...options(entry.id) }) as unknown as Client<E>;
   }
 

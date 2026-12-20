@@ -76,10 +76,12 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   if (request.signal.aborted) failEarly(request.signal.reason);
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || blockedHost(url.hostname)) failEarly(refusal());
-  const rawLength = request.headers.get('content-length')?.trim() ?? null;
-  const contentLength = rawLength !== null && /^\d+$/u.test(rawLength) ? Number(rawLength) : null;
-  if (rawLength !== null && (contentLength === null || !Number.isSafeInteger(contentLength))) failEarly(new TypeError('body_length_mismatch'));
-  const streamed = request.body !== null && contentLength !== null ? { body: request.body, length: contentLength } : null;
+  const rawLength = request.headers.get('content-length');
+  const length = Number(rawLength);
+  if (rawLength !== null && (!/^\d+$/u.test(rawLength) || !Number.isSafeInteger(length) || (request.body === null && length !== 0))) {
+    failEarly(new TypeError('body_length_mismatch'));
+  }
+  const streamed = request.body !== null && rawLength !== null ? { body: request.body, length } : null;
   const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity');
   return new Promise<Response>((resolve, reject) => {
