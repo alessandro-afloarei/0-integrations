@@ -5,7 +5,7 @@ import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogu
 import { lockFrom, type Keys, type WithLock } from './credentials.js';
 import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders } from './http.js';
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
-import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, setOwn, textOf } from './rules.js';
+import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, secretFields, setOwn, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
 import type { Connection, ConnectionStatus, ConnectionStore, NewConnection, Sealed } from './vault.js';
 
@@ -400,7 +400,7 @@ export function fakeProvider<const E extends Entry>(entry: E, data: { key: strin
   }
   if (auth.kind === 'token') {
     const { request } = auth;
-    const secret = entry.fields?.find(field => field.secret === true)?.name ?? '';
+    const secret = secretFields(entry)[0]?.name ?? '';
     let expected: Promise<string> | undefined;
     routes.push(route('POST', target(new URL(filledBase(entry, values, request.url))), '', async (_call, sent) => {
       const built = await (expected ??= captured(entry, fetch => requestToken(entry, { secret: { [secret]: key }, values, fetch, appKey: KIT_APP_KEY })));

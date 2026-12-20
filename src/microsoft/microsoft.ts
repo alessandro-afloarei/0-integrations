@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Client } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient, type HttpClient } from '../http.js';
-import { headerValue, keptHeaders, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
+import { conferenceOf, headerValue, keptHeaders, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import type { Page } from '../paginate.js';
 import { followed, ownPath } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
@@ -53,15 +53,8 @@ function eventTime(time: z.infer<typeof graphTime>, allDay: boolean): MailboxEve
   return allDay ? { date: new Date(Math.round(instant / DAY_MS) * DAY_MS).toISOString().slice(0, 10) } : { date_time: new Date(instant).toISOString(), time_zone: 'UTC' };
 }
 
-function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
-  const url = event.onlineMeeting?.joinUrl ?? null;
-  if (url === null) return null;
-  let host = '';
-  try { host = new URL(url).hostname; } catch { /* not a URL */ }
-  const provider = event.onlineMeetingProvider === 'teamsForBusiness' || host.endsWith('teams.microsoft.com') ? 'teams'
-    : host.endsWith('zoom.us') ? 'zoom' : event.onlineMeetingProvider ?? 'unknown';
-  return { provider, url };
-}
+const conference = (event: z.infer<typeof eventSchema>): MailboxEvent['conference'] =>
+  conferenceOf(event.onlineMeeting?.joinUrl ?? null, event.onlineMeetingProvider, event.onlineMeetingProvider === 'teamsForBusiness' ? 'teams' : undefined);
 
 async function graphUser(http: Pick<HttpClient, 'json'>): Promise<{ email: string }> {
   const { mail, userPrincipalName } = parseAnswer(meSchema, await http.json('/me', { query: { $select: 'id,mail,userPrincipalName' } }));

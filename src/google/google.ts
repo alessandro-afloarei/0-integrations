@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
-import { decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEmail, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
+import { conferenceOf, decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEmail, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { google } from '../catalogue/google.js';
-import { datetime, pageSize } from '../shapes.js';
+import { datetime, pageSize, utc } from '../shapes.js';
 
 const header = z.object({ name: z.string(), value: z.string() });
 type Part = { mimeType?: string | null | undefined; filename?: string | null | undefined; headers?: { name: string; value: string }[] | null | undefined;
@@ -38,10 +38,7 @@ const ROLES: [label: string, role: string][] = [['DRAFT', 'drafts'], ['TRASH', '
 const RESPONSES: Record<string, MailboxEvent['attendees'][number]['response_status']> = { accepted: 'yes', declined: 'no', tentative: 'maybe' };
 const CONCURRENCY = 5;
 
-function seconds(value: string): number {
-  if (!datetime.safeParse(value).success) throw new TypeError('date_invalid');
-  return Math.floor(Date.parse(value) / 1000);
-}
+const seconds = (value: string) => Math.floor(Date.parse(utc(value)) / 1000);
 
 function partText(part: Part, data: string): string {
   if (!data) return '';
@@ -79,12 +76,7 @@ const time = (value: z.infer<typeof eventTime>): MailboxEventTime =>
 function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
   const solution = event.conferenceData?.conferenceSolution;
   const url = event.hangoutLink ?? event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri ?? null;
-  if (url === null) return null;
-  let host = '';
-  try { host = new URL(url).hostname; } catch { /* not a URL */ }
-  const provider = event.hangoutLink || solution?.key?.type === 'hangoutsMeet' || host === 'meet.google.com' ? 'google_meet'
-    : host.endsWith('zoom.us') ? 'zoom' : host.endsWith('teams.microsoft.com') ? 'teams' : solution?.name?.toLowerCase() ?? 'unknown';
-  return { provider, url };
+  return conferenceOf(url, solution?.name?.toLowerCase(), event.hangoutLink || solution?.key?.type === 'hangoutsMeet' ? 'google_meet' : undefined);
 }
 
 async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -95,7 +87,7 @@ async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) 
 
 export function googleMailbox(input: { token: (rejected?: string) => Promise<string>; fetch: typeof fetch }): MailboxReader {
   const gmail = createClient(google, { token: input.token, fetch: input.fetch });
-  const calendar = createClient(google, { token: input.token, fetch: input.fetch, baseUrl: google.http.bases.calendar });
+  const calendar = gmail.at(google.http.bases.calendar);
   const bodyText = async (messageId: string, part: Part | undefined): Promise<string> => {
     if (!part) return '';
     const stored = part.body?.attachmentId;

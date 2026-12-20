@@ -152,10 +152,8 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     });
     await expect(http.json('/items')).resolves.toEqual({ ok: true });
     expect(calls.length).toBe(3);
-    // Non-idempotent POST is not retried
     await expect(http.json('/items', { method: 'POST', json: { a: 1 } })).rejects.toMatchObject({ code: 'unavailable', status: 500 });
     expect(calls.length).toBe(4);
-    // Concurrent 401s coalesce renewal
     const [a, b] = await Promise.all([http.json('/auth'), http.json('/auth')]);
     expect([a, b, refreshes]).toEqual([{ ok: true }, { ok: true }, 1]);
   });
@@ -222,7 +220,6 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('regression: abort during pacing, adapter TypeError no-retry, mutable headers & download statusText', async () => {
-    // S1: abort during minIntervalMs never invokes fetch (even one ignoring signals)
     let called = 0;
     const paced = createClient(baseEntry, {
       token: 'k', minIntervalMs: 200,
@@ -235,7 +232,6 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     await expect(second).rejects.toMatchObject({ code: 'unavailable' });
     expect(called).toBe(1);
 
-    // S3: arbitrary adapter TypeError (including stack-bearing 'Load failed' and 'cancelled') is not retried; real fetch network errors are retried
     const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, maxWaitMs: 10 } } });
     for (const msg of ['adapter bug', 'Load failed', 'cancelled']) {
       let adapterCalls = 0;
@@ -248,7 +244,6 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     await expect(net.json('/x')).resolves.toEqual({ ok: true });
     expect(netCalls).toBe(2);
 
-    // S7: validated headers are mutable and downloads preserve statusText
     const partial = createClient(baseEntry, {
       token: 'k',
       fetch: () => Promise.resolve(new Response('chunk', { status: 206, statusText: 'Partial Content', headers: { 'x-a': '1' } })),

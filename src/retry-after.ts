@@ -1,6 +1,5 @@
 const delay = (value: number | undefined) => value === undefined || !(value >= 0) ? null : Math.min(Math.ceil(value), Number.MAX_SAFE_INTEGER);
 
-/** Parses an RFC 9110 HTTP-date (IMF-fixdate or obsolete forms, weekday checked) to epoch ms. */
 export function httpDate(value: string, nowMs: number): number | null {
   let canonical = value;
   const rfc850 = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2} GMT)$/u.exec(value);

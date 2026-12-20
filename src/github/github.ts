@@ -2,12 +2,11 @@ import { z } from 'zod';
 import { signInWith } from '../catalogue.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
-import { responseJson } from '../http-response.js';
 import type { Page } from '../paginate.js';
 import { relNext } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { github } from '../catalogue/github.js';
-import { datetime, orNull } from '../shapes.js';
+import { datetime, orNull, parseUrl } from '../shapes.js';
 
 export type GitHubUser = { id: number; login: string; name: string | null };
 export type GitHubRepo = { id: number; name: string; full_name: string; owner: { login: string }; html_url: string; has_issues: boolean; archived: boolean };
@@ -37,8 +36,7 @@ const issueSchema = z.object({
 function nextPage(link: string | null): string | null {
   const next = relNext(link);
   if (next === undefined) return null;
-  let page: string | null = null;
-  try { page = new URL(next).searchParams.get('page'); } catch { /* not a URL */ }
+  const page = parseUrl(next)?.searchParams.get('page') ?? null;
   if (page === null || !PAGE.test(page)) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
   return page;
 }
@@ -47,8 +45,8 @@ export function githubClient(input: { token: string; fetch: typeof fetch; minInt
   const http = createClient(signInWith(github, 'key'), { token: input.token, fetch: input.fetch, minIntervalMs: input.minIntervalMs });
   async function paged<T>(path: string, schema: z.ZodType<T>, cursor: string | undefined, query: Record<string, string> = {}): Promise<Page<T>> {
     if (cursor !== undefined && !PAGE.test(cursor)) throw new TypeError('cursor_invalid');
-    const response = await http.request(path, { query: { ...query, per_page: String(input.pageSize ?? 100), ...(cursor === undefined ? {} : { page: cursor }) } });
-    return { ...parseEntries(schema, parseAnswer(z.array(z.unknown()), responseJson(github, response))), cursor: nextPage(response.headers.get('link')) };
+    const { data, headers } = await http.answer(path, { query: { ...query, per_page: String(input.pageSize ?? 100), ...(cursor === undefined ? {} : { page: cursor }) } });
+    return { ...parseEntries(schema, parseAnswer(z.array(z.unknown()), data)), cursor: nextPage(headers.get('link')) };
   }
   return {
     user: async () => parseAnswer(userSchema, await http.json('/user')),

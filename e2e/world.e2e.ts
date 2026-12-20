@@ -39,7 +39,6 @@ test('a scripted answer is used once, then the routes answer', async () => {
 
 test('a redirect the caller asks to follow fails loudly, and nothing past the world is dialled', async () => {
   const world = await open();
-  // A second loopback server stands in for a host outside the world.
   const outside: string[] = [];
   const server = createServer((req, res) => { outside.push(req.url ?? ''); res.end('outside'); }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -54,7 +53,6 @@ test('an origin no route names is 404, and a request without its origin is 400',
   const world = await open();
   const unknown = await world.fetch('https://unknown.example.test/a');
   expect([unknown.status, await unknown.json()]).toEqual([404, { error: 'world_no_route' }]);
-  // The world's own address, as the connector dialled it, asked with no origin.
   const dial = vi.spyOn(globalThis, 'fetch');
   await world.fetch('https://unknown.example.test/b');
   const dialled = dial.mock.calls[0]?.[0] as string;
@@ -88,7 +86,6 @@ test('a loopback URL, the app under test, goes through untouched', async () => {
 
 test("the suite's own request to a host off loopback is refused, with nothing sent", async () => {
   const dial = vi.spyOn(globalThis, 'fetch');
-  // A Location a fake answered, on another host, with the state cookie the app set.
   await expect(loopbackFetch('https://kit.test/callback/linear?code=kit-code', { headers: { cookie: 'state=kit-state' } }))
     .rejects.toThrow(new Error('suite: https://kit.test is not loopback; nothing sent'));
   expect(dial).not.toHaveBeenCalled();

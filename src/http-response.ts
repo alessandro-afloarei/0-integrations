@@ -75,10 +75,11 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   const { status, headers, data: body } = response;
   const ok = status >= 200 && status < 300;
   const errors = entry.errors ?? {};
-  if (ok && errors.failed === undefined) return null;
+  const failed = ok ? errors.failed : undefined;
+  if (ok && failed === undefined) return null;
   const code = codeOf(errors, body);
   const answer = { status, headers, body, code };
-  if (ok && (errors.failed === undefined || !holds(errors.failed, answer))) return null;
+  if (failed !== undefined && !holds(failed, answer)) return null;
   const detail = code === undefined ? null : safeDetail(code, credentials.get(response) ?? []);
   if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail);
   const stated = declaredWait(entry.http.retry?.wait, answer, now);

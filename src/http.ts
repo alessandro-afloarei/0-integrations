@@ -6,7 +6,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues } from './rules.js';
+import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
@@ -177,7 +177,7 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
   const [auth] = entry.auth;
   const send = 'send' in auth ? auth.send : undefined;
   if (send === undefined) return { header: ['authorization', `Bearer ${token}`] };
-  const secret = entry.fields?.find(field => field.secret === true)?.name;
+  const secret = secretFields(entry)[0]?.name;
   if ('sigv4' in send) {
     const plain = (template: string, valid: RegExp) => {
       const value = fill(template, name => (name === secret ? undefined : plainValue(values, name)), entry.id);
@@ -209,7 +209,6 @@ export function credentialOf(entry: Entry, token: string, values: Values): Crede
 }
 
 function checkCredential(entry: Entry, values: Values): void {
-  // A signed request has no header to check here: building its credential checks the key and the region, all of the header that is not the date or hex.
   const { header } = credentialOf(entry, 'token', values);
   if (header !== undefined && !carried(header[1], header[0])) throw new TypeError(`header_value_invalid: ${entry.id} ${header[0]}`);
 }
@@ -261,11 +260,12 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
   return filled;
 }
 
-export function filledHeaders(entry: Entry, values: Values, beforeSave = false, clientId?: string, appKey?: string): Headers {
-  const saved = Object.keys(entry.save ?? {});
+function resolveHeaders(entry: Entry, declared: Readonly<Record<string, string>>, values: Values,
+  opts: { saved?: readonly string[]; beforeSave?: boolean; oauth: boolean; forbid?: readonly string[]; clientId?: string | undefined; appKey?: string | undefined }): Headers {
+  const { saved = [], beforeSave = false, oauth, forbid, clientId, appKey } = opts;
   const named = [...plainFields(entry).map(field => field.name), ...saved];
-  const oauth = entry.auth[0].kind === 'oauth2';
-  return headerSet(Object.entries(entry.http.headers ?? {}).flatMap(([header, template]): [string, string][] => {
+  return headerSet(Object.entries(declared).flatMap(([header, template]): [string, string][] => {
+    if (forbid?.includes(header.toLowerCase())) throw new TypeError(`oauth_header_refused: ${entry.id} ${header}`);
     if (!oauth && !named.includes('clientId') && placeholders(template).includes('clientId')) return [];
     const optional = optionalIn(entry, template);
     const entered = optional === undefined || !Object.hasOwn(values, optional) ? undefined : values[optional];
@@ -282,26 +282,15 @@ export function filledHeaders(entry: Entry, values: Values, beforeSave = false, 
   }));
 }
 
-/** Whether a declared header names the app's client ID or key: when none does, the headers are the same for every app. */
+export const filledHeaders = (entry: Entry, values: Values, beforeSave = false, clientId?: string, appKey?: string): Headers =>
+  resolveHeaders(entry, entry.http.headers ?? {}, values, { saved: Object.keys(entry.save ?? {}), beforeSave, oauth: entry.auth[0].kind === 'oauth2', clientId, appKey });
+
 const namesIdentity = frozenMemo((entry: Entry) => Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => name === 'clientId' || name === 'appKey')));
 
 export function oauthHeaders(entry: Entry, values: Values, clientId?: string, appKey?: string): Headers {
   const [auth] = entry.auth;
   if (auth.kind !== 'oauth2' || auth.headers === undefined) return new Headers();
-  const named = plainFields(entry).map(field => field.name);
-  return headerSet(Object.entries(auth.headers).flatMap(([header, template]): [string, string][] => {
-    if (OAUTH_FORBIDDEN_HEADERS.includes(header.toLowerCase())) throw new TypeError(`oauth_header_refused: ${entry.id} ${header}`);
-    const optional = optionalIn(entry, template);
-    const entered = optional === undefined || !Object.hasOwn(values, optional) ? undefined : values[optional];
-    if (optional !== undefined && (entered === undefined || entered === null || (typeof entered === 'string' && entered.trim() === ''))) return [];
-    const value = fill(template, name => {
-      const given = name === 'appKey' ? plainValue({ appKey }, name) : name === 'clientId' ? plainValue({ clientId }, name) : named.includes(name) ? plainValue(values, name) : undefined;
-      if (given !== undefined && !PRINTABLE.test(String(given))) throw new TypeError(`header_value_invalid: ${entry.id} {${name}}`);
-      return given;
-    }, entry.id);
-    if (!PRINTABLE.test(value)) throw new TypeError(`header_value_invalid: ${entry.id} ${header}`);
-    return [[header, value]];
-  }));
+  return resolveHeaders(entry, auth.headers, values, { oauth: true, forbid: OAUTH_FORBIDDEN_HEADERS, clientId, appKey });
 }
 
 function checkUrls(entry: Entry, values: Values, clientId?: string): void {
@@ -328,7 +317,7 @@ export function checkSigned(entry: Entry, values: Values): void {
   const filled = ({ body, basic = ['', ''] }: { body: Readonly<Record<string, string>>; basic?: readonly [string, string] }, secrets: string[]) => {
     for (const template of [...Object.values(body), ...basic]) fill(template, name => (secrets.includes(name) ? 'secret' : plainValue(values, name)), entry.id);
   };
-  if (auth.kind === 'token') filled(auth.request, [...(entry.fields ?? []).filter(field => field.secret).map(field => field.name), 'appKey']);
+  if (auth.kind === 'token') filled(auth.request, [...secretFields(entry).map(field => field.name), 'appKey']);
   if (entry.revoke !== undefined && 'client' in entry.revoke) filled(entry.revoke.client, ['token', 'clientId', 'clientSecret']);
 }
 
@@ -416,7 +405,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (gap > 0) await sleep(gap, signal);
   }
 
-  /** One hop over native `fetch` with per-attempt pacing, signing, header timeout, body cap, and retries. */
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
@@ -466,7 +454,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         if (invalid) throw error;
         if (refused(error)) throw error;
         if (isForeign) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-        // Retry fetch network errors (never timeouts, caller aborts, or adapter TypeErrors) while attempts remain.
         if (!attempt.signal.aborted && isNetworkError(error) && !onlyStated && retryCount < limit) {
           await sleep(backoffMs(retry.maxWaitMs, retryCount), signal);
           continue;
@@ -535,7 +522,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     const app = keyForms(prepared.appKey);
     const rendered = () => [...sentForms(bearer, credential, signedForms()), ...credential.taken ?? [], ...app];
-    // Only a redirect that leaves the origin is read for what the request carried.
     const asSent = () => {
       const home = new URL(start);
       for (const [name, value] of query) home.searchParams.set(name, value);

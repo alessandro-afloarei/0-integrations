@@ -1,10 +1,8 @@
 import type { KitScenario } from '../kit.test-support.js';
 import { unipileClient, type UnipileClient, type UnipileEmail, type UnipileEvent } from './unipile.js';
 
-/** The account a recording names: `record.test.ts` puts a test account's own on the wire in its place. */
 export const KIT_ACCOUNT = 'kit-account';
 
-/** Two a page, so a small mailbox still pages. */
 const PAGE = 2;
 const client: KitScenario<UnipileClient, unknown>['client'] = ({ apiKey, fetch }) => unipileClient({ apiKey, fetch });
 
@@ -20,7 +18,6 @@ export const unipileMailScenario: KitScenario<UnipileClient, UnipileEmail> = {
   retriesRateLimit: true,
 };
 
-/** The primary calendar's events. */
 export const unipileCalendarScenario: KitScenario<UnipileClient, UnipileEvent> = {
   provider: 'unipile.calendar', operation: 'events',
   standIn: KIT_ACCOUNT,

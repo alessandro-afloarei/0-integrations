@@ -1,10 +1,6 @@
-// The suite's Redis connection, over node:net rather than a client package: each command an array of bulk strings, each
-// reply read in order (a simple string, a bulk string or nil; an error rejects), the replies the adapter's commands can
-// get; any other type closes the connection. Once closed, every command waiting or sent rejects with the closing error.
 import { connect } from 'node:net';
 import type { Command } from '0-integrations/redis';
 
-/** The server the suite runs the Redis adapter on: INTEGRATIONS_TEST_REDIS_URL (CI's service), or '' to run none. */
 export const REDIS_URL = process.env.INTEGRATIONS_TEST_REDIS_URL ?? '';
 
 export function openRedis(url: string): { command: Command; close: () => Promise<void> } {

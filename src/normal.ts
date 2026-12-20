@@ -1,4 +1,4 @@
-// These run over every byte of a redirect's URL, so they read bytes in place: a buffer, a text or a pattern made per byte cost a millisecond a hop.
+// Byte-level scans avoid per-byte allocations on redirect URLs.
 const HEX = /^[0-9a-f]{2}$/iu;
 function unescaped(bytes: Buffer): Buffer {
   if (!bytes.includes(0x25)) return bytes;
@@ -35,7 +35,6 @@ function sequenceAt(bytes: Buffer, at: number): [text: string, length: number] |
 }
 
 function lowered(bytes: Buffer): Buffer {
-  // ASCII, as nearly every URL is, lowers byte for byte with no decoding.
   if (bytes.every(byte => byte < 0x80)) return latinLowered(bytes);
   const out: Buffer[] = [];
   for (let at = 0; at < bytes.length;) {

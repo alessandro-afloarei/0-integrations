@@ -83,7 +83,6 @@ function checkTypes() {
   void client(tokenOnlyKeyed, { token: 't', appKey: 'k' });
   void client(tokenOnlyKeyed, { token: 't' });
 
-  // Compile-time rejections on invalid definitions and calls
   // @ts-expect-error header JWT webhook must bind body via detached or bodyHash
   expectTypeOf<{ kind: 'jwt'; header: 'authorization'; algorithm: 'hs256' }>().toExtend<Webhook>();
   // @ts-expect-error unknown scope set name
@@ -103,7 +102,6 @@ function checkTypes() {
   // @ts-expect-error enum value must match
   void api.issues.list({ teamId: '1', state: 'invalid' });
 
-  // Public module signatures smoke check
   const key = signInWith(attio, 'key');
   const oauth = signInWith(acme, 'oauth2');
   const s2s = signInWith(zoom, 'token');

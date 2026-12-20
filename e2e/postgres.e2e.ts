@@ -1,8 +1,3 @@
-// The Postgres adapter on a real server (the run's database, e2e/support/database.ts): both contracts over a pool, and
-// the races a single connection cannot show. Each race runs two racers on connections of their own while a third holds
-// a transaction open until both wait on its lock, then commits: each racer's statement then meets a row committed after
-// it began, which is where read committed differs from one connection, every time rather than by chance. It holds at
-// most five connections (the pool's two, the holder's and each racer's), every app of the other files two.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
@@ -39,8 +34,6 @@ describe('the Postgres adapter on a real server', () => {
   const store = postgresStore(queryOf(pool));
   const keys = postgresKeys(queryOf(pool));
 
-  /** `race` on each racer's connection, started while the holder's transaction has run `hold`, which it commits
-   * `lingerMs` after both racers wait on a lock. Within 3 s, under the test's 5: else it says why and rolls back. */
   async function behind<T>(hold: (query: Query) => Promise<unknown>, race: (query: Query, at: number) => Promise<T>,
     lingerMs = 0): Promise<T[]> {
     const pids = await Promise.all(racers.map(async sql => Number((await sql`select pg_backend_pid() as pid`)[0]?.pid)));
@@ -50,8 +43,6 @@ describe('the Postgres adapter on a real server', () => {
       results = Promise.all(racers.map((sql, at) => race(queryOf(sql), at)));
       const ended: { done?: boolean; error?: unknown } = {};
       results.then(() => { ended.done = true; }, (error: unknown) => { ended.done = true; ended.error = error; });
-      // Polled on the pool, each poll a transaction of its own: inside the holder's, Postgres would show the activity it
-      // read first on every poll.
       for (const started = Date.now(); ;) {
         const [row] = await pool`select count(*)::int as waiting from pg_stat_activity where pid = any(${pids}) and wait_event_type = 'Lock'`;
         if (row?.waiting === racers.length) break;
@@ -131,7 +122,6 @@ describe('the Postgres adapter on a real server', () => {
       query => postgresStore(query).connections.insert(connection({ tenantId: held.tenantId })));
     expect([answers, (await store.connections.list(held.tenantId, held.ownerId)).map(({ id }) => id)])
       .toEqual([[{ id: held.id, version: 1 }, { id: held.id, version: 1 }], [held.id]]);
-    // Kept as JSON objects, not as a string a client encoded twice.
     expect(await pool`select jsonb_typeof("values") as v, jsonb_typeof(sealed) as s from integrations.connections where id = ${held.id}`)
       .toEqual([{ v: 'object', s: 'object' }]);
     expect(await store.connections.remove(held.id, held.tenantId, held.ownerId)).toBe(true);
@@ -254,7 +244,6 @@ describe('the Postgres adapter on a real server', () => {
 
   test('prune removes expired keys, keeps live keys, and can use the keys_expires index', async () => {
     const [expired, live] = [`prune:${randomUUID()}`, `prune:${randomUUID()}`];
-    // Keep this expired row invisible to the other workers pruning the same table.
     await pool.begin(async tx => {
       const local = postgresKeys(queryOf(tx));
       await tx`insert into integrations.keys (key, value, expires_at) values (${expired}, 'old', now() - interval '1 second')`;

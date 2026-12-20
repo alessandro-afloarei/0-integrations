@@ -14,7 +14,6 @@ export const eventsIn = (events: readonly MailboxEvent[], start: number, end: nu
 
 const challengeOf = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
-/** Shared OAuth 2 authorize + PKCE + code/refresh routes for Google & Microsoft mailbox fakes. */
 export function fakeMailboxOAuth(spec: {
   prefix: string; authorizeUrl: string; tokenUrl: string; scopes: readonly string[];
   client: OAuthClient; redirectUri: string; signIn: (state: string) => string | null | Promise<string | null>;

@@ -32,9 +32,8 @@ export interface Connections extends SecretStore {
   insert(row: NewConnection): Promise<{ id: string; version: number }>;
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
-  /** Every owner's connections to the entry with that account id: a provider's notice names an account, no owner. */
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
-  /** Apply the guard atomically. A token refresh changes the version but keeps the authorization time. */
+  // Enforce guard atomically; refresh bumps version without changing authorizedAt.
   remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }

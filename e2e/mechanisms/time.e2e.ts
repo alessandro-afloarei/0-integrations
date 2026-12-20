@@ -1,4 +1,3 @@
-// Real waits, measured at the world: a timeout, an abort, a stated wait, one past the cap; and pacing, on the engine's clock.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider, type Http } from '0-integrations/catalogue';
@@ -12,7 +11,6 @@ let world: World;
 beforeEach(async () => { world = await openWorld(); });
 afterEach(() => { vi.useRealTimers(); return world.close(); });
 const any = () => true;
-/** An answer that never comes; resolves once the caller closed the socket. */
 const held = () => {
   let closed: Promise<void> = Promise.resolve();
   world.script(any, (request: IncomingMessage) => { closed = new Promise(resolve => { request.socket.on('close', () => { resolve(); }); }); });
@@ -37,7 +35,6 @@ test("a client's own `timeoutMs` outlasts its entry's: an upload whose answer is
   world.script(any, hold, hold);
   const file = new Blob(['kit-bytes']);
   const call = client(uploading, { token: 'k', fetch: world.fetch, timeoutMs: 60_000 }).objects.create({ path: 'patient.bin', file });
-  // The same upload on the entry's own timeout ends first; only then, and once it has arrived, is the other answered.
   await expect(client(uploading, { token: 'k', fetch: world.fetch }).objects.create({ path: 'bounded.bin', file })).rejects.toMatchObject({ code: 'unavailable' });
   await patientArrived;
   patient?.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ Key: 'patient.bin' }));
@@ -80,8 +77,6 @@ test('a `Retry-After` past `maxWaitMs` is reported with its wait, never retried'
 });
 
 test('`minIntervalMs: 50` sends three calls 50 ms apart', async () => {
-  // The engine's clock and timers, faked: real timers set at once may fire early (a stale loop clock) or late (load),
-  // so only the clock the engine paces by shows its spacing exactly. The requests still cross the world.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   const sent: number[] = [];
   world.serve([{ url: `${base}/paced`, respond: () => Response.json({}) }]);

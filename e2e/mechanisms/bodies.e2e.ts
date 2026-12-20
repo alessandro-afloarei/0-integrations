@@ -1,4 +1,3 @@
-// What only a real stream shows: chunks, compression, a cut body, a reset, and bodies past the caps.
 import { createHash } from 'node:crypto';
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -53,8 +52,6 @@ test('an error body past 10 MiB is classified by its status, with no detail', as
   await expect(api().json('/large')).rejects.toMatchObject({ code: 'request_failed', status: 400, detail: null });
 });
 
-// The bound, at its full size, on a real socket. Each answer is written in fresh 1 MiB chunks, each once the socket took
-// the last, so `written` is what the client let in; `closed` settles when the client closes the connection.
 const JSON_BOUND = 256 * MIB;
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
@@ -76,7 +73,6 @@ const streaming = (status: number, headers: Record<string, string>, prefix: stri
   return { sent, respond };
 };
 
-// What is held is sampled after a collection while the call runs: a 512 MiB answer read whole holds all of it, one read
 // to its bound about 256 MiB. Once its connection has closed, nothing of it is held: collected, then collected again one
 // turn of the event loop later, since a collected buffer leaves the count only then, whoever held it.
 test('a JSON 2xx of 512 MiB is invalid_response with its status, read no further than 256 MiB, its connection closed with the rest never sent and nothing of it held once closed: one request', async () => {
@@ -116,8 +112,6 @@ test('a gzip JSON 2xx whose decoded body passes 256 MiB is invalid_response with
   await expect(api().json('/packed')).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
 }, 60_000);
 
-// With no Retry-After the retry reads the body for its wait. Its 7 s, past the cap, would end the retries; read no further
-// than its bound, the body states nothing, so the 429 waits the default and is retried once.
 test('a 429 of 64 MiB with no Retry-After, to an entry that waits what a body states, has its body read no further than its bound, its connection closed with the rest never sent, and is retried once', async () => {
   const waits = defineProvider({ ...mech, http: { baseUrl: base, retry: { maxWaitMs: 50, wait: { path: 'wait', unit: 's' } } } });
   const { sent, respond } = streaming(429, {}, '{"wait":7,"pad":"', 64 * MIB, '"}');
@@ -152,7 +146,6 @@ const parted = defineProvider({ ...mech, http: { baseUrl: base },
     params: { fileName: { in: 'form', type: 'string', required: true }, file: { in: 'form', type: 'bytes', required: true }, tags: { in: 'form', type: ['string'] } } } } });
 
 test('a multipart body reaches a real parser with its parts in declared order, an exact length and no chunked encoding; a same-origin 307 resends the same bytes', async () => {
-  // The world has read each body off its socket when the answer runs: its raw bytes are in `world.seen`.
   const arrived: { length: string | undefined; chunked: string | undefined }[] = [];
   const read = (status: number, location?: string) => (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => {
     arrived.push({ length: request.headers['content-length'], chunked: request.headers['transfer-encoding'] });

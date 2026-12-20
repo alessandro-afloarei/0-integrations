@@ -82,7 +82,6 @@ function listed(pageOf: Reader, shape: Listed, path: string, options: RequestOpt
     const found = shape.list === undefined ? answer : readPath(answer, shape.list);
     const list = (found === undefined || found === null) && total !== undefined ? [] : found;
     if (!Array.isArray(list)) throw new ProviderHttpError('invalid_response', null, 'missing_fields');
-    // A page is hashed to tell a repeat of the one before it or of the first. The only page of a list has neither, so it is not hashed.
     const keep = () => {
       const seen = digest(JSON.stringify(list));
       if (progress.seen !== undefined && (seen === progress.seen || seen === progress.first)) throw new ProviderHttpError('invalid_response', null, 'page_repeated');
@@ -124,7 +123,6 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
 
 const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
 
-/** An operation as a checkpoint is bound to it, in JSON with sorted keys. It is most of the bound text and the same at every walk, so a frozen operation's is kept. */
 const declared = frozenMemo((op: Operation) => {
   const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
   return JSON.stringify({ ...op, docs: undefined, params }, sorted);
@@ -146,9 +144,8 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const bind = (request: RequestOptions, legacy = false) => {
     if (!call) return undefined;
     const rest = [sent, path === '' ? url : base, path, { ...request, signal: undefined }];
-    // 0.17.0 hashed the whole declaration, including editorial text.
+    // 0.17.0 hashed the full declaration including editorial text.
     if (legacy) return digest(JSON.stringify([...call, 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape, ...rest], sorted));
-    // The text of `[2, entry, operation, declared, paging, ...rest]`, with the operation's part taken ready-made.
     return digest(`[2,${JSON.stringify(call[0])},${JSON.stringify(call[1])},${declared(call[2])},${JSON.stringify([shape, ...rest], sorted).slice(1)}`);
   };
   const bound = bind(asked);

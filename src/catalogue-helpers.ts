@@ -1,13 +1,12 @@
 import { defineProvider as declareProvider, type Entry } from './catalogue.js';
 
-/** Freezes a declaration and all it holds. What the engine works out of a frozen entry it keeps; one that can still change is read again at each use. */
 export function deepFreeze<T>(value: T): T {
   if (typeof value !== 'object' || value === null) return value;
   for (const held of Object.values(value)) deepFreeze(held);
   return Object.freeze(value);
 }
 
-/** The catalogue's own `defineProvider`: its entries are frozen. The public one leaves a caller's declaration as it is. */
+// Catalogue entries are frozen so frozenMemo caches derived metadata.
 export function defineProvider<const D extends Entry>(data: Parameters<typeof declareProvider<D>>[0]): D {
   return deepFreeze(declareProvider<D>(data));
 }

@@ -1,4 +1,3 @@
-// With no fetch of the app's, a typed host is dialled only through the address guard: the world is never reached.
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { expect, test } from 'vitest';

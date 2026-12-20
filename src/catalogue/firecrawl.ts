@@ -6,7 +6,6 @@ export const firecrawl = defineProvider({
   categories: ['search'],
   auth: [
     { kind: 'oauth2', authorizeUrl: 'https://www.firecrawl.dev/api/oauth/authorize', tokenUrl: 'https://www.firecrawl.dev/api/oauth/token', clientAuth: 'none', authorizeParams: { response_type: 'code' } },
-    // https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
     { kind: 'key', identify: { request: { path: '/v2/team/credit-usage' } } },
   ],
   identify: { id: 'tokenAnswer.team_id' },

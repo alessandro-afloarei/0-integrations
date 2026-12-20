@@ -1,5 +1,4 @@
-// The DOM library's typings, which the test runner's types load, name a stream type that newer Node typings declare and
-// these do not. This stands in for it in the end-to-end program; delete it once the repository's Node typings include it.
+// Shim for UnderlyingDefaultSource needed by DOM typings on older @types/node.
 import type { UnderlyingSource } from 'node:stream/web';
 
 declare module 'node:stream/web' {

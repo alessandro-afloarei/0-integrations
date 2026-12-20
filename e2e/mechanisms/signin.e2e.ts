@@ -1,4 +1,3 @@
-// Sign-in and tokens on a real exchange: what each sign-in writes on the wire, and what it never writes.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Entry } from '0-integrations/catalogue';
 import { hubspot } from '0-integrations/catalogue/hubspot';
@@ -35,13 +34,11 @@ test("a key sign-in and a token sign-in of one entry each send only their own se
   expect([wire.split('shh').length - 1, wire.split('pasted').length - 1]).toEqual([1, 1]);
 });
 
-/** An OAuth 2 entry on the world's hosts: PKCE off so a test needs no verifier, Basic client auth. */
 const oauth = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.mech.test/authorize',
   tokenUrl, pkce: false, clientAuth: 'basic' }], scopes: { default: ['read'], requireGranted: true }, http: { baseUrl: base },
   identify: { request: { path: '/me' }, id: 'id' } });
 const client = { clientId: 'cid', clientSecret: 'shh' };
 const isToken = (call: { url: string }) => call.url === tokenUrl;
-/** An OpenID Connect ID token from an issuer the engine never asked: three base64url parts. */
 const idToken = [{ alg: 'none' }, { iss: 'https://elsewhere.test', aud: ['x', 'y'] }, 'sig'].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
 
 test('only an opted-in token endpoint reports granted scopes, with a fresh list on each refresh', async () => {
@@ -68,7 +65,6 @@ test('a token answer holding `scope: null` and an `id_token` from another issuer
     const body = answer('first');
     response.writeHead(200, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }).end(body);
   }, (_request, response) => {
-    // No content-length: chunked, three writes apart.
     response.writeHead(200, { 'content-type': 'application/json' });
     const body = answer('second');
     const parts = [body.slice(0, 9), body.slice(9, 40), body.slice(40)];
@@ -195,8 +191,6 @@ test("a chosen accounts host beside the API host the token answer names: each re
   await apiClient(zoho, { token: 'z', values, fetch: world.fetch }).request('/contacts');
   await refreshGrant(zoho, client, 'zr', { values, fetch: world.fetch });
   const sent = world.seen.length;
-  // A kept value tampered with reaches no one: a foreign host, or one of the entry's hosts in the other's place (the API
-  // host as the accounts host, a chosen accounts host as the API host).
   for (const accountsHost of ['evil.test', 'api.mech.eu.test']) {
     await expect(refreshGrant(zoho, client, 'zr', { values: { ...values, accountsHost }, fetch: world.fetch })).rejects.toThrow(new TypeError('base_host_refused: mech'));
   }
@@ -233,8 +227,6 @@ test("a region's sign-in host and API host chosen by one value: every request on
   await apiClient(cronofy, { token: 'de', values, fetch: world.fetch }).request('/items');
   expect(world.seen.map(call => [call.method, call.url])).toEqual([['GET', begun.url], ['POST', 'https://api-de.mech.test/oauth/token'],
     ['GET', 'https://api-de.mech.test/v1/me'], ['POST', 'https://api-de.mech.test/oauth/token'], ['GET', 'https://api-de.mech.test/v1/items']]);
-  // The same grant's kept value moved to another region's host (its sign-in host), or the API host in capitals: refused
-  // before the token or the refresh token is read, and no socket opens.
   const sent = world.seen.length;
   let reads = 0;
   for (const apiHost of ['app.mech.test', 'app-de.mech.test', 'API-DE.MECH.TEST']) {
@@ -267,7 +259,6 @@ test("a typed site under the provider's domain beside its fixed API host: the co
     || call.headers.authorization === `Basic ${Buffer.from(`cid:${secret}`).toString('base64')}` || new URLSearchParams(call.body).get('client_secret') === secret);
   expect(world.seen.slice(1).map(call => [new URL(call.url).host, secretOf(call)])).toEqual([['acme.mech.test', ['c', 'shh']], ['api.mech.test', ['site-token']],
     ['acme.mech.test', ['shh', 'site-r']], ['api.mech.test', ['site-token']]]);
-  // Keka's shape: the token from a fixed host would reach the site the person types.
   const keka = defineProvider({ ...thinkific, auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.mech.test/authorize', tokenUrl: 'https://login.mech.test/token' }],
     http: { baseUrl: 'https://{site}.mech.test/api', host: '*.mech.test' } });
   const sent = world.seen.length;
@@ -332,7 +323,6 @@ test("the app's own key: on identify, every call and a same-origin hop, and in a
   const sent = world.seen.length;
   await expect(finishConnect(keyed, { secret: { grant: 'g' }, appKey: ' ', fetch: world.fetch })).rejects.toThrow('template_missing: mech {appKey}');
   await expect(apiClient(keyed, { token: 'g', appKey: '', fetch: world.fetch }).request('/a')).rejects.toThrow('template_missing: mech {appKey}');
-  // Each header value and body field that is the key, exactly: a key sent wrong but holding the right one is none.
   const fields = (body: string) => (body.startsWith('{') ? Object.values(JSON.parse(body) as Record<string, unknown>) : [...new URLSearchParams(body).values()]);
   const carried = (call: (typeof world.seen)[number]) => [...Object.values(call.headers), ...fields(call.body)].filter(value => value === KEY).length;
   expect([world.seen.length - sent, world.seen.map(call => [call.method, call.url.replace(/^https:\/\/[^/]+/u, ''), carried(call)])]).toEqual([0, [
@@ -365,7 +355,6 @@ test("Pipedrive's two sign-ins: each keeps only its own values and sends only to
     fetch: world.fetch, onRevokeFailed: () => undefined });
   const key = await finishConnect(signInWith(pipedrive, 'key'), { secret: { apiToken: 'pasted' }, values: { companyDomain: 'keyco' }, fetch: world.fetch });
   expect([oauth.values, key.values]).toEqual([{ apiDomain: 'https://oauthco.pipedrive.com' }, { companyDomain: 'keyco' }]);
-  // The key's connection on the OAuth 2 narrowing, and the OAuth 2 one on the key's, reach no one.
   expect(() => apiClient(pipedrive, { token: 'o', values: key.values, fetch: world.fetch })).toThrow(new TypeError('value_undeclared: pipedrive companyDomain'));
   expect(() => apiClient(signInWith(pipedrive, 'key'), { token: 'pasted', values: oauth.values, fetch: world.fetch }))
     .toThrow(new TypeError('value_undeclared: pipedrive apiDomain'));

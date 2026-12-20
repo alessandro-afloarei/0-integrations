@@ -1,4 +1,3 @@
-// Walks over real bodies: where a walk stops, what it sends, and what a page it cannot read does.
 import type { ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
@@ -30,14 +29,12 @@ test('an offset walk stops at the count and asks nothing past it', async () => {
 });
 
 test('a page that leaves the list out, or answers it null, ends the walk once the count is reached', async () => {
-  // A member removed between pages: the second page counts 2, what was read, and holds no list.
   for (const last of ['{"total_items":2}', '{"members":null,"total_items":2}']) {
     world.seen.length = 0;
-    world.script(any, body('{"members":[{"id":"a"},{"id":"b"}],"total_items":3}'), body(last)); // a third request would find no route
+    world.script(any, body('{"members":[{"id":"a"},{"id":"b"}],"total_items":3}'), body(last));
     await expect(read(api().members.list())).resolves.toEqual([{ id: 'a' }, { id: 'b' }]);
     expect(world.seen).toHaveLength(2);
   }
-  // An empty account.
   world.seen.length = 0;
   world.script(any, body('{"total_items":0}'));
   await expect(read(api().members.list())).resolves.toEqual([]);
@@ -52,7 +49,6 @@ test('a null list before the count is invalid_response, after the requests alrea
   expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
 });
 
-// The same walk with no count: only an empty list ends it, so a page that leaves the list out is malformed.
 const uncounted = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test/v1' },
   paging: { members: { kind: 'offset', send: { query: 'offset' }, list: 'members' } },
   operations: { 'members.list': { path: '/members', paging: 'members', records: 'members', result: { members: [{ id: 'string' }] } } } });
@@ -80,7 +76,6 @@ test('a GraphQL walk reads its records inside a list element and sends the curso
     .toEqual([['POST', { limit: 1 }], ['POST', { limit: 1, cursor: 'c-2' }]]);
 });
 
-// A provider that answers its whole list when no first value arrives, and pages when one does.
 const messages = defineProvider({ id: 'mech', name: 'Mechanism', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
   paging: { query: { kind: 'offset', send: { query: 'offset' }, list: 'Messages', first: 0, total: { entries: 'TotalCount' } },
     body: { kind: 'offset', send: { body: 'start' }, list: 'Messages', first: 1, total: { entries: 'TotalCount' } } },
@@ -116,7 +111,6 @@ const quiet = defineProvider({ id: 'quiet', name: 'Quiet', auth: [{ kind: 'key' 
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
   operations: { 'rooms.list': { path: '/rooms', paging: 'cursor', records: 'rooms', noContent: 'null', result: { 'next?': 'string', rooms: [{ id: 'string' }] } },
     'rooms.get': { path: '/room', noContent: 'null', result: { id: 'string' } } } });
-/** An answer with no body: its status and an explicit zero length, as a provider frames a 204. */
 const empty = (status: number) => (_request: unknown, response: ServerResponse) => { response.writeHead(status, { 'content-length': '0' }).end(); };
 
 test('noContent: a walk whose second page is a real 204 yields the first page, after two requests; unpaged, a 204 is null and an empty 200 is not', async () => {
@@ -129,7 +123,6 @@ test('noContent: a walk whose second page is a real 204 yields the first page, a
   expect(world.seen).toHaveLength(4);
 });
 
-// A cursor walk whose page may hold no records: "Note that the next page may be empty." Only the next value ends it.
 const sparse = (items: 'items' | 'items?') => defineProvider({ id: 'sparse', name: 'Sparse', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
   paging: { token: { kind: 'cursor', next: 'nextPageToken', send: { query: 'pageToken' } } },
   operations: { 'objects.list': { path: '/o', paging: 'token', records: 'items', result: { [items]: [{ id: 'string' }], 'nextPageToken?': 'string' } } } });
@@ -148,8 +141,6 @@ test('a required records list left out of a page is invalid_response at that pag
   expect([seen, world.seen.length]).toEqual([[{ id: 'a' }], 2]);
 });
 
-// A filter the provider refuses beside its next value: BILL's "do not set any `filters` and `sort` parameters" on
-// `?page={nextPage_value}&max=5`, and a body that "cannot both" hold `cursor` and `filter`.
 const filtered = defineProvider({ id: 'filtered', name: 'Filtered', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.mech.test' },
   paging: { page: { kind: 'cursor', next: 'nextPage', send: { query: 'page' } }, cursor: { kind: 'cursor', next: 'nextCursor', send: { body: 'cursor' } } },
   operations: {
