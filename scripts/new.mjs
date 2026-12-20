@@ -3,11 +3,11 @@ import { writeFileSync } from 'node:fs';
 const fail = reason => { console.error(reason); process.exit(1); };
 const args = process.argv.slice(2);
 let id = '';
-let auth = 'key';
+let auth;
 for (let i = 0; i < args.length; i++) {
   const arg = args[i] ?? '';
-  if (arg === '--auth') auth = args[++i] ?? '';
-  else if (arg.startsWith('--auth=')) auth = arg.slice('--auth='.length);
+  if (auth === undefined && arg === '--auth') auth = args[++i] ?? '';
+  else if (auth === undefined && arg.startsWith('--auth=')) auth = arg.slice('--auth='.length);
   else if (!arg.startsWith('-') && id === '') id = arg;
   else fail(`usage: pnpm new <id> [--auth key|oauth2|token] (unexpected ${JSON.stringify(arg)})`);
 }
@@ -24,6 +24,7 @@ const AUTH_BLOCKS = {
   oauth2: `  auth: [{ kind: 'oauth2', authorizeUrl: 'https://TODO/authorize', tokenUrl: 'https://TODO/token', authorizeParams: { response_type: 'code' } }],\n  scopes: { default: ['TODO'] },\n  revoke: { url: 'https://TODO/revoke', token: ['refresh', 'access'] },`,
   token: `  fields: [{ name: 'clientId', title: 'Client ID' }, { name: 'clientSecret', title: 'Client secret', secret: true }],\n  auth: [{ kind: 'token', request: { url: 'https://TODO/token', body: { grant_type: 'client_credentials' }, basic: ['{clientId}', '{clientSecret}'] } }],`,
 };
+auth ??= 'key';
 if (!Object.hasOwn(AUTH_BLOCKS, auth)) fail(`unknown --auth ${JSON.stringify(auth)}: expected key, oauth2, or token`);
 
 const path = `src/catalogue/${id}.ts`;

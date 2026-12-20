@@ -42,7 +42,7 @@ test('supports --auth oauth2 and --auth=token skeletons', () => {
 });
 
 test('refuses unknown --auth modes or extra arguments, writing nothing', () => {
-  for (const args of [['acme', '--auth', 'basic'], ['acme', '--auth='], ['acme', '--unknown'], ['acme', 'extra']]) {
+  for (const args of [['acme', '--auth', 'basic'], ['acme', '--auth='], ['acme', '--auth=bad', '--auth', 'key'], ['acme', '--unknown'], ['acme', 'extra']]) {
     const { status, stderr } = run(...args);
     expect(status, args.join(' ')).toBe(1);
     expect(stderr.trim().split('\n')).toHaveLength(1);
