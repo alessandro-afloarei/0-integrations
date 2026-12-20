@@ -1,5 +1,4 @@
 import type { Page } from '../paginate.js';
-import { parseUrl } from '../shapes.js';
 
 export type MailboxEmailAddress = { display_name: string; identifier: string };
 export type MailboxEmail = {
@@ -33,19 +32,6 @@ export const keptHeaders = (headers: readonly { name: string; value: string }[])
   .map(h => ({ name: h.name.toLowerCase(), value: h.value }))
   .filter(h => KEPT_HEADERS.has(h.name))
   .map(h => (h.name === 'list-unsubscribe' ? { ...h, value: '' } : h));
-
-const onDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
-
-export function conferenceOf(url: string | null, fallback?: string | null, known?: string, includeMeet = false): MailboxEvent['conference'] {
-  if (url === null) return null;
-  const host = parseUrl(url)?.hostname.toLowerCase() ?? '';
-  const provider = known
-    ?? (includeMeet && host === 'meet.google.com' ? 'google_meet'
-      : onDomain(host, 'teams.microsoft.com') ? 'teams'
-      : onDomain(host, 'zoom.us') ? 'zoom'
-      : fallback ?? 'unknown');
-  return { provider, url };
-}
 
 export const headerValue = (headers: readonly { name: string; value: string }[], name: string) => {
   const wanted = name.toLowerCase();

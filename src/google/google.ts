@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
-import { conferenceOf, decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEmail, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
+import { conferenceOf } from '../mailbox/conference.js';
+import { decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEmail, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { google } from '../catalogue/google.js';
