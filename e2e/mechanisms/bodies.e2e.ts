@@ -73,8 +73,7 @@ const streaming = (status: number, headers: Record<string, string>, prefix: stri
   return { sent, respond };
 };
 
-// to its bound about 256 MiB. Once its connection has closed, nothing of it is held: collected, then collected again one
-// turn of the event loop later, since a collected buffer leaves the count only then, whoever held it.
+// A collected buffer leaves the count one event-loop turn later, so the held size is measured after two collections.
 test('a JSON 2xx of 512 MiB is invalid_response with its status, read no further than 256 MiB, its connection closed with the rest never sent and nothing of it held once closed: one request', async () => {
   const { sent, respond } = streaming(200, {}, '{"data":"', 2 * JSON_BOUND, '"}');
   world.script(any, respond);

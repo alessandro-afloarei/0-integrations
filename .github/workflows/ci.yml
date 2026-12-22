@@ -13,8 +13,7 @@ permissions:
 jobs:
   check:
     timeout-minutes: 20
-    # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
-    # can still edit this line, so fork approval remains the real gate.
+    # Forks get GitHub-hosted runners. A fork can edit this line, so fork approval is the real gate.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
@@ -24,19 +23,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The type check of every catalogue entry needs more than Node's default heap on a small runner.
+      # Typechecking the catalogue exceeds Node's default heap on a small runner.
       - run: pnpm check
         env:
           NODE_OPTIONS: --max-old-space-size=4096
   e2e:
     timeout-minutes: 30
-    # Public repo: pull requests from forks run on GitHub-hosted runners. A fork
-    # can still edit this line, so fork approval remains the real gate.
     runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    # The Postgres adapter's real server. Its port is mapped to a free one, since
-    # the runner may run other jobs beside this one; the password is a test value.
-    # The health check asks over TCP: the image's first, temporary server answers
-    # only on its socket.
+    # Free host ports, since the runner may be shared. Health checks use TCP because
+    # Postgres's temporary startup server answers only on its socket.
     services:
       postgres:
         image: postgres:17
@@ -48,8 +43,6 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
-      # The Redis adapter's real server, its port mapped the same way. The health
-      # check pings over TCP, so it passes only once the server answers there.
       redis:
         image: redis:7
         ports: ['6379']

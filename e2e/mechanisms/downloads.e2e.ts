@@ -130,7 +130,7 @@ test("a link naming the provider's own origin is fetched bare too, and one holdi
 
 const MIB = 1024 * 1024;
 
-// 64 MiB from the first measure, and one it teed and left unread (kept until its Response is collected) all it has
+// Collect before each measure so only memory still held counts.
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
 const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };
