@@ -1,4 +1,4 @@
-import { parseUrl } from '../shapes.js';
+import { parseUrl } from '../rules.js';
 import type { MailboxEvent } from './mailbox.js';
 
 const onDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);

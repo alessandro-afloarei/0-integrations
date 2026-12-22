@@ -63,8 +63,7 @@ function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Seal
 
 function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   try {
-    const format: unknown = sealed.format;
-    if (format !== 1 && format !== 2) throw new SecretUnavailable();
+    if (![1, 2].includes(sealed.format)) throw new SecretUnavailable();
     const [iv, tag] = [base64(sealed.iv), base64(sealed.authTag)];
     if (iv.length !== 12 || tag.length !== 16) throw new SecretUnavailable();
     const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });

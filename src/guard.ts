@@ -81,14 +81,14 @@ export const guardedFetch: typeof fetch = async (input, init) => {
   if (rawLength !== null && (!/^\d+$/u.test(rawLength) || !Number.isSafeInteger(length) || (request.body === null && length !== 0))) {
     failEarly(new TypeError('body_length_mismatch'));
   }
-  const streamed = request.body !== null && rawLength !== null ? { body: request.body, length } : null;
+  const streamed = rawLength === null ? null : request.body;
   const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity');
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
     const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
-      pipeline(Readable.fromWeb(streamed.body as WebStream<Uint8Array>), exactly(streamed.length), outgoing,
+      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(length), outgoing,
         error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
     });
     uploaded.catch(() => undefined);

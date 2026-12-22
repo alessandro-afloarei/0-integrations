@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { signInWith, type Auth, type Entry, type Field, type Operation, type Shape, type Value, type Webhook, type When } from './catalogue.js';
 import { catalogueEntries, catalogueRecordings, replayEvidence } from './kit.test-support.js';
-import { namesAppKey, personFields, shapeAt } from './rules.js';
+import { isLiteral, namesAppKey, personFields, shapeAt } from './rules.js';
 
 // Generates docs/providers.md and docs/providers/<id>.md as file snapshots (`pnpm providers`).
 
@@ -49,7 +49,6 @@ function code(text: string): string {
 const basicPart = (name: string, value: string) => (value === '' ? `an empty ${name}` : `${name} ${code(value)}`);
 const cell = (text: string) => text.replaceAll('|', '\\|').replace(/\r?\n/g, '<br>');
 function table(head: readonly string[], rows: readonly (readonly string[])[]): string[] {
-  if (rows.length === 0) return [];
   const keep = head.map((_, index) => index).filter(index => rows.some(cells => (cells[index] ?? '') !== ''));
   if (keep.length === 0) return [];
   return [`| ${keep.map(index => head[index] ?? '').join(' | ')} |`,
@@ -60,11 +59,8 @@ const capital = (text: string) => text.replace(/^./, letter => letter.toUpperCas
 const access = (id: string) => id.split('.').map(part => (/^[A-Za-z_$][\w$]*$/.test(part) ? `.${part}` : `[${JSON.stringify(part)}]`)).join('');
 
 function shapeType(shape: Shape): string {
-  if (typeof shape !== 'object') {
-    if (shape === 'bytes') return 'Blob';
-    if (shape === 'string' || shape === 'integer' || shape === 'number' || shape === 'boolean' || shape === 'unknown') return shape;
-    return JSON.stringify(shape);
-  }
+  if (shape === 'bytes') return 'Blob';
+  if (typeof shape !== 'object') return isLiteral(shape) ? JSON.stringify(shape) : String(shape);
   if (Array.isArray(shape)) return `${shapeType((shape as readonly Shape[])[0] ?? 'unknown')}[]`;
   const keys = Object.entries(shape);
   if (keys.length === 0) return '{}';
@@ -249,13 +245,13 @@ test('docs/providers.md and each docs/providers/<id>.md are the pages the entrie
     'pages whose entry is gone: delete them').toEqual([]);
 });
 
-const prose = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '').replace(/(?<!`)(?<!(?<!\\)(?:\\\\)*\\)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
+const unfenced = (text: string) => text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '');
+const prose = (text: string) => unfenced(text).replace(/(?<!`)(?<!(?<!\\)(?:\\\\)*\\)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\1(?!`)/g, '').replace(/\]\(<[^>]*>\)|<https?:[^>\s]*>/g, '');
 
 function headingAnchors(markdown: string): Set<string> {
-  const stripped = markdown.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '');
   const counts = new Map<string, number>();
   const anchors = new Set<string>();
-  for (const match of stripped.matchAll(/^#{1,6}\s+(.+)$/gm)) {
+  for (const match of unfenced(markdown).matchAll(/^#{1,6}\s+(.+)$/gm)) {
     const raw = (match[1] ?? '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[`*_~]/g, '').trim().toLowerCase();
     const base = raw.replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
     const seen = counts.get(base) ?? 0;
@@ -270,23 +266,18 @@ test('all docs and generated provider pages resolve every relative link and head
   const humanDocs = globSync(['*.md', 'docs/**/*.md', 'examples/**/*.md', '.github/**/*.md']).filter(path => !generated.has(path));
   const anchorCache = new Map<string, Set<string>>();
   const anchorsOf = (file: string) => {
-    let set = anchorCache.get(file);
-    if (!set) {
-      const content = generated.get(file) ?? readFileSync(file, 'utf8');
-      set = headingAnchors(content);
-      anchorCache.set(file, set);
-    }
-    return set;
+    const anchors = anchorCache.get(file) ?? headingAnchors(generated.get(file) ?? readFileSync(file, 'utf8'));
+    anchorCache.set(file, anchors);
+    return anchors;
   };
   const checkLinks = (file: string, text: string) => {
-    const body = text.replace(/^(`{3,})[^\n]*\n[\s\S]*?^\1$/gm, '');
-    for (const match of body.matchAll(/\]\(([^)\s]+)\)/g)) {
+    for (const match of unfenced(text).matchAll(/\]\(([^)\s]+)\)/g)) {
       const link = match[1] ?? '';
       if (/^(?:<?https?:|mailto:)/.test(link)) continue;
       const [rel = '', hash] = link.split('#');
       const target = rel === '' ? file : join(dirname(file), rel);
       expect(generated.has(target) || existsSync(target), `${file}: broken link ${link}`).toBe(true);
-      if (hash !== undefined && hash !== '' && target.endsWith('.md')) {
+      if (hash && target.endsWith('.md')) {
         expect(anchorsOf(target).has(hash), `${file}: missing anchor #${hash} in ${target}`).toBe(true);
       }
     }

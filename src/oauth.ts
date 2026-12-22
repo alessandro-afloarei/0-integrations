@@ -3,7 +3,7 @@ import { lookupNames } from './account.js';
 import type { AppKeyOption, Entry, Kept, OAuthAppKeyOption, Plain, Values, ValuesOption, When } from './catalogue.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { refused } from './guard.js';
-import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, oauthHeaders, preflight, type ProviderResponse } from './http.js';
+import { appKeyOf, callBase, callRequest, checkSigned, createClient, defaultFetch, filledBase, filledHeaders, keyForms, MAX_ANSWER_BYTES, oauthHeaders, preflight, type ProviderResponse } from './http.js';
 import { classify, codeOf, emptyAnswers, readCappedBody, responseJson, safeDetail, sentWith } from './http-response.js';
 import { ENGINE_PARAMS, exchangeParamsOf, fill, holds, isRecord, listOf, namedHosts, namesOAuthAppKey, oauthUrls, parseJson, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
 import { managedToken, refreshAt } from './token.js';
@@ -131,16 +131,10 @@ const refusal = (code: string, entry: Entry, status: number, secrets: readonly s
   return code === 'invalid_grant' || entry.errors?.revoked?.includes(code) ? new GrantRevoked(detail) : new ProviderHttpError('request_failed', status, detail);
 };
 
-const MAX_OAUTH_BYTES = 10 * 1024 * 1024;
-const UTF8 = new TextDecoder();
-
 async function readAnswer(response: Response, secrets: readonly string[]): Promise<ProviderResponse> {
-  const bytes = await readCappedBody(response, MAX_OAUTH_BYTES).catch(() => { throw new ProviderHttpError('unavailable', null); });
-  if (bytes === null) {
-    if (response.ok) throw new ProviderHttpError('invalid_response', response.status);
-    return sentWith({ status: response.status, headers: response.headers, data: undefined }, secrets);
-  }
-  return sentWith({ status: response.status, headers: response.headers, data: parseJson(UTF8.decode(bytes)) }, secrets);
+  const bytes = await readCappedBody(response, MAX_ANSWER_BYTES).catch(() => { throw new ProviderHttpError('unavailable', null); });
+  if (bytes === null && response.ok) throw new ProviderHttpError('invalid_response', response.status);
+  return sentWith({ status: response.status, headers: response.headers, data: bytes === null ? undefined : parseJson(new TextDecoder().decode(bytes)) }, secrets);
 }
 
 function firstTokenError(entry: Entry, response: ProviderResponse, secrets: readonly string[], failed?: When): Error | null {
@@ -223,11 +217,6 @@ function parseGrant(entry: Entry, config: Extract<Entry['auth'][number], { kind:
 }
 
 const isJsonMediaType = (headers: Headers) => (headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() === 'application/json';
-const oauthError = (entry: Entry, response: ProviderResponse, secrets: readonly string[]) => {
-  const isJson4xx = response.status >= 400 && response.status < 500 && isJsonMediaType(response.headers) && isRecord(response.data);
-  const code = isJson4xx ? readPath(response.data, 'error') : undefined;
-  return typeof code === 'string' && code !== '' ? refusal(code, entry, response.status, secrets) : new ProviderHttpError('request_failed', response.status);
-};
 
 export async function exchangeCode<const E extends Entry>(entry: E, client: OAuthClient<E>, input: { code: string; redirectUri: string;
   codeVerifier?: string | undefined; fetch?: typeof globalThis.fetch } & ValuesOption<Plain<E>> & OAuthAppKeyOption<E>): Promise<{ grant: Grant; extras: Record<string, unknown> }> {
@@ -255,12 +244,12 @@ export async function exchangeCode<const E extends Entry>(entry: E, client: OAut
 }
 
 async function rejectNon200(entry: Entry, response: Response, secrets: readonly string[]): Promise<never> {
-  if (response.status < 400 || response.status >= 500 || !isJsonMediaType(response.headers)) {
-    dropBody(response);
-    throw new ProviderHttpError('request_failed', response.status);
-  }
-  const err = await readAnswer(response, secrets).catch(() => { throw new ProviderHttpError('request_failed', response.status); });
-  throw oauthError(entry, err, secrets);
+  const { status, headers } = response;
+  const failed = new ProviderHttpError('request_failed', status);
+  if (status < 400 || status >= 500 || !isJsonMediaType(headers)) { dropBody(response); throw failed; }
+  const { data } = await readAnswer(response, secrets).catch(() => { throw failed; });
+  const code = readPath(data, 'error');
+  throw typeof code === 'string' && code !== '' ? refusal(code, entry, status, secrets) : failed;
 }
 
 export async function refreshGrant<const E extends Entry>(entry: E, client: OAuthClient<E>, refreshToken: string, ...[input]: RefreshInput<E>): Promise<Grant> {

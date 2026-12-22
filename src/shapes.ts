@@ -26,7 +26,3 @@ export function pathSegment(id: string): string {
   if (!id.trim() || id === '.' || id === '..') throw new TypeError('id_invalid');
   return encodeURIComponent(id);
 }
-
-export function parseUrl(text: string): URL | null {
-  try { return new URL(text); } catch { return null; }
-}

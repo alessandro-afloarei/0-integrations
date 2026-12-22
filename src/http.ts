@@ -6,7 +6,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
+import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
@@ -42,7 +42,7 @@ export type HttpClient = {
 };
 
 const TEXT = new TextDecoder();
-const MAX_ANSWER_BYTES = 10 * 1024 * 1024;
+export const MAX_ANSWER_BYTES = 10 * 1024 * 1024;
 const MAX_JSON_BYTES = 256 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const RETRIED = [408, 429, 500, 502, 503, 504];
@@ -57,7 +57,6 @@ const REFUSED_PORTS = new Set(('443 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43
 
 const keeps = new WeakMap<ReadableStream, unknown>();
 const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
-const parsedUrl = (text: string, base?: URL) => { try { return new URL(text, base); } catch { return null; } };
 const slashed = (url: URL) => /%2f/iu.test(url.pathname);
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
   if (signal?.aborted) { resolve(); return; }
@@ -114,7 +113,7 @@ function redirectTarget(url: URL, method: string, status: number, read: () => UR
   if (![301, 302, 303, 307, 308].includes(status)) return null;
   const keepsRequest = status === 307 || status === 308 || (bodiless(method) && (status === 301 || status === 302 || status === 303));
   const location = read();
-  const next = typeof location === 'string' ? parsedUrl(location, url) : location;
+  const next = typeof location === 'string' ? parseUrl(location, url) : location;
   if (next === null) return null;
   const userinfo = next.username !== '' || next.password !== '';
   if (typeof location === 'string' && next.origin === url.origin && next.protocol === url.protocol && !userinfo) return keepsRequest ? next : null;
@@ -261,8 +260,9 @@ export function filledBase(entry: Entry, values: Values, baseUrl = entry.http.ba
 }
 
 function resolveHeaders(entry: Entry, declared: Readonly<Record<string, string>>, values: Values,
-  opts: { saved?: readonly string[]; beforeSave?: boolean; oauth: boolean; forbid?: readonly string[]; clientId?: string | undefined; appKey?: string | undefined }): Headers {
-  const { saved = [], beforeSave = false, oauth, forbid, clientId, appKey } = opts;
+  opts: { saved?: readonly string[]; beforeSave?: boolean; forbid?: readonly string[]; clientId?: string | undefined; appKey?: string | undefined }): Headers {
+  const { saved = [], beforeSave = false, forbid, clientId, appKey } = opts;
+  const oauth = entry.auth[0].kind === 'oauth2';
   const named = [...plainFields(entry).map(field => field.name), ...saved];
   return headerSet(Object.entries(declared).flatMap(([header, template]): [string, string][] => {
     if (forbid?.includes(header.toLowerCase())) throw new TypeError(`oauth_header_refused: ${entry.id} ${header}`);
@@ -283,14 +283,14 @@ function resolveHeaders(entry: Entry, declared: Readonly<Record<string, string>>
 }
 
 export const filledHeaders = (entry: Entry, values: Values, beforeSave = false, clientId?: string, appKey?: string): Headers =>
-  resolveHeaders(entry, entry.http.headers ?? {}, values, { saved: Object.keys(entry.save ?? {}), beforeSave, oauth: entry.auth[0].kind === 'oauth2', clientId, appKey });
+  resolveHeaders(entry, entry.http.headers ?? {}, values, { saved: Object.keys(entry.save ?? {}), beforeSave, clientId, appKey });
 
 const namesIdentity = frozenMemo((entry: Entry) => Object.values(entry.http.headers ?? {}).some(template => placeholders(template).some(name => name === 'clientId' || name === 'appKey')));
 
 export function oauthHeaders(entry: Entry, values: Values, clientId?: string, appKey?: string): Headers {
   const [auth] = entry.auth;
   if (auth.kind !== 'oauth2' || auth.headers === undefined) return new Headers();
-  return resolveHeaders(entry, auth.headers, values, { oauth: true, forbid: OAUTH_FORBIDDEN_HEADERS, clientId, appKey });
+  return resolveHeaders(entry, auth.headers, values, { forbid: OAUTH_FORBIDDEN_HEADERS, clientId, appKey });
 }
 
 function checkUrls(entry: Entry, values: Values, clientId?: string): void {
@@ -535,7 +535,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true });
     const linkIn = (response: ProviderResponse, at: Path | true): { text: string; url: URL } => {
       const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
-      const parsed = typeof text === 'string' ? parsedUrl(text) : null;
+      const parsed = typeof text === 'string' ? parseUrl(text) : null;
       if (typeof text !== 'string' || parsed === null || !/^https?:$/u.test(parsed.protocol)) throw new ProviderHttpError('invalid_response', response.status, 'link_missing');
       return { text, url: parsed };
     };

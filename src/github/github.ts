@@ -6,7 +6,8 @@ import type { Page } from '../paginate.js';
 import { relNext } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { github } from '../catalogue/github.js';
-import { datetime, orNull, parseUrl, pathSegment } from '../shapes.js';
+import { parseUrl } from '../rules.js';
+import { datetime, orNull, pathSegment } from '../shapes.js';
 
 export type GitHubUser = { id: number; login: string; name: string | null };
 export type GitHubRepo = { id: number; name: string; full_name: string; owner: { login: string }; html_url: string; has_issues: boolean; archived: boolean };
@@ -36,8 +37,8 @@ const issueSchema = z.object({
 function nextPage(link: string | null): string | null {
   const next = relNext(link);
   if (next === undefined) return null;
-  const page = parseUrl(next)?.searchParams.get('page') ?? null;
-  if (page === null || !PAGE.test(page)) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
+  const page = parseUrl(next)?.searchParams.get('page') ?? '';
+  if (!PAGE.test(page)) throw new ProviderHttpError('invalid_response', null, 'cursor_missing');
   return page;
 }
 

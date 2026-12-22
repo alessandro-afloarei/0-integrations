@@ -43,6 +43,10 @@ export function parseJson(text: string): unknown {
   try { return JSON.parse(text) as unknown; } catch { return undefined; }
 }
 
+export function parseUrl(text: string, base?: URL): URL | null {
+  try { return new URL(text, base); } catch { return null; }
+}
+
 // Tries the remaining path as one literal key first (e.g. @odata.nextLink).
 export function readPath(value: unknown, path: Path): unknown {
   if (typeof value !== 'object' || value === null) return undefined;
