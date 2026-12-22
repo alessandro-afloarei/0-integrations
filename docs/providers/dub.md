@@ -1,41 +1,41 @@
 # Dub
 
-Generated from [`src/catalogue/dub.ts`](../../src/catalogue/dub.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/dub.ts`](../../src/catalogue/dub.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://dub.co/docs/api-reference/authentication.md>
-- Id: `dub`, imported from `0-integrations/catalogue/dub`
+- Import: `import { dub } from '0-integrations/catalogue/dub'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.dub.co`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.dub` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.dub` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.dub.co/oauth/authorize`; the code is exchanged at `https://api.dub.co/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://app.dub.co/oauth/authorize`; the code is exchanged at `https://api.dub.co/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Approving gives the app read and write access to the workspace's links (links.write), and your name and picture (user.read, which Dub always includes): it can also update and delete every link there.”
+Before consenting, the user reads: “Approving gives the app read and write access to the workspace's links (links.write), and your name and picture (user.read, which Dub always includes): it can also update and delete every link there.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/dub`.
-- Scopes asked: `links.write`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.dub.co/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/dub`.
+- Scopes: `links.write`.
+- Refresh: `https://api.dub.co/oauth/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(dub, 'key')` in `entries`.
+Use `signInWith(dub, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags, and in Dub Partners create partners and commissions, message partners, approve or reject their applications (Dub emails the partner), create discount codes and track leads and sales. Choose Restricted and give it Links (a Read only key cannot create links); Dub names no key that creates links but cannot also update and delete them. A Machine user, which holds a key instead of you, has the owner role's permissions. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own Dub workspace: Dub keeps API keys for internal integrations and personal projects, and asks an app other workspaces use to sign in with OAuth 2. Make one under Settings, API Keys, in the workspace; a key reaches that workspace alone. By default a key has All permissions: it can also update and delete links, domains, folders and tags, and in Dub Partners create partners and commissions, message partners, approve or reject their applications (Dub emails the partner), create discount codes and track leads and sales. Choose Restricted and give it Links (a Read only key cannot create links); Dub names no key that creates links but cannot also update and delete them. A Machine user, which holds a key instead of you, has the owner role's permissions. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.links.list(…)`
 
@@ -43,13 +43,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `domain` | query | a string | no | Only the links of this domain, as ac.me. |
-| `search` | query | a string | no | Matched against each link's slug and destination URL. |
-| `folderId` | query | a string | no |  |
-| `showArchived` | query | a boolean | no | Archived links too: false by default. |
-| `pageSize` | query | an integer | no | At most 100, the default. |
+| `domain` | query | `string` | no | Only the links of this domain, as ac.me. |
+| `search` | query | `string` | no | Matched against each link's slug and destination URL. |
+| `folderId` | query | `string` | no |  |
+| `showArchived` | query | `boolean` | no | Archived links too: false by default. |
+| `pageSize` | query | `integer` | no | At most 100, the default. |
 
-Returns a list, each an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string).
+Returns `{ id: string; domain: string; url: string; shortLink: string; title?: string; archived: boolean; clicks: number; createdAt: string }[]`.
 
 ### `api.links.get(…)`
 
@@ -57,14 +57,14 @@ Returns a list, each an object with `id` (a string), `domain` (a string), `url` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `domain` | query | a string | no | For d.to/github, d.to. |
-| `key` | query | a string | no | For d.to/github, github. |
-| `linkId` | query | a string | no |  |
-| `externalId` | query | a string | no | The link's id in your own system. |
+| `domain` | query | `string` | no | For d.to/github, d.to. |
+| `key` | query | `string` | no | For d.to/github, github. |
+| `linkId` | query | `string` | no |  |
+| `externalId` | query | `string` | no | The link's id in your own system. |
 
-Give every argument of at least one set: `domain` and `key`; or `linkId`; or `externalId`.
+Require at least one set: `domain` and `key`; or `linkId`; or `externalId`.
 
-Returns an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string), or `null` when it is not found.
+Returns `{ id: string; domain: string; url: string; shortLink: string; title?: string; archived: boolean; clicks: number; createdAt: string }` (or `null` on 404).
 
 ### `api.links.create(…)`
 
@@ -72,16 +72,16 @@ Returns an object with `id` (a string), `domain` (a string), `url` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `url` | body | a string | yes | The destination URL. |
-| `domain` | body | a string | no | The workspace's primary domain (else dub.sh) when left out. |
-| `key` | body | a string | no | The slug; a random 7-character one when left out. |
-| `title` | body | a string | no | The link preview title, used when Custom Link Previews are on. |
+| `url` | body | `string` | yes | The destination URL. |
+| `domain` | body | `string` | no | The workspace's primary domain (else dub.sh) when left out. |
+| `key` | body | `string` | no | The slug; a random 7-character one when left out. |
+| `title` | body | `string` | no | The link preview title, used when Custom Link Previews are on. |
 
-Returns an object with `id` (a string), `domain` (a string), `url` (a string), `shortLink` (a string), `title?` (a string), `archived` (a boolean), `clicks` (a number), `createdAt` (a string).
+Returns `{ id: string; domain: string; url: string; shortLink: string; title?: string; archived: boolean; clicks: number; createdAt: string }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `dub-signature` header.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `dub-signature`.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/dub`.
+Webhook endpoint: `<baseUrl>/webhooks/dub`.

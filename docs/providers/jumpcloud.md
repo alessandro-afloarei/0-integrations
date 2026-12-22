@@ -1,30 +1,30 @@
 # JumpCloud
 
-Generated from [`src/catalogue/jumpcloud.ts`](../../src/catalogue/jumpcloud.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/jumpcloud.ts`](../../src/catalogue/jumpcloud.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.jumpcloud.com/api/1.0/index.html>
-- Id: `jumpcloud`, imported from `0-integrations/catalogue/jumpcloud`
+- Import: `import { jumpcloud } from '0-integrations/catalogue/jumpcloud'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-api-key` header; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Region | the person | `console.jumpcloud.com` | `console.jumpcloud.com`, `console.eu.jumpcloud.com`, `console.in.jumpcloud.com` | The data center that stores your org's data: console.jumpcloud.com (US), console.eu.jumpcloud.com (EU) or console.in.jumpcloud.com (India). |
-| `apiKey` | API key | the person, secret |  |  | Your own administrator API key, from API Settings under your username at the top right of the Admin Console. It reaches everything your console account can see. |
-| `orgId` | Organization ID | the person, optional |  |  | Only for a multi-tenant admin, whose connect is refused without it: the organization every call is made for, shown below its contact information on its Settings page. Leave it blank for a single organization. |
+| `apiHost` | Region | the user | `console.jumpcloud.com` | `console.jumpcloud.com`, `console.eu.jumpcloud.com`, `console.in.jumpcloud.com` | The data center that stores your org's data: console.jumpcloud.com (US), console.eu.jumpcloud.com (EU) or console.in.jumpcloud.com (India). |
+| `apiKey` | API key | the user, secret |  |  | Your own administrator API key, from API Settings under your username at the top right of the Admin Console. It reaches everything your console account can see. |
+| `orgId` | Organization ID | the user, optional |  |  | Only for a multi-tenant admin, whose connect is refused without it: the organization every call is made for, shown below its contact information on its Settings page. Leave it blank for a single organization. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.systemUsers.list(…)`
 
@@ -32,10 +32,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 10 by default. |
-| `sort` | query | a string | no | Space-separated fields to sort by, - first for descending. While paging, JumpCloud advises \_id (or another field of unique values), so no record is missed or repeated. |
+| `limit` | query | `integer` | no | 10 by default. |
+| `sort` | query | `string` | no | Space-separated fields to sort by, - first for descending. While paging, JumpCloud advises \_id (or another field of unique values), so no record is missed or repeated. |
 
-Yields each record: an object with `_id` (a string), `email?` (a string), `username?` (a string), `firstname?` (a string), `lastname?` (a string), `state?` (a string), `department?` (a string), `jobTitle?` (a string).
+Yields `{ _id: string; email?: string; username?: string; firstname?: string; lastname?: string; state?: string; department?: string; jobTitle?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /systemusers/{id}` · [docs](<https://docs.jumpcloud.com/api/1.0/index.html#operation/systemusers_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `_id` (a string), `email?` (a string), `username?` (a string), `firstname?` (a string), `lastname?` (a string), `state?` (a string), `department?` (a string), `jobTitle?` (a string).
+Returns `{ _id: string; email?: string; username?: string; firstname?: string; lastname?: string; state?: string; department?: string; jobTitle?: string }`.
 
 ### `api.userGroups.list(…)`
 
@@ -55,9 +55,9 @@ Returns an object with `_id` (a string), `email?` (a string), `username?` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 10 by default, at most 100. |
-| `sort` | query | a string | no | Comma-separated fields to sort by, - first for descending. While paging, JumpCloud advises \_id (or another field of unique values), so no record is missed or repeated. |
+| `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `sort` | query | `string` | no | Comma-separated fields to sort by, - first for descending. While paging, JumpCloud advises \_id (or another field of unique values), so no record is missed or repeated. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `description?` (a string), `email?` (a string), `type?` (a string).
+Yields `{ id: string; name?: string; description?: string; email?: string; type?: string }`.
 
 Paged (`offset`), read with `for await`.

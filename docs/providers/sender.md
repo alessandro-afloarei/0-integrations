@@ -1,28 +1,28 @@
 # Sender.net
 
-Generated from [`src/catalogue/sender.ts`](../../src/catalogue/sender.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/sender.ts`](../../src/catalogue/sender.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://api.sender.net/authentication/>
-- Id: `sender`, imported from `0-integrations/catalogue/sender`
+- Import: `import { sender } from '0-integrations/catalogue/sender'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.sender.net/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API access token | the person, secret |  |  | Create it in Sender under Settings, API access tokens. A token has full access to your account. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API access token | the user, secret | Create it in Sender under Settings, API access tokens. A token has full access to your account. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.groups.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page. |
+| `limit` | query | `integer` | no | How many records a page. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `recipient_count?` (an integer), `active_subscribers?` (an integer), `created?` (a string), `modified?` (a string).
+Yields `{ id: string; title?: string; recipient_count?: integer; active_subscribers?: integer; created?: string; modified?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,9 +42,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page. |
+| `limit` | query | `integer` | no | How many records a page. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `firstname?` (a string), `lastname?` (a string), `phone?` (a string), `created?` (a string), `status?` (an object with `email?` (a string), `temail?` (a string)), `subscriber_tags?` (a list, each an object with `id?` (a string), `title?` (a string)).
+Yields `{ id: string; email?: string; firstname?: string; lastname?: string; phone?: string; created?: string; status?: { email?: string; temail?: string }; subscriber_tags?: { id?: string; title?: string }[] }`.
 
 Paged (`page`), read with `for await`.
 
@@ -54,9 +54,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `subscriber` | path | a string | yes | The subscriber's email address, phone number or ID. |
+| `subscriber` | path | `string` | yes | The subscriber's email address, phone number or ID. |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `firstname?` (a string), `lastname?` (a string), `phone?` (a string), `created?` (a string), `status?` (an object with `email?` (a string), `temail?` (a string)), `subscriber_tags?` (a list, each an object with `id?` (a string), `title?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; email?: string; firstname?: string; lastname?: string; phone?: string; created?: string; status?: { email?: string; temail?: string }; subscriber_tags?: { id?: string; title?: string }[] } }` (or `null` on 404).
 
 ### `api.subscribers.create(…)`
 
@@ -64,13 +64,13 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | yes |  |
-| `firstname` | body | a string | no |  |
-| `lastname` | body | a string | no |  |
-| `groups` | body | a list, each a string | no | The ids of the groups to add the subscriber to. |
-| `trigger_automation` | body | a boolean | no | true by default, which activates an automation; false activates none. |
+| `email` | body | `string` | yes |  |
+| `firstname` | body | `string` | no |  |
+| `lastname` | body | `string` | no |  |
+| `groups` | body | `string[]` | no | The ids of the groups to add the subscriber to. |
+| `trigger_automation` | body | `boolean` | no | true by default, which activates an automation; false activates none. |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `firstname?` (a string), `lastname?` (a string), `phone?` (a string), `created?` (a string), `status?` (an object with `email?` (a string), `temail?` (a string)), `subscriber_tags?` (a list, each an object with `id?` (a string), `title?` (a string))).
+Returns `{ data: { id: string; email?: string; firstname?: string; lastname?: string; phone?: string; created?: string; status?: { email?: string; temail?: string }; subscriber_tags?: { id?: string; title?: string }[] } }`.
 
 ### `api.subscribers.update(…)`
 
@@ -78,14 +78,14 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `subscriber` | path | a string | yes | The subscriber's email address, phone number or ID. |
-| `firstname` | body | a string | no |  |
-| `lastname` | body | a string | no |  |
-| `groups` | body | a list, each a string | no | The group ids assigned to the subscriber. |
-| `subscriber_status` | body | a string, one of `ACTIVE`, `UNSUBSCRIBED` | no | No page says whether ACTIVE subscribes again a person who unsubscribed. The page also takes BOUNCED and SPAM\_REPORTED, which the entry does not offer. |
-| `trigger_automation` | body | a boolean | no | true by default, which activates an automation; false activates none. |
+| `subscriber` | path | `string` | yes | The subscriber's email address, phone number or ID. |
+| `firstname` | body | `string` | no |  |
+| `lastname` | body | `string` | no |  |
+| `groups` | body | `string[]` | no | The group ids assigned to the subscriber. |
+| `subscriber_status` | body | `string` (`ACTIVE`, `UNSUBSCRIBED`) | no | No page says whether ACTIVE subscribes again a person who unsubscribed. The page also takes BOUNCED and SPAM\_REPORTED, which the entry does not offer. |
+| `trigger_automation` | body | `boolean` | no | true by default, which activates an automation; false activates none. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.campaigns.list(…)`
 
@@ -93,9 +93,9 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page. |
+| `limit` | query | `integer` | no | How many records a page. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `subject?` (a string), `status?` (a string), `schedule_time?` (a string), `sent_time?` (a string), `created?` (a string), `modified?` (a string).
+Yields `{ id: string; title?: string; subject?: string; status?: string; schedule_time?: string; sent_time?: string; created?: string; modified?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -103,14 +103,14 @@ Paged (`page`), read with `for await`.
 
 `GET /campaigns/{id}` · [docs](<https://api.sender.net/campaigns/get-one/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `title?` (a string), `subject?` (a string), `status?` (a string), `schedule_time?` (a string), `sent_time?` (a string), `created?` (a string), `modified?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; title?: string; subject?: string; status?: string; schedule_time?: string; sent_time?: string; created?: string; modified?: string } }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-sender-hmac-sha256` header.
+HMAC-SHA256 of the raw body (hex) in `x-sender-hmac-sha256`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/sender`.
+Webhook endpoint: `<baseUrl>/webhooks/sender`.

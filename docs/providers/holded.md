@@ -1,28 +1,28 @@
 # Holded
 
-Generated from [`src/catalogue/holded.ts`](../../src/catalogue/holded.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/holded.ts`](../../src/catalogue/holded.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.holded.com/en-us/developers/authentication>
-- Id: `holded`, imported from `0-integrations/catalogue/holded`
+- Import: `import { holded } from '0-integrations/catalogue/holded'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.holded.com/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Under Settings, then API. Give it account:info.read, contacts:contacts.read and .write, sales:invoices.read, accounting:chart-of-accounts.read, accounting:purchases.read, accounting:taxes.read and inventory:products.read. Every call counts against the plan's monthly quota (500 on Starter): past it, the excess is billed monthly, or a monthly plan moves up a plan automatically (two steps at most). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Under Settings, then API. Give it account:info.read, contacts:contacts.read and .write, sales:invoices.read, accounting:chart-of-accounts.read, accounting:purchases.read, accounting:taxes.read and inventory:products.read. Every call counts against the plan's monthly quota (500 on Starter): past it, the excess is billed monthly, or a monthly plan moves up a plan automatically (two steps at most). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -30,13 +30,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Exact match. |
-| `phone` | query | a string | no |  |
-| `code` | query | a string | no | The tax identification number, exact match. |
-| `type` | query | a string, one of `client`, `debtor`, `supplier`, `creditor`, `lead` | no |  |
-| `limit` | query | an integer | no | 25 by default, at most 100. |
+| `email` | query | `string` | no | Exact match. |
+| `phone` | query | `string` | no |  |
+| `code` | query | `string` | no | The tax identification number, exact match. |
+| `type` | query | `string` (`client`, `debtor`, `supplier`, `creditor`, `lead`) | no |  |
+| `limit` | query | `integer` | no | 25 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `code?` (a string), `email?` (a string), `type?` (a string), `is_person?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; code?: string; email?: string; type?: string; is_person?: boolean; created_at?: string; updated_at?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -44,11 +44,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /contacts/{contactId}` · [docs](<https://www.holded.com/en-us/developers/api-reference/contact/get-a-contact-by-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `contactId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `contactId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `code?` (a string), `email?` (a string), `type?` (a string), `is_person?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: string; name?: string; code?: string; email?: string; type?: string; is_person?: boolean; created_at?: string; updated_at?: string }`.
 
 ### `api.contacts.create(…)`
 
@@ -56,19 +56,19 @@ Returns an object with `id` (a string), `name?` (a string), `code?` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `code` | body | a string, or null | no | The tax identification number (NIF, CIF). |
-| `vat_number` | body | a string, or null | no |  |
-| `trade_name` | body | a string, or null | no |  |
-| `is_person` | body | a boolean | no |  |
-| `email` | body | a string, or null | no | Several may be sent, separated by commas or semicolons. |
-| `phone` | body | a string, or null | no |  |
-| `mobile` | body | a string, or null | no |  |
-| `website` | body | a string, or null | no |  |
-| `type` | body | a string, one of `client`, `debtor`, `supplier`, `creditor`, `lead`, or null | no |  |
-| `bill_address` | body | an object with `address?` (a string), `city?` (a string), `postal_code?` (a string), `province?` (a string), `country?` (a string), `country_code?` (a string), `info?` (a string), or null | no |  |
+| `name` | body | `string` | yes |  |
+| `code` | body | `string` or `null` | no | The tax identification number (NIF, CIF). |
+| `vat_number` | body | `string` or `null` | no |  |
+| `trade_name` | body | `string` or `null` | no |  |
+| `is_person` | body | `boolean` | no |  |
+| `email` | body | `string` or `null` | no | Several may be sent, separated by commas or semicolons. |
+| `phone` | body | `string` or `null` | no |  |
+| `mobile` | body | `string` or `null` | no |  |
+| `website` | body | `string` or `null` | no |  |
+| `type` | body | `string` (`client`, `debtor`, `supplier`, `creditor`, `lead`) or `null` | no |  |
+| `bill_address` | body | `{ address?: string; city?: string; postal_code?: string; province?: string; country?: string; country_code?: string; info?: string }` or `null` | no |  |
 
-Returns an object with `id` (a string).
+Returns `{ id: string }`.
 
 ### `api.contacts.update(…)`
 
@@ -76,20 +76,20 @@ Returns an object with `id` (a string).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contactId` | path | a string | yes |  |
-| `name` | body | a string | no |  |
-| `code` | body | a string, or null | no | The tax identification number (NIF, CIF). |
-| `vat_number` | body | a string, or null | no |  |
-| `trade_name` | body | a string, or null | no |  |
-| `is_person` | body | a boolean | no |  |
-| `email` | body | a string, or null | no | Several may be sent, separated by commas or semicolons. |
-| `phone` | body | a string, or null | no |  |
-| `mobile` | body | a string, or null | no |  |
-| `website` | body | a string, or null | no |  |
-| `type` | body | a string, one of `client`, `debtor`, `supplier`, `creditor`, `lead`, or null | no |  |
-| `bill_address` | body | an object with `address?` (a string), `city?` (a string), `postal_code?` (a string), `province?` (a string), `country?` (a string), `country_code?` (a string), `info?` (a string), or null | no |  |
+| `contactId` | path | `string` | yes |  |
+| `name` | body | `string` | no |  |
+| `code` | body | `string` or `null` | no | The tax identification number (NIF, CIF). |
+| `vat_number` | body | `string` or `null` | no |  |
+| `trade_name` | body | `string` or `null` | no |  |
+| `is_person` | body | `boolean` | no |  |
+| `email` | body | `string` or `null` | no | Several may be sent, separated by commas or semicolons. |
+| `phone` | body | `string` or `null` | no |  |
+| `mobile` | body | `string` or `null` | no |  |
+| `website` | body | `string` or `null` | no |  |
+| `type` | body | `string` (`client`, `debtor`, `supplier`, `creditor`, `lead`) or `null` | no |  |
+| `bill_address` | body | `{ address?: string; city?: string; postal_code?: string; province?: string; country?: string; country_code?: string; info?: string }` or `null` | no |  |
 
-Returns an object with `status` (an integer).
+Returns `{ status: integer }`.
 
 ### `api.invoices.list(…)`
 
@@ -97,14 +97,14 @@ Returns an object with `status` (an integer).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_id` | query | a string | no |  |
-| `status` | query | a string, one of `pending`, `completed`, `partial`, `cancelled`, `failed`, `overdue`, `outstanding` | no | A payment status. |
-| `start_date` | query | a string | no | Issued on or after this date (ISO 8601). |
-| `end_date` | query | a string | no | Issued on or before this date (ISO 8601). |
-| `approval_status` | query | a string, one of `draft`, `approved` | no |  |
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `contact_id` | query | `string` | no |  |
+| `status` | query | `string` (`pending`, `completed`, `partial`, `cancelled`, `failed`, `overdue`, `outstanding`) | no | A payment status. |
+| `start_date` | query | `string` | no | Issued on or after this date (ISO 8601). |
+| `end_date` | query | `string` | no | Issued on or before this date (ISO 8601). |
+| `approval_status` | query | `string` (`draft`, `approved`) | no |  |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `document_number?` (a string), `contact_id?` (a string), `contact_name?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a string), `status?` (a string).
+Yields `{ id: string; document_number?: string; contact_id?: string; contact_name?: string; date?: string; due_date?: string; total?: string; status?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -112,11 +112,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /invoices/{invoiceId}` · [docs](<https://www.holded.com/en-us/developers/api-reference/invoices/get-an-invoice>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoiceId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoiceId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `document_number?` (a string), `contact_id?` (a string), `contact_name?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a string), `status?` (a string).
+Returns `{ id: string; document_number?: string; contact_id?: string; contact_name?: string; date?: string; due_date?: string; total?: string; status?: string }`.
 
 ### `api.accounts.list(…)`
 
@@ -124,11 +124,11 @@ Returns an object with `id` (a string), `document_number?` (a string), `contact_
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `archived` | query | a boolean | no |  |
-| `include_empty` | query | a boolean | no |  |
-| `text` | query | a string | no | Part of an account's name or number. |
+| `archived` | query | `boolean` | no |  |
+| `include_empty` | query | `boolean` | no |  |
+| `text` | query | `string` | no | Part of an account's name or number. |
 
-Returns an object with `items` (a list, each an object with `id` (a string), `number?` (an integer), `name?` (a string), `group?` (a string), `archived?` (a boolean)).
+Returns `{ items: { id: string; number?: integer; name?: string; group?: string; archived?: boolean }[] }`.
 
 ### `api.purchases.list(…)`
 
@@ -136,14 +136,14 @@ Returns an object with `items` (a list, each an object with `id` (a string), `nu
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_id` | query | a string | no |  |
-| `status` | query | a string, one of `pending`, `completed`, `partial`, `cancelled`, `failed`, `overdue`, `outstanding` | no | A payment status. |
-| `start_date` | query | a string | no | Issued on or after this date (ISO 8601). |
-| `end_date` | query | a string | no | Issued on or before this date (ISO 8601). |
-| `approval_status` | query | a string, one of `draft`, `approved` | no |  |
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `contact_id` | query | `string` | no |  |
+| `status` | query | `string` (`pending`, `completed`, `partial`, `cancelled`, `failed`, `overdue`, `outstanding`) | no | A payment status. |
+| `start_date` | query | `string` | no | Issued on or after this date (ISO 8601). |
+| `end_date` | query | `string` | no | Issued on or before this date (ISO 8601). |
+| `approval_status` | query | `string` (`draft`, `approved`) | no |  |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `document_number?` (a string), `contact_id?` (a string), `contact_name?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a string), `status?` (a string).
+Yields `{ id: string; document_number?: string; contact_id?: string; contact_name?: string; date?: string; due_date?: string; total?: string; status?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -151,11 +151,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /purchases/{purchaseId}` · [docs](<https://www.holded.com/en-us/developers/api-reference/purchases/get-a-purchase>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `purchaseId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `purchaseId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `document_number?` (a string), `contact_id?` (a string), `contact_name?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a string), `status?` (a string).
+Returns `{ id: string; document_number?: string; contact_id?: string; contact_name?: string; date?: string; due_date?: string; total?: string; status?: string }`.
 
 ### `api.products.list(…)`
 
@@ -163,10 +163,10 @@ Returns an object with `id` (a string), `document_number?` (a string), `contact_
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | query | a string | no |  |
-| `limit` | query | an integer | no | 50 by default, at most 200. |
+| `name` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 50 by default, at most 200. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `sku?` (a string), `price?` (a string), `kind?` (a string), `archived?` (a boolean).
+Yields `{ id: string; name?: string; sku?: string; price?: string; kind?: string; archived?: boolean }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -174,10 +174,10 @@ Paged (`cursor`), read with `for await`.
 
 `GET /taxes` · [docs](<https://www.holded.com/en-us/developers/api-reference/tax/list-all-taxes>)
 
-Returns an object with `items` (a list, each an object with `id` (a string), `name?` (a string), `amount?` (a string), `type?` (a string), `key?` (a string)).
+Returns `{ items: { id: string; name?: string; amount?: string; type?: string; key?: string }[] }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-holded-webhook-signature` header after `sha256=`.
+HMAC-SHA256 of the raw body (hex) in `x-holded-webhook-signature` after `sha256=`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/holded`.
+Webhook endpoint: `<baseUrl>/webhooks/holded`.

@@ -19,7 +19,7 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
   const { client, operation, args, from, lock, key, until, onPage } = input as unknown as Read;
   const left = until - Date.now(), start = performance.now(), past = () => performance.now() - start >= left;
   const lease = Math.max(1, Math.ceil(left / 1000) + MARGIN_SECONDS);
-  if (!(lease <= MAX_LEASE_SECONDS)) throw new TypeError('until_invalid');
+  if (!Number.isFinite(until) || lease > MAX_LEASE_SECONDS) throw new TypeError('until_invalid');
   return lock(key, lease, async () => {
     let next = from;
     if (past()) return { next, done: false };

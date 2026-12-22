@@ -1,28 +1,28 @@
 # Tally
 
-Generated from [`src/catalogue/tally.ts`](../../src/catalogue/tally.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/tally.ts`](../../src/catalogue/tally.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.tally.so/api-reference/api-keys>
-- Id: `tally`, imported from `0-integrations/catalogue/tally`
+- Import: `import { tally } from '0-integrations/catalogue/tally'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.tally.so`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings \> API keys. It is tied to your own user: it has your permissions and reaches all of your resources, and stops working if you leave the organization it was made in. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Settings \> API keys. It is tied to your own user: it has your permissions and reaches all of your resources, and stops working if you leave the organization it was made in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.forms.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | a number | no | 50 by default, at most 500. |
+| `limit` | query | `number` | no | 50 by default, at most 500. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `workspaceId` (a string), `status` (a string), `numberOfSubmissions` (a number), `isClosed` (a boolean), `createdAt` (a string), `updatedAt` (a string).
+Yields `{ id: string; name: string; workspaceId: string; status: string; numberOfSubmissions: number; isClosed: boolean; createdAt: string; updatedAt: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -40,11 +40,11 @@ Paged (`page`), read with `for await`.
 
 `GET /forms/{formId}` · [docs](<https://developers.tally.so/api-reference/endpoint/forms/get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `formId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `formId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name` (a string), `workspaceId` (a string), `status` (a string), `numberOfSubmissions` (a number), `isClosed` (a boolean), `createdAt` (a string), `updatedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; name: string; workspaceId: string; status: string; numberOfSubmissions: number; isClosed: boolean; createdAt: string; updatedAt: string }` (or `null` on 404).
 
 ### `api.submissions.list(…)`
 
@@ -52,10 +52,10 @@ Returns an object with `id` (a string), `name` (a string), `workspaceId` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `formId` | path | a string | yes |  |
-| `limit` | query | an integer | no | 50 by default, at most 500. |
+| `formId` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | 50 by default, at most 500. |
 
-Yields each record: an object with `id` (a string), `formId?` (a string), `isCompleted?` (a boolean), `submittedAt?` (a string), `responses?` (any JSON value).
+Yields `{ id: string; formId?: string; isCompleted?: boolean; submittedAt?: string; responses?: unknown }`.
 
 Paged (`page`), read with `for await`.
 
@@ -63,9 +63,9 @@ Paged (`page`), read with `for await`.
 
 `GET /forms/{formId}/submissions/{submissionId}` · [docs](<https://developers.tally.so/api-reference/endpoint/forms/submissions/get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `formId` | path | a string | yes |  |
-| `submissionId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `formId` | path | `string` | yes |
+| `submissionId` | path | `string` | yes |
 
-Returns an object with `submission` (an object with `id` (a string), `formId?` (a string), `isCompleted?` (a boolean), `submittedAt?` (a string), `responses?` (any JSON value)), or `null` when it is not found.
+Returns `{ submission: { id: string; formId?: string; isCompleted?: boolean; submittedAt?: string; responses?: unknown } }` (or `null` on 404).

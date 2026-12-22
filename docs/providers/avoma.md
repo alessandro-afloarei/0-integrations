@@ -1,28 +1,28 @@
 # Avoma
 
-Generated from [`src/catalogue/avoma.ts`](../../src/catalogue/avoma.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/avoma.ts`](../../src/catalogue/avoma.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://help.avoma.com/api-integration-for-avoma>
-- Id: `avoma`, imported from `0-integrations/catalogue/avoma`
+- Import: `import { avoma } from '0-integrations/catalogue/avoma'`
 - Categories: meetings
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.avoma.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings, Organization, Developer (admins only): the whole key string, CLIENT\_KEY:CLIENT\_SECRET. A User key reads its user's meetings (with full access, everything that user can see, private ones included), an Organization key the organization's non-private ones. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Settings, Organization, Developer (admins only): the whole key string, CLIENT\_KEY:CLIENT\_SECRET. A User key reads its user's meetings (with full access, everything that user can see, private ones included), an Organization key the organization's non-private ones. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.meetings.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from_date` | query | a string | no | Meetings started at or after this date-time (UTC, RFC 3339). The schema marks it required; the operation says a call with no filter answers all meetings. |
-| `to_date` | query | a string | no | Meetings started at or before this date-time (UTC, RFC 3339). The schema marks it required; the operation says a call with no filter answers all meetings. |
-| `page_size` | query | an integer | no | 10 by default, at most 100. |
+| `from_date` | query | `string` | no | Meetings started at or after this date-time (UTC, RFC 3339). The schema marks it required; the operation says a call with no filter answers all meetings. |
+| `to_date` | query | `string` | no | Meetings started at or before this date-time (UTC, RFC 3339). The schema marks it required; the operation says a call with no filter answers all meetings. |
+| `page_size` | query | `integer` | no | 10 by default, at most 100. |
 
-Yields each record: an object with `uuid` (a string), `subject` (a string), `state` (a string), `start_at?` (a string), `end_at?` (a string), `created` (a string), `modified` (a string), `transcription_uuid?` (a string).
+Yields `{ uuid: string; subject: string; state: string; start_at?: string; end_at?: string; created: string; modified: string; transcription_uuid?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -42,24 +42,24 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /v1/meetings/{uuid}/` · [docs](<https://dev.avoma.com/#tag/Meetings/paths/~1v1~1meetings~1{uuid}~1/get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uuid` | path | `string` | yes |
 
-Returns an object with `uuid` (a string), `subject` (a string), `state` (a string), `start_at?` (a string), `end_at?` (a string), `created` (a string), `modified` (a string), `transcription_uuid?` (a string), or `null` when it is not found.
+Returns `{ uuid: string; subject: string; state: string; start_at?: string; end_at?: string; created: string; modified: string; transcription_uuid?: string }` (or `null` on 404).
 
 ### `api.transcriptions.get(…)`
 
 `GET /v1/transcriptions/{uuid}/` · [docs](<https://dev.avoma.com/#tag/Transcriptions/paths/~1v1~1transcriptions~1{uuid}~1/get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uuid` | path | `string` | yes |
 
-Returns an object with `uuid` (a string), `meeting_uuid` (a string), `transcription_vtt_url` (a string), `speakers` (any JSON value), `transcript` (any JSON value), or `null` when it is not found.
+Returns `{ uuid: string; meeting_uuid: string; transcription_vtt_url: string; speakers: unknown; transcript: unknown }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-avoma-signature` header.
+HMAC-SHA256 of the raw body (hex) in `x-avoma-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/avoma`.
+Webhook endpoint: `<baseUrl>/webhooks/avoma`.

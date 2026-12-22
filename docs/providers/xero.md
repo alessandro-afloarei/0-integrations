@@ -1,34 +1,34 @@
 # Xero
 
-Generated from [`src/catalogue/xero.ts`](../../src/catalogue/xero.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/xero.ts`](../../src/catalogue/xero.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.xero.com/documentation/guides/oauth2/auth-flow>
-- Id: `xero`, imported from `0-integrations/catalogue/xero`
+- Import: `import { xero } from '0-integrations/catalogue/xero'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.xero.com/api.xro/2.0`
-- The `api` base: `https://api.xero.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.xero` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Base `api`: `https://api.xero.com`
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.xero` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://login.xero.com/identity/connect/authorize`; the code is exchanged at `https://identity.xero.com/connect/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://login.xero.com/identity/connect/authorize`; the code is exchanged at `https://identity.xero.com/connect/token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{tenantId}`: kept at sign-in from the account lookup's answer at `0.tenantId`.
 
-Before consenting, the person reads: “Its invoice permission also lets it change, delete and void invoices and bills, email sales invoices out of Xero, and manage credit notes, quotes, purchase orders and repeating invoices; its contact permission also manages contact groups.”
+Before consenting, the user reads: “Its invoice permission also lets it change, delete and void invoices and bills, email sales invoices out of Xero, and manage credit notes, quotes, purchase orders and repeating invoices; its contact permission also manages contact groups.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/xero`.
-- Scopes asked: `offline_access`, `accounting.contacts`, `accounting.invoices`, `accounting.settings.read`.
-- Refresh: a grant with a refresh token is refreshed at `https://identity.xero.com/connect/token`.
-- Revoke: RFC 7009 at `https://identity.xero.com/connect/revocation`, sending the refresh token.
+- Redirect URI: `<baseUrl>/callback/xero`.
+- Scopes: `offline_access`, `accounting.contacts`, `accounting.invoices`, `accounting.settings.read`.
+- Refresh: `https://identity.xero.com/connect/token`.
+- Revoke: RFC 7009 at `https://identity.xero.com/connect/revocation`, sending refresh token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -36,12 +36,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `searchTerm` | query | a string | no | Searches Name, FirstName, LastName, ContactNumber, CompanyNumber and EmailAddress. |
-| `includeArchived` | query | a boolean | no |  |
-| `pageSize` | query | an integer | no | 100 by default, at most 1000. |
-| `where` | query | a string | no | A filter on an element, such as Status=="ACTIVE". |
+| `searchTerm` | query | `string` | no | Searches Name, FirstName, LastName, ContactNumber, CompanyNumber and EmailAddress. |
+| `includeArchived` | query | `boolean` | no |  |
+| `pageSize` | query | `integer` | no | 100 by default, at most 1000. |
+| `where` | query | `string` | no | A filter on an element, such as Status=="ACTIVE". |
 
-Yields each record: an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string).
+Yields `{ ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -49,11 +49,11 @@ Paged (`page`), read with `for await`.
 
 `GET /Contacts/{ContactID}` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `ContactID` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `ContactID` | path | `string` | yes |
 
-Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)), or `null` when it is not found.
+Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }[] }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
@@ -61,17 +61,17 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Name` | body | a string | yes |  |
-| `FirstName` | body | a string | no |  |
-| `LastName` | body | a string | no |  |
-| `EmailAddress` | body | a string | no |  |
-| `ContactNumber` | body | a string | no |  |
-| `AccountNumber` | body | a string | no |  |
-| `CompanyNumber` | body | a string | no |  |
-| `Phones` | body | a list, each an object with `PhoneType?` (a string), `PhoneNumber?` (a string), `PhoneAreaCode?` (a string), `PhoneCountryCode?` (a string) | no | PhoneType: DEFAULT, DDI, MOBILE or FAX. |
-| `Addresses` | body | a list, each an object with `AddressType?` (a string), `AddressLine1?` (a string), `AddressLine2?` (a string), `City?` (a string), `Region?` (a string), `PostalCode?` (a string), `Country?` (a string), `AttentionTo?` (a string) | no | AddressType: POBOX or STREET. |
+| `Name` | body | `string` | yes |  |
+| `FirstName` | body | `string` | no |  |
+| `LastName` | body | `string` | no |  |
+| `EmailAddress` | body | `string` | no |  |
+| `ContactNumber` | body | `string` | no |  |
+| `AccountNumber` | body | `string` | no |  |
+| `CompanyNumber` | body | `string` | no |  |
+| `Phones` | body | `{ PhoneType?: string; PhoneNumber?: string; PhoneAreaCode?: string; PhoneCountryCode?: string }[]` | no | PhoneType: DEFAULT, DDI, MOBILE or FAX. |
+| `Addresses` | body | `{ AddressType?: string; AddressLine1?: string; AddressLine2?: string; City?: string; Region?: string; PostalCode?: string; Country?: string; AttentionTo?: string }[]` | no | AddressType: POBOX or STREET. |
 
-Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)).
+Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }[] }`.
 
 ### `api.contacts.update(…)`
 
@@ -79,18 +79,18 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ContactID` | path | a string | yes |  |
-| `Name` | body | a string | no |  |
-| `FirstName` | body | a string | no |  |
-| `LastName` | body | a string | no |  |
-| `EmailAddress` | body | a string | no |  |
-| `ContactNumber` | body | a string | no |  |
-| `AccountNumber` | body | a string | no |  |
-| `CompanyNumber` | body | a string | no |  |
-| `Phones` | body | a list, each an object with `PhoneType?` (a string), `PhoneNumber?` (a string), `PhoneAreaCode?` (a string), `PhoneCountryCode?` (a string) | no | PhoneType: DEFAULT, DDI, MOBILE or FAX. |
-| `Addresses` | body | a list, each an object with `AddressType?` (a string), `AddressLine1?` (a string), `AddressLine2?` (a string), `City?` (a string), `Region?` (a string), `PostalCode?` (a string), `Country?` (a string), `AttentionTo?` (a string) | no | AddressType: POBOX or STREET. |
+| `ContactID` | path | `string` | yes |  |
+| `Name` | body | `string` | no |  |
+| `FirstName` | body | `string` | no |  |
+| `LastName` | body | `string` | no |  |
+| `EmailAddress` | body | `string` | no |  |
+| `ContactNumber` | body | `string` | no |  |
+| `AccountNumber` | body | `string` | no |  |
+| `CompanyNumber` | body | `string` | no |  |
+| `Phones` | body | `{ PhoneType?: string; PhoneNumber?: string; PhoneAreaCode?: string; PhoneCountryCode?: string }[]` | no | PhoneType: DEFAULT, DDI, MOBILE or FAX. |
+| `Addresses` | body | `{ AddressType?: string; AddressLine1?: string; AddressLine2?: string; City?: string; Region?: string; PostalCode?: string; Country?: string; AttentionTo?: string }[]` | no | AddressType: POBOX or STREET. |
 
-Returns an object with `Contacts` (a list, each an object with `ContactID` (a string), `Name?` (a string), `FirstName?` (a string), `LastName?` (a string), `EmailAddress?` (a string), `ContactNumber?` (a string), `ContactStatus?` (a string), `UpdatedDateUTC?` (a string)).
+Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }[] }`.
 
 ### `api.invoices.list(…)`
 
@@ -98,13 +98,13 @@ Returns an object with `Contacts` (a list, each an object with `ContactID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Statuses` | query | a string | no | A comma-separated list, such as DRAFT,AUTHORISED. |
-| `ContactIDs` | query | a string | no | A comma-separated list of contact ids. |
-| `SearchTerm` | query | a string | no | Searches InvoiceNumber and Reference. |
-| `pageSize` | query | an integer | no | 100 by default, at most 1000. |
-| `where` | query | a string | no | A filter on an element: Type=="ACCPAY" lists bills, Type=="ACCREC" sales invoices. |
+| `Statuses` | query | `string` | no | A comma-separated list, such as DRAFT,AUTHORISED. |
+| `ContactIDs` | query | `string` | no | A comma-separated list of contact ids. |
+| `SearchTerm` | query | `string` | no | Searches InvoiceNumber and Reference. |
+| `pageSize` | query | `integer` | no | 100 by default, at most 1000. |
+| `where` | query | `string` | no | A filter on an element: Type=="ACCPAY" lists bills, Type=="ACCREC" sales invoices. |
 
-Yields each record: an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string).
+Yields `{ InvoiceID: string; InvoiceNumber?: string; Type?: string; Status?: string; Reference?: string; Contact?: { ContactID?: string; Name?: string }; DueDateString?: string; UpdatedDateUTC?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -112,11 +112,11 @@ Paged (`page`), read with `for await`.
 
 `GET /Invoices/{InvoiceID}` · [docs](<https://developer.xero.com/documentation/api/accounting/invoices>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `InvoiceID` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `InvoiceID` | path | `string` | yes |
 
-Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)), or `null` when it is not found.
+Returns `{ Invoices: { InvoiceID: string; InvoiceNumber?: string; Type?: string; Status?: string; Reference?: string; Contact?: { ContactID?: string; Name?: string }; DueDateString?: string; UpdatedDateUTC?: string }[] }` (or `null` on 404).
 
 ### `api.invoices.create(…)`
 
@@ -124,18 +124,18 @@ Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `Type` | body | a string, one of `ACCREC`, `ACCPAY` | yes | ACCREC a sales invoice, ACCPAY a bill. |
-| `Contact` | body | an object with `ContactID` (a string) | yes |  |
-| `LineItems` | body | a list, each an object with `Description?` (a string), `Quantity?` (a string), `UnitAmount?` (a string), `AccountCode?` (a string), `ItemCode?` (a string), `TaxType?` (a string) | yes | At least one line; Quantity and UnitAmount as decimal strings ("100.00"), as the page shows them. |
-| `Status` | body | `DRAFT` | yes |  |
-| `Date` | body | a string | no | YYYY-MM-DD; today by default. |
-| `DueDate` | body | a string | no | YYYY-MM-DD. |
-| `InvoiceNumber` | body | a string | no |  |
-| `Reference` | body | a string | no |  |
-| `CurrencyCode` | body | a string | no |  |
-| `LineAmountTypes` | body | a string, one of `Exclusive`, `Inclusive`, `NoTax` | no |  |
+| `Type` | body | `string` (`ACCREC`, `ACCPAY`) | yes | ACCREC a sales invoice, ACCPAY a bill. |
+| `Contact` | body | `{ ContactID: string }` | yes |  |
+| `LineItems` | body | `{ Description?: string; Quantity?: string; UnitAmount?: string; AccountCode?: string; ItemCode?: string; TaxType?: string }[]` | yes | At least one line; Quantity and UnitAmount as decimal strings ("100.00"), as the page shows them. |
+| `Status` | body | `"DRAFT"` | yes |  |
+| `Date` | body | `string` | no | YYYY-MM-DD; today by default. |
+| `DueDate` | body | `string` | no | YYYY-MM-DD. |
+| `InvoiceNumber` | body | `string` | no |  |
+| `Reference` | body | `string` | no |  |
+| `CurrencyCode` | body | `string` | no |  |
+| `LineAmountTypes` | body | `string` (`Exclusive`, `Inclusive`, `NoTax`) | no |  |
 
-Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a string), `InvoiceNumber?` (a string), `Type?` (a string), `Status?` (a string), `Reference?` (a string), `Contact?` (an object with `ContactID?` (a string), `Name?` (a string)), `DueDateString?` (a string), `UpdatedDateUTC?` (a string)).
+Returns `{ Invoices: { InvoiceID: string; InvoiceNumber?: string; Type?: string; Status?: string; Reference?: string; Contact?: { ContactID?: string; Name?: string }; DueDateString?: string; UpdatedDateUTC?: string }[] }`.
 
 ### `api.accounts.list(…)`
 
@@ -143,9 +143,9 @@ Returns an object with `Invoices` (a list, each an object with `InvoiceID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | A filter on an element, such as Status=="ACTIVE". |
+| `where` | query | `string` | no | A filter on an element, such as Status=="ACTIVE". |
 
-Returns an object with `Accounts` (a list, each an object with `AccountID` (a string), `Code?` (a string), `Name?` (a string), `Type?` (a string), `Status?` (a string), `Class?` (a string), `TaxType?` (a string), `UpdatedDateUTC?` (a string)).
+Returns `{ Accounts: { AccountID: string; Code?: string; Name?: string; Type?: string; Status?: string; Class?: string; TaxType?: string; UpdatedDateUTC?: string }[] }`.
 
 ### `api.items.list(…)`
 
@@ -153,9 +153,9 @@ Returns an object with `Accounts` (a list, each an object with `AccountID` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | A filter on an element, such as Status=="ACTIVE". |
+| `where` | query | `string` | no | A filter on an element, such as Status=="ACTIVE". |
 
-Returns an object with `Items` (a list, each an object with `ItemID` (a string), `Code?` (a string), `Name?` (a string), `Description?` (a string), `IsSold?` (a boolean), `IsPurchased?` (a boolean), `UpdatedDateUTC?` (a string)).
+Returns `{ Items: { ItemID: string; Code?: string; Name?: string; Description?: string; IsSold?: boolean; IsPurchased?: boolean; UpdatedDateUTC?: string }[] }`.
 
 ### `api.taxRates.list(…)`
 
@@ -163,12 +163,12 @@ Returns an object with `Items` (a list, each an object with `ItemID` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | A filter on an element, such as Status=="ACTIVE". |
+| `where` | query | `string` | no | A filter on an element, such as Status=="ACTIVE". |
 
-Returns an object with `TaxRates` (a list, each an object with `TaxType` (a string), `Name?` (a string), `Status?` (a string), `ReportTaxType?` (a string)).
+Returns `{ TaxRates: { TaxType: string; Name?: string; Status?: string; ReportTaxType?: string }[] }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, base64, in the `x-xero-signature` header.
+HMAC-SHA256 of the raw body (base64) in `x-xero-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/xero`.
+Webhook endpoint: `<baseUrl>/webhooks/xero`.

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
-/** `pnpm new <id>`, run in a fresh folder holding an empty `src/catalogue/`, the recorder's way: beside the repository. */
 const script = fileURLToPath(new URL('../scripts/new.mjs', import.meta.url));
 let folder = '';
 beforeEach(() => {
@@ -22,10 +21,33 @@ test('writes src/catalogue/<id>.ts, a key entry whose every unknown is TODO, and
   expect(stdout).toContain('src/catalogue/acme.ts');
   expect(stdout).toContain('pnpm providers && pnpm check');
   const entry = readFileSync(join(folder, 'src/catalogue/acme.ts'), 'utf8');
-  expect(entry).toContain("export const acme = defineProvider({");
+  expect(entry).toContain('export const acme = defineProvider({');
   expect(entry).toContain("id: 'acme'");
   expect(entry).toContain("docs: 'https://TODO', categories: []");
+  expect(entry).toContain("auth: [{ kind: 'key' }]");
   expect(files()).toEqual(['src', 'src/catalogue', 'src/catalogue/acme.ts']);
+});
+
+test('supports --auth oauth2 and --auth=token skeletons', () => {
+  expect(run('acmeoauth', '--auth', 'oauth2').status).toBe(0);
+  const oauthEntry = readFileSync(join(folder, 'src/catalogue/acmeoauth.ts'), 'utf8');
+  expect(oauthEntry).toContain("kind: 'oauth2'");
+  expect(oauthEntry).toContain('scopes: { default:');
+  expect(oauthEntry).toContain("revoke: { url: 'https://TODO/revoke'");
+
+  expect(run('acmetoken', '--auth=token').status).toBe(0);
+  const tokenEntry = readFileSync(join(folder, 'src/catalogue/acmetoken.ts'), 'utf8');
+  expect(tokenEntry).toContain("kind: 'token'");
+  expect(tokenEntry).toContain("grant_type: 'client_credentials'");
+});
+
+test('refuses unknown --auth modes or extra arguments, writing nothing', () => {
+  for (const args of [['acme', '--auth', 'basic'], ['acme', '--auth='], ['acme', '--auth=bad', '--auth', 'key'], ['acme', '--unknown'], ['acme', 'extra']]) {
+    const { status, stderr } = run(...args);
+    expect(status, args.join(' ')).toBe(1);
+    expect(stderr.trim().split('\n')).toHaveLength(1);
+  }
+  expect(files()).toEqual(['src', 'src/catalogue']);
 });
 
 test('never overwrites an entry', () => {

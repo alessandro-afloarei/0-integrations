@@ -1,8 +1,6 @@
 import type { KitScenario } from '../kit.test-support.js';
 import { aircallClient, type AircallCall, type AircallClient } from './aircall.js';
 
-/** The kit's key is the API token, or `api_id:api_token` when recording from a test account; two calls a page, so a small
- * account still pages. */
 export const aircallScenario: KitScenario<AircallClient, AircallCall> = {
   provider: 'aircall', operation: 'calls',
   client: ({ apiKey, fetch }) => {

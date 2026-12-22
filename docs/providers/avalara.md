@@ -1,30 +1,30 @@
 # Avalara AvaTax
 
-Generated from [`src/catalogue/avalara.ts`](../../src/catalogue/avalara.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/avalara.ts`](../../src/catalogue/avalara.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.avalara.com/avatax/authentication-in-rest/>
-- Id: `avalara`, imported from `0-integrations/catalogue/avalara`
+- Import: `import { avalara } from '0-integrations/catalogue/avalara'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{accountId}` and password `{licenseKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{accountId}` and password `{licenseKey}`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Environment | the person | `rest.avatax.com` | `rest.avatax.com`, `sandbox-rest.avatax.com` | Production, or the sandbox: each has its own account and credentials. |
-| `accountId` | Account ID | the person |  |  | Your AvaTax account ID number. |
-| `licenseKey` | License key | the person, secret |  |  | An account administrator generates it under Settings, Reset License Key; an account has one, and a new one revokes the old at once. The API needs AvaTax's paid services (AvaTaxPro). |
+| `apiHost` | Environment | the user | `rest.avatax.com` | `rest.avatax.com`, `sandbox-rest.avatax.com` | Production, or the sandbox: each has its own account and credentials. |
+| `accountId` | Account ID | the user |  |  | Your AvaTax account ID number. |
+| `licenseKey` | License key | the user, secret |  |  | An account administrator generates it under Settings, Reset License Key; an account has one, and a new one revokes the old at once. The API needs AvaTax's paid services (AvaTaxPro). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.companies.list(…)`
 
@@ -32,11 +32,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A filter statement (Filtering in REST). |
-| `$top` | query | an integer | no | Records a page: 1,000 at most. |
-| `$orderBy` | query | a string | no | e.g. id ASC. |
+| `$filter` | query | `string` | no | A filter statement (Filtering in REST). |
+| `$top` | query | `integer` | no | Records a page: 1,000 at most. |
+| `$orderBy` | query | `string` | no | e.g. id ASC. |
 
-Yields each record: an object with `id` (an integer), `companyCode?` (a string), `name?` (a string).
+Yields `{ id: integer; companyCode?: string; name?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -46,12 +46,12 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | an integer | yes | The AvaTax company's ID number: an id from companies.list. |
-| `$filter` | query | a string | no | A filter statement (Filtering in REST). |
-| `$top` | query | an integer | no | Records a page: 1,000 at most. |
-| `$orderBy` | query | a string | no | e.g. id ASC. |
+| `companyId` | path | `integer` | yes | The AvaTax company's ID number: an id from companies.list. |
+| `$filter` | query | `string` | no | A filter statement (Filtering in REST). |
+| `$top` | query | `integer` | no | Records a page: 1,000 at most. |
+| `$orderBy` | query | `string` | no | e.g. id ASC. |
 
-Yields each record: an object with `id` (an integer), `companyId?` (an integer), `customerCode?` (a string), `name?` (a string), `emailAddress?` (a string), `country?` (a string), `region?` (a string), `modifiedDate?` (a string).
+Yields `{ id: integer; companyId?: integer; customerCode?: string; name?: string; emailAddress?: string; country?: string; region?: string; modifiedDate?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -61,10 +61,10 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | an integer | yes | The AvaTax company's ID number: an id from companies.list. |
-| `customerCode` | path | a string | yes |  |
+| `companyId` | path | `integer` | yes | The AvaTax company's ID number: an id from companies.list. |
+| `customerCode` | path | `string` | yes |  |
 
-Returns an object with `id` (an integer), `companyId?` (an integer), `customerCode?` (a string), `name?` (a string), `emailAddress?` (a string), `country?` (a string), `region?` (a string), `modifiedDate?` (a string).
+Returns `{ id: integer; companyId?: integer; customerCode?: string; name?: string; emailAddress?: string; country?: string; region?: string; modifiedDate?: string }`.
 
 ### `api.transactions.list(…)`
 
@@ -72,12 +72,12 @@ Returns an object with `id` (an integer), `companyId?` (an integer), `customerCo
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyCode` | path | a string | yes | A companyCode from companies.list; replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
-| `$filter` | query | a string | no | A filter statement; without a date criterion, only the past 30 days. |
-| `$top` | query | an integer | no | Records a page: 1,000 at most. |
-| `$orderBy` | query | a string | no | e.g. id ASC. |
+| `companyCode` | path | `string` | yes | A companyCode from companies.list; replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
+| `$filter` | query | `string` | no | A filter statement; without a date criterion, only the past 30 days. |
+| `$top` | query | `integer` | no | Records a page: 1,000 at most. |
+| `$orderBy` | query | `string` | no | e.g. id ASC. |
 
-Yields each record: an object with `id` (an integer), `code?` (a string), `companyId?` (an integer), `date?` (a string), `status?` (a string), `type?` (a string), `customerCode?` (a string), `currencyCode?` (a string).
+Yields `{ id: integer; code?: string; companyId?: integer; date?: string; status?: string; type?: string; customerCode?: string; currencyCode?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -87,11 +87,11 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyCode` | path | a string | yes | A companyCode from companies.list; replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
-| `transactionCode` | path | a string | yes | Replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
-| `documentType` | query | a string | no | Which one, where several share the code (SalesInvoices by default). |
+| `companyCode` | path | `string` | yes | A companyCode from companies.list; replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
+| `transactionCode` | path | `string` | yes | Replace / with \_-ava2f-\_, + with \_-ava2b-\_, ? with \_-ava3f-\_, % with \_-ava25-\_, # with \_-ava23-\_. |
+| `documentType` | query | `string` | no | Which one, where several share the code (SalesInvoices by default). |
 
-Returns an object with `id` (an integer), `code?` (a string), `companyId?` (an integer), `date?` (a string), `status?` (a string), `type?` (a string), `customerCode?` (a string), `currencyCode?` (a string).
+Returns `{ id: integer; code?: string; companyId?: integer; date?: string; status?: string; type?: string; customerCode?: string; currencyCode?: string }`.
 
 ### `api.items.list(…)`
 
@@ -99,12 +99,12 @@ Returns an object with `id` (an integer), `code?` (a string), `companyId?` (an i
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `companyId` | path | an integer | yes | The AvaTax company's ID number: an id from companies.list. |
-| `$filter` | query | a string | no | A filter statement (Filtering in REST). |
-| `$top` | query | an integer | no | Records a page: 1,000 at most. |
-| `$orderBy` | query | a string | no | e.g. id ASC. |
+| `companyId` | path | `integer` | yes | The AvaTax company's ID number: an id from companies.list. |
+| `$filter` | query | `string` | no | A filter statement (Filtering in REST). |
+| `$top` | query | `integer` | no | Records a page: 1,000 at most. |
+| `$orderBy` | query | `string` | no | e.g. id ASC. |
 
-Yields each record: an object with `id` (an integer), `companyId?` (an integer), `itemCode?` (a string), `taxCode?` (a string), `description?` (a string), `itemGroup?` (a string), `category?` (a string), `modifiedDate?` (a string).
+Yields `{ id: integer; companyId?: integer; itemCode?: string; taxCode?: string; description?: string; itemGroup?: string; category?: string; modifiedDate?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -114,10 +114,10 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A filter statement (Filtering in REST). |
-| `$top` | query | an integer | no | Records a page: 1,000 at most. |
-| `$orderBy` | query | a string | no | e.g. id ASC. |
+| `$filter` | query | `string` | no | A filter statement (Filtering in REST). |
+| `$top` | query | `integer` | no | Records a page: 1,000 at most. |
+| `$orderBy` | query | `string` | no | e.g. id ASC. |
 
-Yields each record: an object with `id` (an integer), `taxCode?` (a string), `taxCodeTypeId?` (a string), `description?` (a string), `parentTaxCode?` (a string), `isActive?` (a boolean).
+Yields `{ id: integer; taxCode?: string; taxCodeTypeId?: string; description?: string; parentTaxCode?: string; isActive?: boolean }`.
 
 Paged (`offset`), read with `for await`.

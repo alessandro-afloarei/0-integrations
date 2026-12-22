@@ -1,35 +1,35 @@
 # Cafe24
 
-Generated from [`src/catalogue/cafe24.ts`](../../src/catalogue/cafe24.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/cafe24.ts`](../../src/catalogue/cafe24.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://apidocs.cafe24.com/en/docs/guide/oauth2-authentication>
-- Id: `cafe24`, imported from `0-integrations/catalogue/cafe24`
+- Import: `import { cafe24 } from '0-integrations/catalogue/cafe24'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{mallId}.cafe24api.com/api/v2/admin`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.cafe24` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.cafe24` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{mallId}.cafe24api.com/api/v2/oauth/authorize`; the code is exchanged at `https://{mallId}.cafe24api.com/api/v2/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{mallId}.cafe24api.com/api/v2/oauth/authorize`; the code is exchanged at `https://{mallId}.cafe24api.com/api/v2/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `mallId` | Mall ID | the person |  |  | Your Cafe24 shopping mall ID: yourmall for yourmall.cafe24api.com. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `mallId` | Mall ID | the user | Your Cafe24 shopping mall ID: yourmall for yourmall.cafe24api.com. |
 
-Before consenting, the person reads: “Cafe24 reviews an app before more than five malls can install it. The grant reads the mall's store settings, its products, its orders, and its customers' personal information: names, emails, phones, addresses, birthdays, refund bank accounts and more.”
+Before consenting, the user reads: “Cafe24 reviews an app before more than five malls can install it. The grant reads the mall's store settings, its products, its orders, and its customers' personal information: names, emails, phones, addresses, birthdays, refund bank accounts and more.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/cafe24`.
-- Scopes asked: `mall.read_store`, `mall.read_product`, `mall.read_order`, `mall.read_privacy`.
-- Refresh: a grant with a refresh token is refreshed at `https://{mallId}.cafe24api.com/api/v2/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://{mallId}.cafe24api.com/api/v2/oauth/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/cafe24`.
+- Scopes: `mall.read_store`, `mall.read_product`, `mall.read_order`, `mall.read_privacy`.
+- Refresh: `https://{mallId}.cafe24api.com/api/v2/oauth/token`.
+- Revoke: client-authenticated `POST https://{mallId}.cafe24api.com/api/v2/oauth/revoke` with access token (`{clientId}` is the OAuth client id).
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.products.list(…)`
 
@@ -37,9 +37,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, at most 100. |
+| `limit` | query | `integer` | no | How many records a page holds, at most 100. |
 
-Yields each record: an object with `product_no` (an integer), `product_code?` (a string), `product_name?` (a string), `display?` (a string), `selling?` (a string), `created_date?` (a string), `updated_date?` (a string).
+Yields `{ product_no: integer; product_code?: string; product_name?: string; display?: string; selling?: string; created_date?: string; updated_date?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -47,11 +47,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /products/{product_no}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-products-by-product-no>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `product_no` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `product_no` | path | `integer` | yes |
 
-Returns an object with `product` (an object with `product_no` (an integer), `product_code?` (a string), `product_name?` (a string), `display?` (a string), `selling?` (a string), `created_date?` (a string), `updated_date?` (a string)).
+Returns `{ product: { product_no: integer; product_code?: string; product_name?: string; display?: string; selling?: string; created_date?: string; updated_date?: string } }`.
 
 ### `api.orders.list(…)`
 
@@ -59,9 +59,9 @@ Returns an object with `product` (an object with `product_no` (an integer), `pro
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, at most 1,000. |
+| `limit` | query | `integer` | no | How many records a page holds, at most 1,000. |
 
-Yields each record: an object with `order_id` (a string), `currency?` (a string), `order_date?` (a string), `payment_date?` (a string), `paid?` (a string), `canceled?` (a string), `member_id?` (a string).
+Yields `{ order_id: string; currency?: string; order_date?: string; payment_date?: string; paid?: string; canceled?: string; member_id?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -69,11 +69,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /orders/{order_id}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-orders-by-order-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `order_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `order_id` | path | `string` | yes |
 
-Returns an object with `order` (an object with `order_id` (a string), `currency?` (a string), `order_date?` (a string), `payment_date?` (a string), `paid?` (a string), `canceled?` (a string), `member_id?` (a string)).
+Returns `{ order: { order_id: string; currency?: string; order_date?: string; payment_date?: string; paid?: string; canceled?: string; member_id?: string } }`.
 
 ### `api.customers.list(…)`
 
@@ -81,9 +81,9 @@ Returns an object with `order` (an object with `order_id` (a string), `currency?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, at most 1,000. |
+| `limit` | query | `integer` | no | How many records a page holds, at most 1,000. |
 
-Yields each record: an object with `member_id` (a string), `name?` (a string), `email?` (a string), `cellphone?` (a string), `phone?` (a string), `address1?` (a string), `zipcode?` (a string), `created_date?` (a string).
+Yields `{ member_id: string; name?: string; email?: string; cellphone?: string; phone?: string; address1?: string; zipcode?: string; created_date?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -91,8 +91,8 @@ Paged (`offset`), read with `for await`.
 
 `GET /customersprivacy/{member_id}` · [docs](<https://apidocs.cafe24.com/en/docs/admin/get-customersprivacy-by-member-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `member_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `member_id` | path | `string` | yes |
 
-Returns an object with `customersprivacy` (an object with `member_id` (a string), `name?` (a string), `email?` (a string), `cellphone?` (a string), `phone?` (a string), `address1?` (a string), `zipcode?` (a string), `created_date?` (a string)).
+Returns `{ customersprivacy: { member_id: string; name?: string; email?: string; cellphone?: string; phone?: string; address1?: string; zipcode?: string; created_date?: string } }`.

@@ -1,6 +1,3 @@
-// A webhook is verified over the bytes sent, never JSON read back, within its timestamp's tolerance, and a body past
-// the app's cap is not read; a delivery of many events is deduped event by event, and a numeric id that is no safe
-// integer is none, never a rounded one; a delivery signed with an RSA key is verified with the key set the app holds.
 import { createHmac } from 'node:crypto';
 import { request as send } from 'node:http';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -16,24 +13,18 @@ const stamped = defineProvider({ ...hooked, id: 'stamped', webhook: { kind: 'hma
   timestamp: { header: 'x-ts', toleranceSeconds: 60 } } });
 const batched = defineProvider({ ...hooked, id: 'batched', name: 'Batched', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { each: true, body: ['id'] } } });
 const numbered = defineProvider({ ...hooked, id: 'numbered', name: 'Numbered', webhook: { kind: 'hmac', header: 'x-sig', deliveryId: { body: ['id'] } } });
-/** Qonto's shape: the timestamp is signed and its age is never compared; `deduped` adds a body id. */
 const unchecked = defineProvider({ ...hooked, id: 'unchecked', name: 'Unchecked', webhook: { kind: 'hmac', header: 'x-qonto-signature', part: 'v1',
   timestamp: { part: 't', unchecked: true }, signed: '{timestamp}.{body}' } });
 const deduped = defineProvider({ ...unchecked, id: 'deduped', name: 'Deduped', webhook: { ...unchecked.webhook, deliveryId: { body: ['id'] } } });
-/** Orb's shape: `v1=` pieces split on a space; `listed` is a bare list split on `,`. */
 const rotated = defineProvider({ ...hooked, id: 'rotated', name: 'Rotated', webhook: { kind: 'hmac', header: 'x-orb-signature', part: 'v1', between: ' ',
   signed: 'v1:{timestamp}:{body}', timestamp: { header: 'x-orb-timestamp', unit: 'iso8601' } } });
 const listed = defineProvider({ ...hooked, id: 'listed', name: 'Listed', webhook: { kind: 'hmac', header: 'x-sig', between: ',' } });
-/** Klaviyo's shape: the hex HMAC of the body followed by its HTTP-date timestamp. */
 const dated = defineProvider({ ...hooked, id: 'dated', name: 'Dated', webhook: { kind: 'hmac', header: 'x-sig', signed: '{body}{timestamp}',
   timestamp: { header: 'x-ts', unit: 'httpDate' } } });
-/** Toggl Track's shape: the HMAC of the body alone, its time in the body, a minute's tolerance. */
 const timed = defineProvider({ ...hooked, id: 'timed', name: 'Timed', webhook: { kind: 'hmac', header: 'x-sig',
   timestamp: { path: 'timestamp', unit: 'iso8601', toleranceSeconds: 60 } } });
-/** ShipStation's shape: RSA-SHA256 of `<ISO 8601 time>.<body>`, the key the one of the app's key set the header names. */
 const keyset = defineProvider({ ...hooked, id: 'keyset', name: 'Keyset', webhook: { kind: 'publicKey', header: 'x-rsa-sig', algorithm: 'rsa-sha256',
   signed: '{timestamp}.{body}', timestamp: { header: 'x-rsa-ts', unit: 'iso8601' }, keyId: 'x-rsa-key-id' } });
-/** The kit's key set, as an app holds it once fetched: the kit key under `kit-key`, a decoy beside it. */
 const KEY_SET = fakeDelivery(keyset.webhook, { url: 'https://kit.test' }).secret;
 const SECRET = 'kit-webhook-secret';
 let world: World;
@@ -45,11 +36,8 @@ beforeEach(async () => {
       timed: SECRET, keyset: KEY_SET, dated: SECRET } });
 });
 afterEach(() => Promise.all([app.close(), world.close()]));
-/** Each delivery the app was handed: whether its bytes are these, and its events. */
 const delivered = (raw: Buffer) => app.deliveries.map(({ request: { rawBody }, events }) => ({ bytes: raw.equals(rawBody), events }));
 
-/** Posts `parts` one at a time, each after the last was written, until the app closes the connection; answers once the
- * app answered, with `closed`, the bytes sent by the time the connection closed. */
 function post(url: string, headers: Record<string, string | string[]>, parts: Iterable<Buffer>) {
   return new Promise<{ status: number; body: string; sent: number; closed: Promise<number> }>((resolve, reject) => {
     let sent = 0;
@@ -82,7 +70,6 @@ test('a body over 1 MiB is 413, and the app stops reading it', async () => {
   const total = 16 * 1024 * 1024;
   const parts = Array.from({ length: total / 65536 }, () => Buffer.alloc(65536, 0x61));
   const refused = await post(`${app.url}/integrations/webhooks/hooked`, { 'x-sig': 'x' }, parts);
-  // The app closes the connection: a server that read the rest to keep it open would take all 16 MiB.
   expect([refused.status, await refused.closed < total]).toEqual([413, true]);
 });
 
@@ -102,7 +89,6 @@ test('an HTTP-date timestamp signed after the body is taken now and refused ten 
 });
 
 test('a body time is read from the bytes the socket carried, after the signature: signed but a minute old is refused, signed now taken, tampered refused', async () => {
-  // Spaces JSON would drop, sent in chunks: a route that re-encoded the body would fail the signature before the time.
   const delivery = (at: number, tamper = false) => {
     const raw = Buffer.from(`{"kit": 1,  "timestamp":"${new Date(at).toISOString().replace('Z', '207Z')}"}`);
     const headers = { 'x-sig': createHmac('sha256', SECRET).update(raw).digest('hex'), 'content-type': 'application/json' };
@@ -150,7 +136,6 @@ test('an unchecked timestamp takes the same bytes twice; the delivery id dedupes
   const id = () => deliveryId(deduped.webhook, { method: 'POST', url: `${app.url}/integrations/webhooks/deduped`, headers: new Headers(headers), rawBody: raw });
   const first = await post(`${app.url}/integrations/webhooks/deduped`, headers, [raw]);
   const again = await post(`${app.url}/integrations/webhooks/deduped`, headers, [raw]);
-  // Handed to the app once.
   expect([id(), id(), first.status, again.status, again.body, delivered(raw)])
     .toEqual(['evt-1', 'evt-1', 200, 200, '', [{ bytes: true, events: [{ id: 'evt-1', duplicate: false }] }]]);
 });
@@ -177,7 +162,6 @@ test("a delivery signed with the provider's RSA key over its ISO time and the bo
   const { request } = fakeDelivery(keyset.webhook, { url: `${app.url}/integrations/webhooks/keyset`, body: { id: 'evt-1', note: 'é' } });
   const raw = Buffer.from(await request.arrayBuffer());
   const headers = Object.fromEntries(request.headers);
-  // A 2048-bit signature is 344 characters of base64, carried whole; the set holds a decoy of another type.
   expect([headers['x-rsa-sig']?.length, headers['x-rsa-key-id'], (JSON.parse(KEY_SET) as { keys: unknown[] }).keys.length]).toEqual([344, 'kit-key', 2]);
   const changed = Buffer.from(raw);
   changed[2] = (changed[2] ?? 0) ^ 1;
@@ -190,6 +174,5 @@ test("a delivery signed with the provider's RSA key over its ISO time and the bo
     await status({ ...headers, 'x-rsa-key-id': 'kit-other' }, [raw]),
     await status({ ...headers, 'x-rsa-key-id': 'kit-decoy' }, [raw]),
   ]).toEqual([200, 200, 401, 401, 401, 401]);
-  // Past the app's cap, the body is not read and nothing is verified.
   expect(await status(headers, Array.from({ length: 32 }, () => Buffer.alloc(65536, 0x61)))).toBe(413);
 });

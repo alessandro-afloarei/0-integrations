@@ -1,29 +1,29 @@
 # Insightly
 
-Generated from [`src/catalogue/insightly.ts`](../../src/catalogue/insightly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/insightly.ts`](../../src/catalogue/insightly.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://support.insight.ly/hc/en-us/articles/204061444-Working-with-the-Insightly-Web-API>
-- Id: `insightly`, imported from `0-integrations/catalogue/insightly`
+- Import: `import { insightly } from '0-integrations/catalogue/insightly'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.{pod}.insightly.com/v3.1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiKey}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `pod` | Pod | the person |  |  | The pod in your API URL, shown under your API key in User Settings: na1 in https://api.na1.insightly.com/v3.1/. |
-| `apiKey` | API key | the person, secret |  |  | Your API key, under User Settings: the API acts with your permissions in Insightly. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `pod` | Pod | the user | The pod in your API URL, shown under your API key in User Settings: na1 in https://api.na1.insightly.com/v3.1/. |
+| `apiKey` | API key | the user, secret | Your API key, under User Settings: the API acts with your permissions in Insightly. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -31,9 +31,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `top` | query | an integer | no | Records a page: 100 by default, at most 500. |
+| `top` | query | `integer` | no | Records a page: 100 by default, at most 500. |
 
-Yields each record: an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST_NAME?` (a string), `EMAIL_ADDRESS?` (a string), `ORGANISATION_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string).
+Yields `{ CONTACT_ID: integer; FIRST_NAME: string; LAST_NAME?: string; EMAIL_ADDRESS?: string; ORGANISATION_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `field_name` | query | a string | no | A field name; sent with field\_value. |
-| `field_value` | query | a string | no | The value field\_name must have; sent with field\_name. |
-| `top` | query | an integer | no | Records a page: 100 by default, at most 500. |
+| `field_name` | query | `string` | no | A field name; sent with field\_value. |
+| `field_value` | query | `string` | no | The value field\_name must have; sent with field\_name. |
+| `top` | query | `integer` | no | Records a page: 100 by default, at most 500. |
 
-Yields each record: an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST_NAME?` (a string), `EMAIL_ADDRESS?` (a string), `ORGANISATION_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string).
+Yields `{ CONTACT_ID: integer; FIRST_NAME: string; LAST_NAME?: string; EMAIL_ADDRESS?: string; ORGANISATION_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -55,42 +55,42 @@ Paged (`offset`), read with `for await`.
 
 `GET /Contacts/{id}` · [docs](<https://api.insightly.com/v3.1/swagger/docs/v3.1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST_NAME?` (a string), `EMAIL_ADDRESS?` (a string), `ORGANISATION_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string), or `null` when it is not found.
+Returns `{ CONTACT_ID: integer; FIRST_NAME: string; LAST_NAME?: string; EMAIL_ADDRESS?: string; ORGANISATION_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }` (or `null` on 404).
 
 ### `api.contacts.create(…)`
 
 `POST /Contacts` · [docs](<https://api.insightly.com/v3.1/swagger/docs/v3.1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `FIRST_NAME` | body | a string | yes |  |
-| `LAST_NAME` | body | a string | no |  |
-| `EMAIL_ADDRESS` | body | a string | no |  |
-| `TITLE` | body | a string | no |  |
-| `ORGANISATION_ID` | body | an integer | no |  |
-| `OWNER_USER_ID` | body | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `FIRST_NAME` | body | `string` | yes |
+| `LAST_NAME` | body | `string` | no |
+| `EMAIL_ADDRESS` | body | `string` | no |
+| `TITLE` | body | `string` | no |
+| `ORGANISATION_ID` | body | `integer` | no |
+| `OWNER_USER_ID` | body | `integer` | no |
 
-Returns an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST_NAME?` (a string), `EMAIL_ADDRESS?` (a string), `ORGANISATION_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string).
+Returns `{ CONTACT_ID: integer; FIRST_NAME: string; LAST_NAME?: string; EMAIL_ADDRESS?: string; ORGANISATION_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }`.
 
 ### `api.contacts.update(…)`
 
 `PUT /Contacts` · [docs](<https://api.insightly.com/v3.1/swagger/docs/v3.1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `CONTACT_ID` | body | an integer | yes |  |
-| `FIRST_NAME` | body | a string | no |  |
-| `LAST_NAME` | body | a string | no |  |
-| `EMAIL_ADDRESS` | body | a string | no |  |
-| `TITLE` | body | a string | no |  |
-| `ORGANISATION_ID` | body | an integer | no |  |
-| `OWNER_USER_ID` | body | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `CONTACT_ID` | body | `integer` | yes |
+| `FIRST_NAME` | body | `string` | no |
+| `LAST_NAME` | body | `string` | no |
+| `EMAIL_ADDRESS` | body | `string` | no |
+| `TITLE` | body | `string` | no |
+| `ORGANISATION_ID` | body | `integer` | no |
+| `OWNER_USER_ID` | body | `integer` | no |
 
-Returns an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST_NAME?` (a string), `EMAIL_ADDRESS?` (a string), `ORGANISATION_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string).
+Returns `{ CONTACT_ID: integer; FIRST_NAME: string; LAST_NAME?: string; EMAIL_ADDRESS?: string; ORGANISATION_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }`.
 
 ### `api.organisations.list(…)`
 
@@ -98,9 +98,9 @@ Returns an object with `CONTACT_ID` (an integer), `FIRST_NAME` (a string), `LAST
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `top` | query | an integer | no | Records a page: 100 by default, at most 500. |
+| `top` | query | `integer` | no | Records a page: 100 by default, at most 500. |
 
-Yields each record: an object with `ORGANISATION_ID` (an integer), `ORGANISATION_NAME` (a string), `WEBSITE?` (a string), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string), `DATE_UPDATED_UTC?` (a string).
+Yields `{ ORGANISATION_ID: integer; ORGANISATION_NAME: string; WEBSITE?: string; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string; DATE_UPDATED_UTC?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -110,8 +110,8 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `top` | query | an integer | no | Records a page: 100 by default, at most 500. |
+| `top` | query | `integer` | no | Records a page: 100 by default, at most 500. |
 
-Yields each record: an object with `OPPORTUNITY_ID` (an integer), `OPPORTUNITY_NAME` (a string), `OPPORTUNITY_STATE?` (a string), `ORGANISATION_ID?` (an integer), `PIPELINE_ID?` (an integer), `STAGE_ID?` (an integer), `OWNER_USER_ID?` (an integer), `DATE_CREATED_UTC?` (a string).
+Yields `{ OPPORTUNITY_ID: integer; OPPORTUNITY_NAME: string; OPPORTUNITY_STATE?: string; ORGANISATION_ID?: integer; PIPELINE_ID?: integer; STAGE_ID?: integer; OWNER_USER_ID?: integer; DATE_CREATED_UTC?: string }`.
 
 Paged (`offset`), read with `for await`.

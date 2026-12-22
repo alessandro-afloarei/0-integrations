@@ -1,28 +1,28 @@
 # Vercel
 
-Generated from [`src/catalogue/vercel.ts`](../../src/catalogue/vercel.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/vercel.ts`](../../src/catalogue/vercel.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://vercel.com/docs/rest-api#authentication>
-- Id: `vercel`, imported from `0-integrations/catalogue/vercel`
+- Import: `import { vercel } from '0-integrations/catalogue/vercel'`
 - Categories: code
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.vercel.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Access token | the person, secret |  |  | Create it on the Account Tokens page with the Full Account scope: a project-scoped token cannot read your user, so sign-in fails. It expires on the date you choose when you create it. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Access token | the user, secret | Create it on the Account Tokens page with the Full Account scope: a project-scoped token cannot read your user, so sign-in fails. It expires on the date you choose when you create it. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.deployments.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `projectId` | query | a string | no |  |
-| `limit` | query | a number | no |  |
-| `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
+| `projectId` | query | `string` | no |  |
+| `limit` | query | `number` | no |  |
+| `teamId` | query | `string` | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Yields each record: an object with `uid` (a string), `name` (a string), `readyState` (a string), `projectId` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt` (a number).
+Yields `{ uid: string; name: string; readyState: string; projectId: string; url?: string; inspectorUrl?: string; createdAt: number }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -44,10 +44,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `idOrUrl` | path | a string | yes |  |
-| `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
+| `idOrUrl` | path | `string` | yes |  |
+| `teamId` | query | `string` | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Returns an object with `id` (a string), `readyState` (a string), `name?` (a string), `projectId?` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt?` (a number).
+Returns `{ id: string; readyState: string; name?: string; projectId?: string; url?: string; inspectorUrl?: string; createdAt?: number }`.
 
 ### `api.deployments.create(…)`
 
@@ -55,14 +55,14 @@ Returns an object with `id` (a string), `readyState` (a string), `name?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `project` | body | a string | no |  |
-| `target` | body | a string | no |  |
-| `deploymentId` | body | a string | no |  |
-| `gitSource` | body | any JSON value | no |  |
-| `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
+| `name` | body | `string` | yes |  |
+| `project` | body | `string` | no |  |
+| `target` | body | `string` | no |  |
+| `deploymentId` | body | `string` | no |  |
+| `gitSource` | body | `unknown` | no |  |
+| `teamId` | query | `string` | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Returns an object with `id` (a string), `readyState` (a string), `name?` (a string), `projectId?` (a string), `url?` (a string), `inspectorUrl?` (a string), `createdAt?` (a number).
+Returns `{ id: string; readyState: string; name?: string; projectId?: string; url?: string; inspectorUrl?: string; createdAt?: number }`.
 
 ### `api.projects.list(…)`
 
@@ -70,14 +70,14 @@ Returns an object with `id` (a string), `readyState` (a string), `name?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | a string | no |  |
-| `teamId` | query | a string | no | The team to act on. By default, a request with a full-account token targets your default team. |
+| `limit` | query | `string` | no |  |
+| `teamId` | query | `string` | no | The team to act on. By default, a request with a full-account token targets your default team. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ## Webhook
 
-HMAC-SHA1 of the raw body, hex, in the `x-vercel-signature` header.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA1 of the raw body (hex) in `x-vercel-signature`.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/vercel`.
+Webhook endpoint: `<baseUrl>/webhooks/vercel`.

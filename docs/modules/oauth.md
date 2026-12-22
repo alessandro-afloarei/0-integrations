@@ -6,36 +6,24 @@ OAuth 2 and token exchange use the sign-in rules in each [catalogue entry](catal
 
 | Export | Purpose |
 |---|---|
-| `authorizeUrl(entry, options)` | Builds the consent URL from explicit `scopes`, `state`, and caller-supplied `codeChallenge` (required unless `pkce: false`). For automatic defaults and PKCE generation, use [`startConnect`](connect.md). |
+| `authorizeUrl(entry, options)` | Builds the consent URL from `scopes`, `state`, and `codeChallenge` (required unless `pkce: false`). Prefer [`startConnect`](connect.md) for defaults + PKCE generation. |
 | `pkcePair()` | Generates a PKCE `{ verifier, challenge }` pair. |
-| `exchangeCode(entry, client, options)` | Exchanges an authorization code for a `Grant` plus only the `tokenAnswer.*` fields the entry reads. |
-| `refreshGrant(entry, client, refreshToken, options?)` | Refreshes a grant at `refreshUrl` (else `tokenUrl`). Keeps the previous refresh token if the provider omits a new one. |
-| `revokeGrant(entry, options)` | Revokes a grant via RFC 7009, a provider API request, or a client-authenticated revoke request. |
+| `exchangeCode(entry, client, options)` | Exchanges an authorization code for a `Grant` plus declared `tokenAnswer.*` values. |
+| `refreshGrant(entry, client, refreshToken, options?)` | Refreshes a grant at `refreshUrl` (else `tokenUrl`), keeping the previous refresh token if omitted. |
+| `revokeGrant(entry, options)` | Revokes a grant via RFC 7009, API request, or client-authenticated revoke. |
 | `tokenSource(entry, options)` | Caching token function for `kind: 'token'` entries (Zoom, PayPal, Metabase). |
 
 ## Key behaviors
 
-- **Client authentication (`clientAuth`):**
-  - Default: `client_id` + `client_secret` in request body.
-  - `'basic'`: HTTP Basic with form-encoded credentials (RFC 6749 §2.3.1).
-  - `'basicRaw'`: HTTP Basic with raw credentials (refuses `:` in `clientId`).
-  - `'none'`: Public client (`{ clientId }` only; PKCE is required).
-- **Encoding & params:** `json: true` sends JSON instead of form-encoded bodies. `exchangeParams` are sent on code exchange only and cannot override engine parameters. `headers` (on `oauth2`) sends required request headers (such as `Notion-Version` or sandbox staging tokens using `{appKey}`) on code exchange, refresh, and RFC 7009 revoke while rejecting auth, cookie, host, content-type, and framing headers.
-- **Typed `values`:** `authorizeUrl` and `exchangeCode` accept plain fields; `refreshGrant`, `revokeGrant`, and `tokenSource` accept the connection's saved `values`. Generic wrappers over `Entry` should pass `redirectUri` on refresh (required when `repeat` includes `'redirect_uri'`).
-- **Host safety:** Every OAuth URL is validated against `http.host`. User-typed hosts default `fetch` to [`guardedFetch`](client.md#the-address-guard). Code exchange, refresh, and RFC 7009 revokes never follow redirects.
-- **Error classification:**
-  - Code exchange `400`/`401`/`403` (or `errors.failed` 200) → `ProviderHttpError('rejected')` (never `GrantRevoked`).
-  - Refresh / revoke `429` → `rate_limited` with `retryAfterMs`; `5xx` → `unavailable`; neither is retried.
-  - `revokeGrant` treats `2xx`, `invalid_grant`, declared `goneErrors`, RFC 7009 `404`, and entries with no `revoke` as success. Pass `signal` to bound revoke duration.
-  - Secrets, codes, and Basic headers are never echoed in error details.
-
-Expiring OAuth 2 grants include `issuedAt` in epoch milliseconds and `expiresAt` as an ISO timestamp. Preserve both when storing the grant. [Credential refresh](credentials.md) uses the issue time to avoid renewing a short grant immediately.
-
-An OAuth 2 entry with `grantedScopes: 'scopes'` on its sign-in (currently [HubSpot](hubspot.md#oauth-2-connect)) exposes a valid `scopes` array as `Grant.grantedScopes` on code exchange and refresh. An explicit `[]` stays empty. A malformed value gives `null` and an omitted field stays absent. The SDK never fills it from requested scopes or an earlier grant.
+- **Client auth (`clientAuth`):** Default sends `client_id` + `client_secret` in body; `'basic'` uses RFC 6749 §2.3.1 form-encoded HTTP Basic; `'basicRaw'` uses raw HTTP Basic (rejects `:` in `clientId`); `'none'` is public client (`{ clientId }` + required PKCE).
+- **Encoding & headers:** `json: true` sends JSON instead of form bodies. `exchangeParams` apply to code exchange only. `headers` apply to exchange, refresh, and RFC 7009 revoke (rejecting auth/cookie/host/content-type/framing headers).
+- **Host safety:** All URLs validate against `http.host`; user-typed hosts default to [`guardedFetch`](client.md#the-address-guard). Exchange, refresh, and RFC 7009 revoke never follow redirects and cap response bodies at 10 MiB.
+- **Errors:** Exchange `400`/`401`/`403` → `ProviderHttpError('rejected')` (never `GrantRevoked`). Refresh/revoke `429` → `rate_limited`, `5xx` → `unavailable` (neither retried). `revokeGrant` treats `2xx`, `invalid_grant`, `goneErrors`, RFC 7009 `404`, and entries without `revoke` as success. Secrets and codes are never echoed.
+- **Expiring grants & scopes:** Preserve both `issuedAt` and `expiresAt` so [`credentials`](credentials.md) won't renew short grants immediately. Entries setting `grantedScopes: 'scopes'` (such as [HubSpot](hubspot.md#oauth-2-connect)) expose `Grant.grantedScopes` (`string[]`, `null` if malformed, or omitted if absent). Pass `redirectUri` on refresh when `repeat` includes `'redirect_uri'`.
 
 ## A `token` entry: `tokenSource`
 
-`tokenSource(entry, { secret, values, appKey?, fetch? })` returns a `token` function for `client()` that exchanges credentials for a short-lived token and caches it in memory:
+`tokenSource(entry, { secret, values, appKey?, fetch? })` returns a caching `token` function for `client()`:
 
 ```ts
 import { signInWith } from '0-integrations/catalogue';
@@ -43,17 +31,10 @@ import { zoom } from '0-integrations/catalogue/zoom';
 import { client } from '0-integrations/client';
 import { tokenSource } from '0-integrations/oauth';
 
-// Zoom's Server-to-Server sign-in, second after its OAuth 2.
-// Build once per connection (outside any request handler) and reuse:
 const s2s = signInWith(zoom, 'token');
+// Build once per connection (outside request handlers) and reuse:
 const api = client(s2s, { token: tokenSource(s2s, { secret, values }), values });
-
-export async function handler() {
-  return api.json('/users/me'); // reuses cached token
-}
 ```
 
-- Pass the `values` returned by `finishConnect` (`tokenSource` does not apply field defaults).
-- Fetches on the first call, then renews on a qualifying 401 or in the last 10% of the token lifetime, at most 60 seconds early. Clients sharing this source observe the same expiry. The token exchange accepts positive seconds or a string of digits in `expires_in`. An omitted lifetime leaves the token cached until rejection.
-- Deduplicates concurrent token requests; failed requests are not cached.
-- Never retries or follows redirects; `400`/`401`/`403` throws `rejected`. The short-lived token stays in process memory while the vault stores only the long-lived `secret`.
+- Pass `values` returned by `finishConnect` (defaults are not auto-applied).
+- Fetches on first call, deduplicates concurrent fetches, and renews on a qualifying 401 or in the final 10% of token lifetime (at most 60s early). Failed requests are never cached; `400`/`401`/`403` throws `rejected`. Short-lived tokens stay in process memory while the vault holds only `secret`.

@@ -4,6 +4,8 @@ import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
 import { SecretUnavailable } from './errors.js';
 
+export type { Account };
+
 export type Sealed = { ciphertext: string; iv: string; authTag: string; kekVersion: number; dekVersion: number; format: 1 | 2 };
 export type KeySource = { current: number; writeFormat: 1 | 2; get(version: number): Promise<Uint8Array> };
 export interface SecretStore {
@@ -30,9 +32,8 @@ export interface Connections extends SecretStore {
   insert(row: NewConnection): Promise<{ id: string; version: number }>;
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
-  /** Every owner's connections to the entry with that account id: a provider's notice names an account, no owner. */
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
-  /** Apply the guard atomically. A token refresh changes the version but keeps the authorization time. */
+  // Enforce guard atomically; refresh bumps version without changing authorizedAt.
   remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
 }
@@ -62,6 +63,7 @@ function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Seal
 
 function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   try {
+    if (![1, 2].includes(sealed.format)) throw new SecretUnavailable();
     const [iv, tag] = [base64(sealed.iv), base64(sealed.authTag)];
     if (iv.length !== 12 || tag.length !== 16) throw new SecretUnavailable();
     const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });

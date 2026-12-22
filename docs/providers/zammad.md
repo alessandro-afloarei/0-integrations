@@ -1,29 +1,29 @@
 # Zammad
 
-Generated from [`src/catalogue/zammad.ts`](../../src/catalogue/zammad.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/zammad.ts`](../../src/catalogue/zammad.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.zammad.org/en/latest/api/intro.html>
-- Id: `zammad`, imported from `0-integrations/catalogue/zammad`
+- Import: `import { zammad } from '0-integrations/catalogue/zammad'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{host}/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header as `Token token={token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header as `Token token={token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | Zammad host | the person |  |  | The host name of your Zammad, without https://, with its port if it is not 443 (zammad.example.com:8443). A Zammad on plain HTTP (the zammad.conf a package installs, for local testing only), or with a certificate that is not publicly trusted, cannot connect. |
-| `accessToken` | Personal access token | the person, secret |  |  | Create it in your profile (Avatar, Profile, Token Access) with the ticket.agent permission. An admin can switch token access off. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `host` | Zammad host | the user | The host name of your Zammad, without https://, with its port if it is not 443 (zammad.example.com:8443). A Zammad on plain HTTP (the zammad.conf a package installs, for local testing only), or with a certificate that is not publicly trusted, cannot connect. |
+| `accessToken` | Personal access token | the user, secret | Create it in your profile (Avatar, Profile, Token Access) with the ticket.agent permission. An admin can switch token access off. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tickets.list(…)`
 
@@ -31,9 +31,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
+| `per_page` | query | `integer` | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Yields each record: an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; number?: string; title?: string; state_id?: integer; group_id?: integer; customer_id?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -43,12 +43,12 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | a string | yes |  |
-| `sort_by` | query | a string | no |  |
-| `order_by` | query | a string, one of `asc`, `desc` | no |  |
-| `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
+| `query` | query | `string` | yes |  |
+| `sort_by` | query | `string` | no |  |
+| `order_by` | query | `string` (`asc`, `desc`) | no |  |
+| `per_page` | query | `integer` | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Yields each record: an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; number?: string; title?: string; state_id?: integer; group_id?: integer; customer_id?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -56,11 +56,11 @@ Paged (`page`), read with `for await`.
 
 `GET /tickets/{id}` · [docs](<https://docs.zammad.org/en/latest/api/ticket/index.html>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; number?: string; title?: string; state_id?: integer; group_id?: integer; customer_id?: integer; created_at?: string; updated_at?: string }`.
 
 ### `api.tickets.create(…)`
 
@@ -68,15 +68,15 @@ Returns an object with `id` (an integer), `number?` (a string), `title?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `title` | body | a string | no |  |
-| `group` | body | a string | no | A group's name. |
-| `state` | body | a string | no | A state's name, such as new, open or closed (the entry does not check the value). |
-| `priority` | body | a string | no | A priority's name, such as 3 high. |
-| `article` | body | an object with `subject?` (a string), `body?` (a string), `type?` (a string), `sender?` (a string), `internal?` (a boolean) | no | A new article on the ticket. type: email, phone, note and more; sender: Agent, Customer or System (the page asks for Customer when the ticket is made on a customer's behalf); internal: true keeps the article to agents; an outgoing email article is still sent. |
-| `x-zammad-suppress-notifications` | header | a boolean | no | true: no agent notifications (email and in-app); ignored for customers. |
-| `customer` | body | a string | no | The customer's email address. |
+| `title` | body | `string` | no |  |
+| `group` | body | `string` | no | A group's name. |
+| `state` | body | `string` | no | A state's name, such as new, open or closed (the entry does not check the value). |
+| `priority` | body | `string` | no | A priority's name, such as 3 high. |
+| `article` | body | `{ subject?: string; body?: string; type?: string; sender?: string; internal?: boolean }` | no | A new article on the ticket. type: email, phone, note and more; sender: Agent, Customer or System (the page asks for Customer when the ticket is made on a customer's behalf); internal: true keeps the article to agents; an outgoing email article is still sent. |
+| `x-zammad-suppress-notifications` | header | `boolean` | no | true: no agent notifications (email and in-app); ignored for customers. |
+| `customer` | body | `string` | no | The customer's email address. |
 
-Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; number?: string; title?: string; state_id?: integer; group_id?: integer; customer_id?: integer; created_at?: string; updated_at?: string }`.
 
 ### `api.tickets.update(…)`
 
@@ -84,25 +84,25 @@ Returns an object with `id` (an integer), `number?` (a string), `title?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `title` | body | a string | no |  |
-| `group` | body | a string | no | A group's name. |
-| `state` | body | a string | no | A state's name, such as new, open or closed (the entry does not check the value). |
-| `priority` | body | a string | no | A priority's name, such as 3 high. |
-| `article` | body | an object with `subject?` (a string), `body?` (a string), `type?` (a string), `internal?` (a boolean) | no | A new article on the ticket. type: email, phone, note and more; internal: true keeps the article to agents; an outgoing email article is still sent. |
-| `x-zammad-suppress-notifications` | header | a boolean | no | true: no agent notifications (email and in-app); ignored for customers. |
+| `id` | path | `integer` | yes |  |
+| `title` | body | `string` | no |  |
+| `group` | body | `string` | no | A group's name. |
+| `state` | body | `string` | no | A state's name, such as new, open or closed (the entry does not check the value). |
+| `priority` | body | `string` | no | A priority's name, such as 3 high. |
+| `article` | body | `{ subject?: string; body?: string; type?: string; internal?: boolean }` | no | A new article on the ticket. type: email, phone, note and more; internal: true keeps the article to agents; an outgoing email article is still sent. |
+| `x-zammad-suppress-notifications` | header | `boolean` | no | true: no agent notifications (email and in-app); ignored for customers. |
 
-Returns an object with `id` (an integer), `number?` (a string), `title?` (a string), `state_id?` (an integer), `group_id?` (an integer), `customer_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; number?: string; title?: string; state_id?: integer; group_id?: integer; customer_id?: integer; created_at?: string; updated_at?: string }`.
 
 ### `api.articles.list(…)`
 
 `GET /ticket_articles/by_ticket/{ticket_id}` · [docs](<https://docs.zammad.org/en/latest/api/ticket/articles.html>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `ticket_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `ticket_id` | path | `integer` | yes |
 
-Returns a list, each an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a string), `sender?` (a string), `from?` (a string), `internal?` (a boolean), `body?` (any JSON value), `created_at?` (a string).
+Returns `{ id: integer; ticket_id?: integer; type?: string; sender?: string; from?: string; internal?: boolean; body?: unknown; created_at?: string }[]`.
 
 ### `api.articles.create(…)`
 
@@ -110,15 +110,15 @@ Returns a list, each an object with `id` (an integer), `ticket_id?` (an integer)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_id` | body | an integer | no |  |
-| `to` | body | a string | no |  |
-| `subject` | body | a string | no |  |
-| `body` | body | a string | no |  |
-| `content_type` | body | a string, one of `text/html`, `text/plain` | no |  |
-| `type` | body | a string | no | email: sent to `to`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
-| `internal` | body | a boolean | no | true keeps the article to agents; an outgoing email article is still sent. |
+| `ticket_id` | body | `integer` | no |  |
+| `to` | body | `string` | no |  |
+| `subject` | body | `string` | no |  |
+| `body` | body | `string` | no |  |
+| `content_type` | body | `string` (`text/html`, `text/plain`) | no |  |
+| `type` | body | `string` | no | email: sent to `to`, or recorded as incoming, depending on the sender; note: an internal note; phone, web and more. |
+| `internal` | body | `boolean` | no | true keeps the article to agents; an outgoing email article is still sent. |
 
-Returns an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a string), `sender?` (a string), `from?` (a string), `internal?` (a boolean), `body?` (any JSON value), `created_at?` (a string).
+Returns `{ id: integer; ticket_id?: integer; type?: string; sender?: string; from?: string; internal?: boolean; body?: unknown; created_at?: string }`.
 
 ### `api.users.list(…)`
 
@@ -126,14 +126,14 @@ Returns an object with `id` (an integer), `ticket_id?` (an integer), `type?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
+| `per_page` | query | `integer` | yes | Objects per page; paging needs it, and Zammad caps it at a limit of its own. |
 
-Yields each record: an object with `id` (an integer), `login?` (a string), `firstname?` (a string), `lastname?` (a string), `email?` (a string), `organization_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; login?: string; firstname?: string; lastname?: string; email?: string; organization_id?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-hub-signature-256` header after `sha256=`.
+HMAC-SHA256 of the raw body (hex) in `x-hub-signature-256` after `sha256=`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/zammad`.
+Webhook endpoint: `<baseUrl>/webhooks/zammad`.

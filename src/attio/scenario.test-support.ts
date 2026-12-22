@@ -1,7 +1,6 @@
 import type { KitScenario } from '../kit.test-support.js';
 import { attioClient, type AttioClient, type AttioRecord } from './attio.js';
 
-/** Two records a page, so a small workspace still pages. */
 export const attioScenario: KitScenario<AttioClient, AttioRecord> = {
   provider: 'attio', operation: 'records',
   client: ({ apiKey, fetch }) => attioClient({ apiKey, fetch, minIntervalMs: 0, pageSize: 2 }),

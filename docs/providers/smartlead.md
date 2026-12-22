@@ -1,31 +1,31 @@
 # Smartlead
 
-Generated from [`src/catalogue/smartlead.ts`](../../src/catalogue/smartlead.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/smartlead.ts`](../../src/catalogue/smartlead.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://helpcenter.smartlead.ai/en/articles/68-how-to-get-started-with-the-smartlead-api>
-- Id: `smartlead`, imported from `0-integrations/catalogue/smartlead`
+- Import: `import { smartlead } from '0-integrations/catalogue/smartlead'`
 - Categories: sales
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://server.smartlead.ai/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the query, `api_key`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the query, `api_key`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | An admin API key, under Settings, then API Key Management, then Admin API Keys; on the Pro plan and higher, made by the account owner or an admin. An admin key reaches the whole account and every client under it; for one agency client, use that client's client-level key. A key has no scopes: it manages campaigns, leads, email accounts, warmup, analytics and webhooks, and campaigns send email. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | An admin API key, under Settings, then API Key Management, then Admin API Keys; on the Pro plan and higher, made by the account owner or an admin. An admin key reaches the whole account and every client under it; for one agency client, use that client's client-level key. A key has no scopes: it manages campaigns, leads, email accounts, warmup, analytics and webhooks, and campaigns send email. |
 
 ## Operations
 
-Use [the client](../modules/client.md) for raw requests with `api.json(path)`.
+Use [the client](../modules/client.md) for raw requests via `api.json(path)`.
 
 ## Webhook
 
-Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
+Standard Webhooks: base64 secret (optional `whsec_` prefix).
+Deduped on `webhook-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/smartlead`.
+Webhook endpoint: `<baseUrl>/webhooks/smartlead`.

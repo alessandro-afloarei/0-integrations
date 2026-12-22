@@ -1,41 +1,41 @@
 # SumUp
 
-Generated from [`src/catalogue/sumup.ts`](../../src/catalogue/sumup.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/sumup.ts`](../../src/catalogue/sumup.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.sumup.com/tools/authorization/oauth/>
-- Id: `sumup`, imported from `0-integrations/catalogue/sumup`
+- Import: `import { sumup } from '0-integrations/catalogue/sumup'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.sumup.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.sumup` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.sumup` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.sumup.com/authorize`; the code is exchanged at `https://api.sumup.com/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://api.sumup.com/authorize`; the code is exchanged at `https://api.sumup.com/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “The grant only reads: the merchant's transactions and transaction history (with each card's network and last 4 digits, an ELV card account's IBAN, and where a card reader took the payment), and the user's profile details and memberships.”
+Before consenting, the user reads: “The grant only reads: the merchant's transactions and transaction history (with each card's network and last 4 digits, an ELV card account's IBAN, and where a card reader took the payment), and the user's profile details and memberships.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/sumup`.
-- Scopes asked: `transactions.history`, `user.profile_readonly`.
-- Refresh: a grant with a refresh token is refreshed at `https://api.sumup.com/token`.
+- Redirect URI: `<baseUrl>/callback/sumup`.
+- Scopes: `transactions.history`, `user.profile_readonly`.
+- Refresh: `https://api.sumup.com/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(sumup, 'key')` in `entries`.
+Use `signInWith(sumup, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | Secret API key | the person, secret |  |  | For your own SumUp account: a secret API key from me.sumup.com (Settings, then For Developers, Toolkit, API Keys), not the public key. It acts for the merchant account that created it with the full set of permissions: besides reading transactions, it creates and processes checkouts (takes payments), refunds transactions, creates and manages customers and their saved cards, and manages readers, members, roles, the profile and payout settings. An app for other merchants connects with OAuth 2. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | Secret API key | the user, secret | For your own SumUp account: a secret API key from me.sumup.com (Settings, then For Developers, Toolkit, API Keys), not the public key. It acts for the merchant account that created it with the full set of permissions: besides reading transactions, it creates and processes checkouts (takes payments), refunds transactions, creates and manages customers and their saved cards, and manages readers, members, roles, the profile and payout settings. An app for other merchants connects with OAuth 2. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.memberships.list(…)`
 
@@ -43,9 +43,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 1 to 25, 10 by default. |
+| `limit` | query | `integer` | no | 1 to 25, 10 by default. |
 
-Yields each record: an object with `id` (a string), `type?` (a string), `status?` (a string), `resource?` (an object with `id?` (a string), `type?` (a string), `name?` (a string)).
+Yields `{ id: string; type?: string; status?: string; resource?: { id?: string; type?: string; name?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -55,13 +55,13 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `merchant_code` | path | a string | yes | The merchant's code: a memberships.list resource.id whose type is merchant. |
-| `limit` | query | an integer | no | 10 by default. |
-| `order` | query | a string, one of `ascending`, `descending` | no | ascending by default. |
-| `oldest_time` | query | a string | no | ISO 8601: transactions created at or after it. |
-| `newest_time` | query | a string | no | ISO 8601: transactions created before it. |
+| `merchant_code` | path | `string` | yes | The merchant's code: a memberships.list resource.id whose type is merchant. |
+| `limit` | query | `integer` | no | 10 by default. |
+| `order` | query | `string` (`ascending`, `descending`) | no | ascending by default. |
+| `oldest_time` | query | `string` | no | ISO 8601: transactions created at or after it. |
+| `newest_time` | query | `string` | no | ISO 8601: transactions created before it. |
 
-Returns an object with `items?` (a list, each an object with `id` (a string), `transaction_code?` (a string), `amount?` (a number), `currency?` (a string), `timestamp?` (a string), `status?` (a string), `payment_type?` (a string), `refunded_amount?` (a number)).
+Returns `{ items?: { id: string; transaction_code?: string; amount?: number; currency?: string; timestamp?: string; status?: string; payment_type?: string; refunded_amount?: number }[] }`.
 
 ### `api.transactions.get(…)`
 
@@ -69,12 +69,12 @@ Returns an object with `items?` (a list, each an object with `id` (a string), `t
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `merchant_code` | path | a string | yes | The merchant's code: a memberships.list resource.id whose type is merchant. |
-| `id` | query | a string | no |  |
-| `transaction_code` | query | a string | no |  |
-| `foreign_transaction_id` | query | a string | no |  |
-| `client_transaction_id` | query | a string | no |  |
+| `merchant_code` | path | `string` | yes | The merchant's code: a memberships.list resource.id whose type is merchant. |
+| `id` | query | `string` | no |  |
+| `transaction_code` | query | `string` | no |  |
+| `foreign_transaction_id` | query | `string` | no |  |
+| `client_transaction_id` | query | `string` | no |  |
 
-Give every argument of at least one set: `id`; or `transaction_code`; or `foreign_transaction_id`; or `client_transaction_id`.
+Require at least one set: `id`; or `transaction_code`; or `foreign_transaction_id`; or `client_transaction_id`.
 
-Returns an object with `id` (a string), `transaction_code?` (a string), `amount?` (a number), `currency?` (a string), `timestamp?` (a string), `status?` (a string), `payment_type?` (a string), `refunded_amount?` (a number), or `null` when it is not found.
+Returns `{ id: string; transaction_code?: string; amount?: number; currency?: string; timestamp?: string; status?: string; payment_type?: string; refunded_amount?: number }` (or `null` on 404).

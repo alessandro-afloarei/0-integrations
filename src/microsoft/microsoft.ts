@@ -2,12 +2,13 @@ import { z } from 'zod';
 import type { Client } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient, type HttpClient } from '../http.js';
+import { conferenceOf } from '../mailbox/conference.js';
 import { headerValue, keptHeaders, type MailboxEmail, type MailboxEmailAddress, type MailboxEvent, type MailboxEventTime, type MailboxReader } from '../mailbox/mailbox.js';
 import type { Page } from '../paginate.js';
 import { followed, ownPath } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { microsoft } from '../catalogue/microsoft.js';
-import { datetime, emptyText, pageSize, utc } from '../shapes.js';
+import { datetime, emptyText, pageSize, pathSegment, utc } from '../shapes.js';
 
 const emailAddress = z.object({ name: z.string().nullish(), address: z.string().nullish() });
 const recipient = z.object({ emailAddress });
@@ -53,15 +54,8 @@ function eventTime(time: z.infer<typeof graphTime>, allDay: boolean): MailboxEve
   return allDay ? { date: new Date(Math.round(instant / DAY_MS) * DAY_MS).toISOString().slice(0, 10) } : { date_time: new Date(instant).toISOString(), time_zone: 'UTC' };
 }
 
-function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
-  const url = event.onlineMeeting?.joinUrl ?? null;
-  if (url === null) return null;
-  let host = '';
-  try { host = new URL(url).hostname; } catch { /* not a URL */ }
-  const provider = event.onlineMeetingProvider === 'teamsForBusiness' || host.endsWith('teams.microsoft.com') ? 'teams'
-    : host.endsWith('zoom.us') ? 'zoom' : event.onlineMeetingProvider ?? 'unknown';
-  return { provider, url };
-}
+const conference = (event: z.infer<typeof eventSchema>): MailboxEvent['conference'] =>
+  conferenceOf(event.onlineMeeting?.joinUrl ?? null, event.onlineMeetingProvider, event.onlineMeetingProvider === 'teamsForBusiness' ? 'teams' : undefined);
 
 async function graphUser(http: Pick<HttpClient, 'json'>): Promise<{ email: string }> {
   const { mail, userPrincipalName } = parseAnswer(meSchema, await http.json('/me', { query: { $select: 'id,mail,userPrincipalName' } }));
@@ -125,7 +119,8 @@ export function graphMailbox(input: Client<typeof microsoft> | { token: (rejecte
       return { id: calendar.id, name: calendar.name ?? '', is_primary: true, is_owned_by_user: true };
     },
     async events(calendarId, { start, end, cursor, limit }) {
-      const [{ email: owner }, page] = await Promise.all([identify(), list(`/me/calendars/${encodeURIComponent(calendarId)}/calendarView`,
+      const path = `/me/calendars/${pathSegment(calendarId)}/calendarView`;
+      const [{ email: owner }, page] = await Promise.all([identify(), list(path,
         { startDateTime: utc(start), endDateTime: utc(end), $top: String(pageSize(limit, 1000)) }, cursor)]);
       const parsed = parseEntries(eventSchema, page.value);
       const items: MailboxEvent[] = [];

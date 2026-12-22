@@ -1,29 +1,29 @@
 # Bunny Stream
 
-Generated from [`src/catalogue/bunnystream.ts`](../../src/catalogue/bunnystream.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/bunnystream.ts`](../../src/catalogue/bunnystream.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://bunny.net/docs/stream/authentication>
-- Id: `bunnystream`, imported from `0-integrations/catalogue/bunnystream`
+- Import: `import { bunnystream } from '0-integrations/catalogue/bunnystream'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://video.bunnycdn.com/library/{libraryId}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `accesskey` header as `{apiKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `accesskey` header as `{apiKey}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `libraryId` | Library ID | the person |  |  | The video library's ID, a number, under Stream \> your library \> API. |
-| `apiKey` | Stream API key | the person, secret |  |  | The library's Stream API key, under Stream \> your library \> API: each library has its own. The library's Read-Only API key is enough to list and read its videos and collections; making a collection needs the Stream API key, which can also update and delete every video. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `libraryId` | Library ID | the user | The video library's ID, a number, under Stream \> your library \> API. |
+| `apiKey` | Stream API key | the user, secret | The library's Stream API key, under Stream \> your library \> API: each library has its own. The library's Read-Only API key is enough to list and read its videos and collections; making a collection needs the Stream API key, which can also update and delete every video. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.videos.list(…)`
 
@@ -31,10 +31,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemsPerPage` | query | an integer | no | 100 by default. |
-| `collection` | query | a string | no | A collection's ID: only its videos. |
+| `itemsPerPage` | query | `integer` | no | 100 by default. |
+| `collection` | query | `string` | no | A collection's ID: only its videos. |
 
-Yields each record: an object with `guid` (a string), `title?` (a string), `dateUploaded?` (a string), `length?` (an integer), `status?` (an integer), `storageSize?` (an integer), `collectionId?` (a string), `isPublic?` (a boolean).
+Yields `{ guid: string; title?: string; dateUploaded?: string; length?: integer; status?: integer; storageSize?: integer; collectionId?: string; isPublic?: boolean }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`page`), read with `for await`.
 
 `GET /videos/{videoId}` · [docs](<https://bunny.net/docs/api-reference/stream/manage-videos/get-video>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `videoId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `videoId` | path | `string` | yes |
 
-Returns an object with `guid` (a string), `title?` (a string), `dateUploaded?` (a string), `length?` (an integer), `status?` (an integer), `storageSize?` (an integer), `collectionId?` (a string), `isPublic?` (a boolean).
+Returns `{ guid: string; title?: string; dateUploaded?: string; length?: integer; status?: integer; storageSize?: integer; collectionId?: string; isPublic?: boolean }`.
 
 ### `api.collections.list(…)`
 
@@ -54,9 +54,9 @@ Returns an object with `guid` (a string), `title?` (a string), `dateUploaded?` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `itemsPerPage` | query | an integer | no | 100 by default. |
+| `itemsPerPage` | query | `integer` | no | 100 by default. |
 
-Yields each record: an object with `guid?` (a string), `name?` (a string), `videoCount?` (an integer), `totalSize?` (an integer), `videoLibraryId?` (an integer).
+Yields `{ guid?: string; name?: string; videoCount?: integer; totalSize?: integer; videoLibraryId?: integer }`.
 
 Paged (`page`), read with `for await`.
 
@@ -66,13 +66,13 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes | The collection's name, up to 255 characters. |
+| `name` | body | `string` | yes | The collection's name, up to 255 characters. |
 
-Returns an object with `guid?` (a string), `name?` (a string), `videoCount?` (an integer), `totalSize?` (an integer), `videoLibraryId?` (an integer).
+Returns `{ guid?: string; name?: string; videoCount?: integer; totalSize?: integer; videoLibraryId?: integer }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-bunnystream-signature` header.
-Each delivery is deduped on the body's `EventId`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-bunnystream-signature`.
+Deduped on body `EventId`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/bunnystream`.
+Webhook endpoint: `<baseUrl>/webhooks/bunnystream`.

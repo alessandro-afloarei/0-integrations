@@ -1,7 +1,3 @@
-// The Redis adapter on a real server (INTEGRATIONS_TEST_REDIS_URL, CI's service): the keys contract, and the races over
-// connections of their own. Every key is under a prefix of this run's own, so parallel workers and other runs never meet;
-// what a test leaves expires by itself. First, the suite's own connection (e2e/support/redis.ts) against a scripted
-// socket, which runs with or without a server.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
@@ -14,7 +10,6 @@ import { openRedis, REDIS_URL } from './support/redis.js';
 const sleep = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
 const failed = (reply: Promise<unknown>) => reply.then(() => 'answered', (error: unknown) => (error as Error).message);
 
-// A scripted server on loopback, and the suite's connection to it.
 async function scripted(onConnect: (socket: Socket) => void) {
   const server = createServer(onConnect);
   server.listen(0, '127.0.0.1');
@@ -24,7 +19,6 @@ async function scripted(onConnect: (socket: Socket) => void) {
 
 test("the suite's connection sends bulk strings and reads every reply the adapter can get, split across reads", async () => {
   const received: Buffer[] = [];
-  // A simple string, a bulk string whose two-byte letter and line end fall in separate reads, a nil, an error.
   const letter = Buffer.from('é');
   const replies = [['+OK\r\n'], ['$4\r\nh', letter.subarray(0, 1), Buffer.concat([letter.subarray(1), Buffer.from('y\r')]), '\n'],
     ['$-1\r\n'], ['-ERR wrong\r', '\n']];
@@ -58,7 +52,7 @@ test("the suite's connection rejects a command after a refused connect with the 
   server.close();
   await once(server, 'close');
   const redis = openRedis(`redis://127.0.0.1:${String(port)}`);
-  await redis.close(); // ends once the refused socket has closed
+  await redis.close();
   expect(await failed(redis.command(['PING']))).toMatch(/^connect ECONNREFUSED /u);
 });
 

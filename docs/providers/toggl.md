@@ -1,45 +1,45 @@
 # Toggl Track
 
-Generated from [`src/catalogue/toggl.ts`](../../src/catalogue/toggl.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/toggl.ts`](../../src/catalogue/toggl.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://engineering.toggl.com/docs/track/authentication/>
-- Id: `toggl`, imported from `0-integrations/catalogue/toggl`
+- Import: `import { toggl } from '0-integrations/catalogue/toggl'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.track.toggl.com/api/v9`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{apiToken}` and password `api_token`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{apiToken}` and password `api_token`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API token | the person, secret |  |  | Your personal Toggl Track API token. It acts as you in every workspace you belong to; requests about your own user are limited to 30 an hour. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API token | the user, secret | Your personal Toggl Track API token. It acts as you in every workspace you belong to; requests about your own user are limited to 30 an hour. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.workspaces.list(…)`
 
 `GET /me/workspaces` · [docs](<https://engineering.toggl.com/docs/track/api/me/>)
 
-Returns a list, each an object with `id` (an integer), `name?` (a string), `organization_id?` (an integer), `role?` (a string).
+Returns `{ id: integer; name?: string; organization_id?: integer; role?: string }[]`.
 
 ### `api.users.list(…)`
 
 `GET /workspaces/{workspaceId}/users` · [docs](<https://engineering.toggl.com/docs/track/api/workspaces/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `workspaceId` | path | an integer | yes |  |
-| `exclude_deleted` | query | a boolean | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `workspaceId` | path | `integer` | yes |
+| `exclude_deleted` | query | `boolean` | no |
 
-Returns a list, each an object with `id` (an integer), `fullname?` (a string), `email?` (a string), `role?` (a string), `is_active?` (a boolean), `inactive?` (a boolean).
+Returns `{ id: integer; fullname?: string; email?: string; role?: string; is_active?: boolean; inactive?: boolean }[]`.
 
 ### `api.projects.list(…)`
 
@@ -47,14 +47,14 @@ Returns a list, each an object with `id` (an integer), `fullname?` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `workspaceId` | path | an integer | yes |  |
-| `active` | query | a string | no | true, false, or both. |
-| `name` | query | a string | no | The Swagger file marks it required; the guide lists projects without it. |
-| `search` | query | a string | no | The Swagger file marks it required; the guide lists projects without it. |
-| `page` | query | an integer | no | The Swagger file marks it required; the guide lists projects without it. |
-| `per_page` | query | an integer | no | 151 by default, at most 200. |
+| `workspaceId` | path | `integer` | yes |  |
+| `active` | query | `string` | no | true, false, or both. |
+| `name` | query | `string` | no | The Swagger file marks it required; the guide lists projects without it. |
+| `search` | query | `string` | no | The Swagger file marks it required; the guide lists projects without it. |
+| `page` | query | `integer` | no | The Swagger file marks it required; the guide lists projects without it. |
+| `per_page` | query | `integer` | no | 151 by default, at most 200. |
 
-Returns a list, each an object with `id` (an integer), `name?` (a string), `client_id?` (an integer), `active?` (a boolean), `is_private?` (a boolean), `workspace_id?` (an integer), `created_at?` (a string), `at?` (a string).
+Returns `{ id: integer; name?: string; client_id?: integer; active?: boolean; is_private?: boolean; workspace_id?: integer; created_at?: string; at?: string }[]`.
 
 ### `api.clients.list(…)`
 
@@ -62,11 +62,11 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `clie
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `workspaceId` | path | an integer | yes |  |
-| `status` | query | a string, one of `active`, `archived`, `both` | no | Active clients only when left out. |
-| `name` | query | a string | no |  |
+| `workspaceId` | path | `integer` | yes |  |
+| `status` | query | `string` (`active`, `archived`, `both`) | no | Active clients only when left out. |
+| `name` | query | `string` | no |  |
 
-Returns a list, each an object with `id` (an integer), `name?` (a string), `archived?` (a boolean), `wid?` (an integer), `at?` (a string).
+Returns `{ id: integer; name?: string; archived?: boolean; wid?: integer; at?: string }[]`.
 
 ### `api.timeEntries.list(…)`
 
@@ -74,22 +74,22 @@ Returns a list, each an object with `id` (an integer), `name?` (a string), `arch
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with end\_date. |
-| `end_date` | query | a string | no | YYYY-MM-DD or RFC 3339; with start\_date. |
-| `since` | query | an integer | no | A UNIX timestamp: entries modified since, deleted ones included. |
-| `before` | query | a string | no | YYYY-MM-DD or RFC 3339. |
+| `start_date` | query | `string` | no | YYYY-MM-DD or RFC 3339; with end\_date. |
+| `end_date` | query | `string` | no | YYYY-MM-DD or RFC 3339; with start\_date. |
+| `since` | query | `integer` | no | A UNIX timestamp: entries modified since, deleted ones included. |
+| `before` | query | `string` | no | YYYY-MM-DD or RFC 3339. |
 
-Returns a list, each an object with `id` (an integer), `description?` (a string), `start?` (a string), `stop?` (a string), `duration?` (an integer), `project_id?` (an integer), `user_id?` (an integer), `workspace_id?` (an integer).
+Returns `{ id: integer; description?: string; start?: string; stop?: string; duration?: integer; project_id?: integer; user_id?: integer; workspace_id?: integer }[]`.
 
 ### `api.timeEntries.get(…)`
 
 `GET /me/time_entries/{time_entry_id}` · [docs](<https://engineering.toggl.com/docs/track/api/time_entries/>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `time_entry_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `time_entry_id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `description?` (a string), `start?` (a string), `stop?` (a string), `duration?` (an integer), `project_id?` (an integer), `user_id?` (an integer), `workspace_id?` (an integer).
+Returns `{ id: integer; description?: string; start?: string; stop?: string; duration?: integer; project_id?: integer; user_id?: integer; workspace_id?: integer }`.
 
 ### `api.timeEntries.create(…)`
 
@@ -97,23 +97,23 @@ Returns an object with `id` (an integer), `description?` (a string), `start?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `workspaceId` | path | an integer | yes |  |
-| `workspace_id` | body | an integer | yes | The same workspace id. |
-| `created_with` | body | a string | yes | The service or application that creates it. |
-| `start` | body | a string | yes | In UTC: 2006-01-02T15:04:05Z. |
-| `description` | body | a string | no |  |
-| `duration` | body | an integer | no | Seconds; negative (-1) for a running entry. |
-| `stop` | body | a string | no | In UTC; may be left out for a running entry or one given a duration. |
-| `billable` | body | a boolean | no |  |
-| `project_id` | body | an integer | no |  |
-| `task_id` | body | an integer | no |  |
-| `tag_ids` | body | a list, each an integer | no |  |
+| `workspaceId` | path | `integer` | yes |  |
+| `workspace_id` | body | `integer` | yes | The same workspace id. |
+| `created_with` | body | `string` | yes | The service or application that creates it. |
+| `start` | body | `string` | yes | In UTC: 2006-01-02T15:04:05Z. |
+| `description` | body | `string` | no |  |
+| `duration` | body | `integer` | no | Seconds; negative (-1) for a running entry. |
+| `stop` | body | `string` | no | In UTC; may be left out for a running entry or one given a duration. |
+| `billable` | body | `boolean` | no |  |
+| `project_id` | body | `integer` | no |  |
+| `task_id` | body | `integer` | no |  |
+| `tag_ids` | body | `integer[]` | no |  |
 
-Returns an object with `id` (an integer), `description?` (a string), `start?` (a string), `stop?` (a string), `duration?` (an integer), `project_id?` (an integer), `user_id?` (an integer), `workspace_id?` (an integer).
+Returns `{ id: integer; description?: string; start?: string; stop?: string; duration?: integer; project_id?: integer; user_id?: integer; workspace_id?: integer }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-webhook-signature-256` header after `sha256=`.
-The timestamp, in the body's `timestamp`, is checked for age.
+HMAC-SHA256 of the raw body (hex) in `x-webhook-signature-256` after `sha256=`.
+Timestamp in body `timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/toggl`.
+Webhook endpoint: `<baseUrl>/webhooks/toggl`.

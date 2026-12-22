@@ -11,7 +11,7 @@ import { unipile } from './catalogue/unipile.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
-import { GrantRevoked, ProviderHttpError } from './errors.js';
+import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
@@ -348,7 +348,6 @@ describe('handler, stores & testing contracts', () => {
     let listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as { id: string; status: string; lastError: string | null; lastRefreshedAt: string | null }[];
     expect(listed[0]).toMatchObject({ id: connId, status: 'active', lastError: null, lastRefreshedAt: null });
 
-    // Sync throw and async rejection in observer must not abort token refresh or cause unhandled rejections
     observerMode = 'throw';
     expect(await (await app.open(acme, connId, owner))?.items.list()).toEqual([{ id: 'kit-1' }]);
     observerMode = 'reject';
@@ -356,7 +355,6 @@ describe('handler, stores & testing contracts', () => {
     expect(listed[0]?.status).toBe('active');
     expect(listed[0]?.lastRefreshedAt).toEqual(expect.any(String));
 
-    // Re-connect with an expired grant, fail refresh transiently (remains active), then fail with invalid_grant -> needs_reauth
     await connectOAuth();
     observerMode = 'ok';
     refreshMode = 'transient';
@@ -368,7 +366,6 @@ describe('handler, stores & testing contracts', () => {
     listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as typeof listed;
     expect(listed[0]).toMatchObject({ id: connId, status: 'needs_reauth', lastError: 'grant_revoked' });
 
-    // Targeted reconnect rejects a different account, revokes the unused grant, then heals when matching account signs in
     refreshMode = 'ok';
     const revokesBefore = calls.filter(c => c.url === 'https://acme.test/revoke').length;
     acmeAccountId = 'different-account';
@@ -381,7 +378,6 @@ describe('handler, stores & testing contracts', () => {
     listed = await (await app.handler(new Request('https://app.test/api/connections'))).json() as typeof listed;
     expect(listed[0]).toMatchObject({ id: connId, status: 'active', lastError: null });
 
-    // Targeted reconnect rejects stale/mismatched routing values on account-less OAuth2 (Deputy-like), then heals when matching
     const anonId = new URL(await connectOAuth('anon')).searchParams.get('connected') ?? '';
     expect(await app.markNeedsReauth(anonId, owner, 'grant_revoked')).toBe(true);
     anonEndpoint = 'tenant-b.anon.test';
@@ -393,13 +389,11 @@ describe('handler, stores & testing contracts', () => {
     expect((await store.connections.get(anonId))?.status).toBe('active');
     expect(await connectOAuth('anon', 'missing-id')).toContain('error=connection_unknown');
 
-    // Fielded OAuth2 reconnect reuses stored plain values when submitted with an empty body
     const shopId = new URL(await connectOAuth('shop', undefined, 'site=my-store')).searchParams.get('connected') ?? '';
     expect(await app.markNeedsReauth(shopId, owner, 'grant_revoked')).toBe(true);
     expect(new URL(await connectOAuth('shop', shopId)).searchParams.get('connected')).toBe(shopId);
     expect((await store.connections.get(shopId))?.status).toBe('active');
 
-    // Manual markNeedsReauth validates reason, ownership, expectedVersion, and returns false on unsupported stores without reading
     await expect(app.markNeedsReauth(connId, owner, 'arbitrary-secret' as 'reauth_required')).rejects.toThrow('reauth_reason_invalid');
     expect(await app.markNeedsReauth(connId, otherOwner, 'reauth_required')).toBe(false);
     expect(await app.markNeedsReauth(connId, owner, 'reauth_required', { expectedVersion: 999 })).toBe(false);
@@ -409,7 +403,6 @@ describe('handler, stores & testing contracts', () => {
     delete noStatusConnections.setStatus;
     expect(await makeApp(keySource({ 1: k1 }), { ...store, connections: noStatusConnections }).markNeedsReauth(connId, owner, 'reauth_required')).toBe(false);
 
-    // Token provider: 401 on token endpoint marks needs_reauth; status write error preserves ProviderHttpError
     currentOwner = otherOwner;
     const tokRes = await app.handler(new Request('https://app.test/api/connect/tok', {
       method: 'POST', headers: { origin: 'https://app.test', 'content-type': 'application/json' },
@@ -423,7 +416,6 @@ describe('handler, stores & testing contracts', () => {
     await expect((await makeApp(keySource({ 1: k1 }), failingStatusStore).open(tokenEntry, tokId, otherOwner))?.ping.get()).rejects.toThrow(ProviderHttpError);
     tokenFail = false;
 
-    // Webhook rotation, invalid signature, and delivery failure events
     const ev = fakeDelivery(acme.webhook, { url: 'https://app.test/api/webhooks/acme', body: { id: 1 } });
     expect((await app.handler(ev.request.clone())).status).toBe(200);
     expect((await app.handler(ev.request.clone())).status).toBe(200);
@@ -434,12 +426,10 @@ describe('handler, stores & testing contracts', () => {
     await expect(app.handler(ev2.request)).rejects.toThrow(ProviderHttpError);
     expect(events.find(event => event.type === 'webhook.failed')).toEqual({ type: 'webhook.failed', provider: 'acme', errorCode: 'unknown' });
 
-    // Expired key pruning
     await keys.add('ephemeral:1', 'v', 1);
     await new Promise(resolve => { setTimeout(resolve, 1100); });
     expect(await app.pruneKeys()).toBeGreaterThanOrEqual(1);
 
-    // KEK rotation across both tenants (t1 + t2), including CAS conflict retry and unresolved conflict count
     const rotatedApp = makeApp(keySource({ 1: k1, 2: k2 }));
     expect(await rotatedApp.rewrapAllTenantKeys()).toEqual({ rotated: 2, skipped: 0, conflicts: 0 });
     expect(await rotatedApp.rewrapAllTenantKeys()).toEqual({ rotated: 0, skipped: 2, conflicts: 0 });
@@ -449,13 +439,11 @@ describe('handler, stores & testing contracts', () => {
     const v2OnlyApp = makeApp(keySource({ 2: k2 }));
     expect(await (await v2OnlyApp.open(tokenEntry, tokId, otherOwner))?.ping.get()).toEqual({ ok: true });
 
-    // Disconnect emits event
     expect(await app.disconnect(connId, owner)).toBe(true);
     expect(events.map(e => e.type)).toEqual(expect.arrayContaining([
       'connection.connected', 'token.refreshed', 'token.refresh_failed', 'connection.needs_reauth',
       'connection.status_update_failed', 'webhook.delivered', 'webhook.rejected', 'webhook.failed', 'connection.disconnected',
     ]));
-    // Never leak secrets or raw app error messages in any observability event
     const serialized = JSON.stringify(events);
     for (const secret of ['oauth-tok', 'kit-refresh', 'csec', 'tok-secret', whSecret, 'rotated-new-secret', 'forged-secret-code', 'db_down_secret']) {
       expect(serialized).not.toContain(secret);
@@ -492,6 +480,10 @@ describe('handler, stores & testing contracts', () => {
       return Promise.resolve(null);
     };
     const rk = redisKeys(run);
+    for (const ttl of [0, -1, 1.5, Number.NaN]) {
+      await expect(memoryKeys().add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+      await expect(rk.add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+    }
     expect(await rk.add('a', '1', 60)).toBe(true);
     expect(await rk.add('a', '2', 60)).toBe(false);
     expect(await rk.take('a', 'wrong')).toBeNull();
@@ -517,6 +509,9 @@ describe('handler, stores & testing contracts', () => {
       const store = postgresStore(query);
       expect(await store.connections.get('legacy')).toMatchObject({ provider: 'exa', status: 'active', unverified: true });
       const pgKeys = postgresKeys(query);
+      for (const ttl of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+        await expect(pgKeys.add('bad', '1', ttl)).rejects.toThrow('ttl_invalid');
+      }
       await checkKeys(pgKeys);
       expect(await pgKeys.prune()).toBeGreaterThanOrEqual(0);
       await checkConnectionStore(store);
@@ -529,19 +524,16 @@ describe('handler, stores & testing contracts', () => {
     const b64u = (v: unknown) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
     const req = async (request: Request) => ({ method: request.method, url: request.url, headers: request.headers, rawBody: new Uint8Array(await request.clone().arrayBuffer()) });
 
-    // Netlify (HS256 + issuer + bodyHash), Saleor (RS256 detached + JWKS kid), Wix (RS256 body-JWT)
     for (const hook of [netlify.webhook, saleor.webhook, wix.webhook]) {
       const { secret, request } = fakeDelivery(hook, { url: 'https://app.test/wh', body: { id: 'evt-1', event: 'deploy' } });
       const delivery = await req(request);
       expect(verifyWebhook(hook, delivery, secret)).toBe(true);
       expect(verifyWebhook(hook, delivery, ['wrong-secret', secret])).toBe(true);
       expect(verifyWebhook(hook, delivery, 'wrong-secret')).toBe(false);
-      // Appended byte / space must invalidate every variant including body-JWT
       const tampered = new Uint8Array([...delivery.rawBody, 0x20]);
       expect(verifyWebhook(hook, { ...delivery, rawBody: tampered }, secret)).toBe(false);
     }
 
-    // ES256 (P-256 IEEE P1363) both PEM and JWKS, plus Bearer prefix
     const esHookPem: Webhook = { kind: 'jwt', header: 'authorization', prefix: 'Bearer ', algorithm: 'es256', bodyHash: { claim: 'body_sha256' }, toleranceSeconds: 60 };
     const esHookJwks: Webhook = { kind: 'jwt', header: 'x-jws', algorithm: 'es256', detached: true, keyId: true };
     for (const hook of [esHookPem, esHookJwks]) {
@@ -554,7 +546,6 @@ describe('handler, stores & testing contracts', () => {
       }
     }
 
-    // Body-JWT extracts deliveryId and eventIds from JWT payload
     const wixWithId: Webhook = { kind: 'jwt', algorithm: 'rs256', deliveryId: { body: ['id'] } };
     const wixBatched: Webhook = { kind: 'jwt', algorithm: 'rs256', deliveryId: { body: ['eid'], each: 'events' } };
     const wixDel = fakeDelivery(wixWithId, { url: 'https://app.test/wh', body: {} });
@@ -562,7 +553,6 @@ describe('handler, stores & testing contracts', () => {
     const wixBatchDel = fakeDelivery(wixBatched, { url: 'https://app.test/wh', body: {} });
     expect(eventIds(wixBatched, await req(wixBatchDel.request))).toEqual(['kit-delivery-1', 'kit-delivery-2']);
 
-    // Security rejections on HS256 JWT: alg:none, wrong alg, b64:false, crit, wrong iss, expired exp, future nbf, stale iat, wrong bodyHash
     const hsSecret = 'hs-webhook-secret';
     const rawBody = Buffer.from('{"a":1}');
     const bodySha = createHash('sha256').update(rawBody).digest('hex');
@@ -583,14 +573,12 @@ describe('handler, stores & testing contracts', () => {
     expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: bodySha, iat: now - 600 }), hsSecret)).toBe(false);
     expect(verifyWebhook(netlify.webhook, makeHs({ alg: 'HS256' }, { iss: 'netlify', sha256: '0'.repeat(64), iat: now }), hsSecret)).toBe(false);
 
-    // Algorithm confusion (RS256 webhook must reject HS256 signed with the RSA public PEM!)
     const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const rsaPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
     const confusedInput = `${b64u({ alg: 'HS256' })}.${b64u({ iat: now })}`;
     const confusedSig = createHmac('sha256', rsaPem).update(confusedInput).digest('base64url');
     expect(verifyWebhook(wix.webhook, { method: 'POST', url: 'https://app.test/wh', headers: new Headers(), rawBody: Buffer.from(`${confusedInput}.${confusedSig}`) }, rsaPem)).toBe(false);
 
-    // JWKS rejects enc-only keys and mismatched JWK alg; Saleor uses RFC 7797 detached:'raw' (b64:false, crit:['b64'], raw body bytes)
     const encJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'enc' }] });
     const algJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS512' }] });
     const goodJwks = JSON.stringify({ keys: [{ ...rsa.publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'RS256' }] });
@@ -600,7 +588,6 @@ describe('handler, stores & testing contracts', () => {
     expect(verifyWebhook(saleor.webhook, rawDetDelivery, goodJwks)).toBe(true);
     expect(verifyWebhook(saleor.webhook, rawDetDelivery, encJwks)).toBe(false);
     expect(verifyWebhook(saleor.webhook, rawDetDelivery, algJwks)).toBe(false);
-    // RFC 7515 base64url detached JWS must not verify against detached:'raw', and missing crit:['b64'] or extra crit must fail
     const b64DetHeader = b64u({ alg: 'RS256', kid: 'k1' });
     const b64DetSig = sign('sha256', Buffer.from(`${b64DetHeader}.${rawBody.toString('base64url')}`), rsa.privateKey).toString('base64url');
     const b64DetDelivery = { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'saleor-signature': `${b64DetHeader}..${b64DetSig}` }), rawBody };
@@ -611,7 +598,6 @@ describe('handler, stores & testing contracts', () => {
     const badCritSig = sign('sha256', Buffer.concat([Buffer.from(`${badCritHeader}.`), rawBody]), rsa.privateKey).toString('base64url');
     expect(verifyWebhook(saleor.webhook, { method: 'POST', url: 'https://app.test/wh', headers: new Headers({ 'saleor-signature': `${badCritHeader}..${badCritSig}` }), rawBody }, goodJwks)).toBe(false);
 
-    // Invalid webhook configs rejected defensively (including unbound header JWT with no detached or bodyHash)
     expect(verifyWebhook({ kind: 'jwt', algorithm: 'rs256', detached: true } as unknown as Webhook, rawDetDelivery, rsaPem)).toBe(false);
     expect(verifyWebhook({ kind: 'jwt', header: 'x-webhook-signature', algorithm: 'hs256' } as unknown as Webhook, makeHs({ alg: 'HS256' }, { iat: now }), hsSecret)).toBe(false);
     expect(verifyWebhook({ kind: 'jwt', header: 'x-sig', algorithm: 'hs256', keyId: true, detached: true }, rawDetDelivery, hsSecret)).toBe(false);
@@ -828,4 +814,25 @@ test('overlapping batches release all claims on conflict or failure and keep eve
   expect(delivered).toEqual([['+x'], ['+y', '-x', '+z', '-z', ...ids.map(id => `+${id}`)]]);
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThan(ids.length);
+});
+
+test('open throws SecretUnavailable when stored key or token secret has an invalid shape', async () => {
+  const owner = { tenantId: 't1', ownerId: 'u1' };
+  const store = memoryStore(), ks = keySource({ 1: keyB64() });
+  const vault = createVault({ tenantKeys: store.tenantKeys, keys: ks });
+  const keyEntry = signInWith(acme, 'key');
+  const tokEntry = signInWith(zoom, 'token');
+  const app = integrations({
+    entries: [keyEntry, tokEntry], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: ks,
+    user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  for (const [id, entry, value] of [
+    ['null', keyEntry, null], ['blank-key', keyEntry, { apiKey: ' ' }],
+    ['number', tokEntry, { clientSecret: 123 }], ['missing', tokEntry, {}], ['blank-token', tokEntry, { clientSecret: ' ' }],
+  ] as const) {
+    const sealed = await vault.seal(owner.tenantId, id, value);
+    await store.connections.insert({ ...owner, id, provider: entry.id, kind: entry.auth[0].kind, account: null, accountKey: null,
+      values: entry === tokEntry ? { clientId: 'app', accountId: 'account' } : {}, sealed });
+    await expect(app.open(entry, id, owner), id).rejects.toBeInstanceOf(SecretUnavailable);
+  }
 });

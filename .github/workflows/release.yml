@@ -27,10 +27,7 @@ jobs:
         run: |
           node --input-type=module -e 'import fs from "node:fs"; const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")); if (process.env.GITHUB_REF_NAME !== "v" + pkg.version) process.exit(1);'
       - run: pnpm build
-      # Trusted publishing (OIDC, configured on npmjs.com) needs npm 11.5.1+;
-      # Node 22 bundles npm 10. The trusted publisher may only stage: the
-      # version waits on npmjs.com until a maintainer approves it with 2FA.
-      # --provenance links the package to this public repository and the workflow run that built it.
+      # OIDC needs npm 11.5.1+ (Node 22 bundles 10). A maintainer approves the staged version on npmjs.com with 2FA.
       - name: Stage the release on npm
         run: |
           npm install --global npm@11

@@ -1,34 +1,34 @@
 # Loops
 
-Generated from [`src/catalogue/loops.ts`](../../src/catalogue/loops.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/loops.ts`](../../src/catalogue/loops.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://loops.so/docs/api-reference/intro>
-- Id: `loops`, imported from `0-integrations/catalogue/loops`
+- Import: `import { loops } from '0-integrations/catalogue/loops'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://app.loops.so/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings, API in Loops; it is shown once. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Settings, API in Loops; it is shown once. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.lists.list(…)`
 
 `GET /v1/lists` · [docs](<https://loops.so/docs/api-reference/list-mailing-lists>)
 
-Returns a list, each an object with `id` (a string), `name` (a string), `description?` (a string), `isPublic` (a boolean).
+Returns `{ id: string; name: string; description?: string; isPublic: boolean }[]`.
 
 ### `api.contacts.get(…)`
 
@@ -36,12 +36,12 @@ Returns a list, each an object with `id` (a string), `name` (a string), `descrip
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Not with userId. |
-| `userId` | query | a string | no | Not with email. |
+| `email` | query | `string` | no | Not with userId. |
+| `userId` | query | `string` | no | Not with email. |
 
-Give every argument of at least one set: `email`; or `userId`.
+Require at least one set: `email`; or `userId`.
 
-Returns a list, each an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `subscribed?` (a boolean), `userGroup?` (a string), `userId?` (a string), `optInStatus?` (a string).
+Returns `{ id: string; email?: string; firstName?: string; lastName?: string; subscribed?: boolean; userGroup?: string; userId?: string; optInStatus?: string }[]`.
 
 ### `api.contacts.create(…)`
 
@@ -49,16 +49,16 @@ Returns a list, each an object with `id` (a string), `email?` (a string), `first
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | yes |  |
-| `userId` | body | a string | no |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `subscribed` | body | a boolean | no | Whether the contact gets campaign and workflow emails; new contacts are subscribed. On an update false unsubscribes and true re-subscribes one who unsubscribed; leave it out otherwise. |
-| `userGroup` | body | a string | no |  |
-| `source` | body | a string | no | API by default. |
-| `mailingLists` | body | any JSON value | no | Mailing list ids, each true to add the contact or false to remove it. |
+| `email` | body | `string` | yes |  |
+| `userId` | body | `string` | no |  |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `subscribed` | body | `boolean` | no | Whether the contact gets campaign and workflow emails; new contacts are subscribed. On an update false unsubscribes and true re-subscribes one who unsubscribed; leave it out otherwise. |
+| `userGroup` | body | `string` | no |  |
+| `source` | body | `string` | no | API by default. |
+| `mailingLists` | body | `unknown` | no | Mailing list ids, each true to add the contact or false to remove it. |
 
-Returns an object with `success` (a boolean), `id` (a string).
+Returns `{ success: boolean; id: string }`.
 
 ### `api.contacts.update(…)`
 
@@ -66,18 +66,18 @@ Returns an object with `success` (a boolean), `id` (a string).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | no |  |
-| `userId` | body | a string | no |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string | no |  |
-| `subscribed` | body | a boolean | no | Whether the contact gets campaign and workflow emails; new contacts are subscribed. On an update false unsubscribes and true re-subscribes one who unsubscribed; leave it out otherwise. |
-| `userGroup` | body | a string | no |  |
-| `source` | body | a string | no | API by default. |
-| `mailingLists` | body | any JSON value | no | Mailing list ids, each true to add the contact or false to remove it. |
+| `email` | body | `string` | no |  |
+| `userId` | body | `string` | no |  |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` | no |  |
+| `subscribed` | body | `boolean` | no | Whether the contact gets campaign and workflow emails; new contacts are subscribed. On an update false unsubscribes and true re-subscribes one who unsubscribed; leave it out otherwise. |
+| `userGroup` | body | `string` | no |  |
+| `source` | body | `string` | no | API by default. |
+| `mailingLists` | body | `unknown` | no | Mailing list ids, each true to add the contact or false to remove it. |
 
-Give every argument of at least one set: `email`; or `userId`.
+Require at least one set: `email`; or `userId`.
 
-Returns an object with `success` (a boolean), `id` (a string).
+Returns `{ success: boolean; id: string }`.
 
 ### `api.campaigns.list(…)`
 
@@ -85,10 +85,10 @@ Returns an object with `success` (a boolean), `id` (a string).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `perPage` | query | a string | no | 10 to 50, 20 by default. |
-| `campaignGroupId` | query | a string | no |  |
+| `perPage` | query | `string` | no | 10 to 50, 20 by default. |
+| `campaignGroupId` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string).
+Yields `{ id: string; url: string; name: string; status: string; createdAt: string; updatedAt: string; emailMessageId?: string; mailingListId?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -96,24 +96,24 @@ Paged (`cursor`), read with `for await`.
 
 `GET /v1/campaigns/{campaignId}` · [docs](<https://loops.so/docs/api-reference/get-campaign>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `campaignId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `campaignId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string), or `null` when it is not found.
+Returns `{ id: string; url: string; name: string; status: string; createdAt: string; updatedAt: string; emailMessageId?: string; mailingListId?: string }` (or `null` on 404).
 
 ### `api.campaigns.create(…)`
 
 `POST /v1/campaigns` · [docs](<https://loops.so/docs/api-reference/create-campaign>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `mailingListId` | body | a string, or null | no |  |
-| `audienceSegmentId` | body | a string, or null | no |  |
-| `campaignGroupId` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `name` | body | `string` | yes |
+| `mailingListId` | body | `string` or `null` | no |
+| `audienceSegmentId` | body | `string` or `null` | no |
+| `campaignGroupId` | body | `string` | no |
 
-Returns an object with `id` (a string), `url` (a string), `name` (a string), `status` (a string), `createdAt` (a string), `updatedAt` (a string), `emailMessageId?` (a string), `mailingListId?` (a string).
+Returns `{ id: string; url: string; name: string; status: string; createdAt: string; updatedAt: string; emailMessageId?: string; mailingListId?: string }`.
 
 ### `api.events.create(…)`
 
@@ -121,20 +121,20 @@ Returns an object with `id` (a string), `url` (a string), `name` (a string), `st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `eventName` | body | a string | yes |  |
-| `email` | body | a string | no |  |
-| `userId` | body | a string | no |  |
-| `eventProperties` | body | any JSON value | no |  |
-| `mailingLists` | body | any JSON value | no | Mailing list ids, each true to add the contact or false to remove it. |
-| `idempotency-key` | header | a string | no | Up to 100 characters, unique per request, to avoid duplicate emails. |
+| `eventName` | body | `string` | yes |  |
+| `email` | body | `string` | no |  |
+| `userId` | body | `string` | no |  |
+| `eventProperties` | body | `unknown` | no |  |
+| `mailingLists` | body | `unknown` | no | Mailing list ids, each true to add the contact or false to remove it. |
+| `idempotency-key` | header | `string` | no | Up to 100 characters, unique per request, to avoid duplicate emails. |
 
-Give every argument of at least one set: `email`; or `userId`.
+Require at least one set: `email`; or `userId`.
 
-Returns an object with `success` (a boolean).
+Returns `{ success: boolean }`.
 
 ## Webhook
 
-Standard Webhooks: the secret base64, after an optional `whsec_`.
-Each delivery is deduped on the `webhook-id` header; a delivery without it is not deduped.
+Standard Webhooks: base64 secret (optional `whsec_` prefix).
+Deduped on `webhook-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/loops`.
+Webhook endpoint: `<baseUrl>/webhooks/loops`.

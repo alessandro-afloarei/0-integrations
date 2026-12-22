@@ -13,7 +13,7 @@ export const zohocrm = defineProvider({
   save: { apiDomain: 'tokenAnswer.api_domain' },
   http: { baseUrl: 'https://{apiDomain}/crm/v8', host: ['www.zohoapis.com', 'www.zohoapis.eu', ...accounts] },
   identify: { request: { path: '/users', query: { type: 'CurrentUser' } }, id: 'users.0.id', name: ['users.0.full_name', 'users.0.email'] },
-  // The first response already includes the token. Page numbers stop at 2,000 records and cannot be combined with it.
+  // Page numbers stop at 2,000 records; page_token is returned from page 1.
   paging: { page: { kind: 'cursor', next: 'info.next_page_token', send: { query: 'page_token' }, more: 'info.more_records', requireMore: true } },
   operations: {
     'contacts.list': { docs: `${ref}/get-records.html`, path: '/Contacts', paging: 'page', records: 'data', params: { ...fields, ...perPage }, result: { data: [contact] } },

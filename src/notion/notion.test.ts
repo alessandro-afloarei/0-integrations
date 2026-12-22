@@ -39,7 +39,6 @@ test("keeps a page's ids, times and title, from any title property, and dropping
     () => searchAnswer(searchPage(2).results, null)) }]);
   const [first, second] = [await client(fake.fetch).pages({}), await client(fake.fetch).pages({})];
   expect(Object.keys(first.items[0] ?? {}).sort()).toEqual(['created_time', 'id', 'in_trash', 'last_edited_time', 'title', 'url']);
-  // A database row keys its title by the property's name; an untitled page has none.
   expect([...first.items, ...second.items].map(item => item.title)).toEqual(['Lumen renewal plan', 'Bug bash', '',
     'Discovery call notes Acme']);
 });
@@ -51,7 +50,6 @@ test('ends an incremental read at the first page edited before the time, keeping
     .resolves.toMatchObject({ items: [{ id: 'page-9' }, { id: 'page-8' }], cursor: '2' });
   await expect(client(fake.fetch, 2).pages({ editedAfter: '2026-11-08T10:00:00.000Z', cursor: '2' }))
     .resolves.toEqual({ items: [], skipped: [], cursor: null });
-  // Notion rounds an edit time down to the minute: a page edited at 10:00:45 lists as 10:00, after a time of 10:00:30.
   await expect(client(fake.fetch).pages({ editedAfter: '2026-11-08T10:00:30.000Z' }))
     .resolves.toMatchObject({ items: [{ id: 'page-9' }, { id: 'page-8' }], cursor: null });
   await expect(client(fake.fetch).pages({ editedAfter: 'yesterday' })).rejects.toThrow('date_invalid');

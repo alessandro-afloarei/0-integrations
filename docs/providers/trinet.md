@@ -1,31 +1,31 @@
 # TriNet
 
-Generated from [`src/catalogue/trinet.ts`](../../src/catalogue/trinet.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/trinet.ts`](../../src/catalogue/trinet.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.zenefits.com/reference/auth>
-- Id: `trinet`, imported from `0-integrations/catalogue/trinet`
+- Import: `import { trinet } from '0-integrations/catalogue/trinet'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.trinet.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.trinet` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.trinet` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://secure.trinet.com/oauth2/platform-authorize/`; the code is exchanged at `https://secure.trinet.com/oauth2/token/`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://secure.trinet.com/oauth2/platform-authorize/`; the code is exchanged at `https://secure.trinet.com/oauth2/token/`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Only a TriNet admin can connect.”
+Before consenting, the user reads: “Only a TriNet admin can connect.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/trinet`.
-- Scopes asked: `platform`, `companies`, `people`, `people.status`, `people.work_email`, `departments`, `locations`, `time_off.vacation_requests`, `time_off.vacation_types`.
-- Refresh: a grant with a refresh token is refreshed at `https://secure.trinet.com/oauth2/token/`.
+- Redirect URI: `<baseUrl>/callback/trinet`.
+- Scopes: `platform`, `companies`, `people`, `people.status`, `people.work_email`, `departments`, `locations`, `time_off.vacation_requests`, `time_off.vacation_types`.
+- Refresh: `https://secure.trinet.com/oauth2/token/`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.people.list(…)`
 
@@ -33,12 +33,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | `active`, `terminated`, `leave_of_absence`, `requested`, `setup` or `deleted`. |
-| `first_name` | query | a string | no |  |
-| `last_name` | query | a string | no |  |
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `status` | query | `string` | no | `active`, `terminated`, `leave_of_absence`, `requested`, `setup` or `deleted`. |
+| `first_name` | query | `string` | no |  |
+| `last_name` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `preferred_name?` (a string), `employee_number?` (a string), `status?` (a string), `type?` (a string), `work_email?` (a string).
+Yields `{ id: string; first_name?: string; last_name?: string; preferred_name?: string; employee_number?: string; status?: string; type?: string; work_email?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -46,11 +46,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /core/people/{id}` · [docs](<https://developers.zenefits.com/reference/people>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `preferred_name?` (a string), `employee_number?` (a string), `status?` (a string), `type?` (a string), `work_email?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; first_name?: string; last_name?: string; preferred_name?: string; employee_number?: string; status?: string; type?: string; work_email?: string } }` (or `null` on 404).
 
 ### `api.departments.list(…)`
 
@@ -58,9 +58,9 @@ Returns an object with `data` (an object with `id` (a string), `first_name?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string).
+Yields `{ id: string; name?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -70,9 +70,9 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `city?` (a string), `state?` (a string), `country?` (a string).
+Yields `{ id: string; name?: string; city?: string; state?: string; country?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -82,13 +82,13 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string | no | `requested`, `approved`, `denied`, `cancelled` or `deleted`. |
-| `person` | query | a string | no | A person's id. |
-| `start_date_after` | query | a string | no | Starting on or after this date (YYYY-MM-DD). |
-| `end_date_before` | query | a string | no | Ending on or before this date (YYYY-MM-DD). |
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `status` | query | `string` | no | `requested`, `approved`, `denied`, `cancelled` or `deleted`. |
+| `person` | query | `string` | no | A person's id. |
+| `start_date_after` | query | `string` | no | Starting on or after this date (YYYY-MM-DD). |
+| `end_date_before` | query | `string` | no | Ending on or before this date (YYYY-MM-DD). |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `start_date?` (a string), `end_date?` (a string), `hours?` (a string), `created_date?` (a string), `approved_date?` (a string), `person?` (an object with `url?` (a string)).
+Yields `{ id: string; status?: string; start_date?: string; end_date?: string; hours?: string; created_date?: string; approved_date?: string; person?: { url?: string } }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -96,11 +96,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /time_off/vacation_requests/{id}` · [docs](<https://developers.zenefits.com/reference/vacation-requests>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `status?` (a string), `start_date?` (a string), `end_date?` (a string), `hours?` (a string), `created_date?` (a string), `approved_date?` (a string), `person?` (an object with `url?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; status?: string; start_date?: string; end_date?: string; hours?: string; created_date?: string; approved_date?: string; person?: { url?: string } } }` (or `null` on 404).
 
 ### `api.vacationTypes.list(…)`
 
@@ -108,14 +108,14 @@ Returns an object with `data` (an object with `id` (a string), `status?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 20 by default, at most 100. |
+| `limit` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `counts_as?` (a string).
+Yields `{ id: string; name?: string; status?: string; counts_as?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `signature` header.
+HMAC-SHA256 of the raw body (hex) in `signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/trinet`.
+Webhook endpoint: `<baseUrl>/webhooks/trinet`.

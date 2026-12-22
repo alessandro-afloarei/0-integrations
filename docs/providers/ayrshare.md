@@ -1,34 +1,34 @@
 # Ayrshare
 
-Generated from [`src/catalogue/ayrshare.ts`](../../src/catalogue/ayrshare.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/ayrshare.ts`](../../src/catalogue/ayrshare.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.ayrshare.com/docs/apis/overview>
-- Id: `ayrshare`, imported from `0-integrations/catalogue/ayrshare`
+- Import: `import { ayrshare } from '0-integrations/catalogue/ayrshare'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.ayrshare.com/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | The API Key of your Primary Profile, on the API Key page of the Ayrshare dashboard. New accounts need a paid plan: Premium, or Launch, whose 28-day free trial takes a card. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | The API Key of your Primary Profile, on the API Key page of the Ayrshare dashboard. New accounts need a paid plan: Premium, or Launch, whose 28-day free trial takes a card. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
 `GET /user` · [docs](<https://www.ayrshare.com/docs/apis/user/profile-details>)
 
-Returns an object with `activeSocialAccounts?` (a list, each a string), `displayNames?` (a list, each an object with `platform` (a string), `id?` (any JSON value), `displayName?` (a string), `username?` (a string), `profileUrl?` (a string), `created?` (a string)).
+Returns `{ activeSocialAccounts?: string[]; displayNames?: { platform: string; id?: unknown; displayName?: string; username?: string; profileUrl?: string; created?: string }[] }`.
 
 ### `api.posts.list(…)`
 
@@ -36,11 +36,11 @@ Returns an object with `activeSocialAccounts?` (a list, each a string), `display
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 25 by default, at most 1000. |
-| `lastDays` | query | an integer | no | The last n days by publish date, 30 by default; 0 for every post. |
-| `status` | query | a string, one of `success`, `error`, `processing`, `pending`, `paused`, `deleted`, `awaiting approval` | no |  |
+| `limit` | query | `integer` | no | 25 by default, at most 1000. |
+| `lastDays` | query | `integer` | no | The last n days by publish date, 30 by default; 0 for every post. |
+| `status` | query | `string` (`success`, `error`, `processing`, `pending`, `paused`, `deleted`, `awaiting approval`) | no |  |
 
-Returns an object with `history` (a list, each an object with `id` (a string), `post?` (a string), `status?` (a string), `platforms?` (a list, each a string), `type?` (a string), `created?` (a string), `scheduleDate?` (any JSON value), `postIds?` (any JSON value)).
+Returns `{ history: { id: string; post?: string; status?: string; platforms?: string[]; type?: string; created?: string; scheduleDate?: unknown; postIds?: unknown }[] }`.
 
 ### `api.posts.get(…)`
 
@@ -48,9 +48,9 @@ Returns an object with `history` (a list, each an object with `id` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | The Ayrshare Post ID. |
+| `id` | path | `string` | yes | The Ayrshare Post ID. |
 
-Returns an object with `id` (a string), `post?` (a string), `status?` (a string), `platforms?` (a list, each a string), `type?` (a string), `created?` (a string), `scheduleDate?` (any JSON value), `postIds?` (any JSON value).
+Returns `{ id: string; post?: string; status?: string; platforms?: string[]; type?: string; created?: string; scheduleDate?: unknown; postIds?: unknown }`.
 
 ### `api.posts.create(…)`
 
@@ -58,10 +58,10 @@ Returns an object with `id` (a string), `post?` (a string), `status?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `post` | body | a string | yes | The post's text; an empty string for none. |
-| `platforms` | body | a list, each a string | yes | The linked networks to post to: bluesky, facebook, gmb, instagram, linkedin, pinterest, reddit, snapchat, telegram, threads, tiktok, twitter, youtube, or all; twitter needs two headers this entry does not send. |
+| `post` | body | `string` | yes | The post's text; an empty string for none. |
+| `platforms` | body | `string[]` | yes | The linked networks to post to: bluesky, facebook, gmb, instagram, linkedin, pinterest, reddit, snapchat, telegram, threads, tiktok, twitter, youtube, or all; twitter needs two headers this entry does not send. |
 | `requiresApproval` | body | `true` | yes |  |
-| `notes` | body | a string | no | For reference only; returned by the history. |
-| `idempotencyKey` | body | a string | no | A unique id: a duplicate is refused. |
+| `notes` | body | `string` | no | For reference only; returned by the history. |
+| `idempotencyKey` | body | `string` | no | A unique id: a duplicate is refused. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).

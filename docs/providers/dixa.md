@@ -1,28 +1,28 @@
 # Dixa
 
-Generated from [`src/catalogue/dixa.ts`](../../src/catalogue/dixa.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/dixa.ts`](../../src/catalogue/dixa.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.dixa.io/openapi/dixa-api/v1/organization/getorganization>
-- Id: `dixa`, imported from `0-integrations/catalogue/dixa`
+- Import: `import { dixa } from '0-integrations/catalogue/dixa'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://dev.dixa.io`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API token | the person, secret |  |  | Only a Dixa administrator can make one: Settings \> Integrations \> API Tokens \> Add API token, with "Dixa API" as the API version; creating conversations, messages and notes needs the conversation.reply permission. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API token | the user, secret | Only a Dixa administrator can make one: Settings \> Integrations \> API Tokens \> Add API token, with "Dixa API" as the API version; creating conversations, messages and notes needs the conversation.reply permission. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.search(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageLimit` | query | an integer | no | Results per page. |
-| `query` | body | an object with `value` (a string), `exactMatch?` (a boolean) | no | The text to find. |
-| `filters` | body | any JSON value | no | A strategy and its conditions (tags, custom attributes and others), as the page shows. |
+| `pageLimit` | query | `integer` | no | Results per page. |
+| `query` | body | `{ value: string; exactMatch?: boolean }` | no | The text to find. |
+| `filters` | body | `unknown` | no | A strategy and its conditions (tags, custom attributes and others), as the page shows. |
 
-Yields each record: an object with `id` (an integer), `highlights?` (any JSON value).
+Yields `{ id: integer; highlights?: unknown }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /v1/conversations/{conversationId}` · [docs](<https://docs.dixa.io/openapi/dixa-api/v1/conversations/getconversationsconversationid>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `integer` | yes |
 
-Returns an object with `data` (an object with `id` (an integer), `requesterId` (a string), `channel` (a string), `createdAt` (a string), `state?` (a string), `direction?` (a string), `subject?` (a string), `assignment?` (an object with `agentId?` (a string), `assignedAt?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: integer; requesterId: string; channel: string; createdAt: string; state?: string; direction?: string; subject?: string; assignment?: { agentId?: string; assignedAt?: string } } }` (or `null` on 404).
 
 ### `api.conversations.create(…)`
 
@@ -54,25 +54,25 @@ Returns an object with `data` (an object with `id` (an integer), `requesterId` (
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `requesterId` | body | a string | yes | The end user's id. |
-| `_type` | body | a string | no | The channel: Email, ContactForm, Sms or Whatsapp; each needs its own fields. |
-| `emailIntegrationId` | body | a string | no | Required for Email and ContactForm. |
-| `subject` | body | a string | no | Required for Email and ContactForm. |
-| `contactEndpointId` | body | a string | no | Required for Sms and Whatsapp: the provisioned phone number. |
-| `message` | body | any JSON value | yes | Required: Inbound (content) from the end user, or Outbound (content, agentId) to the customer; for Whatsapp, agentId and a template. |
-| `language` | body | a string | no |  |
+| `requesterId` | body | `string` | yes | The end user's id. |
+| `_type` | body | `string` | no | The channel: Email, ContactForm, Sms or Whatsapp; each needs its own fields. |
+| `emailIntegrationId` | body | `string` | no | Required for Email and ContactForm. |
+| `subject` | body | `string` | no | Required for Email and ContactForm. |
+| `contactEndpointId` | body | `string` | no | Required for Sms and Whatsapp: the provisioned phone number. |
+| `message` | body | `unknown` | yes | Required: Inbound (content) from the end user, or Outbound (content, agentId) to the customer; for Whatsapp, agentId and a template. |
+| `language` | body | `string` | no |  |
 
-Returns an object with `data` (an object with `id` (an integer)).
+Returns `{ data: { id: integer } }`.
 
 ### `api.messages.list(…)`
 
 `GET /v1/conversations/{conversationId}/messages` · [docs](<https://docs.dixa.io/openapi/dixa-api/v1/messages/getconversationsconversationidmessages>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `integer` | yes |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `authorId` (a string), `createdAt` (a string), `externalId?` (a string), `attributes` (any JSON value)).
+Returns `{ data: { id: string; authorId: string; createdAt: string; externalId?: string; attributes: unknown }[] }`.
 
 ### `api.messages.create(…)`
 
@@ -80,25 +80,25 @@ Returns an object with `data` (a list, each an object with `id` (a string), `aut
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | an integer | yes |  |
-| `content` | body | an object with `value` (a string), `_type?` (a string) | yes | value, and \_type Html, Markdown or Text. |
-| `agentId` | body | a string | yes | The agent who sends it to the customer. |
-| `_type` | body | `Outbound` | no |  |
-| `cc` | body | a list, each a string | no |  |
-| `bcc` | body | a list, each a string | no |  |
+| `conversationId` | path | `integer` | yes |  |
+| `content` | body | `{ value: string; _type?: string }` | yes | value, and \_type Html, Markdown or Text. |
+| `agentId` | body | `string` | yes | The agent who sends it to the customer. |
+| `_type` | body | `"Outbound"` | no |  |
+| `cc` | body | `string[]` | no |  |
+| `bcc` | body | `string[]` | no |  |
 
-Returns an object with `data` (an object with `messageId?` (a string), `direction` (a string), `authorId` (a string), `createdAt?` (a string), `content` (any JSON value)).
+Returns `{ data: { messageId?: string; direction: string; authorId: string; createdAt?: string; content: unknown } }`.
 
 ### `api.notes.create(…)`
 
 `POST /v1/conversations/{conversationId}/notes` · [docs](<https://docs.dixa.io/openapi/dixa-api/v1/internal-notes/postconversationsconversationidnotes>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | an integer | yes |  |
-| `message` | body | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `integer` | yes |
+| `message` | body | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `authorId` (a string), `createdAt` (a string), `csid` (an integer), `message` (a string)).
+Returns `{ data: { id: string; authorId: string; createdAt: string; csid: integer; message: string } }`.
 
 ### `api.endUsers.list(…)`
 
@@ -106,19 +106,19 @@ Returns an object with `data` (an object with `id` (a string), `authorId` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageLimit` | query | an integer | no | Results per page. |
-| `email` | query | a string | no | Not with phone: the two together are an error. |
-| `phone` | query | a string | no | Not with email: the two together are an error. |
-| `externalId` | query | a string | no |  |
+| `pageLimit` | query | `integer` | no | Results per page. |
+| `email` | query | `string` | no | Not with phone: the two together are an error. |
+| `phone` | query | `string` | no | Not with email: the two together are an error. |
+| `externalId` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `createdAt` (a string), `displayName?` (a string), `email?` (a string), `phoneNumber?` (a string), `firstName?` (a string), `lastName?` (a string), `externalId?` (a string).
+Yields `{ id: string; createdAt: string; displayName?: string; email?: string; phoneNumber?: string; firstName?: string; lastName?: string; externalId?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-dixa-signature` header, any of its `v1` pieces; the key is the secret's hex decoding.
-The timestamp, in the `t` piece, is signed, its age not compared.
-Each delivery is deduped on the body's `event_id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-dixa-signature`, any `v1` piece (secret hex-decoded).
+Timestamp in `t` piece (signed, age unchecked).
+Deduped on body `event_id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/dixa`.
+Webhook endpoint: `<baseUrl>/webhooks/dixa`.

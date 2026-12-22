@@ -4,7 +4,6 @@ export const isRecord = (value: unknown): value is Record<string, unknown> => ty
 
 const immutable = new WeakSet<object>();
 
-/** Whether nothing reachable from a value can change: every object frozen, plain, and holding data only (a getter could answer anew each time). */
 export function isImmutable(value: unknown): boolean {
   if (typeof value !== 'object' || value === null || immutable.has(value)) return true;
   if (!Object.isFrozen(value)) return false;
@@ -24,7 +23,7 @@ export function isImmutable(value: unknown): boolean {
   return true;
 }
 
-/** `compute(key)`, kept for as long as `key` lives when nothing reachable from it can change. A key that can still change, as a caller's own entry can, is computed afresh at each call. */
+// Memoizes for deeply frozen keys; recomputes mutable caller entries.
 export function frozenMemo<K extends object, V>(compute: (key: K) => V): (key: K) => V {
   const kept = new WeakMap<K, V>();
   return key => {
@@ -34,7 +33,7 @@ export function frozenMemo<K extends object, V>(compute: (key: K) => V): (key: K
   };
 }
 
-/** Sets an own property as `Object.fromEntries` does, where plain assignment would not: `__proto__`, or a name `Object.prototype` holds a setter for. */
+// Handles __proto__ and Object.prototype keys safely.
 export function setOwn(out: Record<string, unknown>, name: string, value: unknown): void {
   if (name in Object.prototype) Object.defineProperty(out, name, { value, enumerable: true, writable: true, configurable: true });
   else out[name] = value;
@@ -44,7 +43,11 @@ export function parseJson(text: string): unknown {
   try { return JSON.parse(text) as unknown; } catch { return undefined; }
 }
 
-/** Reads a dotted path; at each level the whole rest is tried as one own key first (`@odata.nextLink`). */
+export function parseUrl(text: string, base?: URL): URL | null {
+  try { return new URL(text, base); } catch { return null; }
+}
+
+// Tries the remaining path as one literal key first (e.g. @odata.nextLink).
 export function readPath(value: unknown, path: Path): unknown {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
@@ -177,6 +180,7 @@ export const clashing = (ids: readonly string[]) => ids.find(id => id.split('.')
 const PLACEHOLDER = /\{([^{}]+)\}/gu;
 export const placeholders = (template: Template): string[] => [...template.matchAll(PLACEHOLDER)].map(match => match[1] ?? '');
 export const plainFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => !field.secret);
+export const secretFields = (entry: Entry): Field[] => (entry.fields ?? []).filter(field => field.secret === true);
 export const personFields = (entry: Entry, pinned: Values = {}): readonly Field[] => entry.auth[0].kind !== 'oauth2' ? entry.fields ?? []
   : entry.http.host === '*' ? [] : plainFields(entry).filter(field => !field.app && !Object.hasOwn(pinned, field.name));
 export const appPlaced = (entry: Entry) => entry.auth.every(auth => (auth.fields ?? entry.fields ?? [])

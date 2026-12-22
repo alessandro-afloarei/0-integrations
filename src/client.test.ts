@@ -129,14 +129,15 @@ describe('client operations, paging & sync', () => {
     });
     expect(done).toMatchObject({ done: true, next: null });
     expect(seen).toEqual(['1', '2']);
-    // Busy lock returns 'busy'
     const busy = await lock('job', 60, () => sync({
       client: api, operation: 'items.cursor', from: null, lock, key: 'job', until: Date.now() + 60_000,
       onPage: () => Promise.resolve(),
     }));
     expect(busy).toBe('busy');
-    await expect(sync({ client: api, operation: 'items.cursor', from: null, lock, key: 'job', until: Number.NaN, onPage: () => Promise.resolve() }))
-      .rejects.toThrow('until_invalid');
+    for (const until of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      await expect(sync({ client: api, operation: 'items.cursor', from: null, lock, key: 'job', until, onPage: () => Promise.resolve() }))
+        .rejects.toThrow('until_invalid');
+    }
   });
 
   test.each([['A', 'A'], ['A', 'B', 'A']])('a cycle starting %s, %s never delivers the offending page', async (...cursors: string[]) => {
@@ -280,7 +281,6 @@ describe('client operations, paging & sync', () => {
     expect(calls[0]?.headers['content-type']).toBe('application/json');
     await expect(api.people.create({ people: 'not-an-array' as unknown as unknown[] })).rejects.toThrow('param_invalid');
 
-    // An OAuth-only {appKey} header does not require appKey when calling ordinary resource APIs via client()
     const oauthOnlyKey = defineProvider({
       id: 'oauthonly', name: 'OAuthOnly',
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://o.test/a', tokenUrl: 'https://o.test/t', headers: { 'x-staging': '{appKey}' } }],
@@ -290,7 +290,6 @@ describe('client operations, paging & sync', () => {
     const oFake = fakeFetch([{ method: 'GET', url: 'https://api.o.test/ping', respond: () => Response.json({ ok: true }) }]);
     expect(await client(oauthOnlyKey, { token: 'tok', fetch: oFake.fetch }).ping.get()).toEqual({ ok: true });
 
-    // Optional whole array beside path/query/header sends array when provided and no body when omitted, and paged whole array preserves array across firstPage query cleanup
     const batch = defineProvider({
       id: 'batch', name: 'Batch', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.batch.test' },
       paging: { cur: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
@@ -321,7 +320,6 @@ describe('client operations, paging & sync', () => {
     const searchCalls = batchFake.calls.slice(2);
     expect(searchCalls.map(c => [new URL(c.url).searchParams.get('init'), JSON.parse(c.body) as unknown])).toEqual([['yes', ['x']], [null, ['x']]]);
 
-    // Invalid whole placements rejected when building client()
     const badEntries = [
       defineProvider({ id: 'b1', name: 'B1', auth: [{ kind: 'key' }], http: { baseUrl: 'https://b.test' },
         operations: { 'x.create': { method: 'POST', path: '/x', params: { items: { in: 'body', type: { id: 'string' }, whole: true } } } } }),

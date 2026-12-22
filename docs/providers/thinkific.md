@@ -1,45 +1,45 @@
 # Thinkific
 
-Generated from [`src/catalogue/thinkific.ts`](../../src/catalogue/thinkific.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/thinkific.ts`](../../src/catalogue/thinkific.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://support.thinkific.dev/hc/en-us/articles/38357676036887-Authorization-using-API-Access-Token>
-- Id: `thinkific`, imported from `0-integrations/catalogue/thinkific`
+- Import: `import { thinkific } from '0-integrations/catalogue/thinkific'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.thinkific.com/api/public/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.thinkific` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.thinkific` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{subdomain}.thinkific.com/oauth2/authorize`; the code is exchanged at `https://{subdomain}.thinkific.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{subdomain}.thinkific.com/oauth2/authorize`; the code is exchanged at `https://{subdomain}.thinkific.com/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `subdomain` | Thinkific subdomain | the person |  |  | The name before .thinkific.com in your site's Thinkific address: acme for acme.thinkific.com. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `subdomain` | Thinkific subdomain | the user | The name before .thinkific.com in your site's Thinkific address: acme for acme.thinkific.com. |
 
-Before consenting, the person reads: “Only the Site Owner can install the app on the site, after Thinkific shows the scopes the app set in its Partner Portal. Once it is installed, whoever signs in through it gets a token for their own role: a student's is refused by the reads this connection makes. These reads need the Courses, Enrollments, Groups and Users \[General\] read scopes, which also reach bundle enrollments, a group's analysts and the course and enrollment webhooks. Users \[General\] leaves out each user's name and email, which need Users \[Profile\]; that scope also shows custom profile field definitions and the user sign-in, sign-up and update webhooks. Any other scope the app set reaches what Thinkific's scope list gives it, among them writes to users, enrollments, coupons, groups and site scripts, and external orders and refunds. Access lasts 24 hours and is renewed with a refresh token that never expires and works once.”
+Before consenting, the user reads: “Only the Site Owner can install the app on the site, after Thinkific shows the scopes the app set in its Partner Portal. Once it is installed, whoever signs in through it gets a token for their own role: a student's is refused by the reads this connection makes. These reads need the Courses, Enrollments, Groups and Users \[General\] read scopes, which also reach bundle enrollments, a group's analysts and the course and enrollment webhooks. Users \[General\] leaves out each user's name and email, which need Users \[Profile\]; that scope also shows custom profile field definitions and the user sign-in, sign-up and update webhooks. Any other scope the app set reaches what Thinkific's scope list gives it, among them writes to users, enrollments, coupons, groups and site scripts, and external orders and refunds. Access lasts 24 hours and is renewed with a refresh token that never expires and works once.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/thinkific`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://{subdomain}.thinkific.com/oauth2/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://{subdomain}.thinkific.com/oauth2/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/thinkific`.
+- Scopes: none.
+- Refresh: `https://{subdomain}.thinkific.com/oauth2/token`.
+- Revoke: client-authenticated `POST https://{subdomain}.thinkific.com/oauth2/revoke` with access token (`{clientId}` is the OAuth client id).
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(thinkific, 'key')` in `entries`.
+Use `signInWith(thinkific, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | API Access Token | the person, secret |  |  | For your own Thinkific site: Thinkific makes API Access Tokens for one site and its private or one-off app; an app other sites use signs in with OAuth 2, the first way to connect. Create one under Settings, Code \& Analytics, API Access Tokens, on the Grow/Pro + Growth plan or higher; it stops working at the expiry date you pick. It acts as the Site Owner: it can also create, change and delete users, categories, coupons, promotions and instructors, create and change enrollments, create and delete groups, read orders, get a learner's express sign-in link, and record external orders and refunds. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | API Access Token | the user, secret | For your own Thinkific site: Thinkific makes API Access Tokens for one site and its private or one-off app; an app other sites use signs in with OAuth 2, the first way to connect. Create one under Settings, Code \& Analytics, API Access Tokens, on the Grow/Pro + Growth plan or higher; it stops working at the expiry date you pick. It acts as the Site Owner: it can also create, change and delete users, categories, coupons, promotions and instructors, create and change enrollments, create and delete groups, read orders, get a learner's express sign-in link, and record external orders and refunds. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -47,9 +47,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 25 by default, 250 at most. |
+| `limit` | query | `integer` | no | 25 by default, 250 at most. |
 
-Yields each record: an object with `id` (an integer), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `roles?` (a list, each a string), `lifecycle_state?` (a string), `created_at?` (a string).
+Yields `{ id: integer; first_name?: string; last_name?: string; email?: string; roles?: string[]; lifecycle_state?: string; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -57,11 +57,11 @@ Paged (`page`), read with `for await`.
 
 `GET /users/{id}` · [docs](<https://developers.thinkific.com/openapi/thinkific-admin-api-v1.yaml>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `roles?` (a list, each a string), `lifecycle_state?` (a string), `created_at?` (a string), or `null` when it is not found.
+Returns `{ id: integer; first_name?: string; last_name?: string; email?: string; roles?: string[]; lifecycle_state?: string; created_at?: string }` (or `null` on 404).
 
 ### `api.groups.list(…)`
 
@@ -69,9 +69,9 @@ Returns an object with `id` (an integer), `first_name?` (a string), `last_name?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 25 by default, 250 at most. |
+| `limit` | query | `integer` | no | 25 by default, 250 at most. |
 
-Yields each record: an object with `id` (a number), `name` (a string), `created_at` (a string).
+Yields `{ id: number; name: string; created_at: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -81,9 +81,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 25 by default, 250 at most. |
+| `limit` | query | `integer` | no | 25 by default, 250 at most. |
 
-Yields each record: an object with `id` (an integer), `name` (a string), `slug?` (a string), `description?` (a string), `product_id` (a number), `instructor_id` (a number), `reviews_enabled` (a boolean), `user_id?` (a number).
+Yields `{ id: integer; name: string; slug?: string; description?: string; product_id: number; instructor_id: number; reviews_enabled: boolean; user_id?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -91,11 +91,11 @@ Paged (`page`), read with `for await`.
 
 `GET /courses/{id}` · [docs](<https://developers.thinkific.com/openapi/thinkific-admin-api-v1.yaml>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `name` (a string), `slug?` (a string), `description?` (a string), `product_id` (a number), `instructor_id` (a number), `reviews_enabled` (a boolean), `user_id?` (a number), or `null` when it is not found.
+Returns `{ id: integer; name: string; slug?: string; description?: string; product_id: number; instructor_id: number; reviews_enabled: boolean; user_id?: number }` (or `null` on 404).
 
 ### `api.enrollments.list(…)`
 
@@ -103,15 +103,15 @@ Returns an object with `id` (an integer), `name` (a string), `slug?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query[course_id]` | query | an integer | no | Only this course's enrollments. |
-| `limit` | query | an integer | no | 25 by default, 250 at most. |
+| `query[course_id]` | query | `integer` | no | Only this course's enrollments. |
+| `limit` | query | `integer` | no | 25 by default, 250 at most. |
 
-Yields each record: an object with `id` (an integer), `user_id` (an integer), `course_id` (an integer), `percentage_completed` (a number), `completed` (a boolean), `expired` (a boolean), `is_free_trial` (a boolean), `updated_at` (a string).
+Yields `{ id: integer; user_id: integer; course_id: integer; percentage_completed: number; completed: boolean; expired: boolean; is_free_trial: boolean; updated_at: string }`.
 
 Paged (`page`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-thinkific-hmac-sha256` header.
+HMAC-SHA256 of the raw body (hex) in `x-thinkific-hmac-sha256`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/thinkific`.
+Webhook endpoint: `<baseUrl>/webhooks/thinkific`.

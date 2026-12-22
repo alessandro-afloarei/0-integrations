@@ -60,6 +60,7 @@ describe('vault & credentials', () => {
     await expect(v1.open('t2', 'c1', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c2', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c1', { ...sealed, ciphertext: Buffer.from('bad').toString('base64') })).rejects.toThrow();
+    await expect(v1.open('t1', 'c1', { ...sealed, format: 3 as unknown as 2 })).rejects.toBeInstanceOf(SecretUnavailable);
     const v2 = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: k1, 2: k2 }) });
     await v2.rewrapTenantKey('t1');
     const v2Only = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 2: k2 }) });
@@ -185,13 +186,11 @@ describe('oauth, connect & account', () => {
       save: { kind: 'tokenAnswer.token_type', ttl: 'tokenAnswer.expires_in' },
       http: { baseUrl: 'https://b.test/api' },
     });
-    // S4: empty secret refused before dispatch for body auth
     let sent = 0;
     await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: '' }, 'r1', { fetch: () => { sent += 1; return Promise.resolve(new Response()); } }))
       .rejects.toThrow('template_missing');
     expect(sent).toBe(0);
 
-    // S2: 302 redirect, text/plain 400, or application/json-seq 400 with invalid_grant never counts as GrantRevoked or revoke success
     const redirFetch: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 302, headers: { location: 'https://b.test/other', 'content-type': 'application/json' } }));
     await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: redirFetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
     await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: redirFetch })).rejects.toMatchObject({ code: 'request_failed', status: 302 });
@@ -200,8 +199,17 @@ describe('oauth, connect & account', () => {
       await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
       await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: badCtFetch })).rejects.toMatchObject({ code: 'request_failed', status: 400 });
     }
+    for (const ct of ['APPLICATION/JSON', 'application/json ; charset=utf-8']) {
+      const revokedFetch: typeof fetch = () => Promise.resolve(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400, headers: { 'content-type': ct } }));
+      await expect(refreshGrant(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, 'r1', { fetch: revokedFetch })).rejects.toBeInstanceOf(GrantRevoked);
+      await expect(revokeGrant(bodyEntry, { client: { clientId: 'cid', clientSecret: 'sec' }, refreshToken: 'r1', fetch: revokedFetch })).resolves.toBeUndefined();
+    }
+    const hugeBody = JSON.stringify({ access_token: 'valid' }).padEnd(10 * 1024 * 1024 + 1);
+    await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, {
+      code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v',
+      fetch: () => Promise.resolve(new Response(hugeBody, { status: 200, headers: { 'content-type': 'application/json' } })),
+    })).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
 
-    // S4: signed Basic revoke also rejects empty or non-string clientSecret before dispatch
     const basicRevokeEntry = defineProvider({
       id: 'revbasic', name: 'RevBasic',
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://b.test/auth', tokenUrl: 'https://b.test/token' }],
@@ -215,14 +223,12 @@ describe('oauth, connect & account', () => {
     }
     expect(revSent).toBe(0);
 
-    // S5 & S9: out-of-range expires_in or uncoercible object -> invalid_response (never RangeError/TypeError)
     for (const badExp of [1e20, '10seconds', -1, { toString: null }]) {
       const badExpFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't1', token_type: 'Bearer', expires_in: badExp }));
       await expect(exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: badExpFetch }))
         .rejects.toMatchObject({ code: 'invalid_response', status: 200 });
     }
 
-    // S6: DPoP accepted & lowercased to 'dpop'; omitted token_type -> 'bearer'; string expires_in normalized in extras
     const dpopFetch: typeof fetch = () => Promise.resolve(Response.json({ access_token: 't2', token_type: 'DPoP', expires_in: '3600' }));
     expect((await exchangeCode(bodyEntry, { clientId: 'cid', clientSecret: 'sec' }, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', fetch: dpopFetch })).extras)
       .toMatchObject({ token_type: 'dpop', expires_in: 3600 });
@@ -243,12 +249,10 @@ describe('oauth, connect & account', () => {
     expect(oauthPosts).toHaveLength(3);
     expect(oauthPosts.map(c => c.headers['notion-version'])).toEqual(['2026-03-11', '2026-03-11', '2026-03-11']);
     expect(JSON.parse(oauthPosts[2]?.body ?? '')).toEqual({ token: grant.accessToken });
-    // Notion documents refresh_token: null on token responses
     const nullRefresh = await exchangeCode(notion, client, { code: 'c', redirectUri: 'https://app.test/cb',
       fetch: () => Promise.resolve(Response.json({ access_token: 'ntok-2', token_type: 'bearer', refresh_token: null })) });
     expect(nullRefresh.grant).toEqual({ accessToken: 'ntok-2', refreshToken: null, expiresAt: null });
 
-    // Templated {appKey} + plain field in oauth2.headers, redacted on provider error
     const staging = defineProvider({
       id: 'stagingoauth', name: 'StagingOAuth',
       fields: [{ name: 'env', title: 'Env', choices: ['live', 'sandbox'], default: 'sandbox' }],
@@ -266,10 +270,8 @@ describe('oauth, connect & account', () => {
     await revokeGrant(staging, { client, refreshToken: stGrant.refreshToken, values: { env: 'sandbox' }, appKey: 'kit-app-key', fetch: stagingFake.fetch });
     expect(stagingFake.calls.filter(c => c.method === 'POST').map(c => [c.headers['x-env'], c.headers['x-staging-token']]))
       .toEqual([['sandbox', 'kit-app-key'], ['sandbox', 'kit-app-key'], ['sandbox', 'kit-app-key']]);
-    // Provider error echoing appKey is scrubbed
     await expect(exchangeCode(staging, client, { code: 'c', redirectUri: 'https://app.test/cb', codeVerifier: 'v', values: { env: 'sandbox' }, appKey: 'secret-stage-key',
       fetch: () => Promise.resolve(Response.json({ error: 'bad secret-stage-key' }, { status: 400 })) })).rejects.toSatisfy((e: { detail?: string }) => !(e.detail ?? '').includes('secret-stage-key'));
-    // Forbidden & invalid header names/values rejected before dispatch
     for (const badHeader of ['authorization', 'Content-Type', 'host', 'cookie']) {
       const bad = defineProvider({
         id: 'badoauth', name: 'BadOAuth',
@@ -290,13 +292,11 @@ describe('oauth, connect & account', () => {
     const expanded = withScopes(hubspot, ['tickets']);
     expect(expanded.scopes.default).toEqual([...hubspot.scopes.default, 'crm.objects.tickets.read']);
     expect(hubspot.scopes.default).not.toContain('crm.objects.tickets.read');
-    // Calling twice deduplicates and works with signInWith in either order
     expect(withScopes(expanded, ['tickets']).scopes.default).toEqual(expanded.scopes.default);
     expect(withScopes(signInWith(hubspot, 'oauth2'), ['tickets']).scopes.default).toEqual(expanded.scopes.default);
     expect(signInWith(expanded, 'oauth2').scopes.default).toEqual(expanded.scopes.default);
     expect(withScopes(hubspot, []).scopes.default).toEqual(hubspot.scopes.default);
 
-    // Enforces requireGranted & repeat:['scope'] on the expanded scopes
     const strict = defineProvider({
       id: 'strictscopes', name: 'StrictScopes',
       auth: [{ kind: 'oauth2', authorizeUrl: 'https://s.test/auth', tokenUrl: 'https://s.test/token', repeat: ['scope'] }],
@@ -313,7 +313,6 @@ describe('oauth, connect & account', () => {
       onRevokeFailed: () => undefined,
     })).rejects.toMatchObject({ code: 'rejected', detail: 'scope_missing' });
 
-    // Unknown set or entry without sets throws TypeError
     expect(() => withScopes(hubspot, ['unknown' as 'tickets'])).toThrow('scope_set_unknown');
     expect(() => withScopes(acme, [] as never)).toThrow('scope_sets_missing');
   });

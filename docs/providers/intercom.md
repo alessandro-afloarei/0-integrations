@@ -1,46 +1,46 @@
 # Intercom
 
-Generated from [`src/catalogue/intercom.ts`](../../src/catalogue/intercom.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/intercom.ts`](../../src/catalogue/intercom.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.intercom.com/docs/references/rest-api/api.intercom.io/admins/identifyadmin>
-- Id: `intercom`, imported from `0-integrations/catalogue/intercom`
+- Import: `import { intercom } from '0-integrations/catalogue/intercom'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.intercom.io`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.intercom` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.intercom` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://{appHost}/oauth`; the code is exchanged at `https://api.intercom.io/auth/eagle/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://{appHost}/oauth`; the code is exchanged at `https://api.intercom.io/auth/eagle/token`; the access token is sent as a Bearer token in `authorization`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `appHost` | Region | the person | `app.intercom.com` | `app.intercom.com`, `app.eu.intercom.com`, `app.au.intercom.com` | Where the workspace is hosted: the US, the EU or Australia. A person who signs in with Google must pick their own region. |
+| `appHost` | Region | the user | `app.intercom.com` | `app.intercom.com`, `app.eu.intercom.com`, `app.au.intercom.com` | Where the workspace is hosted: the US, the EU or Australia. A person who signs in with Google must pick their own region. |
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/intercom`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://api.intercom.io/auth/eagle/token`.
+- Redirect URI: `<baseUrl>/callback/intercom`.
+- Scopes: none.
+- Refresh: `https://api.intercom.io/auth/eagle/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(intercom, 'key')` in `entries`.
+Use `signInWith(intercom, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 This sign-in calls `https://{apiHost}`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Region | the person | `api.intercom.io` | `api.intercom.io`, `api.eu.intercom.io`, `api.au.intercom.io` | Where the workspace is hosted: the US, the EU or Australia. |
-| `accessToken` | Access token | the person, secret |  |  | For your own Intercom workspace: the Access Token in your app's Configure \> Authentication section in the Developer Hub, the app with the Read one admin, Read conversations, Write conversations and Read and list users and companies permissions. It reaches the conversations of the teammate who installed the app. Intercom requires OAuth for an app that reaches other people's workspaces. |
+| `apiHost` | Region | the user | `api.intercom.io` | `api.intercom.io`, `api.eu.intercom.io`, `api.au.intercom.io` | Where the workspace is hosted: the US, the EU or Australia. |
+| `accessToken` | Access token | the user, secret |  |  | For your own Intercom workspace: the Access Token in your app's Configure \> Authentication section in the Developer Hub, the app with the Read one admin, Read conversations, Write conversations and Read and list users and companies permissions. It reaches the conversations of the teammate who installed the app. Intercom requires OAuth for an app that reaches other people's workspaces. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
@@ -48,9 +48,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 20 by default, at most 150. |
+| `per_page` | query | `integer` | no | 20 by default, at most 150. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `state?` (a string), `priority?` (a string), `admin_assignee_id?` (an integer), `created_at?` (an integer), `updated_at?` (an integer).
+Yields `{ id: string; title?: string; state?: string; priority?: string; admin_assignee_id?: integer; created_at?: integer; updated_at?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -60,10 +60,10 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | body | any JSON value | yes | A filter (field, operator, value), or AND or OR over a list of filters. |
-| `pagination` | body | an object with `per_page?` (an integer) | no | per\_page: 20 by default, at most 150. |
+| `query` | body | `unknown` | yes | A filter (field, operator, value), or AND or OR over a list of filters. |
+| `pagination` | body | `{ per_page?: integer }` | no | per\_page: 20 by default, at most 150. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `state?` (a string), `priority?` (a string), `admin_assignee_id?` (an integer), `created_at?` (an integer), `updated_at?` (an integer).
+Yields `{ id: string; title?: string; state?: string; priority?: string; admin_assignee_id?: integer; created_at?: integer; updated_at?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -71,11 +71,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /conversations/{conversation_id}` · [docs](<https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/retrieveconversation>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversation_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `title?` (a string), `state?` (a string), `priority?` (a string), `admin_assignee_id?` (an integer), `created_at?` (an integer), `updated_at?` (an integer), `conversation_parts?` (an object with `conversation_parts` (a list, each an object with `id` (a string), `part_type?` (a string), `body?` (any JSON value), `created_at?` (an integer))), or `null` when it is not found.
+Returns `{ id: string; title?: string; state?: string; priority?: string; admin_assignee_id?: integer; created_at?: integer; updated_at?: integer; conversation_parts?: { conversation_parts: { id: string; part_type?: string; body?: unknown; created_at?: integer }[] } }` (or `null` on 404).
 
 ### `api.conversations.update(…)`
 
@@ -83,12 +83,12 @@ Returns an object with `id` (a string), `title?` (a string), `state?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `title` | body | a string | no |  |
-| `read` | body | a boolean | no | Marks the conversation as read. |
-| `company_id` | body | a string, or null | no | The company's Intercom id; null removes it. |
+| `conversation_id` | path | `string` | yes |  |
+| `title` | body | `string` | no |  |
+| `read` | body | `boolean` | no | Marks the conversation as read. |
+| `company_id` | body | `string` or `null` | no | The company's Intercom id; null removes it. |
 
-Returns an object with `id` (a string), `title?` (a string), `state?` (a string), `priority?` (a string), `admin_assignee_id?` (an integer), `created_at?` (an integer), `updated_at?` (an integer).
+Returns `{ id: string; title?: string; state?: string; priority?: string; admin_assignee_id?: integer; created_at?: integer; updated_at?: integer }`.
 
 ### `api.replies.create(…)`
 
@@ -96,14 +96,14 @@ Returns an object with `id` (a string), `title?` (a string), `state?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversation_id` | path | a string | yes |  |
-| `message_type` | body | a string, one of `comment`, `note` | yes | comment reaches the customer; note keeps the reply internal, for teammates. |
-| `type` | body | `admin` | yes | admin: a teammate replies. |
-| `admin_id` | body | a string | yes | The teammate who replies. |
-| `body` | body | a string | yes |  |
-| `skip_notifications` | body | a boolean | no | true sends no notifications. |
+| `conversation_id` | path | `string` | yes |  |
+| `message_type` | body | `string` (`comment`, `note`) | yes | comment reaches the customer; note keeps the reply internal, for teammates. |
+| `type` | body | `"admin"` | yes | admin: a teammate replies. |
+| `admin_id` | body | `string` | yes | The teammate who replies. |
+| `body` | body | `string` | yes |  |
+| `skip_notifications` | body | `boolean` | no | true sends no notifications. |
 
-Returns an object with `id` (a string), `title?` (a string), `state?` (a string), `priority?` (a string), `admin_assignee_id?` (an integer), `created_at?` (an integer), `updated_at?` (an integer).
+Returns `{ id: string; title?: string; state?: string; priority?: string; admin_assignee_id?: integer; created_at?: integer; updated_at?: integer }`.
 
 ### `api.contacts.list(…)`
 
@@ -111,14 +111,14 @@ Returns an object with `id` (a string), `title?` (a string), `state?` (a string)
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 10 by default, at most 150. |
+| `per_page` | query | `integer` | no | 10 by default, at most 150. |
 
-Yields each record: an object with `id` (a string), `role?` (a string), `email?` (a string), `name?` (a string), `external_id?` (a string), `created_at?` (an integer), `updated_at?` (an integer).
+Yields `{ id: string; role?: string; email?: string; name?: string; external_id?: string; created_at?: integer; updated_at?: integer }`.
 
 Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA1 of the raw body, hex, in the `x-hub-signature` header after `sha1=`.
+HMAC-SHA1 of the raw body (hex) in `x-hub-signature` after `sha1=`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/intercom`.
+Webhook endpoint: `<baseUrl>/webhooks/intercom`.

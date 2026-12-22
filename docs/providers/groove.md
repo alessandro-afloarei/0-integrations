@@ -1,28 +1,28 @@
 # Groove
 
-Generated from [`src/catalogue/groove.ts`](../../src/catalogue/groove.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/groove.ts`](../../src/catalogue/groove.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.groovehq.com/docs>
-- Id: `groove`, imported from `0-integrations/catalogue/groove`
+- Import: `import { groove } from '0-integrations/catalogue/groove'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.groovehq.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Private access token | the person, secret |  |  | Your account's private access token, in the API section of the account settings; only an admin can see it. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Private access token | the user, secret | Your account's private access token, in the API section of the account settings; only an admin can see it. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tickets.list(…)`
 
@@ -30,13 +30,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `assignee` | query | a string | no | An agent's email, or unassigned. |
-| `customer` | query | a string | no | A customer's email or id. |
-| `state` | query | a string, one of `unread`, `opened`, `pending`, `closed`, `spam` | no |  |
-| `folder` | query | an integer | no |  |
-| `per_page` | query | an integer | no | 25 by default, at most 50. |
+| `assignee` | query | `string` | no | An agent's email, or unassigned. |
+| `customer` | query | `string` | no | A customer's email or id. |
+| `state` | query | `string` (`unread`, `opened`, `pending`, `closed`, `spam`) | no |  |
+| `folder` | query | `integer` | no |  |
+| `per_page` | query | `integer` | no | 25 by default, at most 50. |
 
-Yields each record: an object with `number` (an integer), `title?` (any JSON value), `summary?` (a string), `priority?` (any JSON value), `tags?` (a list, each a string), `href?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ number: integer; title?: unknown; summary?: string; priority?: unknown; tags?: string[]; href?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -44,11 +44,11 @@ Paged (`page`), read with `for await`.
 
 `GET /tickets/{ticket_number}` · [docs](<https://www.groovehq.com/docs/tickets>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `ticket_number` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `ticket_number` | path | `integer` | yes |
 
-Returns an object with `ticket` (an object with `number` (an integer), `title?` (any JSON value), `summary?` (a string), `priority?` (any JSON value), `tags?` (a list, each a string), `href?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ ticket: { number: integer; title?: unknown; summary?: string; priority?: unknown; tags?: string[]; href?: string; created_at?: string; updated_at?: string } }`.
 
 ### `api.tickets.create(…)`
 
@@ -56,30 +56,30 @@ Returns an object with `ticket` (an object with `number` (an integer), `title?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `body` | body | a string | yes | The first message. |
-| `from` | body | a string | yes | The email of the agent or customer who sent it. |
-| `to` | body | a string | yes | The email of the customer or mailbox it is addressed to. |
-| `mailbox` | body | a string | no | A mailbox's email or id; the primary mailbox by default. |
-| `assignee` | body | a string | no | An agent's email. |
-| `subject` | body | a string | no |  |
-| `state` | body | a string, one of `unread`, `opened`, `pending`, `closed` | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `note` | body | a boolean | no | true adds it as a private note. |
-| `send_copy_to_customer` | body | a boolean | no | true emails it to the customer; false by default. |
-| `skip_notifications` | body | a boolean | no | true skips every agent notification. |
+| `body` | body | `string` | yes | The first message. |
+| `from` | body | `string` | yes | The email of the agent or customer who sent it. |
+| `to` | body | `string` | yes | The email of the customer or mailbox it is addressed to. |
+| `mailbox` | body | `string` | no | A mailbox's email or id; the primary mailbox by default. |
+| `assignee` | body | `string` | no | An agent's email. |
+| `subject` | body | `string` | no |  |
+| `state` | body | `string` (`unread`, `opened`, `pending`, `closed`) | no |  |
+| `tags` | body | `string[]` | no |  |
+| `note` | body | `boolean` | no | true adds it as a private note. |
+| `send_copy_to_customer` | body | `boolean` | no | true emails it to the customer; false by default. |
+| `skip_notifications` | body | `boolean` | no | true skips every agent notification. |
 
-Returns an object with `ticket` (an object with `number` (an integer), `title?` (any JSON value), `summary?` (a string), `priority?` (any JSON value), `tags?` (a list, each a string), `href?` (a string), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ ticket: { number: integer; title?: unknown; summary?: string; priority?: unknown; tags?: string[]; href?: string; created_at?: string; updated_at?: string } }`.
 
 ### `api.tickets.update(…)`
 
 `PUT /tickets/{ticket_number}/state` · [docs](<https://www.groovehq.com/docs/tickets>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `ticket_number` | path | an integer | yes |  |
-| `state` | body | a string, one of `unread`, `opened`, `pending`, `closed` | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `ticket_number` | path | `integer` | yes |
+| `state` | body | `string` (`unread`, `opened`, `pending`, `closed`) | yes |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.messages.list(…)`
 
@@ -87,10 +87,10 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_number` | path | an integer | yes |  |
-| `per_page` | query | an integer | no | 25 by default, at most 50. |
+| `ticket_number` | path | `integer` | yes |  |
+| `per_page` | query | `integer` | no | 25 by default, at most 50. |
 
-Yields each record: an object with `href?` (a string), `note?` (a boolean), `body?` (any JSON value), `plain_text_body?` (any JSON value), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ href?: string; note?: boolean; body?: unknown; plain_text_body?: unknown; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -100,14 +100,14 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_number` | path | an integer | yes |  |
-| `body` | body | a string | yes |  |
-| `skip_unread_ticket` | body | a boolean | no | true keeps the ticket from turning unread. |
-| `note` | body | a boolean | no | true adds it as a private note. |
-| `send_copy_to_customer` | body | a boolean | no | true emails it to the customer; false by default. |
-| `skip_notifications` | body | a boolean | no | true skips every agent notification. |
+| `ticket_number` | path | `integer` | yes |  |
+| `body` | body | `string` | yes |  |
+| `skip_unread_ticket` | body | `boolean` | no | true keeps the ticket from turning unread. |
+| `note` | body | `boolean` | no | true adds it as a private note. |
+| `send_copy_to_customer` | body | `boolean` | no | true emails it to the customer; false by default. |
+| `skip_notifications` | body | `boolean` | no | true skips every agent notification. |
 
-Returns an object with `message` (an object with `href?` (a string), `note?` (a boolean), `body?` (any JSON value), `plain_text_body?` (any JSON value), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ message: { href?: string; note?: boolean; body?: unknown; plain_text_body?: unknown; created_at?: string; updated_at?: string } }`.
 
 ### `api.customers.list(…)`
 
@@ -115,8 +115,8 @@ Returns an object with `message` (an object with `href?` (a string), `note?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 25 by default, at most 50. |
+| `per_page` | query | `integer` | no | 25 by default, at most 50. |
 
-Yields each record: an object with `email?` (a string), `name?` (a string), `company_name?` (a string), `phone_number?` (a string), `title?` (a string), `href?` (a string).
+Yields `{ email?: string; name?: string; company_name?: string; phone_number?: string; title?: string; href?: string }`.
 
 Paged (`page`), read with `for await`.

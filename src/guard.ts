@@ -40,6 +40,7 @@ function bodyOf(incoming: IncomingMessage, signal: AbortSignal, letGo: () => voi
         controller.close();
         letGo();
       } catch (error) {
+        letGo();
         throw signal.aborted ? signal.reason as Error : new TypeError('terminated', { cause: error });
       }
     },
@@ -71,17 +72,23 @@ function guardedLookup(host: string, options: LookupOptions,
 
 export const guardedFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
-  request.signal.throwIfAborted();
+  const failEarly = (error: unknown): never => { void request.body?.cancel().catch(() => undefined); throw error; };
+  if (request.signal.aborted) failEarly(request.signal.reason);
   const url = new URL(request.url);
-  if (url.protocol !== 'https:' || blockedHost(url.hostname)) throw refusal();
-  const streamed = request.body !== null && request.headers.has('content-length') ? request.body : null;
+  if (url.protocol !== 'https:' || blockedHost(url.hostname)) failEarly(refusal());
+  const rawLength = request.headers.get('content-length');
+  const length = Number(rawLength);
+  if (rawLength !== null && (!/^\d+$/u.test(rawLength) || !Number.isSafeInteger(length) || (request.body === null && length !== 0))) {
+    failEarly(new TypeError('body_length_mismatch'));
+  }
+  const streamed = rawLength === null ? null : request.body;
   const body = request.body === null || streamed !== null ? undefined : Buffer.from(await request.arrayBuffer());
   request.headers.set('accept-encoding', 'identity');
   return new Promise<Response>((resolve, reject) => {
     const outgoing = dial(url, { method: request.method, headers: Object.fromEntries(request.headers), signal: request.signal,
       agent, lookup: guardedLookup as LookupFunction });
     const uploaded = streamed === null ? Promise.resolve() : new Promise<void>((sent, failed) => {
-      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(Number(request.headers.get('content-length'))), outgoing,
+      pipeline(Readable.fromWeb(streamed as WebStream<Uint8Array>), exactly(length), outgoing,
         error => { if (error) { outgoing.destroy(error); failed(error); } else sent(); });
     });
     uploaded.catch(() => undefined);

@@ -1,28 +1,28 @@
 # ImageKit
 
-Generated from [`src/catalogue/imagekit.ts`](../../src/catalogue/imagekit.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/imagekit.ts`](../../src/catalogue/imagekit.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://imagekit.io/docs/api-overview>
-- Id: `imagekit`, imported from `0-integrations/catalogue/imagekit`
+- Import: `import { imagekit } from '0-integrations/catalogue/imagekit'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.imagekit.io/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{privateKey}` and an empty password: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{privateKey}` and an empty password; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `privateKey` | Private API key | the person, secret |  |  | A restricted key (it starts with private\_) made in the dashboard's Developer options, with media access Read and write: the narrowest that creates folders (it can also upload, delete, move and copy files). Only if the app reads the usage figures, also give it account management Read only, which also lets the key see your origins, URL endpoints and webhooks. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `privateKey` | Private API key | the user, secret | A restricted key (it starts with private\_) made in the dashboard's Developer options, with media access Read and write: the narrowest that creates folders (it can also upload, delete, move and copy files). Only if the app reads the usage figures, also give it account management Read only, which also lets the key see your origins, URL endpoints and webhooks. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.files.list(…)`
 
@@ -30,13 +30,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `path` | query | a string | no | A folder path, such as `/sales-banner/`: only that folder. |
-| `searchQuery` | query | a string | no | A Lucene-like query on named fields, such as `createdAt > "7d"`. |
-| `fileType` | query | a string, one of `all`, `image`, `non-image` | no |  |
-| `sort` | query | a string, one of `ASC_NAME`, `DESC_NAME`, `ASC_CREATED`, `DESC_CREATED`, `ASC_UPDATED`, `DESC_UPDATED`, `ASC_HEIGHT`, `DESC_HEIGHT`, `ASC_WIDTH`, `DESC_WIDTH`, `ASC_SIZE`, `DESC_SIZE`, `ASC_RELEVANCE`, `DESC_RELEVANCE` | no |  |
-| `limit` | query | an integer | no | 1 to 1000, 1000 by default. |
+| `path` | query | `string` | no | A folder path, such as `/sales-banner/`: only that folder. |
+| `searchQuery` | query | `string` | no | A Lucene-like query on named fields, such as `createdAt > "7d"`. |
+| `fileType` | query | `string` (`all`, `image`, `non-image`) | no |  |
+| `sort` | query | `string` (`ASC_NAME`, `DESC_NAME`, `ASC_CREATED`, `DESC_CREATED`, `ASC_UPDATED`, `DESC_UPDATED`, `ASC_HEIGHT`, `DESC_HEIGHT`, `ASC_WIDTH`, `DESC_WIDTH`, `ASC_SIZE`, `DESC_SIZE`, `ASC_RELEVANCE`, `DESC_RELEVANCE`) | no |  |
+| `limit` | query | `integer` | no | 1 to 1000, 1000 by default. |
 
-Yields each record: an object with `fileId` (a string), `type?` (a string), `name?` (a string), `filePath?` (a string), `mime?` (a string), `size?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ fileId: string; type?: string; name?: string; filePath?: string; mime?: string; size?: number; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -46,9 +46,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `fileId` | path | a string | yes | From the file list. |
+| `fileId` | path | `string` | yes | From the file list. |
 
-Returns an object with `fileId` (a string), `type?` (a string), `name?` (a string), `filePath?` (a string), `mime?` (a string), `size?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Returns `{ fileId: string; type?: string; name?: string; filePath?: string; mime?: string; size?: number; createdAt?: string; updatedAt?: string }`.
 
 ### `api.versions.list(…)`
 
@@ -56,9 +56,9 @@ Returns an object with `fileId` (a string), `type?` (a string), `name?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `fileId` | path | a string | yes | From the file list. |
+| `fileId` | path | `string` | yes | From the file list. |
 
-Returns a list, each an object with `fileId` (a string), `name?` (a string), `filePath?` (a string), `mime?` (a string), `size?` (a number), `createdAt?` (a string), `updatedAt?` (a string), `versionInfo?` (an object with `id?` (a string), `name?` (a string)).
+Returns `{ fileId: string; name?: string; filePath?: string; mime?: string; size?: number; createdAt?: string; updatedAt?: string; versionInfo?: { id?: string; name?: string } }[]`.
 
 ### `api.usage.get(…)`
 
@@ -66,10 +66,10 @@ Returns a list, each an object with `fileId` (a string), `name?` (a string), `fi
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `startDate` | query | a string | yes | `YYYY-MM-DD`, before `endDate`, less than 90 days apart. |
-| `endDate` | query | a string | yes | `YYYY-MM-DD`, excluded. |
+| `startDate` | query | `string` | yes | `YYYY-MM-DD`, before `endDate`, less than 90 days apart. |
+| `endDate` | query | `string` | yes | `YYYY-MM-DD`, excluded. |
 
-Returns an object with `bandwidthBytes?` (an integer), `mediaLibraryStorageBytes?` (an integer), `videoProcessingUnitsCount?` (an integer), `extensionUnitsCount?` (an integer), `originalCacheStorageBytes?` (an integer).
+Returns `{ bandwidthBytes?: integer; mediaLibraryStorageBytes?: integer; videoProcessingUnitsCount?: integer; extensionUnitsCount?: integer; originalCacheStorageBytes?: integer }`.
 
 ### `api.folders.create(…)`
 
@@ -77,7 +77,7 @@ Returns an object with `bandwidthBytes?` (an integer), `mediaLibraryStorageBytes
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `folderName` | body | a string | yes | Any character but a letter or a digit becomes `_`. |
-| `parentFolderPath` | body | a string | yes | `/` for the root, else a path such as `containing/folder/`. |
+| `folderName` | body | `string` | yes | Any character but a letter or a digit becomes `_`. |
+| `parentFolderPath` | body | `string` | yes | `/` for the root, else a path such as `containing/folder/`. |
 
-Returns an empty object.
+Returns `{}`.

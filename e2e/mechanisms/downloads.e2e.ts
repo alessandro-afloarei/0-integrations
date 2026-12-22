@@ -1,5 +1,3 @@
-// Downloads: on real sockets a file's bytes reach the caller whole however slowly they arrive, and a body cut short is
-// an error, never a short file.
 import type { ServerResponse } from 'node:http';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -9,7 +7,6 @@ import { client } from '0-integrations/client';
 import { openWorld, type World } from '../support/world.js';
 
 const base = 'https://api.mech.test/v1';
-// Every case's budget fits a loaded machine; the slow case sets its own.
 const stored = (timeoutMs = 10_000) => defineProvider({ id: 'stored', name: 'Stored', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
   http: { baseUrl: base, timeoutMs },
   operations: { 'objects.download': { path: '/object/{path}', result: 'bytes', params: { path: { in: 'path', type: 'string', required: true, segments: true } } } } });
@@ -18,7 +15,6 @@ beforeEach(async () => { world = await openWorld(); });
 afterEach(() => { vi.useRealTimers(); return world.close(); });
 const download = (entry = stored()) => client(entry, { token: 'k', fetch: world.fetch }).objects.download({ path: 'reports/2026/q3.bin' });
 
-/** Five chunks of 1 KiB with their head: four at once, the last only once the test releases it. */
 const held = () => {
   let release: () => void = () => undefined;
   const released = new Promise<void>(resolve => { release = resolve; });
@@ -31,13 +27,10 @@ const held = () => {
 };
 
 test('a download whose last chunk arrives past timeoutMs is read whole by the caller, with its headers: one request', async () => {
-  // The head has the whole budget; the last chunk is sent only once timeoutMs has passed since the caller had the
-  // answer, so a timer the engine left on the body, from the request or from the answer, has fired before it.
   const timeoutMs = 2000;
   const slowly = held();
   world.script(() => true, slowly.answer);
   const answer = await download(stored(timeoutMs));
-  // The read and the hold are awaited together: a body that fails during the hold rejects this at once.
   const [body] = await Promise.all([answer.arrayBuffer(),
     new Promise(resolve => { setTimeout(resolve, timeoutMs + 100); }).then(() => { slowly.release(); })]);
   const bytes = new Uint8Array(body);
@@ -98,16 +91,12 @@ test('a signed download answered 503, then 302 to another origin: the retry is s
     { url: 'https://files.other.test/q3.bin?sig=s', date: undefined, signed: false, signing: [] }]);
 });
 
-// A linked download: the provider's JSON answer names the file's link, which the engine fetches bare. Two servers: the
-// provider's, and the link's own, which records what reaches it on the wire.
 const linked = defineProvider({ id: 'linked', name: 'Linked', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key', send: { query: { api_key: '{apiKey}' } } }],
   http: { baseUrl: base, headers: { 'x-entry': 'e' } },
   operations: { 'assets.download': { path: '/media/{id}/download', result: 'bytes', link: 's3_file', params: { id: { in: 'path', type: 'string', required: true } } } } });
 const LINKS = 'https://files.links.test';
-/** The app's fetch: the link's origin to its own server, everything else to the provider's. */
 const twoServers = (files: World): typeof globalThis.fetch => (input, init) =>
   (new URL(input instanceof Request ? input.url : String(input)).origin === LINKS ? files.fetch : world.fetch)(input, init);
-/** What the platform's fetch adds to any request: nothing of the entry's, the app's or the call's. */
 const PLATFORM = ['accept', 'accept-encoding', 'accept-language', 'sec-fetch-mode', 'user-agent'];
 
 test("a linked download: the link's own server sees one bodiless GET with no credential and no header of the entry, the app or the call, and the app reads the bytes as they stream, its url empty", async () => {
@@ -117,7 +106,6 @@ test("a linked download: the link's own server sees one bodiless GET with no cre
     world.serve([{ url: `${base}/media/a1/download`, respond: () => Response.json({ s3_file: `${LINKS}/f.bin?sig=1`, disclaimer: 'kit' }) }]);
     files.script(() => true, slowly.answer);
     const answer = await client(linked, { token: 's3cr3t-Key', fetch: twoServers(files), headers: { cookie: 's=1' } }).assets.download({ id: 'a1' });
-    // Handed over before its last chunk was written: the bytes stream to the app, never read by the engine first.
     const reading = answer.arrayBuffer();
     slowly.release();
     expect({ length: (await reading).byteLength, url: answer.url }).toEqual({ length: 5 * 1024, url: '' });
@@ -142,11 +130,7 @@ test("a link naming the provider's own origin is fetched bare too, and one holdi
 
 const MIB = 1024 * 1024;
 
-// Only what is still held counts: a collection before each measure leaves out the chunks read and dropped, which stay
-// counted until the collector runs, as late as load pushes it. What the platform's fetch has received ahead of the
-// reader is held, up to about 25 MiB on a loaded machine, whatever has been read; a body the engine buffered holds all
-// 64 MiB from the first measure, and one it teed and left unread (kept until its Response is collected) all it has
-// read, 48 MiB by the third.
+// Collect before each measure so only memory still held counts.
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
 const heldBytes = () => { collect(); return process.memoryUsage().arrayBuffers; };

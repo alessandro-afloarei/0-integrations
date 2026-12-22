@@ -44,7 +44,6 @@ test('reads issues and pull requests, dropping everything else GitHub sends', as
   expect(Object.keys(first.items[0] ?? {}).sort()).toEqual(['body', 'closed_at', 'comments', 'created_at', 'html_url', 'id',
     'labels', 'number', 'state', 'state_reason', 'title', 'updated_at', 'user']);
   expect(first.items[0]).toMatchObject({ number: 1401, user: { login: 'octocat' }, labels: [{ name: 'bug' }] });
-  // A merged pull request, then a closed issue without a body.
   expect(second.items.map(item => [item.number, item.pull_request, item.state_reason, item.body])).toEqual([
     [1403, { merged_at: '2026-11-04T16:30:00Z' }, null, 'Fixes #1401.'], [1404, undefined, 'not_planned', null]]);
 });
@@ -87,13 +86,10 @@ test('a next link the URL parser refuses ends the walk as any unreadable one doe
 
 test("reports GitHub's rate limits as rate_limited with the wait GitHub asks for, never as a bad key, and does not call again", async () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(1_793_444_280_000);
-  // The hourly limit lasts until its reset, two minutes from now.
   const primary = answer(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1793444400' });
   await expect(client(primary.fetch).user()).rejects.toMatchObject({ code: 'rate_limited', status: 403, retryAfterMs: 120000 });
-  // A secondary limit's retry-after past a minute is reported; one within it is waited, then the read sent again.
   const secondary = answer(403, { 'x-ratelimit-remaining': '4800', 'retry-after': '90' });
   await expect(client(secondary.fetch).user()).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 90000 });
-  // A secondary limit may name no wait in any header: its message says what it is, and GitHub asks for a minute.
   const bare = answer(403, { 'x-ratelimit-remaining': '4800' }, 'You have exceeded a secondary rate limit. Please wait a few minutes.');
   await expect(client(bare.fetch).user()).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 60000 });
   const tooMany = answer(429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1793444340' });

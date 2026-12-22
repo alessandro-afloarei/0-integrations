@@ -1,29 +1,29 @@
 # Donorbox
 
-Generated from [`src/catalogue/donorbox.ts`](../../src/catalogue/donorbox.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/donorbox.ts`](../../src/catalogue/donorbox.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://github.com/donorbox/donorbox-api#make-api-calls-to-donorbox>
-- Id: `donorbox`, imported from `0-integrations/catalogue/donorbox`
+- Import: `import { donorbox } from '0-integrations/catalogue/donorbox'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://donorbox.org/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{email}` and password `{apiKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{email}` and password `{apiKey}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `email` | Login email | the person |  |  | The email your organization signs in to Donorbox with. |
-| `apiKey` | API key | the person, secret |  |  | Under Account, then API \& Zapier Integration: Enable API \& Zapier Integration, then Set new API Key (API access costs $17 a month); the key is shown once. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `email` | Login email | the user | The email your organization signs in to Donorbox with. |
+| `apiKey` | API key | the user, secret | Under Account, then API \& Zapier Integration: Enable API \& Zapier Integration, then Set new API Key (API access costs $17 a month); the key is shown once. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.donors.list(…)`
 
@@ -31,15 +31,15 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | query | an integer | no |  |
-| `email` | query | a string | no |  |
-| `first_name` | query | a string | no |  |
-| `last_name` | query | a string | no |  |
-| `page` | query | an integer | no |  |
-| `per_page` | query | an integer | no | 50 by default, at most 100. |
-| `order` | query | a string, one of `asc`, `desc` | no | desc by default. |
+| `id` | query | `integer` | no |  |
+| `email` | query | `string` | no |  |
+| `first_name` | query | `string` | no |  |
+| `last_name` | query | `string` | no |  |
+| `page` | query | `integer` | no |  |
+| `per_page` | query | `integer` | no | 50 by default, at most 100. |
+| `order` | query | `string` (`asc`, `desc`) | no | desc by default. |
 
-Returns a list, each an object with `id` (an integer), `first_name?` (a string), `last_name?` (a string), `email?` (a string), `phone?` (a string), `donations_count?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: integer; first_name?: string; last_name?: string; email?: string; phone?: string; donations_count?: integer; created_at?: string; updated_at?: string }[]`.
 
 ### `api.donations.list(…)`
 
@@ -47,17 +47,17 @@ Returns a list, each an object with `id` (an integer), `first_name?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | query | an integer | no |  |
-| `email` | query | a string | no |  |
-| `donor_id` | query | an integer | no |  |
-| `campaign_id` | query | an integer | no |  |
-| `date_from` | query | a string | no | YYYY-mm-dd, YYYY/mm/dd, YYYYmmdd or dd-mm-YYYY. |
-| `date_to` | query | a string | no | YYYY-mm-dd, YYYY/mm/dd, YYYYmmdd or dd-mm-YYYY. |
-| `page` | query | an integer | no |  |
-| `per_page` | query | an integer | no | 50 by default, at most 100. |
-| `order` | query | a string, one of `asc`, `desc` | no | desc by default. |
+| `id` | query | `integer` | no |  |
+| `email` | query | `string` | no |  |
+| `donor_id` | query | `integer` | no |  |
+| `campaign_id` | query | `integer` | no |  |
+| `date_from` | query | `string` | no | YYYY-mm-dd, YYYY/mm/dd, YYYYmmdd or dd-mm-YYYY. |
+| `date_to` | query | `string` | no | YYYY-mm-dd, YYYY/mm/dd, YYYYmmdd or dd-mm-YYYY. |
+| `page` | query | `integer` | no |  |
+| `per_page` | query | `integer` | no | 50 by default, at most 100. |
+| `order` | query | `string` (`asc`, `desc`) | no | desc by default. |
 
-Returns a list, each an object with `id` (an integer), `campaign?` (an object with `id?` (an integer), `name?` (a string)), `donor?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `amount?` (a string), `currency?` (a string), `status?` (a string), `recurring?` (a boolean), `donation_date?` (a string).
+Returns `{ id: integer; campaign?: { id?: integer; name?: string }; donor?: { id?: integer; name?: string; email?: string }; amount?: string; currency?: string; status?: string; recurring?: boolean; donation_date?: string }[]`.
 
 ### `api.plans.list(…)`
 
@@ -65,11 +65,11 @@ Returns a list, each an object with `id` (an integer), `campaign?` (an object wi
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `donor_id` | query | an integer | no |  |
-| `campaign_id` | query | an integer | no |  |
-| `page` | query | an integer | no |  |
-| `per_page` | query | an integer | no | 50 by default, at most 100. |
-| `order` | query | a string, one of `asc`, `desc` | no | desc by default. |
+| `email` | query | `string` | no |  |
+| `donor_id` | query | `integer` | no |  |
+| `campaign_id` | query | `integer` | no |  |
+| `page` | query | `integer` | no |  |
+| `per_page` | query | `integer` | no | 50 by default, at most 100. |
+| `order` | query | `string` (`asc`, `desc`) | no | desc by default. |
 
-Returns a list, each an object with `id` (an integer), `campaign?` (an object with `id?` (an integer), `name?` (a string)), `donor?` (an object with `id?` (an integer), `name?` (a string), `email?` (a string)), `type?` (a string), `amount?` (a string), `status?` (a string), `started_at?` (a string), `next_donation_date?` (a string).
+Returns `{ id: integer; campaign?: { id?: integer; name?: string }; donor?: { id?: integer; name?: string; email?: string }; type?: string; amount?: string; status?: string; started_at?: string; next_donation_date?: string }[]`.

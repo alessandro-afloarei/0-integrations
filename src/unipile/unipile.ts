@@ -9,7 +9,7 @@ import { parseAnswer, parseEntries } from '../parse.js';
 import { parseJson, readPath, textOf } from '../rules.js';
 import { verifyWebhook, type WebhookRequest } from '../webhooks.js';
 import { unipile } from '../catalogue/unipile.js';
-import { datetime, emptyText, orNull, pageSize, text, utc } from '../shapes.js';
+import { datetime, emptyText, orNull, pageSize, pathSegment, text, utc } from '../shapes.js';
 import { PROVIDERS } from './providers.js';
 
 export type LinkedInCompany = { id: string; name: string; tagline: string; description: string; industry: string[]; headcount: number | null; city: string | null; profileUrl: string };
@@ -178,7 +178,7 @@ function activityFingerprint(data: unknown[], items: unknown[], offset: string, 
   return [valid, all, total != null && all.every(id => id === null) ? offset : null];
 }
 
-// Building a formatter costs far more than using one, and a page of events has two times each in a handful of zones.
+// Cached to avoid constructing Intl.DateTimeFormat per event timestamp.
 const zoneFormats = new Map<string, Intl.DateTimeFormat>();
 function zoneFormat(zone: string): Intl.DateTimeFormat {
   const kept = zoneFormats.get(zone);
@@ -216,12 +216,6 @@ const eventRead = eventSchema.transform(({ timezone, ...event }, context): Mailb
   return { ...event, start, end };
 });
 
-function segment(id: string) {
-  if (!id.trim() || id === '.' || id === '..') throw new TypeError('id_invalid');
-  return encodeURIComponent(id);
-}
-
-// https://developer.unipile.com/v2.0/docs/configure-a-webhook
 export function readUnipileAccountEvent(request: WebhookRequest, secret: string): { verified: false } | { verified: true; event: UnipileAccountEvent | null } {
   const { method, url, rawBody } = request;
   const header = 'unipile-signature';
@@ -239,7 +233,7 @@ export function readUnipileAccountEvent(request: WebhookRequest, secret: string)
 
 export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): UnipileClient {
   const http = createClient(unipile, { token: input.apiKey, fetch: input.fetch });
-  const on = (accountId: string, path: string) => `/${segment(accountId)}${path}`;
+  const on = (accountId: string, path: string) => `/${pathSegment(accountId)}${path}`;
 
   async function listPage<T>(path: string, query: Record<string, string>, schema: z.ZodType<T>, limit: number, cursor: string | undefined,
     source: 'mailbox' | 'activity' = 'mailbox'): Promise<Page<T>> {
@@ -299,7 +293,7 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
     },
     async account(accountId, signal) {
       const options = signal ? { signal } : {};
-      const answer = parseAnswer(accountSchema, await http.json(`/accounts/${segment(accountId)}`, options));
+      const answer = parseAnswer(accountSchema, await http.json(`/accounts/${pathSegment(accountId)}`, options));
       const active = answer.id === accountId && answer.status === 'running' && answer.is_locked === false;
       const senders = MAILBOXES.has(answer.provider) ? parseAnswer(sendersSchema, await http.json(on(accountId, '/email-senders'), options)).data : [];
       return { createdAt: answer.created_at, provider: answer.provider, ...(answer.user_id ? { userId: answer.user_id } : {}),
@@ -308,38 +302,38 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
         scopes: (answer.oauth_scope ?? '').split(',').map(scope => scope.trim()).filter(Boolean) };
     },
     async company(accountId, companyId) {
-      const c = parseAnswer(companySchema, await http.json(on(accountId, `/linkedin/company/${encodeURIComponent(companyId)}`)));
+      const c = parseAnswer(companySchema, await http.json(on(accountId, `/linkedin/company/${pathSegment(companyId)}`)));
       return { id: c.id, name: c.name, tagline: c.tagline ?? '', description: c.description ?? '', industry: c.industry ?? [],
         headcount: c.insights?.headcount ?? null, city: c.locations?.find(location => location.is_headquarter)?.city ?? null, profileUrl: c.profile_url ?? '' };
     },
     async posts(accountId, companyId, limit) {
-      const answer = parseAnswer(postsSchema, await http.json(on(accountId, `/users/${encodeURIComponent(companyId)}/posts`), { query: { limit: String(limit) } }));
+      const answer = parseAnswer(postsSchema, await http.json(on(accountId, `/users/${pathSegment(companyId)}/posts`), { query: { limit: String(limit) } }));
       return answer.data.flatMap(post => (post.text ? [{ url: post.share_url, text: post.text, createdAt: post.created_at ?? null, author: post.author?.display_name ?? '' }] : []));
     },
     async chats(accountId, { type, after, ...page }) {
       return activityPage(on(accountId, '/chats'), chatSchema, page, { ...(type ? { type } : {}), ...(after !== undefined ? { after: utc(after) } : {}) });
     },
     async chat(accountId, chatId) {
-      return parseAnswer(chatSchema.refine(chat => chat.id === chatId), await http.json(on(accountId, `/chats/${segment(chatId)}`)));
+      return parseAnswer(chatSchema.refine(chat => chat.id === chatId), await http.json(on(accountId, `/chats/${pathSegment(chatId)}`)));
     },
     async participants(accountId, chatId, query) {
-      return activityPage(on(accountId, `/chats/${segment(chatId)}/participants`), participantSchema, query);
+      return activityPage(on(accountId, `/chats/${pathSegment(chatId)}/participants`), participantSchema, query);
     },
     async messages(accountId, chatId, { after, ...page }) {
       const inChat = messageSchema.refine(message => message.chat_id === chatId);
-      return activityPage(on(accountId, `/chats/${segment(chatId)}/messages`), inChat, page, after !== undefined ? { after: utc(after) } : {});
+      return activityPage(on(accountId, `/chats/${pathSegment(chatId)}/messages`), inChat, page, after !== undefined ? { after: utc(after) } : {});
     },
     async profile(accountId, userId) {
-      return parseAnswer(profileSchema, await http.json(on(accountId, `/users/${segment(userId)}`), { query: { with_sections: 'linkedin_experience' } }));
+      return parseAnswer(profileSchema, await http.json(on(accountId, `/users/${pathSegment(userId)}`), { query: { with_sections: 'linkedin_experience' } }));
     },
     async ownPosts(accountId, query) {
       return activityPage(on(accountId, '/users/me/posts'), postSchema, query);
     },
     async postComments(accountId, postId, query) {
-      return activityPage(on(accountId, `/posts/${segment(postId)}/comments`), commentSchema, query);
+      return activityPage(on(accountId, `/posts/${pathSegment(postId)}/comments`), commentSchema, query);
     },
     async postReactions(accountId, postId, query) {
-      return activityPage(on(accountId, `/posts/${segment(postId)}/reactions`), reactionSchema, query);
+      return activityPage(on(accountId, `/posts/${pathSegment(postId)}/reactions`), reactionSchema, query);
     },
     async emails(accountId, { after, cursor, limit, metaOnly }) {
       const query = cursor ? { limit: String(pageSize(limit, 100)), cursor }
@@ -350,7 +344,7 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
       }));
     },
     async thread(accountId, threadId) {
-      return mailPage(accountId, http.json(on(accountId, `/threads/${encodeURIComponent(threadId)}`))
+      return mailPage(accountId, http.json(on(accountId, `/threads/${pathSegment(threadId)}`))
         .then(answer => ({ data: parseAnswer(threadSchema, answer).emails, cursor: null })));
     },
     async calendars(accountId) {
@@ -359,12 +353,12 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
       return calendars;
     },
     async events(accountId, calendarId, { start, end, updatedAfter, cursor, limit }) {
-      return listPage(on(accountId, `/calendars/${encodeURIComponent(calendarId)}/events`),
+      return listPage(on(accountId, `/calendars/${pathSegment(calendarId)}/events`),
         { expand_recurring: 'true', ...(start ? { start: utc(start) } : {}), ...(end ? { end: utc(end) } : {}), ...(updatedAfter ? { updated_after: utc(updatedAfter) } : {}) },
         eventRead, pageSize(limit, 100), cursor);
     },
     async deleteAccount(accountId) {
-      try { await http.json(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE', idempotent: true }); }
+      try { await http.json(`/accounts/${pathSegment(accountId)}`, { method: 'DELETE', idempotent: true }); }
       catch (error) { if (!(error instanceof ProviderHttpError && error.code === 'not_found')) throw error; }
     },
   };

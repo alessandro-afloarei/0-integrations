@@ -1,42 +1,42 @@
 # Fireflies
 
-Generated from [`src/catalogue/fireflies.ts`](../../src/catalogue/fireflies.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/fireflies.ts`](../../src/catalogue/fireflies.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.fireflies.ai/fundamentals/authorization>
-- Id: `fireflies`, imported from `0-integrations/catalogue/fireflies`
+- Import: `import { fireflies } from '0-integrations/catalogue/fireflies'`
 - Categories: meetings
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
-- [Typed module `0-integrations/fireflies`](../modules/fireflies.md)
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
+- Typed module: [`0-integrations/fireflies`](../modules/fireflies.md)
 - Base URL: `https://api.fireflies.ai/graphql`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  |  |
+| Field | Title | Entered by |
+|---|---|---|
+| `apiKey` | API key | the user, secret |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.user(…)`
 
-GraphQL, `POST` to the base · [docs](<https://docs.fireflies.ai/graphql-api/query/user>)
+GraphQL (`POST` to base) · [docs](<https://docs.fireflies.ai/graphql-api/query/user>)
 
 ```graphql
 query FirefliesUser { user { user_id email name } }
 ```
 
-Returns an object with `data` (an object with `user` (an object with `user_id` (a string), `email?` (a string), `name?` (a string))).
+Returns `{ data: { user: { user_id: string; email?: string; name?: string } } }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-hub-signature` header after `sha256=`.
+HMAC-SHA256 of the raw body (hex) in `x-hub-signature` after `sha256=`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/fireflies`.
+Webhook endpoint: `<baseUrl>/webhooks/fireflies`.

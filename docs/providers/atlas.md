@@ -1,28 +1,28 @@
 # Atlas
 
-Generated from [`src/catalogue/atlas.ts`](../../src/catalogue/atlas.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/atlas.ts`](../../src/catalogue/atlas.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.atlas.so/reference/getting-started-with-your-api>
-- Id: `atlas`, imported from `0-integrations/catalogue/atlas`
+- Import: `import { atlas } from '0-integrations/catalogue/atlas'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.atlas.so`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | An admin creates it under App Configuration, Data, API \& webhooks. API access is part of Atlas's paid plan. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | An admin creates it under App Configuration, Data, API \& webhooks. API access is part of Atlas's paid plan. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
@@ -30,25 +30,25 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `cursor` | query | an integer | no | 0 by default. |
-| `limit` | query | an integer | no | 20 by default. |
-| `status` | query | a string, one of `OPEN`, `SNOOZED`, `CLOSED`, `PENDING` | no |  |
-| `assignedAgentId` | query | a string | no |  |
-| `customerId` | query | a string | no |  |
-| `startDate` | query | a string | no |  |
-| `endDate` | query | a string | no |  |
+| `cursor` | query | `integer` | no | 0 by default. |
+| `limit` | query | `integer` | no | 20 by default. |
+| `status` | query | `string` (`OPEN`, `SNOOZED`, `CLOSED`, `PENDING`) | no |  |
+| `assignedAgentId` | query | `string` | no |  |
+| `customerId` | query | `string` | no |  |
+| `startDate` | query | `string` | no |  |
+| `endDate` | query | `string` | no |  |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `customerId` (a string), `number?` (an integer), `subject?` (a string), `status?` (a string), `priority?` (a string), `createdAt` (a string), `closedAt?` (a string)), `total?` (an integer), `cursor?` (an integer), `limit?` (an integer).
+Returns `{ data: { id: string; customerId: string; number?: integer; subject?: string; status?: string; priority?: string; createdAt: string; closedAt?: string }[]; total?: integer; cursor?: integer; limit?: integer }`.
 
 ### `api.conversations.get(…)`
 
 `GET /v1/conversations/{id}` · [docs](<https://developers.atlas.so/reference/get_conversation_v1_conversations__id__get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `customerId` (a string), `number?` (an integer), `subject?` (a string), `status?` (a string), `priority?` (a string), `createdAt` (a string), `closedAt?` (a string).
+Returns `{ id: string; customerId: string; number?: integer; subject?: string; status?: string; priority?: string; createdAt: string; closedAt?: string }`.
 
 ### `api.conversations.update(…)`
 
@@ -56,14 +56,14 @@ Returns an object with `id` (a string), `customerId` (a string), `number?` (an i
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `subject` | body | a string | no |  |
-| `status` | body | a string, one of `OPEN`, `SNOOZED`, `CLOSED`, `PENDING` | no |  |
-| `priority` | body | a string, one of `NO_PRIORITY`, `LOW`, `MEDIUM`, `HIGH`, `URGENT` | no |  |
-| `assignedAgentId` | body | a string | no | An agent's id, as GET /v1/users lists them. |
-| `snoozedUntil` | body | a string | no |  |
+| `id` | path | `string` | yes |  |
+| `subject` | body | `string` | no |  |
+| `status` | body | `string` (`OPEN`, `SNOOZED`, `CLOSED`, `PENDING`) | no |  |
+| `priority` | body | `string` (`NO_PRIORITY`, `LOW`, `MEDIUM`, `HIGH`, `URGENT`) | no |  |
+| `assignedAgentId` | body | `string` | no | An agent's id, as GET /v1/users lists them. |
+| `snoozedUntil` | body | `string` | no |  |
 
-Returns an object with `id` (a string), `customerId` (a string), `number?` (an integer), `subject?` (a string), `status?` (a string), `priority?` (a string), `createdAt` (a string), `closedAt?` (a string).
+Returns `{ id: string; customerId: string; number?: integer; subject?: string; status?: string; priority?: string; createdAt: string; closedAt?: string }`.
 
 ### `api.messages.list(…)`
 
@@ -71,11 +71,11 @@ Returns an object with `id` (a string), `customerId` (a string), `number?` (an i
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `cursor` | query | an integer | no | 0 by default. |
-| `limit` | query | an integer | no | 20 by default. |
+| `id` | path | `string` | yes |  |
+| `cursor` | query | `integer` | no | 0 by default. |
+| `limit` | query | `integer` | no | 20 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (an integer), `side` (a string), `type` (a string), `sentAt` (a string), `text` (any JSON value), `channel?` (a string)), `total?` (an integer), `cursor?` (an integer), `limit?` (an integer).
+Returns `{ data: { id: integer; side: string; type: string; sentAt: string; text: unknown; channel?: string }[]; total?: integer; cursor?: integer; limit?: integer }`.
 
 ### `api.messages.create(…)`
 
@@ -83,12 +83,12 @@ Returns an object with `data` (a list, each an object with `id` (an integer), `s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `text` | body | a string | yes |  |
-| `agentId` | body | a string | yes | The sending agent's id, as GET /v1/users lists them. |
-| `channel` | body | a string | no | CHAT by default. |
+| `id` | path | `string` | yes |  |
+| `text` | body | `string` | yes |  |
+| `agentId` | body | `string` | yes | The sending agent's id, as GET /v1/users lists them. |
+| `channel` | body | `string` | no | CHAT by default. |
 
-Returns an object with `id` (an integer), `side` (a string), `type` (a string), `sentAt` (a string), `text` (any JSON value), `channel?` (a string).
+Returns `{ id: integer; side: string; type: string; sentAt: string; text: unknown; channel?: string }`.
 
 ### `api.customers.list(…)`
 
@@ -96,7 +96,7 @@ Returns an object with `id` (an integer), `side` (a string), `type` (a string), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `cursor` | query | an integer | no | 0 by default. |
-| `limit` | query | an integer | no | 20 by default. |
+| `cursor` | query | `integer` | no | 0 by default. |
+| `limit` | query | `integer` | no | 20 by default. |
 
-Returns an object with `data` (a list, each an object with `id` (a string), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `phoneNumber?` (a string), `companyId?` (a string), `externalUserId?` (a string), `createdAt` (a string)), `total?` (an integer), `cursor?` (an integer), `limit?` (an integer).
+Returns `{ data: { id: string; firstName?: string; lastName?: string; email?: string; phoneNumber?: string; companyId?: string; externalUserId?: string; createdAt: string }[]; total?: integer; cursor?: integer; limit?: integer }`.

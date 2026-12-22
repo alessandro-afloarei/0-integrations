@@ -1,35 +1,35 @@
 # commercetools
 
-Generated from [`src/catalogue/commercetools.ts`](../../src/catalogue/commercetools.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/commercetools.ts`](../../src/catalogue/commercetools.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.commercetools.com/api/authorization>
-- Id: `commercetools`, imported from `0-integrations/catalogue/commercetools`
+- Import: `import { commercetools } from '0-integrations/catalogue/commercetools'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/{projectKey}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{authHost}/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{authHost}/oauth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Region | the person | `api.us-central1.gcp.commercetools.com` | `api.us-central1.gcp.commercetools.com`, `api.us-east-2.aws.commercetools.com`, `api.europe-west1.gcp.commercetools.com`, `api.eu-central-1.aws.commercetools.com`, `api.australia-southeast1.gcp.commercetools.com` | Your Project's Region, by the API URL shown when its API Client was made: North America (Google Cloud, Iowa) api.us-central1.gcp.commercetools.com, North America (AWS, Ohio) api.us-east-2.aws.commercetools.com, Europe (Google Cloud, Belgium) api.europe-west1.gcp.commercetools.com, Europe (AWS, Frankfurt) api.eu-central-1.aws.commercetools.com or Australia (Google Cloud, Sydney) api.australia-southeast1.gcp.commercetools.com. |
-| `projectKey` | Project key | the person |  |  | The key of your commercetools Project. |
-| `clientId` | Client ID | the person |  |  | For your own commercetools Project: an API Client made in the Merchant Center (Settings \> Developer settings) with the View scopes for Products, Orders, Customers and Project settings, and no Manage scope. The client then reads all products, product types, channels, inventory, reviews, product discounts, categories and tax categories; all carts and orders, associate carts and orders, zones, cart discounts, discount codes, states and shipping methods; all customers with their emails, names and addresses, and customer groups; all custom objects; and the Project's settings. |
-| `clientSecret` | Client secret | the person, secret |  |  |  |
+| `apiHost` | Region | the user | `api.us-central1.gcp.commercetools.com` | `api.us-central1.gcp.commercetools.com`, `api.us-east-2.aws.commercetools.com`, `api.europe-west1.gcp.commercetools.com`, `api.eu-central-1.aws.commercetools.com`, `api.australia-southeast1.gcp.commercetools.com` | Your Project's Region, by the API URL shown when its API Client was made: North America (Google Cloud, Iowa) api.us-central1.gcp.commercetools.com, North America (AWS, Ohio) api.us-east-2.aws.commercetools.com, Europe (Google Cloud, Belgium) api.europe-west1.gcp.commercetools.com, Europe (AWS, Frankfurt) api.eu-central-1.aws.commercetools.com or Australia (Google Cloud, Sydney) api.australia-southeast1.gcp.commercetools.com. |
+| `projectKey` | Project key | the user |  |  | The key of your commercetools Project. |
+| `clientId` | Client ID | the user |  |  | For your own commercetools Project: an API Client made in the Merchant Center (Settings \> Developer settings) with the View scopes for Products, Orders, Customers and Project settings, and no Manage scope. The client then reads all products, product types, channels, inventory, reviews, product discounts, categories and tax categories; all carts and orders, associate carts and orders, zones, cart discounts, discount codes, states and shipping methods; all customers with their emails, names and addresses, and customer groups; all custom objects; and the Project's settings. |
+| `clientSecret` | Client secret | the user, secret |  |  |  |
 
-- `{authHost}`: the host the `apiHost` choice gives: `api.us-central1.gcp.commercetools.com` gives `auth.us-central1.gcp.commercetools.com`, `api.us-east-2.aws.commercetools.com` gives `auth.us-east-2.aws.commercetools.com`, `api.europe-west1.gcp.commercetools.com` gives `auth.europe-west1.gcp.commercetools.com`, `api.eu-central-1.aws.commercetools.com` gives `auth.eu-central-1.aws.commercetools.com`, `api.australia-southeast1.gcp.commercetools.com` gives `auth.australia-southeast1.gcp.commercetools.com`.
+- `{authHost}`: host from `apiHost` (`api.us-central1.gcp.commercetools.com` → `auth.us-central1.gcp.commercetools.com`, `api.us-east-2.aws.commercetools.com` → `auth.us-east-2.aws.commercetools.com`, `api.europe-west1.gcp.commercetools.com` → `auth.europe-west1.gcp.commercetools.com`, `api.eu-central-1.aws.commercetools.com` → `auth.eu-central-1.aws.commercetools.com`, `api.australia-southeast1.gcp.commercetools.com` → `auth.australia-southeast1.gcp.commercetools.com`).
 
-- Scopes asked: `view_products:{projectKey}`, `view_orders:{projectKey}`, `view_customers:{projectKey}`, `view_project_settings:{projectKey}`.
+- Scopes: `view_products:{projectKey}`, `view_orders:{projectKey}`, `view_customers:{projectKey}`, `view_project_settings:{projectKey}`.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.products.list(…)`
 
@@ -37,9 +37,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, 0 to 500 (20 by default). |
+| `limit` | query | `integer` | no | How many records a page holds, 0 to 500 (20 by default). |
 
-Yields each record: an object with `id` (a string), `key?` (a string), `productType` (an object with `id` (a string)), `masterData` (an object with `published` (a boolean), `hasStagedChanges` (a boolean)), `createdAt` (a string), `lastModifiedAt` (a string).
+Yields `{ id: string; key?: string; productType: { id: string }; masterData: { published: boolean; hasStagedChanges: boolean }; createdAt: string; lastModifiedAt: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -47,11 +47,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /products/{id}` · [docs](<https://docs.commercetools.com/api/projects/products>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `key?` (a string), `productType` (an object with `id` (a string)), `masterData` (an object with `published` (a boolean), `hasStagedChanges` (a boolean)), `createdAt` (a string), `lastModifiedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; key?: string; productType: { id: string }; masterData: { published: boolean; hasStagedChanges: boolean }; createdAt: string; lastModifiedAt: string }` (or `null` on 404).
 
 ### `api.orders.list(…)`
 
@@ -59,9 +59,9 @@ Returns an object with `id` (a string), `key?` (a string), `productType` (an obj
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, 0 to 500 (20 by default). |
+| `limit` | query | `integer` | no | How many records a page holds, 0 to 500 (20 by default). |
 
-Yields each record: an object with `id` (a string), `orderNumber?` (a string), `customerId?` (a string), `orderState` (a string), `paymentState?` (a string), `totalPrice` (an object with `centAmount` (an integer), `currencyCode` (a string)), `createdAt` (a string), `lastModifiedAt` (a string).
+Yields `{ id: string; orderNumber?: string; customerId?: string; orderState: string; paymentState?: string; totalPrice: { centAmount: integer; currencyCode: string }; createdAt: string; lastModifiedAt: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -69,11 +69,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /orders/{id}` · [docs](<https://docs.commercetools.com/api/projects/orders>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `orderNumber?` (a string), `customerId?` (a string), `orderState` (a string), `paymentState?` (a string), `totalPrice` (an object with `centAmount` (an integer), `currencyCode` (a string)), `createdAt` (a string), `lastModifiedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; orderNumber?: string; customerId?: string; orderState: string; paymentState?: string; totalPrice: { centAmount: integer; currencyCode: string }; createdAt: string; lastModifiedAt: string }` (or `null` on 404).
 
 ### `api.customers.list(…)`
 
@@ -81,9 +81,9 @@ Returns an object with `id` (a string), `orderNumber?` (a string), `customerId?`
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, 0 to 500 (20 by default). |
+| `limit` | query | `integer` | no | How many records a page holds, 0 to 500 (20 by default). |
 
-Yields each record: an object with `id` (a string), `email` (a string), `firstName?` (a string), `lastName?` (a string), `customerNumber?` (a string), `isEmailVerified` (a boolean), `createdAt` (a string), `lastModifiedAt` (a string).
+Yields `{ id: string; email: string; firstName?: string; lastName?: string; customerNumber?: string; isEmailVerified: boolean; createdAt: string; lastModifiedAt: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -91,11 +91,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /customers/{id}` · [docs](<https://docs.commercetools.com/api/projects/customers>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `email` (a string), `firstName?` (a string), `lastName?` (a string), `customerNumber?` (a string), `isEmailVerified` (a boolean), `createdAt` (a string), `lastModifiedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; email: string; firstName?: string; lastName?: string; customerNumber?: string; isEmailVerified: boolean; createdAt: string; lastModifiedAt: string }` (or `null` on 404).
 
 ### `api.inventory.list(…)`
 
@@ -103,9 +103,9 @@ Returns an object with `id` (a string), `email` (a string), `firstName?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, 0 to 500 (20 by default). |
+| `limit` | query | `integer` | no | How many records a page holds, 0 to 500 (20 by default). |
 
-Yields each record: an object with `id` (a string), `key?` (a string), `sku` (a string), `supplyChannel?` (an object with `id` (a string)), `quantityOnStock` (an integer), `availableQuantity` (an integer), `createdAt` (a string), `lastModifiedAt` (a string).
+Yields `{ id: string; key?: string; sku: string; supplyChannel?: { id: string }; quantityOnStock: integer; availableQuantity: integer; createdAt: string; lastModifiedAt: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -115,9 +115,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | How many records a page holds, 0 to 500 (20 by default). |
+| `limit` | query | `integer` | no | How many records a page holds, 0 to 500 (20 by default). |
 
-Yields each record: an object with `id` (a string), `rating?` (an integer), `target?` (an object with `typeId` (a string), `id` (a string)), `includedInStatistics` (a boolean), `state?` (an object with `id` (a string)), `customer?` (an object with `id` (a string)), `createdAt` (a string), `lastModifiedAt` (a string).
+Yields `{ id: string; rating?: integer; target?: { typeId: string; id: string }; includedInStatistics: boolean; state?: { id: string }; customer?: { id: string }; createdAt: string; lastModifiedAt: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -125,8 +125,8 @@ Paged (`offset`), read with `for await`.
 
 `GET /reviews/{id}` · [docs](<https://docs.commercetools.com/api/projects/reviews>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `rating?` (an integer), `target?` (an object with `typeId` (a string), `id` (a string)), `includedInStatistics` (a boolean), `state?` (an object with `id` (a string)), `customer?` (an object with `id` (a string)), `createdAt` (a string), `lastModifiedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; rating?: integer; target?: { typeId: string; id: string }; includedInStatistics: boolean; state?: { id: string }; customer?: { id: string }; createdAt: string; lastModifiedAt: string }` (or `null` on 404).

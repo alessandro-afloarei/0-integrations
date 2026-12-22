@@ -9,7 +9,7 @@ import { accessGrant, lockFrom, readSecret, release, type Keys } from './credent
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, textOf } from './rules.js';
+import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
@@ -167,7 +167,6 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if ((entry.webhook?.deliveryId || entry.webhook?.deauthorize) && Object.hasOwn(secrets, entry.id) && !keys.get) throw new TypeError(`keys_get_missing: ${entry.id}`);
     byId.set(entry.id, entry);
   }
-  // `signInWith` builds a new entry at each call. A frozen entry's sign-in is built once and frozen too, so the engine keeps what it works out of it.
   const signIns = new Map<string, Entry>();
   const signInOf = (entry: Entry, kind: Auth['kind']): Entry => {
     if (!isImmutable(entry)) return signInWith(entry, kind);
@@ -327,13 +326,12 @@ export function integrations(config: IntegrationsConfig): Integrations {
     throw done.refused;
   }
 
-  /** A provider's notice that a person removed the app: their grant is gone already, so nothing is revoked. */
   async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, receivedAt: number, deliveryKey?: string): Promise<void> {
     if (notice === undefined) return;
     const body = parseJson(new TextDecoder().decode(rawBody));
     const account = textOf(readPath(body, notice.account));
     if (account === null || !holds(notice.when, { status: 200, headers, body })) return;
-    // Cleanup and the application callback can fail independently. Keep the original cutoff even on a partial delete.
+    // Cleanup and onDelivery can fail independently; keep the original cutoff across retries.
     const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(entry.id).update(rawBody).digest('base64url')}`;
     if (await keys.get?.(effect)) return;
     const occurred = notice.at && readPath(body, notice.at);
@@ -354,7 +352,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const receivedAt = performance.timeOrigin + performance.now();
     const hook = entry?.webhook;
     const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
-    if (!entry || !hook || secret === undefined || (Array.isArray(secret) && secret.length === 0) || !onDelivery) return answer(404, { error: 'webhook_unknown' });
+    if (!entry || !hook || secret === undefined || !onDelivery) return answer(404, { error: 'webhook_unknown' });
     const rawBody = await readCappedBody(request, MAX_BODY_BYTES);
     if (rawBody === null) {
       emit({ type: 'webhook.rejected', provider: entry.id, reason: 'body_too_large' });
@@ -455,16 +453,22 @@ export function integrations(config: IntegrationsConfig): Integrations {
       });
       return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
     }
+    const { value, version } = await readSecret(stored);
+    if (!isRecord(value)) throw new SecretUnavailable();
+    const credentials = secretFields(provider).map(({ name }) => {
+      const item = value[name];
+      if (typeof item !== 'string' || item.trim() === '') throw new SecretUnavailable();
+      return [name, item] as const;
+    });
+    const key = credentials[0]?.[1];
+    if (key === undefined) throw new SecretUnavailable();
     if (row.kind === 'token') {
-      const { value, version } = await readSecret(stored);
       const kept = sources.get(connectionId);
       const token = kept?.version === version ? kept.token : exchangeSource(provider,
-        { secret: value as Record<string, string>, values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
+        { secret: Object.fromEntries(credentials), values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
       if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
     }
-    const key = ((await readSecret(stored)).value as Record<string, unknown>)[provider.fields?.find(each => each.secret)?.name ?? ''];
-    if (typeof key !== 'string' || key === '') throw new SecretUnavailable();
     return client(provider, { token: key, values, ...options(entry.id) }) as unknown as Client<E>;
   }
 

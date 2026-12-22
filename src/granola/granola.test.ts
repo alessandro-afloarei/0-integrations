@@ -90,6 +90,12 @@ test('refuses a list or a note in the wrong shape', async () => {
   await expect(client(fake).note('not_1')).rejects.toMatchObject({ code: 'invalid_response' });
 });
 
+test('a null note is invalid and does not trigger transcript paging', async () => {
+  const fake = fakeFetch([{ url: `${NOTES}/not_1`, respond: () => Response.json(null) }]);
+  await expect(client(fake).note('not_1')).rejects.toMatchObject({ code: 'invalid_response' });
+  expect(fake.calls).toHaveLength(1);
+});
+
 test('says when it stopped a transcript at its 50-page cap, whatever the pages held', async () => {
   const pages = (more: (page: number) => boolean) => fakeFetch([{ url: /\/v1\/notes\/not_1/u, respond: request => {
     const url = new URL(request.url);
@@ -104,4 +110,20 @@ test('says when it stopped a transcript at its 50-page cap, whatever the pages h
   const whole = await client(pages(page => page < 49)).note('not_1');
   expect(whole.transcriptCut).toBe(false);
   expect(whole.note.transcript).toHaveLength(50);
+});
+
+test('propagates 413 on notes list, bare note fetch, and transcript pages instead of turning it into invalid_response', async () => {
+  const list413 = fakeFetch([{ url: NOTES, respond: () => Response.json({ message: 'too large' }, { status: 413 }) }]);
+  await expect(client(list413).notes({})).rejects.toMatchObject({ code: 'request_failed', status: 413 });
+  const bare413 = fakeFetch([{ url: /\/v1\/notes\/not_1/u, respond: sequence(
+    () => Response.json({ message: 'too large' }, { status: 413 }),
+    () => Response.json({ message: 'still too large' }, { status: 413 }),
+  ) }]);
+  await expect(client(bare413).note('not_1')).rejects.toMatchObject({ code: 'request_failed', status: 413 });
+  const page413 = fakeFetch([{ url: /\/v1\/notes\/not_1/u, respond: sequence(
+    () => Response.json({ message: 'too large' }, { status: 413 }),
+    () => Response.json({ ...note, transcript: null }),
+    () => Response.json({ message: 'page too large' }, { status: 413 }),
+  ) }]);
+  await expect(client(page413).note('not_1')).rejects.toMatchObject({ code: 'request_failed', status: 413 });
 });

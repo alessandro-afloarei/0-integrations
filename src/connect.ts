@@ -3,7 +3,9 @@ import type { AppKeyOption, Entered, Entry, Field, Kept, Plain, Secrets, Value, 
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, defaultFetch, filledBase, preflight } from './http.js';
 import { authorizeUrl, clientIdOf, exchangeCode, pkcePair, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { callbackNames, checkHosts, exchangeParamsOf, hostPart, namedHosts, plainFields, plainValue, readPath } from './rules.js';
+import { callbackNames, checkHosts, exchangeParamsOf, hostPart, namedHosts, plainFields, plainValue, readPath, secretFields } from './rules.js';
+
+export type { Account };
 
 type Redirect<E extends Entry = Entry> = { kind: 'redirect'; url: string; codeVerifier?: string; values: Plain<E> };
 type Form = { kind: 'form'; fields: readonly Field[] };
@@ -60,7 +62,7 @@ export async function finishConnect(entry: Entry, input: (Omit<OAuthFinish, 'cli
   const [auth] = entry.auth;
   const fetch = own ?? defaultFetch(entry);
   if (auth.kind !== 'oauth2') {
-    const [first, ...rest] = (entry.fields ?? []).filter(field => field.secret);
+    const [first, ...rest] = secretFields(entry);
     if (first === undefined) throw new TypeError(`connect_secret_field_missing: ${entry.id}`);
     const values = plainOf(entry, given);
     preflight(entry, values);

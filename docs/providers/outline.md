@@ -1,53 +1,53 @@
 # Outline
 
-Generated from [`src/catalogue/outline.ts`](../../src/catalogue/outline.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/outline.ts`](../../src/catalogue/outline.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.getoutline.com/developers#description/oauth-20>
-- Id: `outline`, imported from `0-integrations/catalogue/outline`
+- Import: `import { outline } from '0-integrations/catalogue/outline'`
 - Categories: docs
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://app.getoutline.com/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.outline` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.outline` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.getoutline.com/oauth/authorize`; the code is exchanged at `https://app.getoutline.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://app.getoutline.com/oauth/authorize`; the code is exchanged at `https://app.getoutline.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/outline`.
-- Scopes asked: `read`, `write`.
-- Refresh: a grant with a refresh token is refreshed at `https://app.getoutline.com/oauth/token`.
-- Revoke: RFC 7009 at `https://app.getoutline.com/oauth/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/outline`.
+- Scopes: `read`, `write`.
+- Refresh: `https://app.getoutline.com/oauth/token`.
+- Revoke: RFC 7009 at `https://app.getoutline.com/oauth/revoke`, sending refresh token, else access token.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(outline, 'key')` in `entries`.
+Use `signInWith(outline, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 This sign-in calls `https://{host}/api`.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `host` | Outline host | the person | `app.getoutline.com` |  | app.getoutline.com, or the host name of your own Outline, without https://, with its port if it is not 443 (wiki.example.com:8443). A server on plain HTTP, or with a certificate that is not publicly trusted, cannot connect. |
-| `apiKey` | API key | the person, secret |  |  | Create it under Settings, then API \& Apps. If you limit its scopes, give it this space-separated list of endpoints: auth.info documents.list documents.info documents.create documents.update collections.list. |
+| Field | Title | Entered by | Default | Help |
+|---|---|---|---|---|
+| `host` | Outline host | the user | `app.getoutline.com` | app.getoutline.com, or the host name of your own Outline, without https://, with its port if it is not 443 (wiki.example.com:8443). A server on plain HTTP, or with a certificate that is not publicly trusted, cannot connect. |
+| `apiKey` | API key | the user, secret |  | Create it under Settings, then API \& Apps. If you limit its scopes, give it this space-separated list of endpoints: auth.info documents.list documents.info documents.create documents.update collections.list. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.documents.list(…)`
 
 `POST /documents.list` · [docs](<https://www.getoutline.com/developers#tag/documents/POST/documents.list>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `filters` | body | a list, each any JSON value | no |  |
-| `limit` | body | a number | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `filters` | body | `unknown[]` | no |
+| `limit` | body | `number` | no |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `collectionId?` (a string), `parentDocumentId?` (a string), `path?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; title?: string; collectionId?: string; parentDocumentId?: string; path?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -55,48 +55,48 @@ Paged (`offset`), read with `for await`.
 
 `POST /documents.info` · [docs](<https://www.getoutline.com/developers#tag/documents/POST/documents.info>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | body | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | body | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `title?` (a string), `collectionId?` (a string), `parentDocumentId?` (a string), `path?` (a string), `createdAt?` (a string), `updatedAt?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; title?: string; collectionId?: string; parentDocumentId?: string; path?: string; createdAt?: string; updatedAt?: string } }` (or `null` on 404).
 
 ### `api.documents.create(…)`
 
 `POST /documents.create` · [docs](<https://www.getoutline.com/developers#tag/documents/POST/documents.create>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `title` | body | a string | no |  |
-| `text` | body | a string | no |  |
-| `collectionId` | body | a string, or null | no |  |
-| `publish` | body | a boolean | no |  |
-| `parentDocumentId` | body | a string, or null | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `title` | body | `string` | no |
+| `text` | body | `string` | no |
+| `collectionId` | body | `string` or `null` | no |
+| `publish` | body | `boolean` | no |
+| `parentDocumentId` | body | `string` or `null` | no |
 
-Returns an object with `data` (an object with `id` (a string), `title?` (a string), `collectionId?` (a string), `parentDocumentId?` (a string), `path?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Returns `{ data: { id: string; title?: string; collectionId?: string; parentDocumentId?: string; path?: string; createdAt?: string; updatedAt?: string } }`.
 
 ### `api.documents.update(…)`
 
 `POST /documents.update` · [docs](<https://www.getoutline.com/developers#tag/documents/POST/documents.update>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | body | a string | yes |  |
-| `title` | body | a string | no |  |
-| `text` | body | a string | no |  |
-| `collectionId` | body | a string, or null | no |  |
-| `publish` | body | a boolean | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | body | `string` | yes |
+| `title` | body | `string` | no |
+| `text` | body | `string` | no |
+| `collectionId` | body | `string` or `null` | no |
+| `publish` | body | `boolean` | no |
 
-Returns an object with `data` (an object with `id` (a string), `title?` (a string), `collectionId?` (a string), `parentDocumentId?` (a string), `path?` (a string), `createdAt?` (a string), `updatedAt?` (a string)).
+Returns `{ data: { id: string; title?: string; collectionId?: string; parentDocumentId?: string; path?: string; createdAt?: string; updatedAt?: string } }`.
 
 ### `api.collections.list(…)`
 
 `POST /collections.list` · [docs](<https://www.getoutline.com/developers#tag/collections/POST/collections.list>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `limit` | body | a number | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `limit` | body | `number` | no |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `url?` (a string), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; name?: string; url?: string; createdAt?: string; updatedAt?: string }`.
 
 Paged (`offset`), read with `for await`.

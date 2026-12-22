@@ -1,39 +1,39 @@
 # SmartRecruiters
 
-Generated from [`src/catalogue/smartrecruiters.ts`](../../src/catalogue/smartrecruiters.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/smartrecruiters.ts`](../../src/catalogue/smartrecruiters.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.smartrecruiters.com/docs/authentication>
-- Id: `smartrecruiters`, imported from `0-integrations/catalogue/smartrecruiters`
+- Import: `import { smartrecruiters } from '0-integrations/catalogue/smartrecruiters'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.smartrecruiters.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-smarttoken` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-smarttoken` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | For your own SmartRecruiters organization: an API key an administrator makes in Credential Manager (New Credential, API Key). It reaches all of the organization's data. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | For your own SmartRecruiters organization: an API key an administrator makes in Credential Manager (New Credential, API Key). It reaches all of the organization's data. |
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(smartrecruiters, 'token')` in `entries`.
+Use `signInWith(smartrecruiters, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://api.smartrecruiters.com/identity/oauth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://api.smartrecruiters.com/identity/oauth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Client secret | the person, secret |  |  | For your own organization: an OAuth client ID from Credential Manager, with a System role and the scopes candidates\_read, jobs\_read, users\_read, configuration\_read and user\_me\_read (users and configuration need an Admin role). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `clientId` | Client ID | the user |  |
+| `clientSecret` | Client secret | the user, secret | For your own organization: an OAuth client ID from Credential Manager, with a System role and the scopes candidates\_read, jobs\_read, users\_read, configuration\_read and user\_me\_read (users and configuration need an Admin role). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.candidates.list(…)`
 
@@ -41,12 +41,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `q` | query | a string | no | Keyword search. |
-| `jobId` | query | a string | no | Candidates who applied for this job. |
-| `status` | query | a string, one of `LEAD`, `NEW`, `IN_REVIEW`, `INTERVIEW`, `OFFERED`, `HIRED`, `REJECTED`, `WITHDRAWN`, `TRANSFERRED` | no |  |
-| `limit` | query | an integer | no | 10 by default (100 for users), at most 100. |
+| `q` | query | `string` | no | Keyword search. |
+| `jobId` | query | `string` | no | Candidates who applied for this job. |
+| `status` | query | `string` (`LEAD`, `NEW`, `IN_REVIEW`, `INTERVIEW`, `OFFERED`, `HIRED`, `REJECTED`, `WITHDRAWN`, `TRANSFERRED`) | no |  |
+| `limit` | query | `integer` | no | 10 by default (100 for users), at most 100. |
 
-Yields each record: an object with `id` (a string), `internal?` (a boolean), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `createdOn?` (a string), `updatedOn?` (a string), `primaryAssignment?` (an object with `status?` (a string), `job?` (an object with `id?` (a string))).
+Yields `{ id: string; internal?: boolean; firstName?: string; lastName?: string; email?: string; createdOn?: string; updatedOn?: string; primaryAssignment?: { status?: string; job?: { id?: string } } }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -54,11 +54,11 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /candidates/{id}` · [docs](<https://developers.smartrecruiters.com/reference/candidatesget-1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `internal?` (a boolean), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `createdOn?` (a string), `updatedOn?` (a string), `primaryAssignment?` (an object with `status?` (a string), `job?` (an object with `id?` (a string))), or `null` when it is not found.
+Returns `{ id: string; internal?: boolean; firstName?: string; lastName?: string; email?: string; createdOn?: string; updatedOn?: string; primaryAssignment?: { status?: string; job?: { id?: string } } }` (or `null` on 404).
 
 ### `api.jobs.list(…)`
 
@@ -66,12 +66,12 @@ Returns an object with `id` (a string), `internal?` (a boolean), `firstName?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sort` | query | `job_id` | yes | The order the next pages need. |
-| `q` | query | a string | no | Full-text search on the job title. |
-| `statuses` | query | a string, one of `CREATED`, `SOURCING`, `FILLED`, `INTERVIEW`, `OFFER`, `CANCELLED`, `ON_HOLD` | no |  |
-| `limit` | query | an integer | no | 10 by default (100 for users), at most 100. |
+| `sort` | query | `"job_id"` | yes | The order the next pages need. |
+| `q` | query | `string` | no | Full-text search on the job title. |
+| `statuses` | query | `string` (`CREATED`, `SOURCING`, `FILLED`, `INTERVIEW`, `OFFER`, `CANCELLED`, `ON_HOLD`) | no |  |
+| `limit` | query | `integer` | no | 10 by default (100 for users), at most 100. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `refNumber?` (a string), `status?` (a string), `postingStatus?` (a string), `department?` (an object with `id?` (a string), `label?` (a string)), `createdOn?` (a string), `updatedOn?` (a string).
+Yields `{ id: string; title?: string; refNumber?: string; status?: string; postingStatus?: string; department?: { id?: string; label?: string }; createdOn?: string; updatedOn?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -79,17 +79,17 @@ Paged (`cursor`), read with `for await`.
 
 `GET /jobs/{jobId}` · [docs](<https://developers.smartrecruiters.com/reference/jobsget-1>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `jobId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `jobId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `title?` (a string), `refNumber?` (a string), `status?` (a string), `postingStatus?` (a string), `department?` (an object with `id?` (a string), `label?` (a string)), `createdOn?` (a string), `updatedOn?` (a string), or `null` when it is not found.
+Returns `{ id: string; title?: string; refNumber?: string; status?: string; postingStatus?: string; department?: { id?: string; label?: string }; createdOn?: string; updatedOn?: string }` (or `null` on 404).
 
 ### `api.hiringProcesses.list(…)`
 
 `GET /configuration/hiring-processes` · [docs](<https://developers.smartrecruiters.com/reference/configurationhiring-processall-1>)
 
-Returns an object with `content` (a list, each an object with `id` (a string), `name?` (a string), `active?` (a boolean)).
+Returns `{ content: { id: string; name?: string; active?: boolean }[] }`.
 
 ### `api.users.list(…)`
 
@@ -97,16 +97,16 @@ Returns an object with `content` (a list, each an object with `id` (a string), `
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `q` | query | a string | no | Search on first name, last name and email. |
-| `limit` | query | an integer | no | 10 by default (100 for users), at most 100. |
+| `q` | query | `string` | no | Search on first name, last name and email. |
+| `limit` | query | `integer` | no | 10 by default (100 for users), at most 100. |
 
-Yields each record: an object with `id` (a string), `firstName?` (a string), `lastName?` (a string), `email?` (a string), `active?` (a boolean), `systemRole?` (an object with `id?` (a string)), `updatedOn?` (a string).
+Yields `{ id: string; firstName?: string; lastName?: string; email?: string; active?: boolean; systemRole?: { id?: string }; updatedOn?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
-The `x-token` header is the secret itself.
-Each delivery is deduped on the `event-id` header; a delivery without it is not deduped.
+Header `x-token` matches the shared secret.
+Deduped on `event-id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/smartrecruiters`.
+Webhook endpoint: `<baseUrl>/webhooks/smartrecruiters`.

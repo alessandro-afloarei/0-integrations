@@ -1,37 +1,37 @@
 # Frame.io
 
-Generated from [`src/catalogue/frameio.ts`](../../src/catalogue/frameio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/frameio.ts`](../../src/catalogue/frameio.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.frame.io/platform/v4/docs/guides/authentication/overview>
-- Id: `frameio`, imported from `0-integrations/catalogue/frameio`
+- Import: `import { frameio } from '0-integrations/catalogue/frameio'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.frame.io/v4`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.frameio` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.frameio` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://ims-na1.adobelogin.com/ims/authorize/v2`; the code is exchanged at `https://ims-na1.adobelogin.com/ims/token/v3`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://ims-na1.adobelogin.com/ims/authorize/v2`; the code is exchanged at `https://ims-na1.adobelogin.com/ims/token/v3`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Only an account administered in the Adobe Admin Console, or a Frame.io account switched to Adobe authentication, can connect. It acts as you, with everything your Frame.io roles and permissions allow, deleting and sharing included. Downloading a file also needs your permission to download it.”
+Before consenting, the user reads: “Only an account administered in the Adobe Admin Console, or a Frame.io account switched to Adobe authentication, can connect. It acts as you, with everything your Frame.io roles and permissions allow, deleting and sharing included. Downloading a file also needs your permission to download it.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/frameio`.
-- Scopes asked: `openid`, `email`, `profile`, `offline_access`, `additional_info.roles`.
-- Refresh: a grant with a refresh token is refreshed at `https://ims-na1.adobelogin.com/ims/token/v3`.
-- Revoke: RFC 7009 at `https://ims-na1.adobelogin.com/ims/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/frameio`.
+- Scopes: `openid`, `email`, `profile`, `offline_access`, `additional_info.roles`.
+- Refresh: `https://ims-na1.adobelogin.com/ims/token/v3`.
+- Revoke: RFC 7009 at `https://ims-na1.adobelogin.com/ims/revoke`, sending refresh token, else access token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
 `GET /accounts` · [docs](<https://developer.frame.io/platform/v4/api-reference/accounts/index>)
 
-Yields each record: an object with `id` (a string), `display_name?` (a string), `storage_usage?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; display_name?: string; storage_usage?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -39,11 +39,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /accounts/{account_id}/projects` · [docs](<https://developer.frame.io/platform/v4/api-reference/projects/account-projects-index>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `account_id` | path | `string` | yes |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `root_folder_id?` (a string), `workspace_id?` (a string), `status?` (a string), `storage?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; root_folder_id?: string; workspace_id?: string; status?: string; storage?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -53,10 +53,10 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
+| `account_id` | path | `string` | yes |  |
+| `folder_id` | path | `string` | yes | A folder, or a project's `root_folder_id`. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `parent_id?` (a string), `project_id?` (a string), `restricted?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; type?: string; parent_id?: string; project_id?: string; restricted?: boolean; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -66,11 +66,11 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
-| `data` | body | an object with `name?` (a string) | yes |  |
+| `account_id` | path | `string` | yes |  |
+| `folder_id` | path | `string` | yes | A folder, or a project's `root_folder_id`. |
+| `data` | body | `{ name?: string }` | yes |  |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `parent_id?` (a string), `project_id?` (a string), `restricted?` (a boolean), `created_at?` (a string), `updated_at?` (a string)).
+Returns `{ data: { id: string; name?: string; type?: string; parent_id?: string; project_id?: string; restricted?: boolean; created_at?: string; updated_at?: string } }`.
 
 ### `api.files.list(…)`
 
@@ -78,10 +78,10 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `folder_id` | path | a string | yes | A folder, or a project's `root_folder_id`. |
+| `account_id` | path | `string` | yes |  |
+| `folder_id` | path | `string` | yes | A folder, or a project's `root_folder_id`. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `file_size?` (an integer), `media_type?` (a string), `status?` (a string), `parent_id?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; type?: string; file_size?: integer; media_type?: string; status?: string; parent_id?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -89,12 +89,12 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /accounts/{account_id}/files/{file_id}` · [docs](<https://developer.frame.io/platform/v4/api-reference/files/show>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `file_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `account_id` | path | `string` | yes |
+| `file_id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `file_size?` (an integer), `media_type?` (a string), `status?` (a string), `parent_id?` (a string), `updated_at?` (a string)).
+Returns `{ data: { id: string; name?: string; type?: string; file_size?: integer; media_type?: string; status?: string; parent_id?: string; updated_at?: string } }`.
 
 ### `api.files.download(…)`
 
@@ -102,15 +102,15 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `account_id` | path | a string | yes |  |
-| `file_id` | path | a string | yes |  |
-| `include` | query | `media_links.original` | yes | Always `media_links.original`: it adds the original's download link. |
+| `account_id` | path | `string` | yes |  |
+| `file_id` | path | `string` | yes |  |
+| `include` | query | `"media_links.original"` | yes | Always `media_links.original`: it adds the original's download link. |
 
-Returns the provider's `Response`, body unread.
+Returns unread `Response`.
 
 ## Webhook
 
-HMAC-SHA256 of `v0:{timestamp}:{body}`, hex, in the `x-frameio-signature` header after `v0=`.
-The timestamp, in the `x-frameio-request-timestamp` header, is checked for age.
+HMAC-SHA256 of `v0:{timestamp}:{body}` (hex) in `x-frameio-signature` after `v0=`.
+Timestamp in `x-frameio-request-timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/frameio`.
+Webhook endpoint: `<baseUrl>/webhooks/frameio`.

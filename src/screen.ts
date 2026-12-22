@@ -16,10 +16,11 @@ async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.f
   return isText(error) ? { error, ...isText(field) && { field } } : { error: 'answer_invalid' };
 }
 
+const root = (base: string) => base.replace(/\/+$/u, '');
 export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>, reconnect?: string) =>
-  `${base}/connect/${encodeURIComponent(provider.id)}${reconnect === undefined ? '' : `?reconnect=${encodeURIComponent(reconnect)}`}`;
-export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${base}/providers`, {}, fetch, Array.isArray);
-export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${base}/connections`, {}, fetch, Array.isArray);
+  `${root(base)}/connect/${encodeURIComponent(provider.id)}${reconnect === undefined ? '' : `?reconnect=${encodeURIComponent(reconnect)}`}`;
+export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${root(base)}/providers`, {}, fetch, Array.isArray);
+export const listConnections = (base: string, fetch = globalThis.fetch) => ask<ListedConnection[]>(`${root(base)}/connections`, {}, fetch, Array.isArray);
 
 export function connectKey(base: string, provider: ListedProvider, data: Readonly<Record<string, string>>, fetch = globalThis.fetch) {
   const part = (secret: boolean) => Object.fromEntries(provider.fields.filter(field => (field.secret === true) === secret && Object.hasOwn(data, field.name))
@@ -30,7 +31,7 @@ export function connectKey(base: string, provider: ListedProvider, data: Readonl
 }
 
 export async function disconnect(base: string, id: string, fetch = globalThis.fetch): Promise<{ gone: true } | Refused> {
-  return await ask<null>(`${base}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch, (_, status) => status === 204) ?? { gone: true };
+  return await ask<null>(`${root(base)}/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }, fetch, (_, status) => status === 204) ?? { gone: true };
 }
 
 export function readLanding(href: string | URL): (Landing & { url: string }) | null {

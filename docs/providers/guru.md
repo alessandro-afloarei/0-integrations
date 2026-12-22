@@ -1,80 +1,80 @@
 # Guru
 
-Generated from [`src/catalogue/guru.ts`](../../src/catalogue/guru.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/guru.ts`](../../src/catalogue/guru.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.getguru.com/docs/getting-started>
-- Id: `guru`, imported from `0-integrations/catalogue/guru`
+- Import: `import { guru } from '0-integrations/catalogue/guru'`
 - Categories: docs
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.getguru.com/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{username}` and password `{userToken}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{username}` and password `{userToken}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `username` | Guru username | the person |  |  |  |
-| `userToken` | User token | the person, secret |  |  | A user token (a collection token is read-only): under Manage, then Apps \& Integrations, then API Access, choose Generate User Token. Only an Admin, or a role with Manage Apps \& Integrations, can make one; it does what its user can. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `username` | Guru username | the user |  |
+| `userToken` | User token | the user, secret | A user token (a collection token is read-only): under Manage, then Apps \& Integrations, then API Access, choose Generate User Token. Only an Admin, or a role with Manage Apps \& Integrations, can make one; it does what its user can. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.cards.search(…)`
 
 `GET /search/query` · [docs](<https://developer.getguru.com/reference/getv1searchquerysearch>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `q` | query | a string | no |  |
-| `maxResults` | query | an integer | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `q` | query | `string` | no |
+| `maxResults` | query | `integer` | no |
 
-Returns a list, each an object with `id` (a string), `preferredPhrase` (a string), `verificationState?` (a string), `collection?` (an object with `id?` (a string)), `lastModified?` (a string), `content?` (a string), `shareStatus?` (a string), `tags?` (a list, each any JSON value).
+Returns `{ id: string; preferredPhrase: string; verificationState?: string; collection?: { id?: string }; lastModified?: string; content?: string; shareStatus?: string; tags?: unknown[] }[]`.
 
 ### `api.cards.get(…)`
 
 `GET /cards/{cardId}/extended` · [docs](<https://developer.getguru.com/reference/getv1cardsgetextendedfact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `cardId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `cardId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `preferredPhrase` (a string), `verificationState?` (a string), `collection?` (an object with `id?` (a string)), `lastModified?` (a string), `content?` (a string), `shareStatus?` (a string), `tags?` (a list, each any JSON value), or `null` when it is not found.
+Returns `{ id: string; preferredPhrase: string; verificationState?: string; collection?: { id?: string }; lastModified?: string; content?: string; shareStatus?: string; tags?: unknown[] }` (or `null` on 404).
 
 ### `api.cards.create(…)`
 
 `POST /cards/extended` · [docs](<https://developer.getguru.com/reference/postv1cardscreateextendedfact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `preferredPhrase` | body | a string | yes |  |
-| `content` | body | a string | yes |  |
-| `shareStatus` | body | a string, one of `PRIVATE`, `TEAM`, `PUBLIC` | no |  |
-| `collection` | body | an object with `id` (a string) | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `preferredPhrase` | body | `string` | yes |
+| `content` | body | `string` | yes |
+| `shareStatus` | body | `string` (`PRIVATE`, `TEAM`, `PUBLIC`) | no |
+| `collection` | body | `{ id: string }` | no |
 
-Returns an object with `id` (a string), `preferredPhrase` (a string), `verificationState?` (a string), `collection?` (an object with `id?` (a string)), `lastModified?` (a string), `content?` (a string), `shareStatus?` (a string), `tags?` (a list, each any JSON value).
+Returns `{ id: string; preferredPhrase: string; verificationState?: string; collection?: { id?: string }; lastModified?: string; content?: string; shareStatus?: string; tags?: unknown[] }`.
 
 ### `api.cards.update(…)`
 
 `PUT /cards/{cardId}/extended` · [docs](<https://developer.getguru.com/reference/putv1cardsupdateextendedfact>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `cardId` | path | a string | yes |  |
-| `preferredPhrase` | body | a string | yes |  |
-| `content` | body | a string | yes |  |
-| `shareStatus` | body | a string, one of `PRIVATE`, `TEAM`, `PUBLIC` | no |  |
-| `tags` | body | a list, each any JSON value | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `cardId` | path | `string` | yes |
+| `preferredPhrase` | body | `string` | yes |
+| `content` | body | `string` | yes |
+| `shareStatus` | body | `string` (`PRIVATE`, `TEAM`, `PUBLIC`) | no |
+| `tags` | body | `unknown[]` | no |
 
-Returns an object with `id` (a string), `preferredPhrase` (a string), `verificationState?` (a string), `collection?` (an object with `id?` (a string)), `lastModified?` (a string), `content?` (a string), `shareStatus?` (a string), `tags?` (a list, each any JSON value).
+Returns `{ id: string; preferredPhrase: string; verificationState?: string; collection?: { id?: string }; lastModified?: string; content?: string; shareStatus?: string; tags?: unknown[] }`.
 
 ### `api.collections.list(…)`
 
 `GET /collections` · [docs](<https://developer.getguru.com/reference/getv1collectionsgetcollections>)
 
-Returns a list, each an object with `id` (a string), `name?` (a string), `slug?` (a string), `dateCreated?` (a string).
+Returns `{ id: string; name?: string; slug?: string; dateCreated?: string }[]`.

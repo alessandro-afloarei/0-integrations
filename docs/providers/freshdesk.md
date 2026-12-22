@@ -1,29 +1,29 @@
 # Freshdesk
 
-Generated from [`src/catalogue/freshdesk.ts`](../../src/catalogue/freshdesk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/freshdesk.ts`](../../src/catalogue/freshdesk.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.freshdesk.com/api/#authentication>
-- Id: `freshdesk`, imported from `0-integrations/catalogue/freshdesk`
+- Import: `import { freshdesk } from '0-integrations/catalogue/freshdesk'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{domain}.freshdesk.com/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{token}` and password `X`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{token}` and password `X`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `domain` | Freshdesk domain | the person |  |  | The part before .freshdesk.com in your helpdesk's address; a custom domain (CNAME) does not reach the API. |
-| `apiKey` | API key | the person, secret |  |  | Your API key, under Profile settings, below the change password section. What it can do follows your agent role. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `domain` | Freshdesk domain | the user | The part before .freshdesk.com in your helpdesk's address; a custom domain (CNAME) does not reach the API. |
+| `apiKey` | API key | the user, secret | Your API key, under Profile settings, below the change password section. What it can do follows your agent role. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tickets.list(…)`
 
@@ -31,16 +31,16 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | query | a string, one of `new_and_my_open`, `watching`, `spam`, `deleted` | no |  |
-| `requester_id` | query | a number | no |  |
-| `email` | query | a string | no |  |
-| `company_id` | query | a number | no |  |
-| `updated_since` | query | a string | no | An ISO 8601 time. Without it, only tickets created in the past 30 days are listed; a list stops at 300 pages. |
-| `order_by` | query | a string, one of `created_at`, `due_by`, `updated_at`, `status` | no |  |
-| `order_type` | query | a string, one of `asc`, `desc` | no |  |
-| `per_page` | query | an integer | no | 30 by default, at most 100. |
+| `filter` | query | `string` (`new_and_my_open`, `watching`, `spam`, `deleted`) | no |  |
+| `requester_id` | query | `number` | no |  |
+| `email` | query | `string` | no |  |
+| `company_id` | query | `number` | no |  |
+| `updated_since` | query | `string` | no | An ISO 8601 time. Without it, only tickets created in the past 30 days are listed; a list stops at 300 pages. |
+| `order_by` | query | `string` (`created_at`, `due_by`, `updated_at`, `status`) | no |  |
+| `order_type` | query | `string` (`asc`, `desc`) | no |  |
+| `per_page` | query | `integer` | no | 30 by default, at most 100. |
 
-Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: number; subject?: string; status?: number; priority?: number; requester_id?: number; responder_id?: number; created_at?: string; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -50,9 +50,9 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `query` | query | a string | yes | Ticket fields in double quotes, up to 512 characters: "priority:3 AND status:2". |
+| `query` | query | `string` | yes | Ticket fields in double quotes, up to 512 characters: "priority:3 AND status:2". |
 
-Yields each record: an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: number; subject?: string; status?: number; priority?: number; requester_id?: number; responder_id?: number; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -60,11 +60,11 @@ Paged (`page`), read with `for await`.
 
 `GET /tickets/{id}` · [docs](<https://developers.freshdesk.com/api/#view_a_ticket>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a number | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `number` | yes |
 
-Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: number; subject?: string; status?: number; priority?: number; requester_id?: number; responder_id?: number; created_at?: string; updated_at?: string }` (or `null` on 404).
 
 ### `api.tickets.create(…)`
 
@@ -72,26 +72,26 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `requester_id` | body | a number | no |  |
-| `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
-| `twitter_id` | body | a string | no |  |
-| `unique_external_id` | body | a string | no |  |
-| `name` | body | a string | no | The requester's name. |
-| `subject` | body | a string | no |  |
-| `description` | body | a string | no | The ticket's HTML content. |
-| `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |
-| `priority` | body | a number | no | 1 low, 2 medium, 3 high, 4 urgent. |
-| `type` | body | a string | no |  |
-| `responder_id` | body | a number | no | The agent it is assigned to. |
-| `group_id` | body | a number | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `custom_fields` | body | any JSON value | no | Custom field names and values. |
+| `requester_id` | body | `number` | no |  |
+| `email` | body | `string` | no | The requester's email address; a new one is added as a contact. |
+| `facebook_id` | body | `string` | no |  |
+| `phone` | body | `string` | no | With a phone and no email, `name` is required. |
+| `twitter_id` | body | `string` | no |  |
+| `unique_external_id` | body | `string` | no |  |
+| `name` | body | `string` | no | The requester's name. |
+| `subject` | body | `string` | no |  |
+| `description` | body | `string` | no | The ticket's HTML content. |
+| `status` | body | `number` | no | 2 open, 3 pending, 4 resolved, 5 closed. |
+| `priority` | body | `number` | no | 1 low, 2 medium, 3 high, 4 urgent. |
+| `type` | body | `string` | no |  |
+| `responder_id` | body | `number` | no | The agent it is assigned to. |
+| `group_id` | body | `number` | no |  |
+| `tags` | body | `string[]` | no |  |
+| `custom_fields` | body | `unknown` | no | Custom field names and values. |
 
-Give every argument of at least one set: `requester_id`; or `email`; or `facebook_id`; or `phone`; or `twitter_id`; or `unique_external_id`.
+Require at least one set: `requester_id`; or `email`; or `facebook_id`; or `phone`; or `twitter_id`; or `unique_external_id`.
 
-Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: number; subject?: string; status?: number; priority?: number; requester_id?: number; responder_id?: number; created_at?: string; updated_at?: string }`.
 
 ### `api.tickets.update(…)`
 
@@ -99,25 +99,25 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a number | yes |  |
-| `requester_id` | body | a number | no |  |
-| `email` | body | a string | no | The requester's email address; a new one is added as a contact. |
-| `facebook_id` | body | a string | no |  |
-| `phone` | body | a string | no | With a phone and no email, `name` is required. |
-| `twitter_id` | body | a string | no |  |
-| `unique_external_id` | body | a string | no |  |
-| `name` | body | a string | no | The requester's name. |
-| `subject` | body | a string | no |  |
-| `description` | body | a string | no | The ticket's HTML content. |
-| `status` | body | a number | no | 2 open, 3 pending, 4 resolved, 5 closed. |
-| `priority` | body | a number | no | 1 low, 2 medium, 3 high, 4 urgent. |
-| `type` | body | a string | no |  |
-| `responder_id` | body | a number | no | The agent it is assigned to. |
-| `group_id` | body | a number | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `custom_fields` | body | any JSON value | no | Custom field names and values. |
+| `id` | path | `number` | yes |  |
+| `requester_id` | body | `number` | no |  |
+| `email` | body | `string` | no | The requester's email address; a new one is added as a contact. |
+| `facebook_id` | body | `string` | no |  |
+| `phone` | body | `string` | no | With a phone and no email, `name` is required. |
+| `twitter_id` | body | `string` | no |  |
+| `unique_external_id` | body | `string` | no |  |
+| `name` | body | `string` | no | The requester's name. |
+| `subject` | body | `string` | no |  |
+| `description` | body | `string` | no | The ticket's HTML content. |
+| `status` | body | `number` | no | 2 open, 3 pending, 4 resolved, 5 closed. |
+| `priority` | body | `number` | no | 1 low, 2 medium, 3 high, 4 urgent. |
+| `type` | body | `string` | no |  |
+| `responder_id` | body | `number` | no | The agent it is assigned to. |
+| `group_id` | body | `number` | no |  |
+| `tags` | body | `string[]` | no |  |
+| `custom_fields` | body | `unknown` | no | Custom field names and values. |
 
-Returns an object with `id` (a number), `subject?` (a string), `status?` (a number), `priority?` (a number), `requester_id?` (a number), `responder_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: number; subject?: string; status?: number; priority?: number; requester_id?: number; responder_id?: number; created_at?: string; updated_at?: string }`.
 
 ### `api.conversations.list(…)`
 
@@ -125,10 +125,10 @@ Returns an object with `id` (a number), `subject?` (a string), `status?` (a numb
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a number | yes |  |
-| `per_page` | query | an integer | no | 30 by default, at most 100. |
+| `id` | path | `number` | yes |  |
+| `per_page` | query | `integer` | no | 30 by default, at most 100. |
 
-Yields each record: an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: number; ticket_id?: number; user_id?: number; body?: unknown; private?: boolean; incoming?: boolean; created_at?: string; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -138,16 +138,16 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a number | yes |  |
-| `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
-| `from_email` | body | a string | no | The support address it is sent from. |
-| `cc_emails` | body | a list, each a string | no |  |
-| `bcc_emails` | body | a list, each a string | no |  |
+| `id` | path | `number` | yes |  |
+| `body` | body | `string` | no | The content, in HTML. |
+| `structured_body` | body | `unknown` | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
+| `from_email` | body | `string` | no | The support address it is sent from. |
+| `cc_emails` | body | `string[]` | no |  |
+| `bcc_emails` | body | `string[]` | no |  |
 
-Give every argument of at least one set: `body`; or `structured_body`.
+Require at least one set: `body`; or `structured_body`.
 
-Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: number; ticket_id?: number; user_id?: number; body?: unknown; private?: boolean; incoming?: boolean; created_at?: string; updated_at?: string }`.
 
 ### `api.notes.create(…)`
 
@@ -155,15 +155,15 @@ Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a n
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ticket_id` | path | a number | yes |  |
-| `body` | body | a string | no | The content, in HTML. |
-| `structured_body` | body | any JSON value | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
-| `private` | body | a boolean | no | True by default; false makes a public note the requester sees. |
-| `notify_emails` | body | a list, each a string | no | Agents or users to notify about the note. |
+| `ticket_id` | path | `number` | yes |  |
+| `body` | body | `string` | no | The content, in HTML. |
+| `structured_body` | body | `unknown` | no | For a web chat or mobile SDK ticket, in place of `body`: { body\_contents: \[...\] }. |
+| `private` | body | `boolean` | no | True by default; false makes a public note the requester sees. |
+| `notify_emails` | body | `string[]` | no | Agents or users to notify about the note. |
 
-Give every argument of at least one set: `body`; or `structured_body`.
+Require at least one set: `body`; or `structured_body`.
 
-Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a number), `body?` (any JSON value), `private?` (a boolean), `incoming?` (a boolean), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: number; ticket_id?: number; user_id?: number; body?: unknown; private?: boolean; incoming?: boolean; created_at?: string; updated_at?: string }`.
 
 ### `api.contacts.list(…)`
 
@@ -171,15 +171,15 @@ Returns an object with `id` (a number), `ticket_id?` (a number), `user_id?` (a n
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no |  |
-| `mobile` | query | a string | no |  |
-| `phone` | query | a string | no |  |
-| `company_id` | query | a number | no |  |
-| `state` | query | a string, one of `blocked`, `deleted`, `unverified`, `verified` | no |  |
-| `updated_since` | query | a string | no |  |
-| `per_page` | query | an integer | no | 30 by default, at most 100. |
+| `email` | query | `string` | no |  |
+| `mobile` | query | `string` | no |  |
+| `phone` | query | `string` | no |  |
+| `company_id` | query | `number` | no |  |
+| `state` | query | `string` (`blocked`, `deleted`, `unverified`, `verified`) | no |  |
+| `updated_since` | query | `string` | no |  |
+| `per_page` | query | `integer` | no | 30 by default, at most 100. |
 
-Yields each record: an object with `id` (a number), `name?` (a string), `email?` (a string), `phone?` (a string), `mobile?` (a string), `company_id?` (a number), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: number; name?: string; email?: string; phone?: string; mobile?: string; company_id?: number; created_at?: string; updated_at?: string }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -189,6 +189,6 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `term` | query | a string | yes | The start of a word of the contact's name. |
+| `term` | query | `string` | yes | The start of a word of the contact's name. |
 
-Returns a list, each an object with `id` (a number), `name?` (a string).
+Returns `{ id: number; name?: string }[]`.

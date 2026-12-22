@@ -5,7 +5,7 @@ import { paginate, type Page } from '../paginate.js';
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { granola } from '../catalogue/granola.js';
-import { datetime } from '../shapes.js';
+import { datetime, pathSegment } from '../shapes.js';
 
 export type GranolaUser = { name: string | null; email: string };
 export type GranolaNoteSummary = { id: string; title: string | null; owner: GranolaUser; created_at: string; updated_at: string; deleted_at: string | null };
@@ -42,25 +42,25 @@ const TRANSCRIPT_PAGES = 50;
 
 export function granolaClient(input: { apiKey: string; fetch: typeof fetch; minIntervalMs?: number }): GranolaClient {
   const http = createClient(granola, { token: input.apiKey, fetch: input.fetch, minIntervalMs: input.minIntervalMs });
-  const get = (path: string, query: Record<string, string>) => http.json(path, { query }).catch((error: unknown) => {
-    if (error instanceof ProviderHttpError && error.status === 413) return null;
-    throw error;
-  });
   return {
     async notes({ createdAfter, updatedAfter, cursor }) {
-      const page = parseAnswer(listSchema, await get('/notes', { page_size: '30',
-        ...(createdAfter ? { created_after: createdAfter } : {}), ...(updatedAfter ? { updated_after: updatedAfter } : {}), ...(cursor ? { cursor } : {}) }));
+      const page = parseAnswer(listSchema, await http.json('/notes', { query: { page_size: '30',
+        ...(createdAfter ? { created_after: createdAfter } : {}), ...(updatedAfter ? { updated_after: updatedAfter } : {}), ...(cursor ? { cursor } : {}) } }));
       return { ...parseEntries(summarySchema, page.notes), cursor: nextCursor(granola.paging.cursor, page) };
     },
     async note(id) {
-      const path = `/notes/${encodeURIComponent(id)}`;
-      const inline = await get(path, { include: 'transcript' });
-      if (inline !== null) return { note: parseAnswer(noteSchema, inline), transcriptCut: false };
-      const note = parseAnswer(noteSchema, await get(path, {}));
+      const path = `/notes/${pathSegment(id)}`;
+      try {
+        const inline = await http.json(path, { query: { include: 'transcript' } });
+        return { note: parseAnswer(noteSchema, inline), transcriptCut: false };
+      } catch (error) {
+        if (!(error instanceof ProviderHttpError && error.status === 413)) throw error;
+      }
+      const note = parseAnswer(noteSchema, await http.json(path));
       const transcript: GranolaTranscriptItem[] = [];
       let pages = 0, transcriptCut = false;
       for await (const page of paginate(async cursor => {
-        const result = parseAnswer(transcriptPageSchema, await get(`${path}/transcript`, { page_size: '100', ...(cursor ? { cursor } : {}) }));
+        const result = parseAnswer(transcriptPageSchema, await http.json(`${path}/transcript`, { query: { page_size: '100', ...(cursor ? { cursor } : {}) } }));
         return { items: result.transcript, skipped: [], cursor: nextCursor(granola.paging.cursor, result) };
       })) {
         transcript.push(...page.items);

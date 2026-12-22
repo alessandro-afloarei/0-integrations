@@ -1,39 +1,39 @@
 # PagerDuty
 
-Generated from [`src/catalogue/pagerduty.ts`](../../src/catalogue/pagerduty.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/pagerduty.ts`](../../src/catalogue/pagerduty.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.pagerduty.com/developer/authentication>
-- Id: `pagerduty`, imported from `0-integrations/catalogue/pagerduty`
+- Import: `import { pagerduty } from '0-integrations/catalogue/pagerduty'`
 - Categories: monitoring
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.pagerduty.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.pagerduty` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.pagerduty` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://identity.pagerduty.com/oauth/authorize`; the code is exchanged at `https://identity.pagerduty.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://identity.pagerduty.com/oauth/authorize`; the code is exchanged at `https://identity.pagerduty.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/pagerduty`.
-- Scopes asked: `write`; each must be granted.
-- Refresh: a grant with a refresh token is refreshed at `https://identity.pagerduty.com/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/pagerduty`.
+- Scopes: `write` (all required).
+- Refresh: `https://identity.pagerduty.com/oauth/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(pagerduty, 'key')` in `entries`.
+Use `signInWith(pagerduty, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call in the `authorization` header as `Token token={token}`: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header as `Token token={token}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | API token | the person, secret |  |  | For your own PagerDuty account: an account API token with full access (a read-only one cannot create or update incidents; only account admins make one) or a user API token. An app for other people connects with the OAuth 2 sign-in. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | API token | the user, secret | For your own PagerDuty account: an account API token with full access (a read-only one cannot create or update incidents; only account admins make one) or a user API token. An app for other people connects with the OAuth 2 sign-in. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.incidents.list(…)`
 
@@ -41,10 +41,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `service_ids[]` | query | a string | no |  |
-| `limit` | query | an integer | no | Results per page, at most 100. |
+| `service_ids[]` | query | `string` | no |  |
+| `limit` | query | `integer` | no | Results per page, at most 100. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string)).
+Yields `{ id: string; title?: string; status?: string; html_url?: string; created_at?: string; updated_at?: string; service?: { id?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -52,11 +52,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /incidents/{id}` · [docs](<https://docs.pagerduty.com/developer/api/reference/rest/incidents/get-incident>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `incident` (an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string))), or `null` when it is not found.
+Returns `{ incident: { id: string; title?: string; status?: string; html_url?: string; created_at?: string; updated_at?: string; service?: { id?: string } } }` (or `null` on 404).
 
 ### `api.incidents.create(…)`
 
@@ -64,10 +64,10 @@ Returns an object with `incident` (an object with `id` (a string), `title?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | header | a string | yes | The email address of a valid user associated with the account making the request. |
-| `incident` | body | an object with `type` (a string), `title` (a string), `service` (an object with `id` (a string), `type` (a string)) | yes | `type` is `incident`, `service.type` is `service_reference`. |
+| `from` | header | `string` | yes | The email address of a valid user associated with the account making the request. |
+| `incident` | body | `{ type: string; title: string; service: { id: string; type: string } }` | yes | `type` is `incident`, `service.type` is `service_reference`. |
 
-Returns an object with `incident` (an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string))).
+Returns `{ incident: { id: string; title?: string; status?: string; html_url?: string; created_at?: string; updated_at?: string; service?: { id?: string } } }`.
 
 ### `api.incidents.update(…)`
 
@@ -75,11 +75,11 @@ Returns an object with `incident` (an object with `id` (a string), `title?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `from` | header | a string | yes | The email address of a valid user associated with the account making the request. |
-| `incident` | body | an object with `type` (a string), `status?` (a string), `title?` (a string), `service?` (an object with `id` (a string), `type` (a string)) | yes | `type` is `incident` or `incident_reference`; `status` is `triggered`, `acknowledged` or `resolved`; `service.type` is `service_reference`. |
+| `id` | path | `string` | yes |  |
+| `from` | header | `string` | yes | The email address of a valid user associated with the account making the request. |
+| `incident` | body | `{ type: string; status?: string; title?: string; service?: { id: string; type: string } }` | yes | `type` is `incident` or `incident_reference`; `status` is `triggered`, `acknowledged` or `resolved`; `service.type` is `service_reference`. |
 
-Returns an object with `incident` (an object with `id` (a string), `title?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string), `updated_at?` (a string), `service?` (an object with `id?` (a string))).
+Returns `{ incident: { id: string; title?: string; status?: string; html_url?: string; created_at?: string; updated_at?: string; service?: { id?: string } } }`.
 
 ### `api.services.list(…)`
 
@@ -87,15 +87,15 @@ Returns an object with `incident` (an object with `id` (a string), `title?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Results per page, at most 100. |
+| `limit` | query | `integer` | no | Results per page, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `html_url?` (a string), `created_at?` (a string).
+Yields `{ id: string; name?: string; status?: string; html_url?: string; created_at?: string }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-pagerduty-signature` header, any of its `v1` pieces.
-Each delivery is deduped on the body's `event.id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-pagerduty-signature`, any `v1` piece.
+Deduped on body `event.id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/pagerduty`.
+Webhook endpoint: `<baseUrl>/webhooks/pagerduty`.

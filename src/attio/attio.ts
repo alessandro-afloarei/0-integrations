@@ -6,7 +6,7 @@ import { parseAnswer, parseEntries } from '../parse.js';
 import { readPath } from '../rules.js';
 import { signInWith } from '../catalogue.js';
 import { attio } from '../catalogue/attio.js';
-import { datetime, pageSize } from '../shapes.js';
+import { datetime, pageSize, pathSegment } from '../shapes.js';
 import { sameId, taskObjectMatches } from './identity.js';
 
 export type AttioWorkspace = { workspace_id: string; workspace_name: string; workspace_slug: string; scope: string };
@@ -106,7 +106,7 @@ export function attioClient(input: { apiKey: string; fetch: typeof fetch; minInt
     },
     async records({ object, createdAfter, cursor }) {
       const offset = offsetOf(cursor), limit = size ?? 500;
-      const answer = await http.json(`/objects/${encodeURIComponent(object)}/records/query`, { method: 'POST', idempotent: true,
+      const answer = await http.json(`/objects/${pathSegment(object)}/records/query`, { method: 'POST', idempotent: true,
         json: { ...(createdAfter ? { filter: { created_at: { $gt: createdAfter } } } : {}),
           sorts: [{ direction: 'asc', attribute: 'created_at' }, { direction: 'asc', attribute: 'record_id' }], limit, offset } });
       return paged('record', recordSchema, parseAnswer(listSchema, answer).data, offset, limit);

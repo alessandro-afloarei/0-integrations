@@ -1,28 +1,28 @@
 # Affinity
 
-Generated from [`src/catalogue/affinity.ts`](../../src/catalogue/affinity.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/affinity.ts`](../../src/catalogue/affinity.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.affinity.co/pages/external-api-v2/authentication>
-- Id: `affinity`, imported from `0-integrations/catalogue/affinity`
+- Import: `import { affinity } from '0-integrations/catalogue/affinity'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.affinity.co`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Manage Apps in your Affinity settings ("Generate an API key" permission). The lists need the "Export All People directory", "Export All Organizations directory" and "Export data from Lists" permissions; the Essentials plan has no API calls. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Manage Apps in your Affinity settings ("Generate an API key" permission). The lists need the "Export All People directory", "Export All Organizations directory" and "Export data from Lists" permissions; the Essentials plan has no API calls. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.persons.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Items per page, 1 to 100 (100 by default). |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (100 by default). |
 
-Yields each record: an object with `id` (an integer), `firstName` (a string), `lastName?` (a string), `primaryEmailAddress?` (a string), `emailAddresses` (a list, each a string), `type` (a string).
+Yields `{ id: integer; firstName: string; lastName?: string; primaryEmailAddress?: string; emailAddresses: string[]; type: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -40,11 +40,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /v2/persons/{personId}` · [docs](<https://developer.affinity.co/api-reference/2026-09-17/persons/get-a-single-person>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `personId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `personId` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `firstName` (a string), `lastName?` (a string), `primaryEmailAddress?` (a string), `emailAddresses` (a list, each a string), `type` (a string), or `null` when it is not found.
+Returns `{ id: integer; firstName: string; lastName?: string; primaryEmailAddress?: string; emailAddresses: string[]; type: string }` (or `null` on 404).
 
 ### `api.persons.create(…)`
 
@@ -52,12 +52,12 @@ Returns an object with `id` (an integer), `firstName` (a string), `lastName?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `firstName` | body | a string | yes |  |
-| `lastName` | body | a string, or null | yes |  |
-| `primaryEmailAddress` | body | a string, or null | yes |  |
-| `emailAddresses` | body | a list, each a string | no | At most 100. |
+| `firstName` | body | `string` | yes |  |
+| `lastName` | body | `string` or `null` | yes |  |
+| `primaryEmailAddress` | body | `string` or `null` | yes |  |
+| `emailAddresses` | body | `string[]` | no | At most 100. |
 
-Returns an object with `id` (an integer), `firstName` (a string), `lastName?` (a string), `primaryEmailAddress?` (a string), `emailAddresses` (a list, each a string), `type` (a string).
+Returns `{ id: integer; firstName: string; lastName?: string; primaryEmailAddress?: string; emailAddresses: string[]; type: string }`.
 
 ### `api.persons.update(…)`
 
@@ -65,13 +65,13 @@ Returns an object with `id` (an integer), `firstName` (a string), `lastName?` (a
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `personId` | path | an integer | yes |  |
-| `firstName` | body | a string | no |  |
-| `lastName` | body | a string, or null | no |  |
-| `primaryEmailAddress` | body | a string, or null | no |  |
-| `emailAddresses` | body | a list, each a string | no | At most 100. |
+| `personId` | path | `integer` | yes |  |
+| `firstName` | body | `string` | no |  |
+| `lastName` | body | `string` or `null` | no |  |
+| `primaryEmailAddress` | body | `string` or `null` | no |  |
+| `emailAddresses` | body | `string[]` | no | At most 100. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.companies.list(…)`
 
@@ -79,9 +79,9 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Items per page, 1 to 100 (100 by default). |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (100 by default). |
 
-Yields each record: an object with `id` (an integer), `name` (a string), `domain?` (a string), `domains` (a list, each a string), `isGlobal` (a boolean).
+Yields `{ id: integer; name: string; domain?: string; domains: string[]; isGlobal: boolean }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -91,8 +91,8 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Items per page, 1 to 100 (100 by default). |
+| `limit` | query | `integer` | no | Items per page, 1 to 100 (100 by default). |
 
-Yields each record: an object with `id` (an integer), `name` (a string), `listId` (an integer), `listName` (a string).
+Yields `{ id: integer; name: string; listId: integer; listName: string }`.
 
 Paged (`nextUrl`), read with `for await`.

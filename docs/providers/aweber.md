@@ -1,32 +1,32 @@
 # AWeber
 
-Generated from [`src/catalogue/aweber.ts`](../../src/catalogue/aweber.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/aweber.ts`](../../src/catalogue/aweber.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://api.aweber.com/#tag/Authentication-Overview>
-- Id: `aweber`, imported from `0-integrations/catalogue/aweber`
+- Import: `import { aweber } from '0-integrations/catalogue/aweber'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.aweber.com/1.0/accounts/{accountId}`
-- The `api` base: `https://api.aweber.com/1.0`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.aweber` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Base `api`: `https://api.aweber.com/1.0`
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.aweber` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.aweber.com/oauth2/authorize`; the code is exchanged at `https://auth.aweber.com/oauth2/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://auth.aweber.com/oauth2/authorize`; the code is exchanged at `https://auth.aweber.com/oauth2/token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{accountId}`: kept at sign-in from the account lookup's answer at `entries.0.id`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/aweber`.
-- Scopes asked: `account.read`, `list.read`, `subscriber.read`, `subscriber.write`, `email.read`.
-- Refresh: a grant with a refresh token is refreshed at `https://auth.aweber.com/oauth2/token`.
-- Revoke: RFC 7009 at `https://auth.aweber.com/oauth2/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/aweber`.
+- Scopes: `account.read`, `list.read`, `subscriber.read`, `subscriber.write`, `email.read`.
+- Refresh: `https://auth.aweber.com/oauth2/token`.
+- Revoke: RFC 7009 at `https://auth.aweber.com/oauth2/revoke`, sending refresh token, else access token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.lists.list(…)`
 
@@ -34,9 +34,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ws.size` | query | an integer | no | Entries a page, 100 by default. |
+| `ws.size` | query | `integer` | no | Entries a page, 100 by default. |
 
-Yields each record: an object with `id` (an integer), `name?` (a string), `unique_list_id?` (a string), `total_subscribers?` (an integer), `total_subscribed_subscribers?` (an integer).
+Yields `{ id: integer; name?: string; unique_list_id?: string; total_subscribers?: integer; total_subscribed_subscribers?: integer }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -46,11 +46,11 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `ws.size` | query | an integer | no | Entries a page, 100 by default. |
-| `sort_order` | query | a string, one of `asc`, `desc` | no | By the order the subscribers were added to the list; asc by default. |
+| `listId` | path | `integer` | yes |  |
+| `ws.size` | query | `integer` | no | Entries a page, 100 by default. |
+| `sort_order` | query | `string` (`asc`, `desc`) | no | By the order the subscribers were added to the list; asc by default. |
 
-Yields each record: an object with `id` (an integer), `email?` (a string), `name?` (a string), `status?` (a string), `is_verified?` (a boolean), `subscribed_at?` (a string), `unsubscribed_at?` (a string), `tags?` (a list, each a string).
+Yields `{ id: integer; email?: string; name?: string; status?: string; is_verified?: boolean; subscribed_at?: string; unsubscribed_at?: string; tags?: string[] }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -58,12 +58,12 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /lists/{listId}/subscribers/{subscriberId}` · [docs](<https://api.aweber.com/#tag/Subscribers>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `subscriberId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `listId` | path | `integer` | yes |
+| `subscriberId` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `email?` (a string), `name?` (a string), `status?` (a string), `is_verified?` (a boolean), `subscribed_at?` (a string), `unsubscribed_at?` (a string), `tags?` (a list, each a string), or `null` when it is not found.
+Returns `{ id: integer; email?: string; name?: string; status?: string; is_verified?: boolean; subscribed_at?: string; unsubscribed_at?: string; tags?: string[] }` (or `null` on 404).
 
 ### `api.subscribers.create(…)`
 
@@ -71,14 +71,14 @@ Returns an object with `id` (an integer), `email?` (a string), `name?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `email` | body | a string | yes |  |
-| `name` | body | a string | no |  |
-| `misc_notes` | body | a string | no |  |
-| `last_followup_message_number_sent` | body | an integer | no | The follow-up last sent: 0 (the default) sends the 1st (autoresponse) follow-up, and on an existing subscriber (update\_existing) restarts its follow-ups; 1001 sends no follow-ups. |
-| `update_existing` | body | a string, one of `true`, `false` | no | true updates a subscriber already on the list (tags appended, its status unchanged) instead of answering 400. |
+| `listId` | path | `integer` | yes |  |
+| `email` | body | `string` | yes |  |
+| `name` | body | `string` | no |  |
+| `misc_notes` | body | `string` | no |  |
+| `last_followup_message_number_sent` | body | `integer` | no | The follow-up last sent: 0 (the default) sends the 1st (autoresponse) follow-up, and on an existing subscriber (update\_existing) restarts its follow-ups; 1001 sends no follow-ups. |
+| `update_existing` | body | `string` (`true`, `false`) | no | true updates a subscriber already on the list (tags appended, its status unchanged) instead of answering 400. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.subscribers.update(…)`
 
@@ -86,14 +86,14 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `subscriberId` | path | an integer | yes |  |
-| `name` | body | a string | no |  |
-| `email` | body | a string | no |  |
-| `misc_notes` | body | a string | no |  |
-| `status` | body | a string, one of `subscribed`, `unsubscribed` | no | The page lists both as writable ("you cannot set a subscriber's status to unconfirmed"); no page says what subscribed does for a person who unsubscribed. |
+| `listId` | path | `integer` | yes |  |
+| `subscriberId` | path | `integer` | yes |  |
+| `name` | body | `string` | no |  |
+| `email` | body | `string` | no |  |
+| `misc_notes` | body | `string` | no |  |
+| `status` | body | `string` (`subscribed`, `unsubscribed`) | no | The page lists both as writable ("you cannot set a subscriber's status to unconfirmed"); no page says what subscribed does for a person who unsubscribed. |
 
-Returns an object with `id` (an integer), `email?` (a string), `name?` (a string), `status?` (a string), `is_verified?` (a boolean), `subscribed_at?` (a string), `unsubscribed_at?` (a string), `tags?` (a list, each a string).
+Returns `{ id: integer; email?: string; name?: string; status?: string; is_verified?: boolean; subscribed_at?: string; unsubscribed_at?: string; tags?: string[] }`.
 
 ### `api.broadcasts.list(…)`
 
@@ -101,11 +101,11 @@ Returns an object with `id` (an integer), `email?` (a string), `name?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `status` | query | a string, one of `draft`, `scheduled`, `sent` | yes | draft returns only broadcast drafts made through the API. |
-| `ws.size` | query | an integer | no | Entries a page, 100 by default. |
+| `listId` | path | `integer` | yes |  |
+| `status` | query | `string` (`draft`, `scheduled`, `sent`) | yes | draft returns only broadcast drafts made through the API. |
+| `ws.size` | query | `integer` | no | Entries a page, 100 by default. |
 
-Yields each record: an object with `broadcast_id` (an integer), `uuid?` (a string), `subject?` (a string), `status?` (a string), `scheduled_for?` (a string), `sent_at?` (a string).
+Yields `{ broadcast_id: integer; uuid?: string; subject?: string; status?: string; scheduled_for?: string; sent_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -113,9 +113,9 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /lists/{listId}/broadcasts/{broadcastId}` · [docs](<https://api.aweber.com/#tag/Broadcasts>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `listId` | path | an integer | yes |  |
-| `broadcastId` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `listId` | path | `integer` | yes |
+| `broadcastId` | path | `integer` | yes |
 
-Returns an object with `broadcast_id` (an integer), `uuid?` (a string), `subject?` (a string), `status?` (a string), `scheduled_for?` (a string), `sent_at?` (a string), or `null` when it is not found.
+Returns `{ broadcast_id: integer; uuid?: string; subject?: string; status?: string; scheduled_for?: string; sent_at?: string }` (or `null` on 404).

@@ -1,29 +1,29 @@
 # Mux
 
-Generated from [`src/catalogue/mux.ts`](../../src/catalogue/mux.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/mux.ts`](../../src/catalogue/mux.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.mux.com/docs/core/make-api-requests>
-- Id: `mux`, imported from `0-integrations/catalogue/mux`
+- Import: `import { mux } from '0-integrations/catalogue/mux'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.mux.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{tokenId}` and password `{tokenSecret}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{tokenId}` and password `{tokenSecret}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `tokenId` | Access token ID | the person |  |  |  |
-| `tokenSecret` | Access token secret | the person, secret |  |  | An access token of the environment to connect, made by an admin in Settings \> Access Tokens, with Mux Video Read and Write, which creating an asset or a direct upload needs and which can also delete assets; Read alone where the app only lists and reads assets. Mux lets a token go only to "your employees or other authorized agents": keep it on your server. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `tokenId` | Access token ID | the user |  |
+| `tokenSecret` | Access token secret | the user, secret | An access token of the environment to connect, made by an admin in Settings \> Access Tokens, with Mux Video Read and Write, which creating an asset or a direct upload needs and which can also delete assets; Read alone where the app only lists and reads assets. Mux lets a token go only to "your employees or other authorized agents": keep it on your server. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.assets.list(…)`
 
@@ -31,10 +31,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | The page size, at most 100. |
-| `upload_id` | query | a string | no | Only the asset made from this direct upload. |
+| `limit` | query | `integer` | no | The page size, at most 100. |
+| `upload_id` | query | `string` | no | Only the asset made from this direct upload. |
 
-Yields each record: an object with `id` (a string), `status?` (a string), `created_at?` (a string), `duration?` (a number), `aspect_ratio?` (a string), `resolution_tier?` (a string), `upload_id?` (a string), `master_access?` (a string).
+Yields `{ id: string; status?: string; created_at?: string; duration?: number; aspect_ratio?: string; resolution_tier?: string; upload_id?: string; master_access?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /video/v1/assets/{ASSET_ID}` · [docs](<https://www.mux.com/docs/api-reference/video/assets/get-asset>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `ASSET_ID` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `ASSET_ID` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `status?` (a string), `created_at?` (a string), `duration?` (a number), `aspect_ratio?` (a string), `resolution_tier?` (a string), `upload_id?` (a string), `master_access?` (a string)).
+Returns `{ data: { id: string; status?: string; created_at?: string; duration?: number; aspect_ratio?: string; resolution_tier?: string; upload_id?: string; master_access?: string } }`.
 
 ### `api.assets.create(…)`
 
@@ -54,10 +54,10 @@ Returns an object with `data` (an object with `id` (a string), `status?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `inputs` | body | a list, each an object with `url` (a string) | yes | The file for Mux to download: one input whose `url` is its address. |
-| `playback_policies` | body | a list, each `signed` | yes | `signed`: playing the asset needs a token the app signs. An empty list leaves it with no playback id: not playable. |
+| `inputs` | body | `{ url: string }[]` | yes | The file for Mux to download: one input whose `url` is its address. |
+| `playback_policies` | body | `"signed"[]` | yes | `signed`: playing the asset needs a token the app signs. An empty list leaves it with no playback id: not playable. |
 
-Returns an object with `data` (an object with `id` (a string), `status?` (a string), `created_at?` (a string), `duration?` (a number), `aspect_ratio?` (a string), `resolution_tier?` (a string), `upload_id?` (a string), `master_access?` (a string)).
+Returns `{ data: { id: string; status?: string; created_at?: string; duration?: number; aspect_ratio?: string; resolution_tier?: string; upload_id?: string; master_access?: string } }`.
 
 ### `api.uploads.create(…)`
 
@@ -65,14 +65,14 @@ Returns an object with `data` (an object with `id` (a string), `status?` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `cors_origin` | body | a string | yes | The origin of the browser that sends the file, for the URL's CORS headers. |
+| `cors_origin` | body | `string` | yes | The origin of the browser that sends the file, for the URL's CORS headers. |
 
-Returns an object with `data` (an object with `id` (a string), `url?` (a string), `status?` (a string), `timeout?` (an integer)).
+Returns `{ data: { id: string; url?: string; status?: string; timeout?: integer } }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `mux-signature` header, any of its `v1` pieces.
-The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `mux-signature`, any `v1` piece.
+Timestamp in `t` piece (checked for age).
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/mux`.
+Webhook endpoint: `<baseUrl>/webhooks/mux`.

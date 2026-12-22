@@ -1,4 +1,3 @@
-// An entry whose answers are XML is read strictly, every leaf as text: over a real socket, ListObjectsV2's own pages.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
@@ -46,7 +45,6 @@ test('a 503 SlowDown is retried, then unavailable with detail SlowDown', async (
   expect(world.seen).toHaveLength(2);
 });
 
-// A signed bucket that reads an object's metadata (HeadObject) and its list's sizes and flag as a number and a boolean.
 const fields = [{ name: 'region', title: 'Region' }, { name: 'accessKeyId', title: 'Access key' }, { name: 'secretAccessKey', title: 'Secret key', secret: true }] as const;
 const sized = defineProvider({ id: 'sized', name: 'Sized', fields, auth: [{ kind: 'key', send: { sigv4: { accessKey: '{accessKeyId}', region: '{region}', service: 's3' } } }],
   http: { baseUrl: base, xml: true }, errors: { detail: 'Error.Code' },
@@ -56,8 +54,6 @@ const sized = defineProvider({ id: 'sized', name: 'Sized', fields, auth: [{ kind
 const signedApi = () => client(sized, { token: 'kit-secret', values: { region: 'fr-par', accessKeyId: 'KITACCESSKEY' }, fetch: world.fetch });
 const EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
-// A stub cannot frame a HEAD: here a socket answers a length with no body, which the request never waits for. The
-// platform's fetch opens a new connection after any HEAD, so the next request is checked, not the socket.
 test('a signed HEAD answered a length and no body reads its headers at once, and the next request is answered', async () => {
   world.script(() => true, (_request, response) => { response.writeHead(200, { 'content-length': '13', 'content-type': 'text/plain', etag: '"e"' }).end(); },
     (_request, response) => { response.writeHead(200, { 'content-type': 'application/xml' }).end(page(object('a', 13))); });
@@ -68,7 +64,6 @@ test('a signed HEAD answered a length and no body reads its headers at once, and
     .toEqual([['HEAD', '/kit/a.txt', 0, EMPTY, true], ['GET', '/kit', 0, EMPTY, true]]);
 });
 
-// A server that writes bytes after a HEAD's headers, against the standard: they are no answer to the next request.
 test('a HEAD whose server writes a stray answer after its headers reads its headers, and the next request reads its own answer', async () => {
   world.script(() => true, (_request, response) => {
     response.writeHead(200, { 'content-length': '13' });
@@ -82,9 +77,6 @@ test('a HEAD whose server writes a stray answer after its headers reads its head
   expect(world.seen.map(call => [call.method, new URL(call.url).pathname])).toEqual([['HEAD', '/kit/a.txt'], ['GET', '/kit']]);
 });
 
-// The platform's fetch never hands a HEAD a body; an app's own fetch can. Here it asks the world a GET, whose body the
-// socket holds open: on a JSON entry and on a signed XML one, the answer is never read and its body is cancelled, so the
-// connection closes.
 test("a HEAD whose app's fetch hands over a body held open reads its headers, and the socket closes", async () => {
   const bare = defineProvider({ id: 'bare', name: 'Bare', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
     http: { baseUrl: base }, operations: { 'objects.get': sized.operations['objects.get'] } });

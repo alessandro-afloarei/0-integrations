@@ -1,5 +1,3 @@
-// A request signed with AWS Signature Version 4 goes out as it was signed: over a real socket, a loopback server
-// recomputes the signature from the request line, the headers and the body it received.
 import { createHash, createHmac } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -15,9 +13,6 @@ const signed = defineProvider({ id: 'signed', name: 'Signed', fields, auth: [{ k
 const values = { region: 'fr-par', accessKeyId: 'KITACCESSKEY' };
 const SECRET = 'kit-good-key';
 
-/** The provider's side, from AWS's page and nothing of the library: the request line's path and query as they arrived
- * (pairs sorted), each signed header's value trimmed with inner spaces one, the body's hash, the key derived from the
- * secret through the scope. */
 function signedRight(request: IncomingMessage, body: string): boolean {
   const [, day = '', names = '', signature] = /Credential=KITACCESSKEY\/(\d{8})\/fr-par\/s3\/aws4_request, SignedHeaders=([^,]+), Signature=(\w+)$/u
     .exec(String(request.headers.authorization)) ?? [];
@@ -31,7 +26,6 @@ function signedRight(request: IncomingMessage, body: string): boolean {
   return request.headers['x-amz-content-sha256'] === hash(body) && date.startsWith(day)
     && createHmac('sha256', key).update(['AWS4-HMAC-SHA256', date, `${day}/fr-par/s3/aws4_request`, hash(canonical)].join('\n')).digest('hex') === signature;
 }
-/** A raw answer that records the request line and whether it was signed right. */
 const checked = (into: [line: string, right: boolean][], status = 200) => (request: IncomingMessage, response: ServerResponse) => {
   into.push([request.url ?? '', signedRight(request, world.seen.at(-1)?.body ?? '')]);
   response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
@@ -70,8 +64,6 @@ test('a 307 to another origin is answered, and no second request is sent', async
   expect(world.seen.map(call => call.url)).toEqual(['https://s3.sig.test/a']);
 });
 
-/** An object key as AWS's page encodes one in the canonical URI: every byte but `A–Z a–z 0–9 - . _ ~` as `%XX`, each `/`
- * kept. */
 const keyPath = (key: string) => key.split('/').map(segment => [...Buffer.from(segment, 'utf8')]
   .map(byte => (/[\w.~-]/u.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join('')).join('/');
 const keyed = defineProvider({ ...signed, operations: { 'objects.get': { path: '/b/{key}', params: { key: { in: 'path', type: 'string', required: true, segments: true } } } } });

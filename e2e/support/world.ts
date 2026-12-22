@@ -5,21 +5,14 @@ import { Readable } from 'node:stream';
 import { respondFrom, type RecordedCall, type Route } from '0-integrations/testing';
 
 type Raw = (request: IncomingMessage, response: ServerResponse) => void;
-/** A loopback server answering as the given routes, and the fetch that sends every provider URL to it. */
 export type World = {
-  /** Keeps the URL the library built and sends it to the world, the asked origin in `x-world-origin`; a loopback URL
-   * (the app under test) goes through untouched. Node follows no redirect: a caller asking it to fails loudly. */
   fetch: typeof fetch;
   serve(routes: readonly Route[]): void;
-  /** Every request the world was asked, as asked. */
   seen: RecordedCall[];
-  /** The next matching requests, one each, answered raw (a 429, a reset, half a body) before the routes. */
   script(match: (call: RecordedCall) => boolean, ...answers: Raw[]): void;
   close(): Promise<void>;
 };
 
-/** The suite's own requests, to the app on loopback: any other origin is refused before anything is sent, and no
- * redirect is followed, so a Location a fake answers never takes a request, or a cookie it carries, off loopback. */
 export function loopbackFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   const { hostname, origin } = new URL(request.url);
@@ -51,7 +44,6 @@ export async function openWorld(): Promise<World> {
     if (answer.body) Readable.fromWeb(answer.body).pipe(res);
     else res.end();
   })().catch((error: unknown) => {
-    // The client sees a reset alone: the route's own message goes to the test's output.
     console.error('world: a route threw', error);
     res.destroy(error as Error);
   }));
@@ -66,8 +58,6 @@ export async function openWorld(): Promise<World> {
       const request = new Request(input, init);
       const url = new URL(request.url);
       const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-      // A body of a stated length (a file's) goes on as the stream it is, so the socket carries that length; any other
-      // is read first, as before.
       const stated = request.body !== null && request.headers.has('content-length');
       const body = ['GET', 'HEAD'].includes(request.method) || stated ? undefined : await request.arrayBuffer();
       const answer = await (loopback ? loopbackFetch(input, init)

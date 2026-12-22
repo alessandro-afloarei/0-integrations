@@ -1,34 +1,34 @@
 # TidyCal
 
-Generated from [`src/catalogue/tidycal.ts`](../../src/catalogue/tidycal.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/tidycal.ts`](../../src/catalogue/tidycal.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://tidycal.com/developer/docs>
-- Id: `tidycal`, imported from `0-integrations/catalogue/tidycal`
+- Import: `import { tidycal } from '0-integrations/catalogue/tidycal'`
 - Categories: calendar
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://tidycal.com/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For your own TidyCal account (Integrations, Advanced, Manage API keys, Personal tokens): an integration that other people sign in to needs its own OAuth 2.0 client. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Personal access token | the user, secret | For your own TidyCal account (Integrations, Advanced, Manage API keys, Personal tokens): an integration that other people sign in to needs its own OAuth 2.0 client. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.bookingTypes.list(…)`
 
 `GET /booking-types` · [docs](<https://tidycal.com/developer/docs#tag/Booking-Types/operation/list-booking-types>)
 
-Yields each record: an object with `id` (an integer), `title?` (a string), `url_slug?` (a string), `duration_minutes?` (an integer), `url?` (a string), `disabled_at?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; title?: string; url_slug?: string; duration_minutes?: integer; url?: string; disabled_at?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -38,11 +38,11 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `starts_at` | query | a string | no | Bookings starting from this ISO 8601 time. |
-| `ends_at` | query | a string | no | Bookings ending before this ISO 8601 time. |
-| `cancelled` | query | a boolean | no | Only cancelled bookings. |
+| `starts_at` | query | `string` | no | Bookings starting from this ISO 8601 time. |
+| `ends_at` | query | `string` | no | Bookings ending before this ISO 8601 time. |
+| `cancelled` | query | `boolean` | no | Only cancelled bookings. |
 
-Yields each record: an object with `id` (an integer), `booking_type_id?` (an integer), `starts_at?` (a string), `ends_at?` (a string), `cancelled_at?` (a string), `timezone?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: integer; booking_type_id?: integer; starts_at?: string; ends_at?: string; cancelled_at?: string; timezone?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -50,11 +50,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /bookings/{booking}` · [docs](<https://tidycal.com/developer/docs#tag/Bookings/operation/get-booking>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `booking` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `booking` | path | `integer` | yes |
 
-Returns an object with `id` (an integer), `booking_type_id?` (an integer), `starts_at?` (a string), `ends_at?` (a string), `cancelled_at?` (a string), `timezone?` (a string), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: integer; booking_type_id?: integer; starts_at?: string; ends_at?: string; cancelled_at?: string; timezone?: string; created_at?: string; updated_at?: string }` (or `null` on 404).
 
 ### `api.bookings.create(…)`
 
@@ -62,23 +62,23 @@ Returns an object with `id` (an integer), `booking_type_id?` (an integer), `star
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `bookingType` | path | an integer | yes |  |
-| `name` | body | a string | yes |  |
-| `email` | body | a string | yes |  |
-| `timezone` | body | a string | yes |  |
-| `starts_at` | body | a string | no | In UTC, for one booking. |
-| `bookings` | body | a list, each an object with `starts_at` (a string) | no | The sessions of a package booking. |
-| `booking_questions` | body | a list, each any JSON value | no |  |
-| `coupon_code` | body | a string | no |  |
+| `bookingType` | path | `integer` | yes |  |
+| `name` | body | `string` | yes |  |
+| `email` | body | `string` | yes |  |
+| `timezone` | body | `string` | yes |  |
+| `starts_at` | body | `string` | no | In UTC, for one booking. |
+| `bookings` | body | `{ starts_at: string }[]` | no | The sessions of a package booking. |
+| `booking_questions` | body | `unknown[]` | no |  |
+| `coupon_code` | body | `string` | no |  |
 
-Give every argument of at least one set: `starts_at`; or `bookings`.
+Require at least one set: `starts_at`; or `bookings`.
 
-Returns an object with `data` (any JSON value).
+Returns `{ data: unknown }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `tidycal-signature` header, any of its `v1` pieces.
-The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `tidycal-signature`, any `v1` piece.
+Timestamp in `t` piece (checked for age).
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/tidycal`.
+Webhook endpoint: `<baseUrl>/webhooks/tidycal`.

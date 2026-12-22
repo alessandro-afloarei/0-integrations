@@ -1,4 +1,3 @@
-// A credential never leaves its provider's origin: redirects followed by hand, on the same origin, at most five hops.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client } from '0-integrations/client';
@@ -64,7 +63,6 @@ test("a download's hop to another origin carries no query credential, and a name
   expect(world.seen.map(call => call.url)).toEqual([`${base}/items/i3/content?api_key=s3cr3t-Key`, `${signed}?sig=s`]);
 });
 
-// base64('s3cr3t-Key:'), what a Basic sign-in of that key sends.
 const basic = defineProvider({ ...drive, auth: [{ kind: 'key', send: { basic: ['{apiKey}', ''] } }] });
 test.each([['the token', drive, `${signed}?t=s3cr3t-Key`], ['the Basic value it sent', basic, `${signed}?a=czNjcjN0LUtleTo%3D`]] as const)(
   'a download moved to another origin by a Location holding %s is refused, and that host is never dialled', async (_, entry, location) => {

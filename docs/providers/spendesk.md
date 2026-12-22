@@ -1,40 +1,40 @@
 # Spendesk
 
-Generated from [`src/catalogue/spendesk.ts`](../../src/catalogue/spendesk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/spendesk.ts`](../../src/catalogue/spendesk.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.spendesk.com/reference/how-to-authenticate>
-- Id: `spendesk`, imported from `0-integrations/catalogue/spendesk`
+- Import: `import { spendesk } from '0-integrations/catalogue/spendesk'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://public-api.spendesk.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.spendesk` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.spendesk` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://public-api.spendesk.com/v1/oauth2/authorize`; the code is exchanged at `https://public-api.spendesk.com/v1/oauth2/token/create`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://public-api.spendesk.com/v1/oauth2/authorize`; the code is exchanged at `https://public-api.spendesk.com/v1/oauth2/token/create`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/spendesk`.
-- Scopes asked: `wallet-summary:read`, `user:read`, `supplier:read`.
-- Refresh: a grant with a refresh token is refreshed at `https://public-api.spendesk.com/v1/oauth2/token/create`.
+- Redirect URI: `<baseUrl>/callback/spendesk`.
+- Scopes: `wallet-summary:read`, `user:read`, `supplier:read`.
+- Refresh: `https://public-api.spendesk.com/v1/oauth2/token/create`.
 - Revoke: none declared.
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(spendesk, 'token')` in `entries`.
+Use `signInWith(spendesk, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://public-api.spendesk.com/v1/auth/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://public-api.spendesk.com/v1/auth/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `clientId` | Client ID | the person |  |  |  |
-| `clientSecret` | Client secret | the person, secret |  |  | For your own company: an API key from Settings, Integrations, Manage API access (an Account Owner or Admin), with the wallet-summary:read, user:read and supplier:read scopes. An integration used by many Spendesk customers is an OAuth 2 app instead. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `clientId` | Client ID | the user |  |
+| `clientSecret` | Client secret | the user, secret | For your own company: an API key from Settings, Integrations, Manage API access (an Account Owner or Admin), with the wallet-summary:read, user:read and supplier:read scopes. An integration used by many Spendesk customers is an OAuth 2 app instead. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -42,10 +42,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | Records per page: 30 by default, at most 30. |
-| `status` | query | a string, one of `active`, `archived`, `pending` | no |  |
+| `pageSize` | query | `integer` | no | Records per page: 30 by default, at most 30. |
+| `status` | query | `string` (`active`, `archived`, `pending`) | no |  |
 
-Yields each record: an object with `id` (a string), `companyId` (a string), `firstName` (a string), `lastName` (a string), `email` (a string), `status` (a string).
+Yields `{ id: string; companyId: string; firstName: string; lastName: string; email: string; status: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -55,10 +55,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `pageSize` | query | an integer | no | Records per page: 30 by default, at most 30. |
-| `search` | query | a string | no | Free-text supplier search, for example by name. |
+| `pageSize` | query | `integer` | no | Records per page: 30 by default, at most 30. |
+| `search` | query | `string` | no | Free-text supplier search, for example by name. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `legalName?` (a string), `registrationNo?` (a string), `vatNo?` (a string), `isArchived` (a boolean), `createdAt` (a string), `updatedAt` (a string).
+Yields `{ id: string; name: string; legalName?: string; registrationNo?: string; vatNo?: string; isArchived: boolean; createdAt: string; updatedAt: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -66,8 +66,8 @@ Paged (`page`), read with `for await`.
 
 `GET /v1/suppliers/{id}` · [docs](<https://developer.spendesk.com/reference/v1-get-supplier-by-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name` (a string), `legalName?` (a string), `registrationNo?` (a string), `vatNo?` (a string), `isArchived` (a boolean), `createdAt` (a string), `updatedAt` (a string), or `null` when it is not found.
+Returns `{ id: string; name: string; legalName?: string; registrationNo?: string; vatNo?: string; isArchived: boolean; createdAt: string; updatedAt: string }` (or `null` on 404).

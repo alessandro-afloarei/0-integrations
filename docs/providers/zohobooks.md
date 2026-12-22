@@ -1,37 +1,37 @@
 # Zoho Books
 
-Generated from [`src/catalogue/zohobooks.ts`](../../src/catalogue/zohobooks.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/zohobooks.ts`](../../src/catalogue/zohobooks.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://www.zoho.com/books/api/v3/oauth/>
-- Id: `zohobooks`, imported from `0-integrations/catalogue/zohobooks`
+- Import: `import { zohobooks } from '0-integrations/catalogue/zohobooks'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiDomain}/books/v3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.zohobooks` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.zohobooks` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://accounts.zoho.com/oauth/v2/auth`; the code is exchanged at `https://{accountsHost}/oauth/v2/token`; the access token is sent on every call in the `authorization` header as `Zoho-oauthtoken {token}`.
+The user consents at `https://accounts.zoho.com/oauth/v2/auth`; the code is exchanged at `https://{accountsHost}/oauth/v2/token`; the access token is sent in the `authorization` header as `Zoho-oauthtoken {token}`.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `accountsHost` | Data centre | the person | `accounts.zoho.com` | `accounts.zoho.com`, `accounts.zoho.eu`, `accounts.zoho.in`, `accounts.zoho.com.au`, `accounts.zoho.jp`, `accounts.zohocloud.ca`, `accounts.zoho.sa` | The Zoho Accounts host of your data centre, by the domain you reach Zoho Books on: United States (.com) accounts.zoho.com, Europe (.eu) accounts.zoho.eu, India (.in) accounts.zoho.in, Australia (.com.au) accounts.zoho.com.au, Japan (.jp) accounts.zoho.jp, Canada (.ca) accounts.zohocloud.ca, Saudi Arabia (.sa) accounts.zoho.sa. |
+| `accountsHost` | Data centre | the user | `accounts.zoho.com` | `accounts.zoho.com`, `accounts.zoho.eu`, `accounts.zoho.in`, `accounts.zoho.com.au`, `accounts.zoho.jp`, `accounts.zohocloud.ca`, `accounts.zoho.sa` | The Zoho Accounts host of your data centre, by the domain you reach Zoho Books on: United States (.com) accounts.zoho.com, Europe (.eu) accounts.zoho.eu, India (.in) accounts.zoho.in, Australia (.com.au) accounts.zoho.com.au, Japan (.jp) accounts.zoho.jp, Canada (.ca) accounts.zohocloud.ca, Saudi Arabia (.sa) accounts.zoho.sa. |
 
 - `{apiDomain}`: kept at sign-in from the token answer's `api_domain`.
 
-Before consenting, the person reads: “Its contact permission also lets it email and text your contacts, invite them to your client portal, add bank accounts and cards to them to collect their payments automatically, turn their automated payment reminders on or off, mark them inactive and merge them; its settings permission also reads your users, expense categories and currencies.”
+Before consenting, the user reads: “Its contact permission also lets it email and text your contacts, invite them to your client portal, add bank accounts and cards to them to collect their payments automatically, turn their automated payment reminders on or off, mark them inactive and merge them; its settings permission also reads your users, expense categories and currencies.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/zohobooks`.
-- Scopes asked: `ZohoBooks.contacts.READ`, `ZohoBooks.settings.READ`, `ZohoBooks.contacts.CREATE`, `ZohoBooks.invoices.READ`, `ZohoBooks.accountants.READ`, `ZohoBooks.bills.READ`.
-- Refresh: a grant with a refresh token is refreshed at `https://{accountsHost}/oauth/v2/token`.
+- Redirect URI: `<baseUrl>/callback/zohobooks`.
+- Scopes: `ZohoBooks.contacts.READ`, `ZohoBooks.settings.READ`, `ZohoBooks.contacts.CREATE`, `ZohoBooks.invoices.READ`, `ZohoBooks.accountants.READ`, `ZohoBooks.bills.READ`.
+- Refresh: `https://{accountsHost}/oauth/v2/token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -39,11 +39,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `contact_type` | query | a string, one of `customer`, `vendor` | no |  |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `contact_type` | query | `string` (`customer`, `vendor`) | no |  |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `contact_id` (any JSON value), `contact_name?` (a string), `company_name?` (a string), `contact_type?` (a string), `status?` (a string), `email?` (a string), `last_modified_time?` (a string).
+Yields `{ contact_id: unknown; contact_name?: string; company_name?: string; contact_type?: string; status?: string; email?: string; last_modified_time?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -53,10 +53,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
+| `contact_id` | path | `string` | yes |  |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
 
-Returns an object with `contact` (an object with `contact_id` (any JSON value), `contact_name?` (a string), `company_name?` (a string), `contact_type?` (a string), `status?` (a string), `email?` (a string), `last_modified_time?` (a string)).
+Returns `{ contact: { contact_id: unknown; contact_name?: string; company_name?: string; contact_type?: string; status?: string; email?: string; last_modified_time?: string } }`.
 
 ### `api.contacts.create(…)`
 
@@ -64,16 +64,16 @@ Returns an object with `contact` (an object with `contact_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `contact_name` | body | a string | yes |  |
-| `company_name` | body | a string | no |  |
-| `contact_type` | body | a string, one of `customer`, `vendor` | no |  |
-| `website` | body | a string | no |  |
-| `billing_address` | body | an object with `attention?` (a string), `address?` (a string), `street2?` (a string), `city?` (a string), `state?` (a string), `zip?` (a string), `country?` (a string), `phone?` (a string) | no |  |
-| `shipping_address` | body | an object with `attention?` (a string), `address?` (a string), `street2?` (a string), `city?` (a string), `state?` (a string), `zip?` (a string), `country?` (a string), `phone?` (a string) | no |  |
-| `notes` | body | a string | no |  |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `contact_name` | body | `string` | yes |  |
+| `company_name` | body | `string` | no |  |
+| `contact_type` | body | `string` (`customer`, `vendor`) | no |  |
+| `website` | body | `string` | no |  |
+| `billing_address` | body | `{ attention?: string; address?: string; street2?: string; city?: string; state?: string; zip?: string; country?: string; phone?: string }` | no |  |
+| `shipping_address` | body | `{ attention?: string; address?: string; street2?: string; city?: string; state?: string; zip?: string; country?: string; phone?: string }` | no |  |
+| `notes` | body | `string` | no |  |
 
-Returns an object with `contact` (an object with `contact_id` (any JSON value), `contact_name?` (a string), `company_name?` (a string), `contact_type?` (a string), `status?` (a string), `email?` (a string), `last_modified_time?` (a string)).
+Returns `{ contact: { contact_id: unknown; contact_name?: string; company_name?: string; contact_type?: string; status?: string; email?: string; last_modified_time?: string } }`.
 
 ### `api.invoices.list(…)`
 
@@ -81,12 +81,12 @@ Returns an object with `contact` (an object with `contact_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `customer_id` | query | a string | no |  |
-| `status` | query | a string, one of `sent`, `draft`, `overdue`, `paid`, `void`, `unpaid`, `partially_paid`, `viewed` | no |  |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `customer_id` | query | `string` | no |  |
+| `status` | query | `string` (`sent`, `draft`, `overdue`, `paid`, `void`, `unpaid`, `partially_paid`, `viewed`) | no |  |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `invoice_id` (any JSON value), `invoice_number?` (a string), `customer_id?` (any JSON value), `customer_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number).
+Yields `{ invoice_id: unknown; invoice_number?: string; customer_id?: unknown; customer_name?: string; status?: string; date?: string; due_date?: string; total?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -96,10 +96,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `invoice_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
+| `invoice_id` | path | `string` | yes |  |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
 
-Returns an object with `invoice` (an object with `invoice_id` (any JSON value), `invoice_number?` (a string), `customer_id?` (any JSON value), `customer_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number)).
+Returns `{ invoice: { invoice_id: unknown; invoice_number?: string; customer_id?: unknown; customer_name?: string; status?: string; date?: string; due_date?: string; total?: number } }`.
 
 ### `api.accounts.list(…)`
 
@@ -107,10 +107,10 @@ Returns an object with `invoice` (an object with `invoice_id` (any JSON value), 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `account_id` (a string), `account_name?` (a string), `account_code?` (a string), `account_type?` (a string), `is_active?` (a boolean), `parent_account_id?` (a string), `last_modified_time?` (a string).
+Yields `{ account_id: string; account_name?: string; account_code?: string; account_type?: string; is_active?: boolean; parent_account_id?: string; last_modified_time?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -120,12 +120,12 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `vendor_id` | query | a string | no |  |
-| `status` | query | a string, one of `paid`, `open`, `overdue`, `void`, `partially_paid` | no |  |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `vendor_id` | query | `string` | no |  |
+| `status` | query | `string` (`paid`, `open`, `overdue`, `void`, `partially_paid`) | no |  |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `bill_id` (a string), `bill_number?` (a string), `vendor_id?` (a string), `vendor_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number).
+Yields `{ bill_id: string; bill_number?: string; vendor_id?: string; vendor_name?: string; status?: string; date?: string; due_date?: string; total?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -135,10 +135,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `bill_id` | path | a string | yes |  |
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
+| `bill_id` | path | `string` | yes |  |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
 
-Returns an object with `bill` (an object with `bill_id` (a string), `bill_number?` (a string), `vendor_id?` (a string), `vendor_name?` (a string), `status?` (a string), `date?` (a string), `due_date?` (a string), `total?` (a number)).
+Returns `{ bill: { bill_id: string; bill_number?: string; vendor_id?: string; vendor_name?: string; status?: string; date?: string; due_date?: string; total?: number } }`.
 
 ### `api.items.list(…)`
 
@@ -146,10 +146,10 @@ Returns an object with `bill` (an object with `bill_id` (a string), `bill_number
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `item_id` (any JSON value), `name?` (a string), `status?` (a string), `description?` (a string), `rate?` (a number), `sku?` (a string), `product_type?` (a string), `tax_id?` (any JSON value).
+Yields `{ item_id: unknown; name?: string; status?: string; description?: string; rate?: number; sku?: string; product_type?: string; tax_id?: unknown }`.
 
 Paged (`page`), read with `for await`.
 
@@ -159,9 +159,9 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization_id` | query | a string | yes | An `organization_id` from GET /organizations. |
-| `per_page` | query | an integer | no | Records per page. |
+| `organization_id` | query | `string` | yes | An `organization_id` from GET /organizations. |
+| `per_page` | query | `integer` | no | Records per page. |
 
-Yields each record: an object with `tax_id` (a string), `tax_name?` (a string), `tax_percentage?` (a number), `tax_type?` (a string), `is_default_tax?` (a boolean).
+Yields `{ tax_id: string; tax_name?: string; tax_percentage?: number; tax_type?: string; is_default_tax?: boolean }`.
 
 Paged (`page`), read with `for await`.

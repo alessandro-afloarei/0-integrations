@@ -1,65 +1,65 @@
 # Kenjo
 
-Generated from [`src/catalogue/kenjo.ts`](../../src/catalogue/kenjo.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/kenjo.ts`](../../src/catalogue/kenjo.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://kenjo.readme.io/reference/post_auth-login>
-- Id: `kenjo`, imported from `0-integrations/catalogue/kenjo`
+- Import: `import { kenjo } from '0-integrations/catalogue/kenjo'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}/api/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://{apiHost}/api/v1/auth/login` for a short-lived token, sent on every call in the `authorization` header and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://{apiHost}/api/v1/auth/login` for a short-lived token, sent in the `authorization` header and renewed on expiry or 401; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Environment | the person | `api.kenjo.io` | `api.kenjo.io`, `sandbox-api.kenjo.io` | Production, or the sandbox; Kenjo's Customer Success activates the API for each. |
-| `apiKey` | API key | the person, secret |  |  | Kenjo's Customer Success team activates the API first; then an admin generates a key under Settings, Integrations, API. It always reaches employees; enable the other collections you call, and leave the Confidential permission off. |
+| `apiHost` | Environment | the user | `api.kenjo.io` | `api.kenjo.io`, `sandbox-api.kenjo.io` | Production, or the sandbox; Kenjo's Customer Success activates the API for each. |
+| `apiKey` | API key | the user, secret |  |  | Kenjo's Customer Success team activates the API first; then an admin generates a key under Settings, Integrations, API. It always reaches employees; enable the other collections you call, and leave the Confidential permission off. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.employees.list(…)`
 
 `GET /employees` · [docs](<https://kenjo.readme.io/reference/get_employees>)
 
-Returns an object with `data` (a list, each an object with `_id` (a string), `email?` (a string), `externalId?` (a string), `language?` (a string)).
+Returns `{ data: { _id: string; email?: string; externalId?: string; language?: string }[] }`.
 
 ### `api.employees.get(…)`
 
 `GET /employees/{employeeId}` · [docs](<https://kenjo.readme.io/reference/get_employees-employeeid>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `employeeId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `employeeId` | path | `string` | yes |
 
-Returns an object with `account` (an object with `_id` (a string), `email?` (a string), `isActive?` (a boolean)), `personal?` (an object with `firstName?` (a string), `lastName?` (a string)), `work?` (an object with `departmentId?` (a string), `officeId?` (a string), `jobTitle?` (a string)).
+Returns `{ account: { _id: string; email?: string; isActive?: boolean }; personal?: { firstName?: string; lastName?: string }; work?: { departmentId?: string; officeId?: string; jobTitle?: string } }`.
 
 ### `api.departments.list(…)`
 
 `GET /departments` · [docs](<https://kenjo.readme.io/reference/get_departments>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `name` | query | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `name` | query | `string` | no |
 
-Returns a list, each an object with `_id` (a string), `name?` (a string).
+Returns `{ _id: string; name?: string }[]`.
 
 ### `api.offices.list(…)`
 
 `GET /offices` · [docs](<https://kenjo.readme.io/reference/get_offices>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `name` | query | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `name` | query | `string` | no |
 
-Returns a list, each an object with `_id` (a string), `name?` (a string), `companyId?` (a string), `city?` (a string), `country?` (a string), `activeForShiftplan?` (a boolean).
+Returns `{ _id: string; name?: string; companyId?: string; city?: string; country?: string; activeForShiftplan?: boolean }[]`.
 
 ### `api.timeOffRequests.list(…)`
 
@@ -67,14 +67,14 @@ Returns a list, each an object with `_id` (a string), `name?` (a string), `compa
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | yes | YYYY-MM-DD, at most 92 days before `to`. |
-| `to` | query | a string | yes | YYYY-MM-DD. |
-| `_userId` | query | a string | no | One employee's `_id`. |
-| `_timeOffTypeId` | query | a string | no |  |
-| `status` | query | a string, one of `Approved`, `Declined`, `Cancelled`, `Pending`, `Submitted`, `Processed`, `CancelledAfterProcessed`, `InApproval` | no |  |
-| `limit` | query | an integer | no | 25, 50 or 100; 50 by default. |
+| `from` | query | `string` | yes | YYYY-MM-DD, at most 92 days before `to`. |
+| `to` | query | `string` | yes | YYYY-MM-DD. |
+| `_userId` | query | `string` | no | One employee's `_id`. |
+| `_timeOffTypeId` | query | `string` | no |  |
+| `status` | query | `string` (`Approved`, `Declined`, `Cancelled`, `Pending`, `Submitted`, `Processed`, `CancelledAfterProcessed`, `InApproval`) | no |  |
+| `limit` | query | `integer` | no | 25, 50 or 100; 50 by default. |
 
-Yields each record: an object with `_id` (a string), `_userId?` (a string), `_timeOffTypeId?` (a string), `status?` (a string), `from?` (a string), `to?` (a string), `_createdAt?` (a string).
+Yields `{ _id: string; _userId?: string; _timeOffTypeId?: string; status?: string; from?: string; to?: string; _createdAt?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -84,8 +84,8 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 25, 50 or 100; 50 by default. |
+| `limit` | query | `integer` | no | 25, 50 or 100; 50 by default. |
 
-Yields each record: an object with `_id` (a string), `name?` (a string).
+Yields `{ _id: string; name?: string }`.
 
 Paged (`page`), read with `for await`.

@@ -1,33 +1,33 @@
 # Sage Accounting
 
-Generated from [`src/catalogue/sage.ts`](../../src/catalogue/sage.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/sage.ts`](../../src/catalogue/sage.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.sage.com/accounting/docs/v1.0.0/guides/learning/authenticating/authentication.md>
-- Id: `sage`, imported from `0-integrations/catalogue/sage`
+- Import: `import { sage } from '0-integrations/catalogue/sage'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.accounting.sage.com/v3.1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.sage` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.sage` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://www.sageone.com/oauth2/auth/central`; the code is exchanged at `https://oauth.accounting.sage.com/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://www.sageone.com/oauth2/auth/central`; the code is exchanged at `https://oauth.accounting.sage.com/token`; the access token is sent as a Bearer token in `authorization`.
 
 - `{business}`: kept at sign-in from the account lookup's answer at `id`.
 
-Before consenting, the person reads: “It asks for Sage's full access, not read-only, so it can also change your business's accounting data, such as releasing a draft sales invoice into an unpaid one.”
+Before consenting, the user reads: “It asks for Sage's full access, not read-only, so it can also change your business's accounting data, such as releasing a draft sales invoice into an unpaid one.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/sage`.
-- Scopes asked: `full_access`.
-- Refresh: a grant with a refresh token is refreshed at `https://oauth.accounting.sage.com/token`.
-- Revoke: RFC 7009 at `https://oauth.accounting.sage.com/revoke`, sending the refresh token.
+- Redirect URI: `<baseUrl>/callback/sage`.
+- Scopes: `full_access`.
+- Refresh: `https://oauth.accounting.sage.com/token`.
+- Revoke: RFC 7009 at `https://oauth.accounting.sage.com/revoke`, sending refresh token.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -35,13 +35,13 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search` | query | a string | no | The contact name, company name or reference. |
-| `email` | query | a string | no | A contact person's email address. |
-| `contact_type_id` | query | a string | no | CUSTOMER or VENDOR. |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `search` | query | `string` | no | The contact name, company name or reference. |
+| `email` | query | `string` | no | A contact person's email address. |
+| `contact_type_id` | query | `string` | no | CUSTOMER or VENDOR. |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `name?` (a string), `reference?` (a string), `email?` (a string), `contact_types?` (a list, each an object with `id?` (a string)), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; displayed_as?: string; name?: string; reference?: string; email?: string; contact_types?: { id?: string }[]; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -49,11 +49,11 @@ Paged (`page`), read with `for await`.
 
 `GET /contacts/{key}` · [docs](<https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/contacts/tags/contacts/paths/getcontactskey.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `key` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `key` | path | `string` | yes |
 
-Returns an object with `id` (a string), `displayed_as?` (a string), `name?` (a string), `reference?` (a string), `email?` (a string), `contact_types?` (a list, each an object with `id?` (a string)), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: string; displayed_as?: string; name?: string; reference?: string; email?: string; contact_types?: { id?: string }[]; created_at?: string; updated_at?: string }`.
 
 ### `api.contacts.create(…)`
 
@@ -61,9 +61,9 @@ Returns an object with `id` (a string), `displayed_as?` (a string), `name?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `contact` | body | an object with `name` (a string), `contact_type_ids` (a list, each a string), `reference?` (a string), `tax_number?` (a string), `notes?` (a string), `main_address?` (an object with `address_line_1?` (a string), `address_line_2?` (a string), `city?` (a string), `region?` (a string), `postal_code?` (a string), `country_id?` (a string)), `main_contact_person?` (an object with `name?` (a string), `email?` (a string), `telephone?` (a string), `mobile?` (a string)) | yes | contact\_type\_ids: one of CUSTOMER or VENDOR. |
+| `contact` | body | `{ name: string; contact_type_ids: string[]; reference?: string; tax_number?: string; notes?: string; main_address?: { address_line_1?: string; address_line_2?: string; city?: string; region?: string; postal_code?: string; country_id?: string }; main_contact_person?: { name?: string; email?: string; telephone?: string; mobile?: string } }` | yes | contact\_type\_ids: one of CUSTOMER or VENDOR. |
 
-Returns an object with `id` (a string), `displayed_as?` (a string), `name?` (a string), `reference?` (a string), `email?` (a string), `contact_types?` (a list, each an object with `id?` (a string)), `created_at?` (a string), `updated_at?` (a string).
+Returns `{ id: string; displayed_as?: string; name?: string; reference?: string; email?: string; contact_types?: { id?: string }[]; created_at?: string; updated_at?: string }`.
 
 ### `api.salesInvoices.list(…)`
 
@@ -71,15 +71,15 @@ Returns an object with `id` (a string), `displayed_as?` (a string), `name?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search` | query | a string | no | The invoice reference or the contact name. |
-| `contact_id` | query | a string | no |  |
-| `status_id` | query | a string | no |  |
-| `from_date` | query | a string | no |  |
-| `to_date` | query | a string | no |  |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `search` | query | `string` | no | The invoice reference or the contact name. |
+| `contact_id` | query | `string` | no |  |
+| `status_id` | query | `string` | no |  |
+| `from_date` | query | `string` | no |  |
+| `to_date` | query | `string` | no |  |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `invoice_number?` (a string), `contact?` (an object with `id` (a string), `displayed_as?` (a string)), `date?` (a string), `due_date?` (a string), `status?` (an object with `id?` (a string), `displayed_as?` (a string)), `total_amount?` (a number).
+Yields `{ id: string; displayed_as?: string; invoice_number?: string; contact?: { id: string; displayed_as?: string }; date?: string; due_date?: string; status?: { id?: string; displayed_as?: string }; total_amount?: number }`.
 
 Paged (`page`), read with `for await`.
 
@@ -89,10 +89,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `key` | path | a string | yes |  |
+| `key` | path | `string` | yes |  |
 | `mark_as_sent` | query | `false` | yes | Always false: the read marks nothing as sent. |
 
-Returns an object with `id` (a string), `displayed_as?` (a string), `invoice_number?` (a string), `contact?` (an object with `id` (a string), `displayed_as?` (a string)), `date?` (a string), `due_date?` (a string), `status?` (an object with `id?` (a string), `displayed_as?` (a string)), `total_amount?` (a number).
+Returns `{ id: string; displayed_as?: string; invoice_number?: string; contact?: { id: string; displayed_as?: string }; date?: string; due_date?: string; status?: { id?: string; displayed_as?: string }; total_amount?: number }`.
 
 ### `api.salesInvoices.create(…)`
 
@@ -100,9 +100,9 @@ Returns an object with `id` (a string), `displayed_as?` (a string), `invoice_num
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `sales_invoice` | body | an object with `contact_id` (a string), `date` (a string), `status_id` (`DRAFT`), `due_date?` (a string), `reference?` (a string), `notes?` (a string), `invoice_lines` (a list, each an object with `description` (a string), `ledger_account_id` (a string), `quantity` (a string), `unit_price` (a string), `tax_rate_id` (a string), `tax_amount?` (a string), `discount_amount?` (a string), `product_id?` (a string), `service_id?` (a string)) | yes | Amounts and quantities as decimal strings, as Sage asks; tax\_amount is required unless the tax rate is zero, exempt or no tax. |
+| `sales_invoice` | body | `{ contact_id: string; date: string; status_id: "DRAFT"; due_date?: string; reference?: string; notes?: string; invoice_lines: { description: string; ledger_account_id: string; quantity: string; unit_price: string; tax_rate_id: string; tax_amount?: string; discount_amount?: string; product_id?: string; service_id?: string }[] }` | yes | Amounts and quantities as decimal strings, as Sage asks; tax\_amount is required unless the tax rate is zero, exempt or no tax. |
 
-Returns an object with `id` (a string), `displayed_as?` (a string), `invoice_number?` (a string), `contact?` (an object with `id` (a string), `displayed_as?` (a string)), `date?` (a string), `due_date?` (a string), `status?` (an object with `id?` (a string), `displayed_as?` (a string)), `total_amount?` (a number).
+Returns `{ id: string; displayed_as?: string; invoice_number?: string; contact?: { id: string; displayed_as?: string }; date?: string; due_date?: string; status?: { id?: string; displayed_as?: string }; total_amount?: number }`.
 
 ### `api.ledgerAccounts.list(…)`
 
@@ -110,11 +110,11 @@ Returns an object with `id` (a string), `displayed_as?` (a string), `invoice_num
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `visible_in` | query | a string, one of `sales`, `banking`, `expenses`, `other_payments`, `other_receipts`, `journals`, `reporting` | no |  |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `visible_in` | query | `string` (`sales`, `banking`, `expenses`, `other_payments`, `other_receipts`, `journals`, `reporting`) | no |  |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `name?` (a string), `nominal_code?` (an integer), `ledger_account_type?` (an object with `id` (a string), `displayed_as?` (a string)).
+Yields `{ id: string; displayed_as?: string; name?: string; nominal_code?: integer; ledger_account_type?: { id: string; displayed_as?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -124,15 +124,15 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search` | query | a string | no | The invoice reference or the contact name. |
-| `contact_id` | query | a string | no |  |
-| `status_id` | query | a string | no |  |
-| `from_date` | query | a string | no |  |
-| `to_date` | query | a string | no |  |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `search` | query | `string` | no | The invoice reference or the contact name. |
+| `contact_id` | query | `string` | no |  |
+| `status_id` | query | `string` | no |  |
+| `from_date` | query | `string` | no |  |
+| `to_date` | query | `string` | no |  |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `vendor_reference?` (a string), `contact?` (an object with `id` (a string), `displayed_as?` (a string)), `date?` (a string), `due_date?` (a string), `status?` (an object with `id?` (a string), `displayed_as?` (a string)), `total_amount?` (any JSON value).
+Yields `{ id: string; displayed_as?: string; vendor_reference?: string; contact?: { id: string; displayed_as?: string }; date?: string; due_date?: string; status?: { id?: string; displayed_as?: string }; total_amount?: unknown }`.
 
 Paged (`page`), read with `for await`.
 
@@ -140,11 +140,11 @@ Paged (`page`), read with `for await`.
 
 `GET /purchase_invoices/{key}` · [docs](<https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/purchase-transactions/tags/purchase-invoices/paths/getpurchaseinvoiceskey.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `key` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `key` | path | `string` | yes |
 
-Returns an object with `id` (a string), `displayed_as?` (a string), `vendor_reference?` (a string), `contact?` (an object with `id` (a string), `displayed_as?` (a string)), `date?` (a string), `due_date?` (a string), `status?` (an object with `id?` (a string), `displayed_as?` (a string)), `total_amount?` (any JSON value).
+Returns `{ id: string; displayed_as?: string; vendor_reference?: string; contact?: { id: string; displayed_as?: string }; date?: string; due_date?: string; status?: { id?: string; displayed_as?: string }; total_amount?: unknown }`.
 
 ### `api.products.list(…)`
 
@@ -152,12 +152,12 @@ Returns an object with `id` (a string), `displayed_as?` (a string), `vendor_refe
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `search` | query | a string | no | The item code or description. |
-| `active` | query | a boolean | no |  |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `search` | query | `string` | no | The item code or description. |
+| `active` | query | `boolean` | no |  |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `item_code?` (a string), `description?` (a string), `active?` (a boolean).
+Yields `{ id: string; displayed_as?: string; item_code?: string; description?: string; active?: boolean }`.
 
 Paged (`page`), read with `for await`.
 
@@ -167,10 +167,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `usage` | query | a string, one of `sales`, `purchase` | no |  |
-| `items_per_page` | query | an integer | no | 20 by default, at most 200. |
-| `attributes` | query | a string | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
+| `usage` | query | `string` (`sales`, `purchase`) | no |  |
+| `items_per_page` | query | `integer` | no | 20 by default, at most 200. |
+| `attributes` | query | `string` | no | Attributes to answer beside id and displayed\_as, comma-separated, or all. |
 
-Yields each record: an object with `id` (a string), `displayed_as?` (a string), `name?` (a string), `percentage?` (any JSON value), `is_visible?` (a boolean).
+Yields `{ id: string; displayed_as?: string; name?: string; percentage?: unknown; is_visible?: boolean }`.
 
 Paged (`page`), read with `for await`.

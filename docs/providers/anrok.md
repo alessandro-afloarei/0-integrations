@@ -1,28 +1,28 @@
 # Anrok
 
-Generated from [`src/catalogue/anrok.ts`](../../src/catalogue/anrok.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/anrok.ts`](../../src/catalogue/anrok.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://apidocs.anrok.com/>
-- Id: `anrok`, imported from `0-integrations/catalogue/anrok`
+- Import: `import { anrok } from '0-integrations/catalogue/anrok'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.anrok.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | An API key from your seller account's API keys page in Anrok ({sellerId}/{apiKeyId}/secret.{secret}). |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | An API key from your seller account's API keys page in Anrok ({sellerId}/{apiKeyId}/secret.{secret}). |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -30,9 +30,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | body | an integer | no | 25 by default, 100 at most. |
+| `limit` | body | `integer` | no | 25 by default, 100 at most. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `emailAddress?` (a string).
+Yields `{ id: string; name?: string; emailAddress?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -40,23 +40,23 @@ Paged (`cursor`), read with `for await`.
 
 `POST /v1/seller/customers/id:{customerId}/get` · [docs](<https://apidocs.anrok.com/#tag/Customers/operation/customersGet>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `customerId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `customerId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `emailAddress?` (a string).
+Returns `{ id: string; name?: string; emailAddress?: string }`.
 
 ### `api.customers.create(…)`
 
 `POST /v1/seller/customers/create` · [docs](<https://apidocs.anrok.com/#tag/Customers/operation/customersCreate>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | body | a string | yes |  |
-| `name` | body | a string | yes |  |
-| `emailAddress` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | body | `string` | yes |
+| `name` | body | `string` | yes |
+| `emailAddress` | body | `string` | no |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.transactions.list(…)`
 
@@ -64,10 +64,10 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body, first page only | any JSON value | no | { type: "lastModifiedAfter", value: \<an ISO 8601 date-time in UTC, YYYY-MM-DDTHH:mm:ss.dddZ\> } or { type: "filingInfo", value: { filingAssociationStatus: "associated", jurisId, jurisFilingId } }. |
-| `limit` | body | an integer | no | 10 by default, 20 at most. |
+| `filter` | body, first page only | `unknown` | no | { type: "lastModifiedAfter", value: \<an ISO 8601 date-time in UTC, YYYY-MM-DDTHH:mm:ss.dddZ\> } or { type: "filingInfo", value: { filingAssociationStatus: "associated", jurisId, jurisFilingId } }. |
+| `limit` | body | `integer` | no | 10 by default, 20 at most. |
 
-Yields each record: an object with `id` (a string), `type?` (a string), `anrokCreatedTime?` (a string), `anrokModifiedTime?` (a string), `sourceBillingSystem?` (any JSON value), `body?` (any JSON value).
+Yields `{ id: string; type?: string; anrokCreatedTime?: string; anrokModifiedTime?: string; sourceBillingSystem?: unknown; body?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -75,11 +75,11 @@ Paged (`cursor`), read with `for await`.
 
 `POST /v1/seller/transactions/id:{transactionId}/get` · [docs](<https://apidocs.anrok.com/#tag/Transactions/operation/transactionsGet>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `transactionId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `transactionId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `type?` (a string), `anrokCreatedTime?` (a string), `anrokModifiedTime?` (a string), `sourceBillingSystem?` (any JSON value), `body?` (any JSON value).
+Returns `{ id: string; type?: string; anrokCreatedTime?: string; anrokModifiedTime?: string; sourceBillingSystem?: unknown; body?: unknown }`.
 
 ### `api.products.list(…)`
 
@@ -87,10 +87,10 @@ Returns an object with `id` (a string), `type?` (a string), `anrokCreatedTime?` 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | body | an integer | no |  |
-| `includeDefaultProducts` | body | a boolean | no | Also the default products of your integrations. |
+| `limit` | body | `integer` | no |  |
+| `includeDefaultProducts` | body | `boolean` | no | Also the default products of your integrations. |
 
-Yields each record: an object with `name` (a string), `externalId?` (a string), `productType?` (a string), `description?` (a string), `taxCategoryId?` (an object with `type?` (a string), `id?` (a string)), `taxCategoryName?` (a string), `createdTime?` (a string).
+Yields `{ name: string; externalId?: string; productType?: string; description?: string; taxCategoryId?: { type?: string; id?: string }; taxCategoryName?: string; createdTime?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -98,4 +98,4 @@ Paged (`cursor`), read with `for await`.
 
 `POST /v1/seller/productTaxCategories/list` · [docs](<https://apidocs.anrok.com/#tag/Products/operation/productTaxCategoriesList>)
 
-Returns an object with `productTaxCategories` (a list, each an object with `id` (an object with `type` (a string), `id` (a string)), `name` (a string)).
+Returns `{ productTaxCategories: { id: { type: string; id: string }; name: string }[] }`.

@@ -1,28 +1,28 @@
 # Unthread
 
-Generated from [`src/catalogue/unthread.ts`](../../src/catalogue/unthread.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/unthread.ts`](../../src/catalogue/unthread.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.unthread.io/docs/api-reference>
-- Id: `unthread`, imported from `0-integrations/catalogue/unthread`
+- Import: `import { unthread } from '0-integrations/catalogue/unthread'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.unthread.io/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | Service account API key | the person, secret |  |  | A service account's key: project-scoped from Setup \> Service Accounts, or tenant-wide from Workspace Settings \> Service Accounts (platform admins and owners). It has the permissions you give the service account. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | Service account API key | the user, secret | A service account's key: project-scoped from Setup \> Service Accounts, or tenant-wide from Workspace Settings \> Service Accounts (platform admins and owners). It has the permissions you give the service account. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.conversations.list(…)`
 
@@ -30,12 +30,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | body | any JSON value | no | A list of `{ field, operator, value }` filters. |
-| `order` | body | a list, each a string | no |  |
-| `descending` | body | a boolean | no |  |
-| `limit` | body | a number | no | At most 100 a page. |
+| `where` | body | `unknown` | no | A list of `{ field, operator, value }` filters. |
+| `order` | body | `string[]` | no |  |
+| `descending` | body | `boolean` | no |  |
+| `limit` | body | `number` | no | At most 100 a page. |
 
-Yields each record: an object with `id` (a string), `friendlyId?` (a number), `title?` (a string), `status?` (a string), `customerId?` (a string), `priority?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Yields `{ id: string; friendlyId?: number; title?: string; status?: string; customerId?: string; priority?: number; createdAt?: string; updatedAt?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /conversations/{conversationId}` · [docs](<https://docs.unthread.io/docs/api-reference#get-conversation-by-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `conversationId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a string), `status?` (a string), `customerId?` (a string), `priority?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Returns `{ id: string; friendlyId?: number; title?: string; status?: string; customerId?: string; priority?: number; createdAt?: string; updatedAt?: string }`.
 
 ### `api.conversations.create(…)`
 
@@ -55,20 +55,20 @@ Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `type` | body | a string, one of `triage`, `email`, `slack` | yes | `slack` talks to the customer in Slack, `email` by email replies; `triage` is internal only. |
-| `markdown` | body | a string | yes |  |
-| `status` | body | a string, one of `open`, `in_progress`, `on_hold`, `closed` | yes |  |
-| `channelId` | body | a string | no | For `slack`: the channel; without it, a DM through the Unthread app. |
-| `triageChannelId` | body | a string | no | Required when `type` is `triage`. |
-| `emailInboxId` | body | a string | no | Required when `type` is `email`. |
-| `onBehalfOf` | body | an object with `email?` (a string), `name?` (a string), `id?` (a string) | no | Required when `type` is `email`: the end user, by `email` or `id`. |
-| `title` | body | a string | no |  |
-| `priority` | body | an integer | no | 3, 5, 7 or 9. |
-| `assignedToUserId` | body | a string | no |  |
-| `customerId` | body | a string | no |  |
-| `notes` | body | a string | no |  |
+| `type` | body | `string` (`triage`, `email`, `slack`) | yes | `slack` talks to the customer in Slack, `email` by email replies; `triage` is internal only. |
+| `markdown` | body | `string` | yes |  |
+| `status` | body | `string` (`open`, `in_progress`, `on_hold`, `closed`) | yes |  |
+| `channelId` | body | `string` | no | For `slack`: the channel; without it, a DM through the Unthread app. |
+| `triageChannelId` | body | `string` | no | Required when `type` is `triage`. |
+| `emailInboxId` | body | `string` | no | Required when `type` is `email`. |
+| `onBehalfOf` | body | `{ email?: string; name?: string; id?: string }` | no | Required when `type` is `email`: the end user, by `email` or `id`. |
+| `title` | body | `string` | no |  |
+| `priority` | body | `integer` | no | 3, 5, 7 or 9. |
+| `assignedToUserId` | body | `string` | no |  |
+| `customerId` | body | `string` | no |  |
+| `notes` | body | `string` | no |  |
 
-Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a string), `status?` (a string), `customerId?` (a string), `priority?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Returns `{ id: string; friendlyId?: number; title?: string; status?: string; customerId?: string; priority?: number; createdAt?: string; updatedAt?: string }`.
 
 ### `api.conversations.update(…)`
 
@@ -76,16 +76,16 @@ Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
-| `status` | body | a string, one of `open`, `in_progress`, `on_hold`, `closed` | no |  |
-| `subStatusId` | body | a string | no |  |
-| `title` | body | a string | no |  |
-| `priority` | body | an integer | no | 3, 5, 7 or 9. |
-| `assignedToUserId` | body | a string | no |  |
-| `customerId` | body | a string | no |  |
-| `notes` | body | a string | no |  |
+| `conversationId` | path | `string` | yes |  |
+| `status` | body | `string` (`open`, `in_progress`, `on_hold`, `closed`) | no |  |
+| `subStatusId` | body | `string` | no |  |
+| `title` | body | `string` | no |  |
+| `priority` | body | `integer` | no | 3, 5, 7 or 9. |
+| `assignedToUserId` | body | `string` | no |  |
+| `customerId` | body | `string` | no |  |
+| `notes` | body | `string` | no |  |
 
-Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a string), `status?` (a string), `customerId?` (a string), `priority?` (a number), `createdAt?` (a string), `updatedAt?` (a string).
+Returns `{ id: string; friendlyId?: number; title?: string; status?: string; customerId?: string; priority?: number; createdAt?: string; updatedAt?: string }`.
 
 ### `api.messages.list(…)`
 
@@ -93,13 +93,13 @@ Returns an object with `id` (a string), `friendlyId?` (a number), `title?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
-| `where` | body | any JSON value | no | A list of `{ field, operator, value }` filters. |
-| `order` | body | a list, each a string | no |  |
-| `descending` | body | a boolean | no |  |
-| `limit` | body | a number | no | At most 100 a page. |
+| `conversationId` | path | `string` | yes |  |
+| `where` | body | `unknown` | no | A list of `{ field, operator, value }` filters. |
+| `order` | body | `string[]` | no |  |
+| `descending` | body | `boolean` | no |  |
+| `limit` | body | `number` | no | At most 100 a page. |
 
-Yields each record: an object with `id` (a string), `ts?` (a string), `text?` (any JSON value), `userId?` (a string), `conversationId?` (a string), `threadTs?` (a string), `timestamp?` (a string).
+Yields `{ id: string; ts?: string; text?: unknown; userId?: string; conversationId?: string; threadTs?: string; timestamp?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -109,16 +109,16 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `conversationId` | path | a string | yes |  |
-| `body` | body | an object with `type` (a string), `value` (a string) | yes | `type` is `html` or `markdown`. Unthread also takes `blocks`, which this entry does not declare. |
-| `isPrivateNote` | body | a boolean | no | Email and in-app chat conversations: a private note in the Slack thread, not sent to the customer. |
-| `triageThreadTs` | body | a string | no | Posts to that triage thread instead of sending to the customer. |
+| `conversationId` | path | `string` | yes |  |
+| `body` | body | `{ type: string; value: string }` | yes | `type` is `html` or `markdown`. Unthread also takes `blocks`, which this entry does not declare. |
+| `isPrivateNote` | body | `boolean` | no | Email and in-app chat conversations: a private note in the Slack thread, not sent to the customer. |
+| `triageThreadTs` | body | `string` | no | Posts to that triage thread instead of sending to the customer. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-unthread-signature` header.
-Each delivery is deduped on the body's `eventId`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-unthread-signature`.
+Deduped on body `eventId`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/unthread`.
+Webhook endpoint: `<baseUrl>/webhooks/unthread`.

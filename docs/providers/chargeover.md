@@ -1,30 +1,30 @@
 # ChargeOver
 
-Generated from [`src/catalogue/chargeover.ts`](../../src/catalogue/chargeover.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/chargeover.ts`](../../src/catalogue/chargeover.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.chargeover.com/docs/api-information/authentication/curl/>
-- Id: `chargeover`, imported from `0-integrations/catalogue/chargeover`
+- Import: `import { chargeover } from '0-integrations/catalogue/chargeover'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{instance}.chargeover.com/api/v3`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{username}` and password `{password}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `instance` | Instance name | the person |  |  | Your ChargeOver instance, the part before .chargeover.com. |
-| `username` | API username | the person |  |  |  |
-| `password` | API password | the person, secret |  |  | The password of your REST API credentials. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `instance` | Instance name | the user | Your ChargeOver instance, the part before .chargeover.com. |
+| `username` | API username | the user |  |
+| `password` | API password | the user, secret | The password of your REST API credentials. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -32,10 +32,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
-| `limit` | query | an integer | no | 10 by default, at most 500. |
+| `where` | query | `string` | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
+| `limit` | query | `integer` | no | 10 by default, at most 500. |
 
-Yields each record: an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string).
+Yields `{ customer_id: integer; company?: string; superuser_name?: string; superuser_email?: string; external_key?: string; customer_status_state?: string; write_datetime?: string; mod_datetime?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /customer/{customer_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-customer>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `customer_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `customer_id` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `customer_id` (an integer), `company?` (a string), `superuser_name?` (a string), `superuser_email?` (a string), `external_key?` (a string), `customer_status_state?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string)), or `null` when it is not found.
+Returns `{ response: { customer_id: integer; company?: string; superuser_name?: string; superuser_email?: string; external_key?: string; customer_status_state?: string; write_datetime?: string; mod_datetime?: string } }` (or `null` on 404).
 
 ### `api.customers.create(…)`
 
@@ -55,21 +55,21 @@ Returns an object with `response` (an object with `customer_id` (an integer), `c
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `company` | body | a string | yes |  |
-| `external_key` | body | a string | no |  |
-| `superuser_name` | body | a string | no |  |
-| `superuser_first_name` | body | a string | no |  |
-| `superuser_last_name` | body | a string | no |  |
-| `superuser_email` | body | a string | no | Main contact e-mail address. Where the instance has a custom automation on "Customer is created" that sends an email (it can "send a new customer your link to the customer portal"), this create triggers it. |
-| `superuser_phone` | body | a string | no |  |
-| `bill_addr1` | body | a string | no |  |
-| `bill_addr2` | body | a string | no |  |
-| `bill_city` | body | a string | no |  |
-| `bill_state` | body | a string | no |  |
-| `bill_postcode` | body | a string | no |  |
-| `bill_country` | body | a string | no |  |
+| `company` | body | `string` | yes |  |
+| `external_key` | body | `string` | no |  |
+| `superuser_name` | body | `string` | no |  |
+| `superuser_first_name` | body | `string` | no |  |
+| `superuser_last_name` | body | `string` | no |  |
+| `superuser_email` | body | `string` | no | Main contact e-mail address. Where the instance has a custom automation on "Customer is created" that sends an email (it can "send a new customer your link to the customer portal"), this create triggers it. |
+| `superuser_phone` | body | `string` | no |  |
+| `bill_addr1` | body | `string` | no |  |
+| `bill_addr2` | body | `string` | no |  |
+| `bill_city` | body | `string` | no |  |
+| `bill_state` | body | `string` | no |  |
+| `bill_postcode` | body | `string` | no |  |
+| `bill_country` | body | `string` | no |  |
 
-Returns an object with `response` (an object with `id` (an integer)).
+Returns `{ response: { id: integer } }`.
 
 ### `api.invoices.list(…)`
 
@@ -77,10 +77,10 @@ Returns an object with `response` (an object with `id` (an integer)).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
-| `limit` | query | an integer | no | 10 by default, at most 500. |
+| `where` | query | `string` | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
+| `limit` | query | `integer` | no | 10 by default, at most 500. |
 
-Yields each record: an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string).
+Yields `{ invoice_id: integer; customer_id?: integer; package_id?: integer; date?: string; due_date?: string; total?: number; balance?: number; invoice_status_state?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -88,11 +88,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /invoice/{invoice_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-invoice>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `invoice_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `invoice_id` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `invoice_id` (an integer), `customer_id?` (an integer), `package_id?` (an integer), `date?` (a string), `due_date?` (a string), `total?` (a number), `balance?` (a number), `invoice_status_state?` (a string)), or `null` when it is not found.
+Returns `{ response: { invoice_id: integer; customer_id?: integer; package_id?: integer; date?: string; due_date?: string; total?: number; balance?: number; invoice_status_state?: string } }` (or `null` on 404).
 
 ### `api.transactions.list(…)`
 
@@ -100,10 +100,10 @@ Returns an object with `response` (an object with `invoice_id` (an integer), `cu
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
-| `limit` | query | an integer | no | 10 by default, at most 500. |
+| `where` | query | `string` | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
+| `limit` | query | `integer` | no | 10 by default, at most 500. |
 
-Yields each record: an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string).
+Yields `{ transaction_id: integer; customer_id?: integer; transaction_type?: string; amount?: number; currency_iso4217?: string; transaction_date?: string; transaction_status_state?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -111,11 +111,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /transaction/{transaction_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-transaction>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `transaction_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `transaction_id` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `transaction_id` (an integer), `customer_id?` (an integer), `transaction_type?` (a string), `amount?` (a number), `currency_iso4217?` (a string), `transaction_date?` (a string), `transaction_status_state?` (a string)), or `null` when it is not found.
+Returns `{ response: { transaction_id: integer; customer_id?: integer; transaction_type?: string; amount?: number; currency_iso4217?: string; transaction_date?: string; transaction_status_state?: string } }` (or `null` on 404).
 
 ### `api.subscriptions.list(…)`
 
@@ -123,10 +123,10 @@ Returns an object with `response` (an object with `transaction_id` (an integer),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
-| `limit` | query | an integer | no | 10 by default, at most 500. |
+| `where` | query | `string` | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
+| `limit` | query | `integer` | no | 10 by default, at most 500. |
 
-Yields each record: an object with `package_id` (an integer), `customer_id?` (an integer), `nickname?` (a string), `package_status_state?` (a string), `currency_iso4217?` (a string), `next_invoice_datetime?` (a string), `start_datetime?` (a string), `write_datetime?` (a string).
+Yields `{ package_id: integer; customer_id?: integer; nickname?: string; package_status_state?: string; currency_iso4217?: string; next_invoice_datetime?: string; start_datetime?: string; write_datetime?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -134,11 +134,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /package/{package_id}` · [docs](<https://developer.chargeover.com/docs/api/get-a-specific-subscription>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `package_id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `package_id` | path | `integer` | yes |
 
-Returns an object with `response` (an object with `package_id` (an integer), `customer_id?` (an integer), `nickname?` (a string), `package_status_state?` (a string), `currency_iso4217?` (a string), `next_invoice_datetime?` (a string), `start_datetime?` (a string), `write_datetime?` (a string)).
+Returns `{ response: { package_id: integer; customer_id?: integer; nickname?: string; package_status_state?: string; currency_iso4217?: string; next_invoice_datetime?: string; start_datetime?: string; write_datetime?: string } }`.
 
 ### `api.items.list(…)`
 
@@ -146,15 +146,15 @@ Returns an object with `response` (an object with `package_id` (an integer), `cu
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `where` | query | a string | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
-| `limit` | query | an integer | no | 10 by default, at most 500. |
+| `where` | query | `string` | no | Filters as field:OPERATOR:value, such as superuser\_email:EQUALS:a@b.test. |
+| `limit` | query | `integer` | no | 10 by default, at most 500. |
 
-Yields each record: an object with `item_id` (an integer), `name?` (a string), `item_type?` (a string), `description?` (a string), `accounting_sku?` (a string), `write_datetime?` (a string), `mod_datetime?` (a string).
+Yields `{ item_id: integer; name?: string; item_type?: string; description?: string; accounting_sku?: string; write_datetime?: string; mod_datetime?: string }`.
 
 Paged (`offset`), read with `for await`.
 
 ## Webhook
 
-The `x-chargeover-key` header is the secret itself.
+Header `x-chargeover-key` matches the shared secret.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/chargeover`.
+Webhook endpoint: `<baseUrl>/webhooks/chargeover`.

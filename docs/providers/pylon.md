@@ -1,29 +1,29 @@
 # Pylon
 
-Generated from [`src/catalogue/pylon.ts`](../../src/catalogue/pylon.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/pylon.ts`](../../src/catalogue/pylon.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.usepylon.com/pylon-docs/developer/api/authentication>
-- Id: `pylon`, imported from `0-integrations/catalogue/pylon`
+- Import: `import { pylon } from '0-integrations/catalogue/pylon'`
 - Categories: support
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Region | the person | `api.usepylon.com` | `api.usepylon.com`, `api.eu.usepylon.com` | Where your Pylon tenant is hosted: api.usepylon.com for the US, api.eu.usepylon.com for the EU (a token starting pylon\_api\_eu\_). |
-| `apiToken` | API token | the person, secret |  |  | Only Admins create API tokens, in Settings \> Integrations \& dev \> API. A token can do what its role (or the user or bot it acts as) can; there are no separate scopes. |
+| `apiHost` | Region | the user | `api.usepylon.com` | `api.usepylon.com`, `api.eu.usepylon.com` | Where your Pylon tenant is hosted: api.usepylon.com for the US, api.eu.usepylon.com for the EU (a token starting pylon\_api\_eu\_). |
+| `apiToken` | API token | the user, secret |  |  | Only Admins create API tokens, in Settings \> Integrations \& dev \> API. A token can do what its role (or the user or bot it acts as) can; there are no separate scopes. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.issues.list(…)`
 
@@ -31,11 +31,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_time` | query | a string | yes | RFC 3339; issues created from this time (inclusive), at most 365 days before end\_time. |
-| `end_time` | query | a string | yes | RFC 3339; issues created before this time (exclusive). |
-| `limit` | query | an integer | no | 20000 by default, at most 20000. |
+| `start_time` | query | `string` | yes | RFC 3339; issues created from this time (inclusive), at most 365 days before end\_time. |
+| `end_time` | query | `string` | yes | RFC 3339; issues created before this time (exclusive). |
+| `limit` | query | `integer` | no | 20000 by default, at most 20000. |
 
-Yields each record: an object with `id` (a string), `title` (a string), `state` (a string), `link` (a string), `account?` (an object with `id` (a string)), `requester?` (an object with `id` (a string), `email?` (a string)), `created_at` (a string), `updated_at` (a string).
+Yields `{ id: string; title: string; state: string; link: string; account?: { id: string }; requester?: { id: string; email?: string }; created_at: string; updated_at: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -45,11 +45,11 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | any JSON value | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
-| `search_text` | body | a string | no |  |
-| `limit` | body | an integer | no | 100 by default, 1 to 1000. |
+| `filter` | body | `unknown` | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
+| `search_text` | body | `string` | no |  |
+| `limit` | body | `integer` | no | 100 by default, 1 to 1000. |
 
-Yields each record: an object with `id` (a string), `title` (a string), `state` (a string), `link` (a string), `account?` (an object with `id` (a string)), `requester?` (an object with `id` (a string), `email?` (a string)), `created_at` (a string), `updated_at` (a string).
+Yields `{ id: string; title: string; state: string; link: string; account?: { id: string }; requester?: { id: string; email?: string }; created_at: string; updated_at: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -57,11 +57,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /issues/{id}` · [docs](<https://docs.usepylon.com/pylon-docs/developer/api/api-reference/issues#get-issues-id>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `title` (a string), `state` (a string), `link` (a string), `account?` (an object with `id` (a string)), `requester?` (an object with `id` (a string), `email?` (a string)), `created_at` (a string), `updated_at` (a string)).
+Returns `{ data: { id: string; title: string; state: string; link: string; account?: { id: string }; requester?: { id: string; email?: string }; created_at: string; updated_at: string } }`.
 
 ### `api.issues.create(…)`
 
@@ -69,21 +69,21 @@ Returns an object with `data` (an object with `id` (a string), `title` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `title` | body | a string | yes |  |
-| `body_html` | body | a string | yes |  |
-| `account_id` | body | a string | no |  |
-| `requester_id` | body | a string | no |  |
-| `requester_email` | body | a string | no | A contact is found or created for it. |
-| `requester_name` | body | a string | no |  |
-| `assignee_id` | body | a string | no |  |
-| `team_id` | body | a string | no |  |
-| `priority` | body | a string, one of `urgent`, `high`, `medium`, `low` | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `destination_metadata` | body | an object with `destination` (a string), `email?` (a string), `slack_channel_id?` (a string), `chat_widget_app_id?` (a string) | no | `email`, `slack` or `in_app_chat` deliver the first message to the requester; `customer_portal` makes it customer-visible with no external delivery (`sms` and `whatsapp` need fields this entry does not declare). Left out, or `internal`, the first message is an internal note and no customer is contacted. |
+| `title` | body | `string` | yes |  |
+| `body_html` | body | `string` | yes |  |
+| `account_id` | body | `string` | no |  |
+| `requester_id` | body | `string` | no |  |
+| `requester_email` | body | `string` | no | A contact is found or created for it. |
+| `requester_name` | body | `string` | no |  |
+| `assignee_id` | body | `string` | no |  |
+| `team_id` | body | `string` | no |  |
+| `priority` | body | `string` (`urgent`, `high`, `medium`, `low`) | no |  |
+| `tags` | body | `string[]` | no |  |
+| `destination_metadata` | body | `{ destination: string; email?: string; slack_channel_id?: string; chat_widget_app_id?: string }` | no | `email`, `slack` or `in_app_chat` deliver the first message to the requester; `customer_portal` makes it customer-visible with no external delivery (`sms` and `whatsapp` need fields this entry does not declare). Left out, or `internal`, the first message is an internal note and no customer is contacted. |
 
-Give every argument of at least one set: `account_id`; or `requester_id`; or `requester_email`.
+Require at least one set: `account_id`; or `requester_id`; or `requester_email`.
 
-Returns an object with `data` (an object with `id` (a string), `title` (a string), `state` (a string), `link` (a string), `account?` (an object with `id` (a string)), `requester?` (an object with `id` (a string), `email?` (a string)), `created_at` (a string), `updated_at` (a string)).
+Returns `{ data: { id: string; title: string; state: string; link: string; account?: { id: string }; requester?: { id: string; email?: string }; created_at: string; updated_at: string } }`.
 
 ### `api.issues.update(…)`
 
@@ -91,15 +91,15 @@ Returns an object with `data` (an object with `id` (a string), `title` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `title` | body | a string | no |  |
-| `state` | body | a string | no | `new`, `waiting_on_you`, `waiting_on_customer`, `on_hold`, `closed`, or a custom status slug. |
-| `assignee_id` | body | a string | no | An empty string unassigns the issue. |
-| `team_id` | body | a string | no |  |
-| `tags` | body | a list, each a string | no |  |
-| `tags_apply_mode` | body | a string, one of `append_only`, `remove_only`, `replace` | no |  |
+| `id` | path | `string` | yes |  |
+| `title` | body | `string` | no |  |
+| `state` | body | `string` | no | `new`, `waiting_on_you`, `waiting_on_customer`, `on_hold`, `closed`, or a custom status slug. |
+| `assignee_id` | body | `string` | no | An empty string unassigns the issue. |
+| `team_id` | body | `string` | no |  |
+| `tags` | body | `string[]` | no |  |
+| `tags_apply_mode` | body | `string` (`append_only`, `remove_only`, `replace`) | no |  |
 
-Returns an object with `data` (an object with `id` (a string), `title` (a string), `state` (a string), `link` (a string), `account?` (an object with `id` (a string)), `requester?` (an object with `id` (a string), `email?` (a string)), `created_at` (a string), `updated_at` (a string)).
+Returns `{ data: { id: string; title: string; state: string; link: string; account?: { id: string }; requester?: { id: string; email?: string }; created_at: string; updated_at: string } }`.
 
 ### `api.messages.list(…)`
 
@@ -107,11 +107,11 @@ Returns an object with `data` (an object with `id` (a string), `title` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `limit` | query | an integer | no | At most 1000; left out, every message comes in one page. |
-| `public_only` | query | a boolean | no | Only customer-visible messages, no internal notes. |
+| `id` | path | `string` | yes |  |
+| `limit` | query | `integer` | no | At most 1000; left out, every message comes in one page. |
+| `public_only` | query | `boolean` | no | Only customer-visible messages, no internal notes. |
 
-Yields each record: an object with `id` (a string), `message_html` (any JSON value), `is_private` (a boolean), `source` (a string), `thread_id?` (a string), `timestamp` (a string).
+Yields `{ id: string; message_html: unknown; is_private: boolean; source: string; thread_id?: string; timestamp: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -121,12 +121,12 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `body_html` | body | a string | yes |  |
-| `message_id` | body | a string | yes | The customer-visible message to reply to: its top-level `id` from messages.list. |
-| `email_info` | body | an object with `to_emails?` (a list, each a string), `cc_emails?` (a list, each a string), `bcc_emails?` (a list, each a string) | no | Required in an email conversation: at least one recipient. |
+| `id` | path | `string` | yes |  |
+| `body_html` | body | `string` | yes |  |
+| `message_id` | body | `string` | yes | The customer-visible message to reply to: its top-level `id` from messages.list. |
+| `email_info` | body | `{ to_emails?: string[]; cc_emails?: string[]; bcc_emails?: string[] }` | no | Required in an email conversation: at least one recipient. |
 
-Returns an object with `data` (an object with `id` (a string), `issue_id` (a string)).
+Returns `{ data: { id: string; issue_id: string } }`.
 
 ### `api.notes.create(…)`
 
@@ -134,13 +134,13 @@ Returns an object with `data` (an object with `id` (a string), `issue_id` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `body_html` | body | a string | yes |  |
-| `thread_id` | body | a string | no | The internal thread to post to; not with message\_id. |
-| `message_id` | body | a string | no | An internal note whose thread receives the note; not with thread\_id. |
-| `email_info` | body | an object with `to_emails?` (a list, each a string), `cc_emails?` (a list, each a string), `bcc_emails?` (a list, each a string) | no | Required on an internal email thread, whose notes are sent as email. |
+| `id` | path | `string` | yes |  |
+| `body_html` | body | `string` | yes |  |
+| `thread_id` | body | `string` | no | The internal thread to post to; not with message\_id. |
+| `message_id` | body | `string` | no | An internal note whose thread receives the note; not with thread\_id. |
+| `email_info` | body | `{ to_emails?: string[]; cc_emails?: string[]; bcc_emails?: string[] }` | no | Required on an internal email thread, whose notes are sent as email. |
 
-Returns an object with `data` (an object with `id` (a string), `issue_id` (a string)).
+Returns `{ data: { id: string; issue_id: string } }`.
 
 ### `api.contacts.list(…)`
 
@@ -148,9 +148,9 @@ Returns an object with `data` (an object with `id` (a string), `issue_id` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | 100 by default, less than 1000. |
+| `limit` | query | `integer` | no | 100 by default, less than 1000. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `email?` (a string), `emails?` (a list, each a string), `primary_phone_number?` (a string), `account?` (an object with `id` (a string)).
+Yields `{ id: string; name: string; email?: string; emails?: string[]; primary_phone_number?: string; account?: { id: string } }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -160,17 +160,17 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | any JSON value | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
-| `search_text` | body | a string | no |  |
-| `limit` | body | an integer | no | 100 by default, 1 to 1000. |
+| `filter` | body | `unknown` | no | A search filter: `field`, `operator` and `value`, or `subfilters`. |
+| `search_text` | body | `string` | no |  |
+| `limit` | body | `integer` | no | 100 by default, 1 to 1000. |
 
-Yields each record: an object with `id` (a string), `name` (a string), `email?` (a string), `emails?` (a list, each a string), `primary_phone_number?` (a string), `account?` (an object with `id` (a string)).
+Yields `{ id: string; name: string; email?: string; emails?: string[]; primary_phone_number?: string; account?: { id: string } }`.
 
 Paged (`cursor`), read with `for await`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-pylon-signature-v2` header.
-The timestamp, in the `x-pylon-timestamp` header, is checked for age.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-pylon-signature-v2`.
+Timestamp in `x-pylon-timestamp` (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/pylon`.
+Webhook endpoint: `<baseUrl>/webhooks/pylon`.

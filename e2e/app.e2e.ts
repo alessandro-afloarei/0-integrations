@@ -1,6 +1,3 @@
-// What the sweep cannot show about the handler and the reference app over real sockets: their guards, each connect bound
-// to one browser and one person, each connection to its owner, a failed delivery sent again, a token entry's one token,
-// three refreshes at once, and the bridge. No answer of any case, and no value it keeps, holds a secret.
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, request as send, type ServerResponse } from 'node:http';
@@ -49,8 +46,6 @@ const apps: App[] = [];
 beforeEach(async () => { world = await openWorld(); });
 afterEach(async () => {
   try {
-    // The kit's keys, tokens and client secret, and every code and verifier the world was sent: in no answer and no value
-    // the app kept in its keys store (a connect in flight among them), in any form.
     const sent = world.seen.flatMap(call => [...new URLSearchParams(call.body), ...new URL(call.url).searchParams])
       .filter(([name]) => name === 'code' || name === 'code_verifier').map(([, value]) => value);
     const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`), JSON.stringify(app.events)]).join('\n');
@@ -59,15 +54,12 @@ afterEach(async () => {
     }
   } finally { await Promise.all([world.close(), ...apps.splice(0).map(app => app.close())]); }
 });
-// Every app here keeps its keys on the run's Redis when it has one: the handler's own flow (a connect, a replayed callback,
-// a delivery seen once, refreshes under the lock) on the Redis adapter, its store on Postgres or memory as the sweep's.
 const open = async (...[entries, options]: Parameters<typeof openApp> extends [World, ...infer R] ? R : never) => {
   const app = await openApp(world, entries, { ...options, keysOnRedis: true });
   apps.push(app);
   return app;
 };
 const asked = (part: string) => world.seen.filter(call => call.url.includes(part) || call.body.includes(part)).length;
-/** Another person of the app's person's tenant, as the suite's session header names them. */
 const other = (app: App): Owner => ({ tenantId: app.owner.tenantId, ownerId: 'kit-other' });
 const as = ({ tenantId, ownerId }: Owner) => ({ [KIT_USER]: `${tenantId}:${ownerId}` });
 const landing = (answer: Response) => answer.headers.get('location');
@@ -360,13 +352,10 @@ test('the providers are the configured entries, with no value of the config, for
 
 test('the connect screen names the field a refusal is about, and answers every other failure, a delete of no connection among them, as a code with words, never a throw', async () => {
   const app = await open([stored, typeform]);
-  // A key left blank: refused before anything is sent, the field named.
   const blank = await connectKey(app.base, await listedRow(app, stored), { apiKey: ' ' }, app.page);
-  // A choice the person could not have picked, at an OAuth 2 start: the landing names it, and the page's URL is the app's again.
   const landed = readLanding(new URL((await postStart(app, typeform, new URLSearchParams({ apiHost: 'api.typeform.eu' }))).headers.get('location') ?? ''));
   expect([blank, wordsFor('error' in blank ? blank.error : ''), landed]).toEqual([{ error: 'connect_field_required', field: 'apiKey' }, 'Fill in this field.',
     { error: 'connect_field_invalid', provider: 'typeform', field: 'apiHost', url: `${app.url}/done` }]);
-  // No session, a page on another origin, a connection that is no one's, and no server at all.
   const anonymous: typeof globalThis.fetch = (input, init) => app.fetch(input, init);
   const elsewhere: typeof globalThis.fetch = (input, init) => app.fetch(input, { ...init,
     headers: [...new Headers(init?.headers), ['origin', 'https://evil.test'], [KIT_USER, `${app.owner.tenantId}:${app.owner.ownerId}`]] });
@@ -400,7 +389,6 @@ test('the same account id on two GitLab hosts is two connections, and neither ho
     ids.push([connection, account]);
   }
   expect([ids[0]?.[0] === ids[1]?.[0], ids[0]?.[1]]).toEqual([false, ids[1]?.[1]]);
-  // Each connection read afterwards, as the app's own code reads it: on its own host, with its own key.
   for (const [connection] of ids) await (await app.jobs.open(key, String(connection), app.owner))?.json('/user');
   expect(new Set(world.seen.map(call => new URL(call.url).hostname))).toEqual(new Set(Object.values(hosts)));
   for (const [secret, host] of Object.entries(hosts)) {
@@ -441,7 +429,6 @@ test('ZoomInfo, a token entry opened once: its calls, each a walk of two pages, 
   const app = await open([zoominfo]);
   const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/zoominfo', { secret: secretOf(zoominfo, GOOD_KEY), values }));
   const api = await app.jobs.open(zoominfo, connection, app.owner);
-  /** A search, a read, walked to its end: the records it found. */
   const search = async () => {
     const records = [];
     for await (const record of api?.companies.search({ data: { type: 'CompanySearch', attributes: {} } }) ?? []) records.push(record);
@@ -456,12 +443,8 @@ test('three calls at once on an expiring grant, each opening the connection, ref
   const app = await open([linear]);
   const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
   const before = world.seen.length;
-  // A call that is one request (no paging), so two requests at the world are the two other calls.
   const get = linear.operations['issues.get'];
   const sent = sentFor(get);
-  // The first refresh is held until the two other calls, finding the lock taken, have called on the grant still held;
-  // it then answers a fresh grant, so no call refreshes again. The wait ends at
-  // 2 s, failing the held call, or once the response closes (a failed test's sockets), so no timer outlives the test.
   world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => void (async () => {
     const until = Date.now() + 2000;
     const waiting = () => world.seen.slice(before).filter(sent).length < 2;
@@ -480,7 +463,6 @@ test('an OAuth 2 connect goes to the host its client was registered on, never on
   const app = await open([oauth]);
   const { done } = await connectOAuth(app, world, oauth, '?host=attacker.kit.test&returnTo=//evil.test');
   expect(landing(done)).toMatch(new RegExp(`^${app.url}/done\\?connected=[\\w-]+&provider=gitlab$`, 'u'));
-  // In the start's body the host is no field a person gives: refused, nothing kept.
   const kept = app.added.length;
   expect(landing(await postStart(app, oauth, new URLSearchParams({ host: 'attacker.kit.test' })))).toBe(`${app.url}/done?error=value_undeclared&provider=gitlab`);
   expect([app.added.length, world.seen.filter(call => new URL(call.url).hostname === 'attacker.kit.test')]).toEqual([kept, []]);
@@ -522,7 +504,6 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
   const app = await open([shopify]);
   const large = await postStart(app, shopify, new URLSearchParams({ shop: 'a'.repeat(10 * 1024) }));
   expect([large.status, await large.json(), app.added.length]).toEqual([413, { error: 'body_too_large' }, 0]);
-  // A body that never ends: the answer comes once 2 KiB is past.
   const outgoing = send(`${app.url}/integrations/connect/shopify`, { method: 'POST', headers: { origin: app.url, [KIT_USER]: `${app.owner.tenantId}:${app.owner.ownerId}`,
     ...FORM } }).on('error', () => undefined);
   outgoing.write(`shop=${'a'.repeat(4096)}`);
@@ -532,7 +513,6 @@ test('a start body past 2 KiB is 413, answered before the rest of it is sent, no
   expect([answer.statusCode, app.added.length, world.seen.length]).toEqual([413, 0, 0]);
 });
 
-/** A POST from the app's own page for the kit's person, written by hand: `fetch` cannot send a header twice. */
 async function rawPost(app: App, path: string, lines: string[], body: string) {
   const socket = connect(Number(new URL(app.url).port), '127.0.0.1').setEncoding('utf8');
   socket.write([`POST ${path} HTTP/1.1`, 'host: 127.0.0.1', `origin: ${app.url}`, `${KIT_USER}: ${app.owner.tenantId}:${app.owner.ownerId}`, ...lines,
@@ -596,7 +576,6 @@ test('the providers list names the fields a person gives: none for Linear, the s
 });
 
 test("a disconnect revokes with the entry's own app key: the revoke carries it, and the connection is deleted", async () => {
-  // An OAuth 2 entry whose every request, its revoke sent as a request among them, carries the app's own key.
   const keyed = defineProvider({ id: 'appkeyed', name: 'App keyed', scopes: { default: [] }, auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.appkeyed.kit.test/authorize',
     tokenUrl: 'https://auth.appkeyed.kit.test/token' }], revoke: { request: { method: 'POST', path: '/revoke' } },
     http: { baseUrl: 'https://api.appkeyed.kit.test', headers: { 'x-app-key': '{appKey}' } }, identify: { request: { path: '/me' }, id: 'id' } });
@@ -637,7 +616,6 @@ test("the call route answers the operation's own refusals alone: the store faili
   const { connection = '' } = await outcome(await app.send('POST', '/integrations/connect/linear', { secret: { apiKey: GOOD_KEY } }));
   const get = linear.operations['issues.get'];
   const before = world.seen.length;
-  // A store's own error shaped like one of the library's codes: answered, its text would reach the browser.
   const down = new TypeError('store_down: row 7');
   vi.spyOn(app.store.connections, 'read').mockRejectedValueOnce(down);
   const failed = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get));
@@ -654,7 +632,6 @@ test("a store failing during an OAuth 2 refresh inside the call is the app's 500
   const before = world.seen.length;
   const bad = await app.send('POST', `/calls/linear/${connection}/issues.get`, { id: 7 });
   expect([bad.status, await bad.json(), world.seen.length]).toEqual([400, { error: 'param_invalid' }, before]);
-  // A TypeError whose whole message is one lowercase word, as a credential may be: never answered.
   const down = new TypeError('lowercasecredential123');
   vi.spyOn(app.store.connections, 'replace').mockRejectedValue(down);
   const failed = await nearExpiry(() => app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get)));
@@ -705,7 +682,6 @@ test('a download forwards its length only while it counts the bytes forwarded: n
     return [got.status, got.headers.get('content-length'), Buffer.from(await got.arrayBuffer()).equals(file)];
   };
   expect(await download()).toEqual([200, String(file.length), true]);
-  // Fetch decodes the gzip body but keeps the provider's length, which counts the compressed bytes.
   expect(await download()).toEqual([200, null, true]);
 });
 
@@ -722,7 +698,6 @@ test("a client that goes away mid-body: the handler's read of it fails, nothing 
   const app = await open([hooked], { webhookSecrets: { hooked: HOOKED_SECRET } });
   const outgoing = send(`${app.url}/integrations/webhooks/hooked`, { method: 'POST', headers: { 'x-sig': 'x', 'content-length': '100000' } }).on('error', () => undefined);
   await new Promise(resolve => { outgoing.write(Buffer.alloc(1000, 0x61), resolve); });
-  // Gone once the app holds the first part; the wait for the error to reach the log ends at 10 s.
   for (const until = Date.now() + 10_000; app.errors.length === 0 && Date.now() < until;) {
     if (!outgoing.destroyed) outgoing.destroy();
     await new Promise(resolve => { setTimeout(resolve, 10); });
@@ -805,7 +780,6 @@ test('targeted reconnect via ConnectionList heals Deputy (account-less) and Shop
     return callBack(app, entry, back, start.headers.get('set-cookie')?.split(';')[0] ?? '');
   };
 
-  // Deputy (account === null, derived host): mismatched endpoint is rejected; matching endpoint heals in place without duplicating
   const { connection: deputyId = '' } = await outcome((await connectOAuth(app, world, deputy)).done);
   expect(await app.jobs.markNeedsReauth(deputyId, app.owner, 'grant_revoked')).toBe(true);
   const deputyAction = await reconnectAction('deputy');
@@ -819,14 +793,12 @@ test('targeted reconnect via ConnectionList heals Deputy (account-less) and Shop
   expect([(await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).filter(c => c.provider === 'deputy').length,
     (await app.store.connections.get(deputyId))?.status]).toEqual([1, 'active']);
 
-  // Shopify (fielded OAuth2): empty-body reconnect reuses stored `shop` and heals in place
   const { connection: shopifyId = '' } = await outcome((await connectOAuth(app, world, shopify)).done);
   expect(await app.jobs.markNeedsReauth(shopifyId, app.owner, 'grant_revoked')).toBe(true);
   const shopifyAction = await reconnectAction('shopify');
   expect(landing(await playReconnect(shopify, shopifyAction))).toBe(`${app.url}/done?connected=${shopifyId}&provider=shopify`);
   expect((await app.store.connections.get(shopifyId))?.status).toBe('active');
 
-  // Linear (account-identified + revoke): mismatched account returns account_mismatch and revokes the unused grant
   const { connection: linearId = '' } = await outcome((await connectOAuth(app, world, linear)).done);
   expect(await app.jobs.markNeedsReauth(linearId, app.owner, 'grant_revoked')).toBe(true);
   const linearAction = await reconnectAction('linear');
@@ -850,7 +822,6 @@ test('a rejected token-kind exchange marks needs_reauth, and markNeedsReauth enf
   await expect(api?.companies.search({ data: { type: 'CompanySearch', attributes: {} } }).next()).rejects.toThrow(ProviderHttpError);
   expect(await app.store.connections.get(connection)).toMatchObject({ status: 'needs_reauth', lastError: 'rejected' });
 
-  // Stale expectedVersion and another owner are refused; current version succeeds
   const currentVersion = (await app.store.connections.read(connection))?.version ?? 0;
   expect(await app.jobs.markNeedsReauth(connection, other(app), 'reauth_required')).toBe(false);
   expect(await app.jobs.markNeedsReauth(connection, app.owner, 'reauth_required', { expectedVersion: currentVersion + 99 })).toBe(false);
@@ -866,7 +837,6 @@ test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) works end-to-end', as
   const secondTenant: Owner = { tenantId: `${app.owner.tenantId}-2`, ownerId: 'kit-owner-2' };
   const [c1, c2] = [await connectStored(app, app.owner), await connectStored(app, secondTenant)];
 
-  // Rotate both tenants from KEK v1 to v2 through a scoped tenantKeys.list (safe on CI's shared Postgres DB)
   const scopedStore = { ...app.store, tenantKeys: { ...app.store.tenantKeys, list: () => Promise.resolve([app.owner.tenantId, secondTenant.tenantId]) } };
   const makeJobs = (ks: ReturnType<typeof keySource>) => integrations({
     entries: [stored], baseUrl: app.base, store: scopedStore, keys: app.keys, keySource: ks,
@@ -877,7 +847,6 @@ test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) works end-to-end', as
   expect(await rotator.rewrapAllTenantKeys()).toEqual({ rotated: 0, skipped: 2, conflicts: 0 });
   expect(await rotator.rewrapTenantKey(app.owner.tenantId)).toBe(false);
 
-  // Drop KEK v1 completely: both connections still decrypt and call the provider under KEK v2 alone
   const v2Only = makeJobs(keySource({ 2: k2 }));
   expect(await (await v2Only.open(stored, c1, app.owner))?.json('/bucket')).toEqual({});
   expect(await (await v2Only.open(stored, c2, secondTenant))?.json('/bucket')).toEqual({});
@@ -901,7 +870,6 @@ test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (
     },
   });
 
-  // 1. Notion OAuth 2: exchange, refresh, and revoke all carry Notion-Version: 2026-03-11
   const { connection: notionId = '' } = await outcome((await connectOAuth(app, world, notion)).done, notion);
   expect((await nearExpiry(() => app.send('POST', `/calls/notion/${notionId}/pages.markdown`, { pageId: 'p1' }))).status).toBe(200);
   expect((await app.send('DELETE', `/integrations/connections/${notionId}`)).status).toBe(204);
@@ -910,13 +878,11 @@ test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (
   expect(notionOAuth.every(c => c.headers['notion-version'] === '2026-03-11')).toBe(true);
   expect(JSON.parse(notionOAuth[2]?.body ?? '')).toEqual({ token: GOOD_KEY });
 
-  // 2. Named scope sets: HubSpot + ['tickets'] asks the expanded scopes in the authorize redirect
   const start = await postStart(app, hubspotTickets, new URLSearchParams());
   const askedScopes = new URL(start.headers.get('location') ?? '').searchParams.get('scope')?.split(' ') ?? [];
   expect(askedScopes).toContain('crm.objects.tickets.read');
   expect(askedScopes).toContain('crm.objects.contacts.read');
 
-  // 3. JWT / JWS webhooks (Netlify HS256 rotated, Saleor RS256 detached JWKS, Wix RS256 body-JWT)
   for (const [id, del] of [['netlify', netlifyDel], ['saleor', saleorDel], ['wix', wixDel]] as const) {
     const raw = Buffer.from(await del.request.clone().arrayBuffer());
     const ok = await app.fetch(`${app.base}/webhooks/${id}`, { method: 'POST', headers: del.request.headers, body: raw });
@@ -926,7 +892,6 @@ test('engine mechanisms end-to-end: OAuth 2 headers (Notion), named scope sets (
   }
   expect(app.deliveries.map(d => d.entry.id)).toEqual(['netlify', 'saleor', 'wix']);
 
-  // 4. Whole JSON array request body: Encharge people.create sends raw JSON array directly on the wire
   const { connection: enchargeId = '' } = await outcome(await app.send('POST', '/integrations/connect/encharge', { secret: secretOf(encharge, GOOD_KEY) }));
   const before = world.seen.length;
   const created = await app.send('POST', `/calls/encharge/${enchargeId}/people.create`, { people: [{ email: 'ada@example.test', firstName: 'Ada' }] });

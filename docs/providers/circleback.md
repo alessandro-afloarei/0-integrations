@@ -1,28 +1,28 @@
 # Circleback
 
-Generated from [`src/catalogue/circleback.ts`](../../src/catalogue/circleback.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/circleback.ts`](../../src/catalogue/circleback.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://circleback.ai/docs/api>
-- Id: `circleback`, imported from `0-integrations/catalogue/circleback`
+- Import: `import { circleback } from '0-integrations/catalogue/circleback'`
 - Categories: meetings
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://circleback.ai/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | From Settings, API keys (cb\_…), shown once; it reads your Circleback account. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | From Settings, API keys (cb\_…), shown once; it reads your Circleback account. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.meetings.list(…)`
 
@@ -30,12 +30,12 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `ownership` | query | a string, one of `All`, `Mine`, `Shared` | no | Mine by default. |
-| `createdAtGte` | query | a string | no |  |
-| `createdAtLte` | query | a string | no |  |
-| `folderId` | query | a string | no |  |
+| `ownership` | query | `string` (`All`, `Mine`, `Shared`) | no | Mine by default. |
+| `createdAtGte` | query | `string` | no |  |
+| `createdAtLte` | query | `string` | no |  |
+| `folderId` | query | `string` | no |  |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
+Yields `{ id: string; name?: string; createdAt: string; updatedAt: string; duration?: number; url?: string; recordingUrl?: string; notes?: unknown }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -45,9 +45,9 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `searchTerm` | query | a string | no | Searched in meeting names and content. |
+| `searchTerm` | query | `string` | no | Searched in meeting names and content. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
+Yields `{ id: string; name?: string; createdAt: string; updatedAt: string; duration?: number; url?: string; recordingUrl?: string; notes?: unknown }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -55,25 +55,25 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /meeting/{meetingId}` · [docs](<https://circleback.ai/docs/api/meetings/get-meeting>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `meetingId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `meetingId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `createdAt` (a string), `updatedAt` (a string), `duration?` (a number), `url?` (a string), `recordingUrl?` (a string), `notes?` (any JSON value).
+Returns `{ id: string; name?: string; createdAt: string; updatedAt: string; duration?: number; url?: string; recordingUrl?: string; notes?: unknown }`.
 
 ### `api.transcripts.get(…)`
 
 `GET /meeting/{meetingId}/transcript` · [docs](<https://circleback.ai/docs/api/meetings/get-meeting-transcript>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `meetingId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `meetingId` | path | `string` | yes |
 
-Returns a list, each an object with `speaker?` (a string), `text` (a string), `timestamp` (a number).
+Returns `{ speaker?: string; text: string; timestamp: number }[]`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-signature` header.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-signature`.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/circleback`.
+Webhook endpoint: `<baseUrl>/webhooks/circleback`.

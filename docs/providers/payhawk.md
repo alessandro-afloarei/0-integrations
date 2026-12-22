@@ -1,45 +1,45 @@
 # Payhawk
 
-Generated from [`src/catalogue/payhawk.ts`](../../src/catalogue/payhawk.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/payhawk.ts`](../../src/catalogue/payhawk.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://payhawk.com/help/overview-of-the-payhawk-developer-api>
-- Id: `payhawk`, imported from `0-integrations/catalogue/payhawk`
+- Import: `import { payhawk } from '0-integrations/catalogue/payhawk'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.payhawk.io/api/v3/accounts/{accountId}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `x-payhawk-apikey` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-payhawk-apikey` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accountId` | Account ID | the person |  |  | The account parameter of your Payhawk Web Portal address, as payhawk\_demo\_6fc0db9a in https://portal.payhawk.com/?account=payhawk\_demo\_6fc0db9a. |
-| `apiKey` | API key | the person, secret |  |  | Made in the Payhawk Web Portal under Settings, Integrations, Available integrations, API connection, by a Payhawk Administrator or IT Administrator. Choose Full access: a Read-only key cannot create suppliers. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accountId` | Account ID | the user | The account parameter of your Payhawk Web Portal address, as payhawk\_demo\_6fc0db9a in https://portal.payhawk.com/?account=payhawk\_demo\_6fc0db9a. |
+| `apiKey` | API key | the user, secret | Made in the Payhawk Web Portal under Settings, Integrations, Available integrations, API connection, by a Payhawk Administrator or IT Administrator. Choose Full access: a Read-only key cannot create suppliers. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.accounts.list(…)`
 
 `GET /fund-accounts` · [docs](<https://developers.payhawk.com/#/Fund%20Accounts/get_api_v3_accounts__accountId__fund_accounts>)
 
-Returns an object with `items` (a list, each an object with `id` (a string), `currency?` (a string), `type?` (a string), `status?` (a string), `balance?` (an object with `availableAmount?` (a number), `reservedAmount?` (a number))).
+Returns `{ items: { id: string; currency?: string; type?: string; status?: string; balance?: { availableAmount?: number; reservedAmount?: number } }[] }`.
 
 ### `api.accounts.get(…)`
 
 `GET /fund-accounts/{fundAccountId}` · [docs](<https://developers.payhawk.com/#/Fund%20Accounts/get_api_v3_accounts__accountId__fund_accounts__fundAccountId_>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `fundAccountId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `fundAccountId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `currency?` (a string), `type?` (a string), `status?` (a string), `balance?` (an object with `availableAmount?` (a number), `reservedAmount?` (a number)), or `null` when it is not found.
+Returns `{ id: string; currency?: string; type?: string; status?: string; balance?: { availableAmount?: number; reservedAmount?: number } }` (or `null` on 404).
 
 ### `api.expenses.list(…)`
 
@@ -47,11 +47,11 @@ Returns an object with `id` (a string), `currency?` (a string), `type?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A JSON filter expression, as text. |
-| `$orderBy` | query | a string | no | A JSON sort expression, as text. |
-| `$take` | query | an integer | no | 1000 by default, at most 10000. |
+| `$filter` | query | `string` | no | A JSON filter expression, as text. |
+| `$orderBy` | query | `string` | no | A JSON sort expression, as text. |
+| `$take` | query | `integer` | no | 1000 by default, at most 10000. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `type?` (a string), `status?` (a string), `isPaid?` (a boolean), `createdAt?` (a string), `settledAt?` (a string), `reconciliation?` (an object with `totalAmount?` (a number), `currency?` (a string)).
+Yields `{ id: string; title?: string; type?: string; status?: string; isPaid?: boolean; createdAt?: string; settledAt?: string; reconciliation?: { totalAmount?: number; currency?: string } }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -59,11 +59,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /expenses/{expenseId}` · [docs](<https://developers.payhawk.com/#/Expenses/get_api_v3_accounts__accountId__expenses__expenseId_>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `expenseId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `expenseId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `title?` (a string), `type?` (a string), `status?` (a string), `isPaid?` (a boolean), `createdAt?` (a string), `settledAt?` (a string), `reconciliation?` (an object with `totalAmount?` (a number), `currency?` (a string)), or `null` when it is not found.
+Returns `{ id: string; title?: string; type?: string; status?: string; isPaid?: boolean; createdAt?: string; settledAt?: string; reconciliation?: { totalAmount?: number; currency?: string } }` (or `null` on 404).
 
 ### `api.cards.list(…)`
 
@@ -71,10 +71,10 @@ Returns an object with `id` (a string), `title?` (a string), `type?` (a string),
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A JSON filter expression, as text. |
-| `$take` | query | an integer | no | At most this many records a page. |
+| `$filter` | query | `string` | no | A JSON filter expression, as text. |
+| `$take` | query | `integer` | no | At most this many records a page. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `userId?` (a string), `fundAccountId?` (a string), `status?` (a string), `currency?` (a string), `isPhysical?` (a boolean), `lastDigits?` (a string).
+Yields `{ id: string; name?: string; userId?: string; fundAccountId?: string; status?: string; currency?: string; isPhysical?: boolean; lastDigits?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -84,9 +84,9 @@ Paged (`offset`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A JSON filter expression, as text. |
+| `$filter` | query | `string` | no | A JSON filter expression, as text. |
 
-Returns an object with `items` (a list, each an object with `id` (a string), `email?` (a string), `firstName?` (a string), `lastName?` (a string), `role?` (a string), `createdAt?` (a string), `externalId?` (a string)).
+Returns `{ items: { id: string; email?: string; firstName?: string; lastName?: string; role?: string; createdAt?: string; externalId?: string }[] }`.
 
 ### `api.suppliers.list(…)`
 
@@ -94,10 +94,10 @@ Returns an object with `items` (a list, each an object with `id` (a string), `em
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `$filter` | query | a string | no | A JSON filter expression, as text; active suppliers when left out. |
-| `$take` | query | an integer | no | At most this many records a page. |
+| `$filter` | query | `string` | no | A JSON filter expression, as text; active suppliers when left out. |
+| `$take` | query | `integer` | no | At most this many records a page. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `countryCode?` (a string), `status?` (a string), `contactName?` (a string), `contactEmail?` (a string), `contactPhone?` (a string), `address?` (a string).
+Yields `{ id: string; name?: string; countryCode?: string; status?: string; contactName?: string; contactEmail?: string; contactPhone?: string; address?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -105,11 +105,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /suppliers/{supplierId}` · [docs](<https://developers.payhawk.com/#/Suppliers/get_api_v3_accounts__accountId__suppliers__supplierId_>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `supplierId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `supplierId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `countryCode?` (a string), `status?` (a string), `contactName?` (a string), `contactEmail?` (a string), `contactPhone?` (a string), `address?` (a string), or `null` when it is not found.
+Returns `{ id: string; name?: string; countryCode?: string; status?: string; contactName?: string; contactEmail?: string; contactPhone?: string; address?: string }` (or `null` on 404).
 
 ### `api.suppliers.create(…)`
 
@@ -117,12 +117,12 @@ Returns an object with `id` (a string), `name?` (a string), `countryCode?` (a st
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `contactName` | body | a string | no |  |
-| `contactEmail` | body | a string | no |  |
-| `contactPhone` | body | a string | no |  |
-| `address` | body | a string | no |  |
-| `countryCode` | body | a string | no | The short code of its country. |
-| `postalAddress` | body | an object with `address?` (a string), `address2?` (a string), `city?` (a string), `state?` (a string), `postalCode?` (a string) | no | Its country is taken from countryCode. |
+| `name` | body | `string` | yes |  |
+| `contactName` | body | `string` | no |  |
+| `contactEmail` | body | `string` | no |  |
+| `contactPhone` | body | `string` | no |  |
+| `address` | body | `string` | no |  |
+| `countryCode` | body | `string` | no | The short code of its country. |
+| `postalAddress` | body | `{ address?: string; address2?: string; city?: string; state?: string; postalCode?: string }` | no | Its country is taken from countryCode. |
 
-Returns an object with `id` (a string), `name?` (a string), `countryCode?` (a string), `status?` (a string), `contactName?` (a string), `contactEmail?` (a string), `contactPhone?` (a string), `address?` (a string).
+Returns `{ id: string; name?: string; countryCode?: string; status?: string; contactName?: string; contactEmail?: string; contactPhone?: string; address?: string }`.

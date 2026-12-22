@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// @internal strips zod types from dist/shapes.d.ts via stripInternal.
 /** @internal */
 export const datetime = z.iso.datetime({ offset: true });
 /** @internal */
@@ -19,4 +20,9 @@ export function utc(value: string): string {
 export function pageSize(limit = 100, max: number): number {
   if (!Number.isInteger(limit) || limit < 1 || limit > max) throw new TypeError('limit_invalid');
   return limit;
+}
+
+export function pathSegment(id: string): string {
+  if (!id.trim() || id === '.' || id === '..') throw new TypeError('id_invalid');
+  return encodeURIComponent(id);
 }

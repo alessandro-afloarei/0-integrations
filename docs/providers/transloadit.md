@@ -1,44 +1,44 @@
 # Transloadit
 
-Generated from [`src/catalogue/transloadit.ts`](../../src/catalogue/transloadit.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/transloadit.ts`](../../src/catalogue/transloadit.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://transloadit.com/docs/api/authentication>
-- Id: `transloadit`, imported from `0-integrations/catalogue/transloadit`
+- Import: `import { transloadit } from '0-integrations/catalogue/transloadit'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api2.transloadit.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.transloadit` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.transloadit` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://transloadit.com/c/oauth/authorize`; the code is exchanged at `https://api2.transloadit.com/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://transloadit.com/c/oauth/authorize`; the code is exchanged at `https://api2.transloadit.com/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Transloadit's Storage reads need write access too, so the app could also move and rename the files and folders of the Workspace you approve, and delete its assets.”
+Before consenting, the user reads: “Transloadit's Storage reads need write access too, so the app could also move and rename the files and folders of the Workspace you approve, and delete its assets.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/transloadit`.
-- Scopes asked: `dam:read`, `dam:write`.
-- Refresh: a grant with a refresh token is refreshed at `https://api2.transloadit.com/token`.
-- Revoke: RFC 7009 at `https://api2.transloadit.com/oauth/revoke`, sending the refresh token, else the access token.
+- Redirect URI: `<baseUrl>/callback/transloadit`.
+- Scopes: `dam:read`, `dam:write`.
+- Refresh: `https://api2.transloadit.com/token`.
+- Revoke: RFC 7009 at `https://api2.transloadit.com/oauth/revoke`, sending refresh token, else access token.
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(transloadit, 'token')` in `entries`.
+Use `signInWith(transloadit, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://api2.transloadit.com/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://api2.transloadit.com/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `authKey` | Auth Key | the person |  |  | An Auth Key you create in the Workspace's Console, allowed only the dam:read and dam:write scopes. A canceled Workspace cannot sign in with it. |
-| `authSecret` | Auth Secret | the person, secret |  |  | That Auth Key's secret. Keep it on your server. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `authKey` | Auth Key | the user | An Auth Key you create in the Workspace's Console, allowed only the dam:read and dam:write scopes. A canceled Workspace cannot sign in with it. |
+| `authSecret` | Auth Secret | the user, secret | That Auth Key's secret. Keep it on your server. |
 
-- Scopes asked: `dam:read`, `dam:write`.
+- Scopes: `dam:read`, `dam:write`.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.assets.list(…)`
 
@@ -46,9 +46,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `params` | query | a string | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
+| `params` | query | `string` | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
 
-Returns an object with `assets` (a list, each an object with `asset_id` (a string), `version_id?` (a string), `path?` (a string), `mime?` (a string), `size?` (an integer), `sha256?` (a string), `workspace?` (a string)), `next_cursor?` (a string), `workspace?` (a string).
+Returns `{ assets: { asset_id: string; version_id?: string; path?: string; mime?: string; size?: integer; sha256?: string; workspace?: string }[]; next_cursor?: string; workspace?: string }`.
 
 ### `api.assets.get(…)`
 
@@ -56,10 +56,10 @@ Returns an object with `assets` (a list, each an object with `asset_id` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `assetId` | path | a string | yes | 22 characters. |
-| `params` | query | a string | yes | A JSON object, `{}` at least; `version_id` reads a retained version. |
+| `assetId` | path | `string` | yes | 22 characters. |
+| `params` | query | `string` | yes | A JSON object, `{}` at least; `version_id` reads a retained version. |
 
-Returns an object with `asset` (an object with `asset_id` (a string), `version_id?` (a string), `path?` (a string), `mime?` (a string), `size?` (an integer), `sha256?` (a string), `workspace?` (a string)).
+Returns `{ asset: { asset_id: string; version_id?: string; path?: string; mime?: string; size?: integer; sha256?: string; workspace?: string } }`.
 
 ### `api.folders.list(…)`
 
@@ -67,6 +67,6 @@ Returns an object with `asset` (an object with `asset_id` (a string), `version_i
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `params` | query | a string | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
+| `params` | query | `string` | yes | A JSON object, `{}` at least, of `prefix`, `search`, `limit` (100 by default, at most 500) and `cursor` (the last `next_cursor`, with the same prefix and search). |
 
-Returns an object with `folders` (a list, each an object with `path` (a string)), `next_cursor?` (a string).
+Returns `{ folders: { path: string }[]; next_cursor?: string }`.

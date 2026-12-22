@@ -7,7 +7,7 @@ const PROTOTYPE = ['__proto__', 'constructor', 'prototype'];
 const ENTITIES = [['lt;', '<'], ['gt;', '>'], ['amp;', '&'], ['quot;', '"'], ['apos;', "'"]] as const;
 const REFUSED = new Error('xml_refused');
 function refuse(): never { throw REFUSED; }
-/** Whether a character continues an element's name, read by its code: a pattern run at every tag costs more than the rest of the tag. */
+// Char-code check avoids per-tag regex overhead.
 const named = (code: number, first: boolean) => (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x5f
   || (!first && ((code >= 0x30 && code <= 0x39) || code === 0x2e || code === 0x2d));
 const sticky = (pattern: RegExp, text: string, at: number) => { pattern.lastIndex = at; return pattern.exec(text); };

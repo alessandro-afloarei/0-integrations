@@ -1,41 +1,41 @@
 # Kit
 
-Generated from [`src/catalogue/kit.ts`](../../src/catalogue/kit.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/kit.ts`](../../src/catalogue/kit.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.kit.com/api-reference/authentication>
-- Id: `kit`, imported from `0-integrations/catalogue/kit`
+- Import: `import { kit } from '0-integrations/catalogue/kit'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.kit.com/v4`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.kit` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.kit` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://api.kit.com/v4/oauth/authorize`; the code is exchanged at `https://api.kit.com/v4/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://api.kit.com/v4/oauth/authorize`; the code is exchanged at `https://api.kit.com/v4/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-Before consenting, the person reads: “Your Kit plan must be one that can install apps.”
+Before consenting, the user reads: “Your Kit plan must be one that can install apps.”
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/kit`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://api.kit.com/v4/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://api.kit.com/v4/oauth/revoke`, with the access token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/kit`.
+- Scopes: none.
+- Refresh: `https://api.kit.com/v4/oauth/token`.
+- Revoke: client-authenticated `POST https://api.kit.com/v4/oauth/revoke` with access token (`{clientId}` is the OAuth client id).
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(kit, 'key')` in `entries`.
+Use `signInWith(kit, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call in the `x-kit-api-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `x-kit-api-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | V4 API key | the person, secret |  |  | For your own Kit account, from the Developer tab of your account settings: Kit supports no app that relies on API keys, and an app for other creators connects with the OAuth 2 sign-in. The account's plan must be eligible for the API. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | V4 API key | the user, secret | For your own Kit account, from the Developer tab of your account settings: Kit supports no app that relies on API keys, and an app for other creators connects with the OAuth 2 sign-in. The account's plan must be eligible for the API. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tags.list(…)`
 
@@ -43,9 +43,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `per_page` | query | an integer | no | 500 by default, at most 1000. |
+| `per_page` | query | `integer` | no | 500 by default, at most 1000. |
 
-Yields each record: an object with `id` (an integer), `name` (a string), `created_at` (a string).
+Yields `{ id: integer; name: string; created_at: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -55,11 +55,11 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email_address` | query | a string | no |  |
-| `status` | query | a string, one of `active`, `inactive`, `bounced`, `complained`, `cancelled`, `all` | no | active by default. |
-| `per_page` | query | an integer | no | 500 by default, at most 1000. |
+| `email_address` | query | `string` | no |  |
+| `status` | query | `string` (`active`, `inactive`, `bounced`, `complained`, `cancelled`, `all`) | no | active by default. |
+| `per_page` | query | `integer` | no | 500 by default, at most 1000. |
 
-Yields each record: an object with `id` (an integer), `first_name?` (a string), `email_address` (a string), `state` (a string), `created_at` (a string), `fields?` (any JSON value).
+Yields `{ id: integer; first_name?: string; email_address: string; state: string; created_at: string; fields?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -67,11 +67,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /subscribers/{id}` · [docs](<https://developers.kit.com/api-reference/subscribers/get-a-subscriber>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `subscriber` (an object with `id` (an integer), `first_name?` (a string), `email_address` (a string), `state` (a string), `created_at` (a string), `fields?` (any JSON value)), or `null` when it is not found.
+Returns `{ subscriber: { id: integer; first_name?: string; email_address: string; state: string; created_at: string; fields?: unknown } }` (or `null` on 404).
 
 ### `api.subscribers.create(…)`
 
@@ -79,12 +79,12 @@ Returns an object with `subscriber` (an object with `id` (an integer), `first_na
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email_address` | body | a string | yes |  |
-| `first_name` | body | a string | no |  |
-| `fields` | body | any JSON value | no | Custom field values keyed by each custom field's key. |
-| `state` | body | a string, one of `active`, `inactive`, `cancelled`, `bounced` | no | The state a new subscriber is created in, active by default; complained is not offered. An existing subscriber's state is not changed: "Updating the subscriber state with this endpoint is not supported". |
+| `email_address` | body | `string` | yes |  |
+| `first_name` | body | `string` | no |  |
+| `fields` | body | `unknown` | no | Custom field values keyed by each custom field's key. |
+| `state` | body | `string` (`active`, `inactive`, `cancelled`, `bounced`) | no | The state a new subscriber is created in, active by default; complained is not offered. An existing subscriber's state is not changed: "Updating the subscriber state with this endpoint is not supported". |
 
-Returns an object with `subscriber` (an object with `id` (an integer), `first_name?` (a string), `email_address` (a string), `state` (a string), `created_at` (a string), `fields?` (any JSON value)).
+Returns `{ subscriber: { id: integer; first_name?: string; email_address: string; state: string; created_at: string; fields?: unknown } }`.
 
 ### `api.subscribers.update(…)`
 
@@ -92,12 +92,12 @@ Returns an object with `subscriber` (an object with `id` (an integer), `first_na
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes |  |
-| `email_address` | body | a string | yes |  |
-| `first_name` | body | a string | no |  |
-| `fields` | body | any JSON value | no | Custom field values keyed by each custom field's key. |
+| `id` | path | `integer` | yes |  |
+| `email_address` | body | `string` | yes |  |
+| `first_name` | body | `string` | no |  |
+| `fields` | body | `unknown` | no | Custom field values keyed by each custom field's key. |
 
-Returns an object with `subscriber` (an object with `id` (an integer), `first_name?` (a string), `email_address` (a string), `state` (a string), `created_at` (a string), `fields?` (any JSON value)).
+Returns `{ subscriber: { id: integer; first_name?: string; email_address: string; state: string; created_at: string; fields?: unknown } }`.
 
 ### `api.broadcasts.list(…)`
 
@@ -105,10 +105,10 @@ Returns an object with `subscriber` (an object with `id` (an integer), `first_na
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `status` | query | a string, one of `draft`, `scheduled`, `sending`, `completed`, `aborted` | no |  |
-| `per_page` | query | an integer | no | 500 by default, at most 1000. |
+| `status` | query | `string` (`draft`, `scheduled`, `sending`, `completed`, `aborted`) | no |  |
+| `per_page` | query | `integer` | no | 500 by default, at most 1000. |
 
-Yields each record: an object with `id` (an integer), `subject?` (a string), `public?` (a boolean), `published_at?` (a string), `send_at?` (a string), `public_url?` (a string), `created_at?` (a string), `status?` (a string).
+Yields `{ id: integer; subject?: string; public?: boolean; published_at?: string; send_at?: string; public_url?: string; created_at?: string; status?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -116,16 +116,16 @@ Paged (`cursor`), read with `for await`.
 
 `GET /broadcasts/{id}` · [docs](<https://developers.kit.com/api-reference/broadcasts/get-a-broadcast>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | an integer | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `integer` | yes |
 
-Returns an object with `broadcast` (an object with `id` (an integer), `subject?` (a string), `public?` (a boolean), `published_at?` (a string), `send_at?` (a string), `public_url?` (a string), `created_at?` (a string), `status?` (a string)), or `null` when it is not found.
+Returns `{ broadcast: { id: integer; subject?: string; public?: boolean; published_at?: string; send_at?: string; public_url?: string; created_at?: string; status?: string } }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `x-kit-signature` header, any of its `v1` pieces.
-The timestamp, in the `t` piece, is checked for age.
-Each delivery is deduped on the body's `id`, each event of `events` on its own; an event without it is not deduped.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `x-kit-signature`, any `v1` piece.
+Timestamp in `t` piece (checked for age).
+Deduped on body `id` (per item in `events`); events without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/kit`.
+Webhook endpoint: `<baseUrl>/webhooks/kit`.

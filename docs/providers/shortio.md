@@ -1,28 +1,28 @@
 # Short.io
 
-Generated from [`src/catalogue/shortio.ts`](../../src/catalogue/shortio.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/shortio.ts`](../../src/catalogue/shortio.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.short.io/docs/creating-an-api-key.md>
-- Id: `shortio`, imported from `0-integrations/catalogue/shortio`
+- Import: `import { shortio } from '0-integrations/catalogue/shortio'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.short.io`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api`.
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | Secret API key | the person, secret |  |  | Make it under Integrations and API in Short.io with Public key off, restricted to a team or a domain: it reaches only those. Short.io names no read-only key: it can also change, archive and delete links, set their targeting, permissions and QR codes, make folders and tag links in bulk, add domains and change their settings, clear a domain's statistics, and read each click's visitor details (IP address, city, browser and user agent) on its statistics API. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | Secret API key | the user, secret | Make it under Integrations and API in Short.io with Public key off, restricted to a team or a domain: it reaches only those. Short.io names no read-only key: it can also change, archive and delete links, set their targeting, permissions and QR codes, make folders and tag links in bulk, add domains and change their settings, clear a domain's statistics, and read each click's visitor details (IP address, city, browser and user agent) on its statistics API. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.domains.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | an integer | no | Domains in the one page: 100 by default, at most 300. |
-| `teamId` | query | a number | no | Only the domains of this team. |
-| `pattern` | query | a string | no |  |
+| `limit` | query | `integer` | no | Domains in the one page: 100 by default, at most 300. |
+| `teamId` | query | `number` | no | Only the domains of this team. |
+| `pattern` | query | `string` | no |  |
 
-Returns a list, each an object with `id` (an integer), `hostname` (a string), `unicodeHostname` (a string), `TeamId?` (an integer), `createdAt` (a string), `updatedAt` (a string).
+Returns `{ id: integer; hostname: string; unicodeHostname: string; TeamId?: integer; createdAt: string; updatedAt: string }[]`.
 
 ### `api.links.list(…)`
 
@@ -42,12 +42,12 @@ Returns a list, each an object with `id` (an integer), `hostname` (a string), `u
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `domain_id` | query | an integer | yes | The domain's id, from domains.list. |
-| `limit` | query | an integer | no | Under 150, as the guide asks. |
-| `dateSortOrder` | query | a string, one of `asc`, `desc` | no |  |
-| `folderId` | query | a string | no |  |
+| `domain_id` | query | `integer` | yes | The domain's id, from domains.list. |
+| `limit` | query | `integer` | no | Under 150, as the guide asks. |
+| `dateSortOrder` | query | `string` (`asc`, `desc`) | no |  |
+| `folderId` | query | `string` | no |  |
 
-Returns an object with `links` (a list, each an object with `idString` (a string), `originalURL` (a string), `shortURL` (a string), `secureShortURL` (a string), `path?` (a string), `title?` (a string), `archived?` (a boolean), `DomainId?` (an integer)).
+Returns `{ links: { idString: string; originalURL: string; shortURL: string; secureShortURL: string; path?: string; title?: string; archived?: boolean; DomainId?: integer }[] }`.
 
 ### `api.links.get(…)`
 
@@ -55,9 +55,9 @@ Returns an object with `links` (a list, each an object with `idString` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `linkId` | path | a string | yes | The link's id, as lnk\_… . |
+| `linkId` | path | `string` | yes | The link's id, as lnk\_… . |
 
-Returns an object with `idString` (a string), `originalURL` (a string), `shortURL` (a string), `secureShortURL` (a string), `path?` (a string), `title?` (a string), `archived?` (a boolean), `DomainId?` (an integer), or `null` when it is not found.
+Returns `{ idString: string; originalURL: string; shortURL: string; secureShortURL: string; path?: string; title?: string; archived?: boolean; DomainId?: integer }` (or `null` on 404).
 
 ### `api.links.create(…)`
 
@@ -65,9 +65,9 @@ Returns an object with `idString` (a string), `originalURL` (a string), `shortUR
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `originalURL` | body | a string | yes |  |
-| `domain` | body | a string | yes | The domain's hostname, from domains.list. |
-| `path` | body | a string | no | The slug; one is made by the domain's settings when left out. |
-| `title` | body | a string | no |  |
+| `originalURL` | body | `string` | yes |  |
+| `domain` | body | `string` | yes | The domain's hostname, from domains.list. |
+| `path` | body | `string` | no | The slug; one is made by the domain's settings when left out. |
+| `title` | body | `string` | no |  |
 
-Returns an object with `idString` (a string), `originalURL` (a string), `shortURL` (a string), `secureShortURL` (a string), `path?` (a string), `title?` (a string), `archived?` (a boolean), `DomainId?` (an integer).
+Returns `{ idString: string; originalURL: string; shortURL: string; secureShortURL: string; path?: string; title?: string; archived?: boolean; DomainId?: integer }`.

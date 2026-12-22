@@ -1,42 +1,42 @@
 # Sendcloud
 
-Generated from [`src/catalogue/sendcloud.ts`](../../src/catalogue/sendcloud.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/sendcloud.ts`](../../src/catalogue/sendcloud.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://sendcloud.dev/docs/getting-started/authentication>
-- Id: `sendcloud`, imported from `0-integrations/catalogue/sendcloud`
+- Import: `import { sendcloud } from '0-integrations/catalogue/sendcloud'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://panel.sendcloud.sc`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call by HTTP Basic, user `{publicKey}` and password `{secretKey}`: nothing to refresh or revoke.
+The user enters a key, sent on every call by HTTP Basic, user `{publicKey}` and password `{secretKey}`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `publicKey` | Public key | the person |  |  |  |
-| `secretKey` | Secret key | the person, secret |  |  | The Public and Secret keys of a Sendcloud API integration: Settings, Integrations, Sendcloud API, Connect. Over Basic they reach everything the integration may do: they can also create, announce and cancel shipments (announcing creates the label you pay for), import and process orders, manage the product catalog, create returns, schedule pickups, manage tracking notifications and the tracking page, configure carriers and contracts, manage shipping rules, warehouses and brands, connect and manage integrations, create event subscriptions, read invoices, and change organization settings. An integration set to Use OAuth2 authentication refuses them: use the token sign-in. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `publicKey` | Public key | the user |  |
+| `secretKey` | Secret key | the user, secret | The Public and Secret keys of a Sendcloud API integration: Settings, Integrations, Sendcloud API, Connect. Over Basic they reach everything the integration may do: they can also create, announce and cancel shipments (announcing creates the label you pay for), import and process orders, manage the product catalog, create returns, schedule pickups, manage tracking notifications and the tracking page, configure carriers and contracts, manage shipping rules, warehouses and brands, connect and manage integrations, create event subscriptions, read invoices, and change organization settings. An integration set to Use OAuth2 authentication refuses them: use the token sign-in. |
 
 ### Token
 
-Offered in place of the first sign-in by `signInWith(sendcloud, 'token')` in `entries`.
+Use `signInWith(sendcloud, 'token')` in `entries` to select this sign-in.
 
-What the person enters is posted to `https://account.sendcloud.com/oauth2/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://account.sendcloud.com/oauth2/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `publicKey` | Public key | the person |  |  |  |
-| `secretKey` | Secret key | the person, secret |  |  | The same integration's Public and Secret keys, exchanged for a one-hour token whose scope, api, grants access to the Sendcloud API: everything the keys reach over Basic. The sign-in for an integration set to Use OAuth2 authentication. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `publicKey` | Public key | the user |  |
+| `secretKey` | Secret key | the user, secret | The same integration's Public and Secret keys, exchanged for a one-hour token whose scope, api, grants access to the Sendcloud API: everything the keys reach over Basic. The sign-in for an integration set to Use OAuth2 authentication. |
 
-- Scopes asked: `api`.
+- Scopes: `api`.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.orders.list(…)`
 
@@ -44,15 +44,15 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `integration` | query | a string | no | Integration ids, comma-separated. |
-| `status` | query | a string | no | An order status, such as unshipped. |
-| `order_created_at_min` | query | a string | no | Created on or after this date. |
-| `order_created_at_max` | query | a string | no | Created on or before this date. |
-| `order_updated_at_min` | query | a string | no |  |
-| `order_updated_at_max` | query | a string | no |  |
-| `page_size` | query | a number | no | 100 by default. |
+| `integration` | query | `string` | no | Integration ids, comma-separated. |
+| `status` | query | `string` | no | An order status, such as unshipped. |
+| `order_created_at_min` | query | `string` | no | Created on or after this date. |
+| `order_created_at_max` | query | `string` | no | Created on or before this date. |
+| `order_updated_at_min` | query | `string` | no |  |
+| `order_updated_at_max` | query | `string` | no |  |
+| `page_size` | query | `number` | no | 100 by default. |
 
-Yields each record: an object with `id` (a string), `order_id` (a string), `order_number` (a string), `created_at?` (a string), `modified_at?` (a string), `order_details` (an object with `integration?` (an object with `id?` (an integer)), `status` (an object with `code` (a string)), `order_created_at` (a string)), `payment_details?` (an object with `total_price?` (an object with `value?` (a number), `currency?` (a string)), `status?` (an object with `code?` (a string))).
+Yields `{ id: string; order_id: string; order_number: string; created_at?: string; modified_at?: string; order_details: { integration?: { id?: integer }; status: { code: string }; order_created_at: string }; payment_details?: { total_price?: { value?: number; currency?: string }; status?: { code?: string } } }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -62,9 +62,9 @@ Paged (`linkHeader`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | an integer | yes | The Sendcloud order id. |
+| `id` | path | `integer` | yes | The Sendcloud order id. |
 
-Returns an object with `data` (an object with `id` (a string), `order_id` (a string), `order_number` (a string), `created_at?` (a string), `modified_at?` (a string), `order_details` (an object with `integration?` (an object with `id?` (an integer)), `status` (an object with `code` (a string)), `order_created_at` (a string)), `payment_details?` (an object with `total_price?` (an object with `value?` (a number), `currency?` (a string)), `status?` (an object with `code?` (a string)))), or `null` when it is not found.
+Returns `{ data: { id: string; order_id: string; order_number: string; created_at?: string; modified_at?: string; order_details: { integration?: { id?: integer }; status: { code: string }; order_created_at: string }; payment_details?: { total_price?: { value?: number; currency?: string }; status?: { code?: string } } } }` (or `null` on 404).
 
 ### `api.shipments.list(…)`
 
@@ -72,13 +72,13 @@ Returns an object with `data` (an object with `id` (a string), `order_id` (a str
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `order_number` | query | a string | no |  |
-| `integration_id` | query | a string | no |  |
-| `updated_after` | query | a string | no | Updated after this ISO 8601 time. |
-| `updated_before` | query | a string | no | Updated before this ISO 8601 time. |
-| `page_size` | query | an integer | no | 40 by default. |
+| `order_number` | query | `string` | no |  |
+| `integration_id` | query | `string` | no |  |
+| `updated_after` | query | `string` | no | Updated after this ISO 8601 time. |
+| `updated_before` | query | `string` | no | Updated before this ISO 8601 time. |
+| `page_size` | query | `integer` | no | 40 by default. |
 
-Yields each record: an object with `id` (a string), `order_number?` (a string), `external_reference_id?` (a string), `brand_id?` (an integer), `carrier?` (an object with `code?` (a string), `name?` (a string)), `total_order_price?` (an object with `value?` (a string), `currency?` (a string)), `parcels?` (a list, each an object with `id?` (an integer), `status?` (an object with `code?` (a string), `message?` (a string)), `tracking_number?` (a string), `announced_at?` (a string)).
+Yields `{ id: string; order_number?: string; external_reference_id?: string; brand_id?: integer; carrier?: { code?: string; name?: string }; total_order_price?: { value?: string; currency?: string }; parcels?: { id?: integer; status?: { code?: string; message?: string }; tracking_number?: string; announced_at?: string }[] }`.
 
 Paged (`linkHeader`), read with `for await`.
 
@@ -86,14 +86,14 @@ Paged (`linkHeader`), read with `for await`.
 
 `GET /api/v3/shipments/{id}` · [docs](<https://sendcloud.dev/api/v3/shipments/retrieve-a-shipment>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `order_number?` (a string), `external_reference_id?` (a string), `brand_id?` (an integer), `carrier?` (an object with `code?` (a string), `name?` (a string)), `total_order_price?` (an object with `value?` (a string), `currency?` (a string)), `parcels?` (a list, each an object with `id?` (an integer), `status?` (an object with `code?` (a string), `message?` (a string)), `tracking_number?` (a string), `announced_at?` (a string))), or `null` when it is not found.
+Returns `{ data: { id: string; order_number?: string; external_reference_id?: string; brand_id?: integer; carrier?: { code?: string; name?: string }; total_order_price?: { value?: string; currency?: string }; parcels?: { id?: integer; status?: { code?: string; message?: string }; tracking_number?: string; announced_at?: string }[] } }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `sendcloud-signature` header.
+HMAC-SHA256 of the raw body (hex) in `sendcloud-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/sendcloud`.
+Webhook endpoint: `<baseUrl>/webhooks/sendcloud`.

@@ -1,39 +1,39 @@
 # Calendly
 
-Generated from [`src/catalogue/calendly.ts`](../../src/catalogue/calendly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/calendly.ts`](../../src/catalogue/calendly.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.calendly.com/docs/authentication/creating-an-oauth-app>
-- Id: `calendly`, imported from `0-integrations/catalogue/calendly`
+- Import: `import { calendly } from '0-integrations/catalogue/calendly'`
 - Categories: calendar
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.calendly.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.calendly` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.calendly` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://auth.calendly.com/oauth/authorize`; the code is exchanged at `https://auth.calendly.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://auth.calendly.com/oauth/authorize`; the code is exchanged at `https://auth.calendly.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/calendly`.
-- Scopes asked: `users:read`, `event_types:read`, `scheduled_events:write`.
-- Refresh: a grant with a refresh token is refreshed at `https://auth.calendly.com/oauth/token`.
-- Revoke: a request the app's OAuth client signs, `POST https://auth.calendly.com/oauth/revoke`, with the refresh token; `{clientId}` is the app's OAuth client id.
+- Redirect URI: `<baseUrl>/callback/calendly`.
+- Scopes: `users:read`, `event_types:read`, `scheduled_events:write`.
+- Refresh: `https://auth.calendly.com/oauth/token`.
+- Revoke: client-authenticated `POST https://auth.calendly.com/oauth/revoke` with refresh token (`{clientId}` is the OAuth client id).
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(calendly, 'key')` in `entries`.
+Use `signInWith(calendly, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | For your own or your company's Calendly account: an app for other Calendly users connects with the OAuth 2 sign-in, as Calendly asks. Give it the scopes users:read, event\_types:read and scheduled\_events:write. An organization admin's token reaches everyone in the organization. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Personal access token | the user, secret | For your own or your company's Calendly account: an app for other Calendly users connects with the OAuth 2 sign-in, as Calendly asks. Give it the scopes users:read, event\_types:read and scheduled\_events:write. An organization admin's token reaches everyone in the organization. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.eventTypes.list(…)`
 
@@ -41,14 +41,14 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `organization` | query | a string | no | The organization's URI. |
-| `user` | query | a string | no | The user's URI. |
-| `active` | query | a boolean | no |  |
-| `count` | query | an integer | no | 20 by default, at most 100. |
+| `organization` | query | `string` | no | The organization's URI. |
+| `user` | query | `string` | no | The user's URI. |
+| `active` | query | `boolean` | no |  |
+| `count` | query | `integer` | no | 20 by default, at most 100. |
 
-Give every argument of at least one set: `organization`; or `user`.
+Require at least one set: `organization`; or `user`.
 
-Yields each record: an object with `uri` (a string), `name?` (a string), `active` (a boolean), `slug?` (a string), `scheduling_url` (a string), `duration` (a number), `created_at` (a string), `updated_at` (a string).
+Yields `{ uri: string; name?: string; active: boolean; slug?: string; scheduling_url: string; duration: number; created_at: string; updated_at: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -58,15 +58,15 @@ Paged (`nextUrl`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `user` | query | a string | no | The user's URI; alone, only your own events. |
-| `organization` | query | a string | no | The organization's URI (an admin or owner). |
-| `invitee_email` | query | a string | no |  |
-| `status` | query | a string, one of `active`, `canceled` | no |  |
-| `min_start_time` | query | a string | no |  |
-| `max_start_time` | query | a string | no |  |
-| `count` | query | an integer | no | 20 by default, at most 100. |
+| `user` | query | `string` | no | The user's URI; alone, only your own events. |
+| `organization` | query | `string` | no | The organization's URI (an admin or owner). |
+| `invitee_email` | query | `string` | no |  |
+| `status` | query | `string` (`active`, `canceled`) | no |  |
+| `min_start_time` | query | `string` | no |  |
+| `max_start_time` | query | `string` | no |  |
+| `count` | query | `integer` | no | 20 by default, at most 100. |
 
-Yields each record: an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string).
+Yields `{ uri: string; name?: string; status: string; start_time: string; end_time: string; event_type: string; created_at: string; updated_at: string }`.
 
 Paged (`nextUrl`), read with `for await`.
 
@@ -74,11 +74,11 @@ Paged (`nextUrl`), read with `for await`.
 
 `GET /scheduled_events/{uuid}` · [docs](<https://developer.calendly.com/api-docs/calendly-api/scheduled-events/get-scheduled-event>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `uuid` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `uuid` | path | `string` | yes |
 
-Returns an object with `resource` (an object with `uri` (a string), `name?` (a string), `status` (a string), `start_time` (a string), `end_time` (a string), `event_type` (a string), `created_at` (a string), `updated_at` (a string)), or `null` when it is not found.
+Returns `{ resource: { uri: string; name?: string; status: string; start_time: string; end_time: string; event_type: string; created_at: string; updated_at: string } }` (or `null` on 404).
 
 ### `api.invitees.create(…)`
 
@@ -86,20 +86,20 @@ Returns an object with `resource` (an object with `uri` (a string), `name?` (a s
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `event_type` | body | a string | yes | The event type's URI. |
-| `start_time` | body | a string | yes | In UTC. |
-| `invitee` | body | an object with `email` (a string), `timezone` (a string), `name?` (a string), `first_name?` (a string), `last_name?` (a string) | yes |  |
-| `location` | body | any JSON value | no |  |
-| `questions_and_answers` | body | a list, each any JSON value | no |  |
-| `event_guests` | body | a list, each a string | no | At most 10. |
+| `event_type` | body | `string` | yes | The event type's URI. |
+| `start_time` | body | `string` | yes | In UTC. |
+| `invitee` | body | `{ email: string; timezone: string; name?: string; first_name?: string; last_name?: string }` | yes |  |
+| `location` | body | `unknown` | no |  |
+| `questions_and_answers` | body | `unknown[]` | no |  |
+| `event_guests` | body | `string[]` | no | At most 10. |
 
-Give every argument of at least one set: `invitee.name`; or `invitee.first_name`.
+Require at least one set: `invitee.name`; or `invitee.first_name`.
 
-Returns an object with `resource` (an object with `uri` (a string), `email` (a string), `name` (a string), `status` (a string), `event` (a string), `timezone?` (a string), `created_at` (a string), `updated_at` (a string)).
+Returns `{ resource: { uri: string; email: string; name: string; status: string; event: string; timezone?: string; created_at: string; updated_at: string } }`.
 
 ## Webhook
 
-HMAC-SHA256 of `{timestamp}.{body}`, hex, in the `calendly-webhook-signature` header, any of its `v1` pieces.
-The timestamp, in the `t` piece, is checked for age.
+HMAC-SHA256 of `{timestamp}.{body}` (hex) in `calendly-webhook-signature`, any `v1` piece.
+Timestamp in `t` piece (checked for age).
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/calendly`.
+Webhook endpoint: `<baseUrl>/webhooks/calendly`.

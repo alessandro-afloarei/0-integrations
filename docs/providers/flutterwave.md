@@ -1,30 +1,30 @@
 # Flutterwave
 
-Generated from [`src/catalogue/flutterwave.ts`](../../src/catalogue/flutterwave.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/flutterwave.ts`](../../src/catalogue/flutterwave.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.flutterwave.com/v4/docs/authentication>
-- Id: `flutterwave`, imported from `0-integrations/catalogue/flutterwave`
+- Import: `import { flutterwave } from '0-integrations/catalogue/flutterwave'`
 - Categories: finance
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://{apiHost}`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Token
 
-What the person enters is posted to `https://idp.flutterwave.com/realms/flutterwave/protocol/openid-connect/token` for a short-lived token, sent on every call as a Bearer token in `authorization` and asked for again when it expires or is refused; nothing is revoked.
+Credentials are posted to `https://idp.flutterwave.com/realms/flutterwave/protocol/openid-connect/token` for a short-lived token, sent as a Bearer token in `authorization` and renewed on expiry or 401; nothing is revoked.
 
 | Field | Title | Entered by | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `apiHost` | Environment | the person | `f4bexperience.flutterwave.com` | `f4bexperience.flutterwave.com`, `developersandbox-api.flutterwave.com` | Production, or the sandbox for testing: each has its own client ID and secret. |
-| `clientId` | Client ID | the person |  |  | Your v4 API credentials, under Settings, then API Keys. |
-| `clientSecret` | Client secret | the person, secret |  |  |  |
+| `apiHost` | Environment | the user | `f4bexperience.flutterwave.com` | `f4bexperience.flutterwave.com`, `developersandbox-api.flutterwave.com` | Production, or the sandbox for testing: each has its own client ID and secret. |
+| `clientId` | Client ID | the user |  |  | Your v4 API credentials, under Settings, then API Keys. |
+| `clientSecret` | Client secret | the user, secret |  |  |  |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.customers.list(…)`
 
@@ -32,9 +32,9 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `size` | query | an integer | no | 10 by default. |
+| `size` | query | `integer` | no | 10 by default. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `name?` (an object with `first?` (a string), `middle?` (a string), `last?` (a string)), `phone?` (an object with `country_code` (a string), `number` (a string)), `address?` (an object with `city` (a string), `country` (a string), `line1` (a string), `line2?` (a string), `postal_code` (a string), `state` (a string)), `created_datetime?` (a string).
+Yields `{ id: string; email?: string; name?: { first?: string; middle?: string; last?: string }; phone?: { country_code: string; number: string }; address?: { city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }; created_datetime?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -44,10 +44,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | yes |  |
-| `size` | query | an integer | no | 10 by default. |
+| `email` | body | `string` | yes |  |
+| `size` | query | `integer` | no | 10 by default. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `name?` (an object with `first?` (a string), `middle?` (a string), `last?` (a string)), `phone?` (an object with `country_code` (a string), `number` (a string)), `address?` (an object with `city` (a string), `country` (a string), `line1` (a string), `line2?` (a string), `postal_code` (a string), `state` (a string)), `created_datetime?` (a string).
+Yields `{ id: string; email?: string; name?: { first?: string; middle?: string; last?: string }; phone?: { country_code: string; number: string }; address?: { city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }; created_datetime?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -55,11 +55,11 @@ Paged (`page`), read with `for await`.
 
 `GET /customers/{id}` · [docs](<https://developer.flutterwave.com/v4/api/customer/customers_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `name?` (an object with `first?` (a string), `middle?` (a string), `last?` (a string)), `phone?` (an object with `country_code` (a string), `number` (a string)), `address?` (an object with `city` (a string), `country` (a string), `line1` (a string), `line2?` (a string), `postal_code` (a string), `state` (a string)), `created_datetime?` (a string)).
+Returns `{ data: { id: string; email?: string; name?: { first?: string; middle?: string; last?: string }; phone?: { country_code: string; number: string }; address?: { city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }; created_datetime?: string } }`.
 
 ### `api.customers.create(…)`
 
@@ -67,13 +67,13 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `x-idempotency-key` | header | a string | yes | 12 to 255 letters and digits, unique per request. |
-| `email` | body | a string | yes |  |
-| `name` | body | an object with `first?` (a string), `middle?` (a string), `last?` (a string) | no |  |
-| `phone` | body | an object with `country_code` (a string), `number` (a string) | no |  |
-| `address` | body | an object with `city` (a string), `country` (a string), `line1` (a string), `line2?` (a string), `postal_code` (a string), `state` (a string) | no |  |
+| `x-idempotency-key` | header | `string` | yes | 12 to 255 letters and digits, unique per request. |
+| `email` | body | `string` | yes |  |
+| `name` | body | `{ first?: string; middle?: string; last?: string }` | no |  |
+| `phone` | body | `{ country_code: string; number: string }` | no |  |
+| `address` | body | `{ city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }` | no |  |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `name?` (an object with `first?` (a string), `middle?` (a string), `last?` (a string)), `phone?` (an object with `country_code` (a string), `number` (a string)), `address?` (an object with `city` (a string), `country` (a string), `line1` (a string), `line2?` (a string), `postal_code` (a string), `state` (a string)), `created_datetime?` (a string)).
+Returns `{ data: { id: string; email?: string; name?: { first?: string; middle?: string; last?: string }; phone?: { country_code: string; number: string }; address?: { city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }; created_datetime?: string } }`.
 
 ### `api.charges.list(…)`
 
@@ -81,13 +81,13 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `customer_id` | query | a string | no |  |
-| `reference` | query | a string | no |  |
-| `from` | query | a string | no | ISO 8601; with `to`. |
-| `to` | query | a string | no | ISO 8601; with `from`. |
-| `size` | query | an integer | no | 10 by default. |
+| `customer_id` | query | `string` | no |  |
+| `reference` | query | `string` | no |  |
+| `from` | query | `string` | no | ISO 8601; with `to`. |
+| `to` | query | `string` | no | ISO 8601; with `from`. |
+| `size` | query | `integer` | no | 10 by default. |
 
-Yields each record: an object with `id` (a string), `amount?` (a number), `currency?` (a string), `status?` (a string), `customer_id?` (a string), `reference?` (a string), `description?` (a string), `created_datetime?` (a string).
+Yields `{ id: string; amount?: number; currency?: string; status?: string; customer_id?: string; reference?: string; description?: string; created_datetime?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -95,11 +95,11 @@ Paged (`page`), read with `for await`.
 
 `GET /charges/{id}` · [docs](<https://developer.flutterwave.com/v4/api/charges/charges_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `amount?` (a number), `currency?` (a string), `status?` (a string), `customer_id?` (a string), `reference?` (a string), `description?` (a string), `created_datetime?` (a string)).
+Returns `{ data: { id: string; amount?: number; currency?: string; status?: string; customer_id?: string; reference?: string; description?: string; created_datetime?: string } }`.
 
 ### `api.refunds.list(…)`
 
@@ -107,11 +107,11 @@ Returns an object with `data` (an object with `id` (a string), `amount?` (a numb
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | no | ISO 8601; with `to`. |
-| `to` | query | a string | no | ISO 8601; with `from`. |
-| `size` | query | an integer | no | 10 by default. |
+| `from` | query | `string` | no | ISO 8601; with `to`. |
+| `to` | query | `string` | no | ISO 8601; with `from`. |
+| `size` | query | `integer` | no | 10 by default. |
 
-Yields each record: an object with `id` (a string), `amount_refunded?` (a number), `status?` (a string), `reason?` (a string), `charge_id?` (a string), `created_datetime?` (a string).
+Yields `{ id: string; amount_refunded?: number; status?: string; reason?: string; charge_id?: string; created_datetime?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -119,11 +119,11 @@ Paged (`page`), read with `for await`.
 
 `GET /refunds/{id}` · [docs](<https://developer.flutterwave.com/v4/api/refunds/refunds_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `amount_refunded?` (a number), `status?` (a string), `reason?` (a string), `charge_id?` (a string), `created_datetime?` (a string)).
+Returns `{ data: { id: string; amount_refunded?: number; status?: string; reason?: string; charge_id?: string; created_datetime?: string } }`.
 
 ### `api.settlements.list(…)`
 
@@ -131,11 +131,11 @@ Returns an object with `data` (an object with `id` (a string), `amount_refunded?
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `from` | query | a string | no | ISO 8601; with `to`. |
-| `to` | query | a string | no | ISO 8601; with `from`. |
-| `size` | query | an integer | no | 10 by default. |
+| `from` | query | `string` | no | ISO 8601; with `to`. |
+| `to` | query | `string` | no | ISO 8601; with `from`. |
+| `size` | query | `integer` | no | 10 by default. |
 
-Yields each record: an object with `id` (a string), `net_amount?` (a number), `gross_amount?` (a number), `currency?` (a string), `status?` (a string), `due_datetime?` (a string), `created_datetime?` (a string).
+Yields `{ id: string; net_amount?: number; gross_amount?: number; currency?: string; status?: string; due_datetime?: string; created_datetime?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -143,14 +143,14 @@ Paged (`page`), read with `for await`.
 
 `GET /settlements/{id}` · [docs](<https://developer.flutterwave.com/v4/api/settlement/settlement_get>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `net_amount?` (a number), `gross_amount?` (a number), `currency?` (a string), `status?` (a string), `due_datetime?` (a string), `created_datetime?` (a string)).
+Returns `{ data: { id: string; net_amount?: number; gross_amount?: number; currency?: string; status?: string; due_datetime?: string; created_datetime?: string } }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, base64, in the `flutterwave-signature` header.
+HMAC-SHA256 of the raw body (base64) in `flutterwave-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/flutterwave`.
+Webhook endpoint: `<baseUrl>/webhooks/flutterwave`.

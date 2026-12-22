@@ -1,45 +1,45 @@
 # Akamai Object Storage
 
-Generated from [`src/catalogue/linodeobjects.ts`](../../src/catalogue/linodeobjects.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/linodeobjects.ts`](../../src/catalogue/linodeobjects.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://techdocs.akamai.com/linode-api/reference/get-started>
-- Id: `linodeobjects`, imported from `0-integrations/catalogue/linodeobjects`
+- Import: `import { linodeobjects } from '0-integrations/catalogue/linodeobjects'`
 - Categories: storage
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.linode.com/v4`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.linodeobjects` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.linodeobjects` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://login.linode.com/oauth/authorize`; the code is exchanged at `https://login.linode.com/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://login.linode.com/oauth/authorize`; the code is exchanged at `https://login.linode.com/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/linodeobjects`.
-- Scopes asked: `object_storage:read_only`.
-- Refresh: a grant with a refresh token is refreshed at `https://login.linode.com/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/linodeobjects`.
+- Scopes: `object_storage:read_only`.
+- Refresh: `https://login.linode.com/oauth/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(linodeobjects, 'key')` in `entries`.
+Use `signInWith(linodeobjects, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `personalAccessToken` | Personal access token | the person, secret |  |  | A personal access token for your own account, with Read Only access to Object Storage, made in Cloud Manager under your profile, then API Tokens. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `personalAccessToken` | Personal access token | the user, secret | A personal access token for your own account, with Read Only access to Object Storage, made in Cloud Manager under your profile, then API Tokens. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.buckets.list(…)`
 
 `GET /object-storage/buckets` · [docs](<https://techdocs.akamai.com/linode-api/reference/get-object-storage-buckets>)
 
-Yields each record: an object with `label` (a string), `region?` (a string), `created?` (a string), `objects?` (an integer), `size?` (an integer), `endpoint_type?` (a string).
+Yields `{ label: string; region?: string; created?: string; objects?: integer; size?: integer; endpoint_type?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -49,12 +49,12 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `regionId` | path | a string | yes | The bucket's region, its `region` in the bucket list. |
-| `bucket` | path | a string | yes | The bucket's name, its `label`. |
-| `prefix` | query | a string | no | Only objects whose name starts with this prefix. |
-| `delimiter` | query | a string | no | Names end at the first occurrence of this character, as folders. |
-| `page_size` | query | an integer | no | 25 to 500 objects a page, 100 by default. |
+| `regionId` | path | `string` | yes | The bucket's region, its `region` in the bucket list. |
+| `bucket` | path | `string` | yes | The bucket's name, its `label`. |
+| `prefix` | query | `string` | no | Only objects whose name starts with this prefix. |
+| `delimiter` | query | `string` | no | Names end at the first occurrence of this character, as folders. |
+| `page_size` | query | `integer` | no | 25 to 500 objects a page, 100 by default. |
 
-Yields each record: an object with `name` (a string), `size?` (an integer), `etag?` (a string), `last_modified?` (a string).
+Yields `{ name: string; size?: integer; etag?: string; last_modified?: string }`.
 
 Paged (`cursor`), read with `for await`.

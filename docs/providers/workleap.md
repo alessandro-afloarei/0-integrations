@@ -1,28 +1,28 @@
 # Workleap
 
-Generated from [`src/catalogue/workleap.ts`](../../src/catalogue/workleap.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/workleap.ts`](../../src/catalogue/workleap.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.api.workleap.com/docs/getting-started.md>
-- Id: `workleap`, imported from `0-integrations/catalogue/workleap`
+- Import: `import { workleap } from '0-integrations/catalogue/workleap'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.workleap.com`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call in the `workleap-subscription-key` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `workleap-subscription-key` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | An administrator creates it in Settings, then API: Global scope, so it reaches both APIs. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | An administrator creates it in Settings, then API: Global scope, so it reaches both APIs. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -30,10 +30,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `searchTerm` | body | a string | no |  |
-| `pageSize` | body | an integer | no | 20 by default. |
+| `searchTerm` | body | `string` | no |  |
+| `pageSize` | body | `integer` | no | 20 by default. |
 
-Yields each record: an object with `id` (a string), `meta` (an object with `created` (a string), `lastModified?` (a string)), `name` (an object with `givenName?` (a string), `familyName?` (a string)), `displayName?` (a string), `userName?` (a string), `title?` (a string), `active?` (a boolean).
+Yields `{ id: string; meta: { created: string; lastModified?: string }; name: { givenName?: string; familyName?: string }; displayName?: string; userName?: string; title?: string; active?: boolean }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -41,11 +41,11 @@ Paged (`cursor`), read with `for await`.
 
 `GET /public/users/{userId}` · [docs](<https://docs.api.workleap.com/reference/getuser-1.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `userId` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `userId` | path | `string` | yes |
 
-Returns an object with `id` (a string), `meta` (an object with `created` (a string), `lastModified?` (a string)), `name` (an object with `givenName?` (a string), `familyName?` (a string)), `displayName?` (a string), `userName?` (a string), `title?` (a string), `active?` (a boolean), or `null` when it is not found.
+Returns `{ id: string; meta: { created: string; lastModified?: string }; name: { givenName?: string; familyName?: string }; displayName?: string; userName?: string; title?: string; active?: boolean }` (or `null` on 404).
 
 ### `api.groups.list(…)`
 
@@ -53,10 +53,10 @@ Returns an object with `id` (a string), `meta` (an object with `created` (a stri
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `searchTerm` | body | a string | no |  |
-| `pageSize` | body | an integer | no | 20 by default. |
+| `searchTerm` | body | `string` | no |  |
+| `pageSize` | body | `integer` | no | 20 by default. |
 
-Yields each record: an object with `id` (a string), `meta` (an object with `created` (a string), `lastModified?` (a string)), `displayName?` (a string).
+Yields `{ id: string; meta: { created: string; lastModified?: string }; displayName?: string }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -67,13 +67,13 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `isPublic` | query | `true` | yes | Always true: public GoodVibes. |
-| `groupId` | query | a string | no |  |
-| `senderUserId` | query | a string | no |  |
-| `recipientUserId` | query | a string | no |  |
-| `fromDate` | query | a string | no |  |
-| `toDate` | query | a string | no |  |
-| `pageSize` | query | an integer | no | 30 by default. |
+| `groupId` | query | `string` | no |  |
+| `senderUserId` | query | `string` | no |  |
+| `recipientUserId` | query | `string` | no |  |
+| `fromDate` | query | `string` | no |  |
+| `toDate` | query | `string` | no |  |
+| `pageSize` | query | `integer` | no | 30 by default. |
 
-Yields each record: an object with `goodVibeId` (a string), `collectionId?` (a string), `message` (a string), `senderUser` (an object with `userId` (a string), `displayName` (a string)), `recipients` (a list, each an object with `userId` (a string), `displayName` (a string)), `creationDate` (a string), `isPublic` (a boolean), `replyCount` (an integer).
+Yields `{ goodVibeId: string; collectionId?: string; message: string; senderUser: { userId: string; displayName: string }; recipients: { userId: string; displayName: string }[]; creationDate: string; isPublic: boolean; replyCount: integer }`.
 
 Paged (`cursor`), read with `for await`.

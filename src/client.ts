@@ -6,7 +6,7 @@ import { pages, walk, type Checkpoint } from './paging.js';
 import { parseAnswer, parseEntries } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
-export type { ProviderResponse, RequestOptions };
+export type { Checkpoint, ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
 
 type ArgOf<P> = (P extends { enum: readonly (infer E)[] } ? E : P extends { type: infer S } ? TypeOf<S> : never)
@@ -40,7 +40,12 @@ export type Client<E extends Entry> = Nest<{ [K in keyof E['operations']]: Metho
   request(path: string, options?: RequestOptions): Promise<ProviderResponse>;
   paginate(paging: keyof NonNullable<E['paging']> & string, path: string, options?: RequestOptions): AsyncGenerator<unknown, void, undefined> };
 
-export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey'> & { token: string | undefined | HttpOptions['token']; fetch?: typeof fetch };
+export type ClientOptions = Omit<HttpOptions, 'token' | 'fetch' | 'appKey' | 'foreignFetch'> & {
+  token: string | undefined | HttpOptions['token'];
+  fetch?: typeof fetch;
+  /** @deprecated Ignored; pass `fetch` instead. */
+  foreignFetch?: typeof fetch | undefined;
+};
 type Headed<E extends Entry> = E['http'] extends { headers: infer H } ? H[keyof H] : never;
 type ClientIdOption<E extends Entry> = [E['auth'][0]['kind']] extends ['oauth2'] ? string extends Headed<E> ? { clientId?: string }
   : [Extract<Headed<E>, `${string}{clientId}${string}`>] extends [never] ? { clientId?: never } : { clientId: string }
@@ -60,7 +65,6 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   } catch { return INVALID; }
 }
 
-/** Reads a value in a shape: the value as the client answers it, or INVALID. */
 type Check = (value: unknown) => unknown;
 
 const scalars = {
@@ -109,7 +113,6 @@ function compiled(shape: Exclude<Shape, string | boolean>, xml: boolean): Check 
 const jsonChecks = frozenMemo((shape: Exclude<Shape, string | boolean>) => compiled(shape, false));
 const xmlChecks = frozenMemo((shape: Exclude<Shape, string | boolean>) => compiled(shape, true));
 
-/** A shape's check, compiled once for a frozen shape; a caller-owned shape is compiled as it stands at each use. */
 function checkOf(shape: Shape, xml = false): Check {
   if (typeof shape === 'object') return (xml ? xmlChecks : jsonChecks)(shape);
   if (xml && shape === 'integer') return xmlInteger;
@@ -164,14 +167,13 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
       : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes' && !param.whole) ? { json: at.body }
       : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
-    // A DELETE whose 404 is done is safe to send again: a retry after a first try that landed answers 404 (RFC 9110 §9.2.2).
+    // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2).
     variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null'), ...(signal ? { signal } : {}) });
 }
 
 const pagingOf = (entry: Entry, name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
 const namesKey = frozenMemo(namesClientAppKey);
 
-/** What `client` checks of a declaration before it builds its HTTP client, done once for a frozen entry: each operation's base URL. */
 const checked = frozenMemo((entry: Entry) => {
   const operations = Object.entries(entry.operations ?? {});
   const clash = clashing(operations.map(([id]) => id));
@@ -200,7 +202,6 @@ const checked = frozenMemo((entry: Entry) => {
 type Planned = { id: string; op: Operation; head: boolean; records: Operation['records']; result: Operation['result'];
   paged?: { shape: Paging; holder: readonly string[] | undefined; item: Shape | undefined; counted: boolean; firstNames: string[] } };
 
-/** What `client` checks and derives of each operation once the HTTP client stands, done once for a frozen entry. */
 const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}).map(([id, op]): Planned => {
   const { paging, records, result } = op;
   const head = 'method' in op && op.method === 'HEAD';

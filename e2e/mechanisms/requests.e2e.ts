@@ -1,6 +1,3 @@
-// Requests: an answer `retry.unless` names is read whole off the socket, then reported at once, never sent again; a header
-// filled from a saved value goes on every call after identify, never on identify, and never with a CR or an LF in it; a
-// request declared `json` reaches the socket as the two bytes `{}`, its retry too.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
@@ -16,7 +13,6 @@ let world: World;
 beforeEach(async () => { world = await openWorld(); });
 afterEach(() => world.close());
 
-/** A 429 whose body arrives in two chunks, 200 ms apart. */
 const limited = (policy: string) => (_: unknown, response: ServerResponse) => {
   response.writeHead(429, { 'content-type': 'application/json' });
   response.write('{"policyName":');

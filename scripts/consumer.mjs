@@ -1,14 +1,11 @@
-// Check the tarball without React first, then with the minimum and current React versions.
 import { execFileSync } from 'node:child_process';
 import { cpSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const root = realpathSync(resolve(import.meta.dirname, '..'));
-// Outside the checkout (the system's temporary folder, `TMPDIR` honoured), so neither Node nor TypeScript can find a
-// package in the checkout's own node_modules that the tarball does not install.
+// Must be outside the checkout so resolution cannot leak into repo node_modules.
 const temporary = realpathSync(tmpdir());
-// `..`, or `..` and a separator: a folder of the checkout named `..scratch` is inside it.
 const up = relative(root, temporary);
 if (up !== '..' && !up.startsWith(`..${sep}`) && !isAbsolute(up)) {
   console.error(`consumer: the temporary folder ${temporary} is inside the checkout, where the checkout's own packages would be found; set TMPDIR to a folder outside it`);
@@ -27,21 +24,16 @@ const example = (heading, language) => {
 try {
   run('pnpm', ['pack', '--pack-destination', dir], root);
   const tarball = readdirSync(dir).find(file => file.endsWith('.tgz'));
-  // The checkout's own versions: `@types/node`, and React, the optional peer `0-integrations/react` imports, with its types.
   const version = name => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
-  // The checkout's own pnpm, so the install prefers the store the checkout installed from and fetches only what it
-  // lacks, as a consumer's install does (a fresh machine's metadata cache is empty, where `--offline` cannot resolve).
   const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   write('package.json', JSON.stringify({ name: 'consumer', private: true, type: 'module', packageManager }));
   const add = (...packages) => run('pnpm', ['add', '--prefer-offline', ...packages]);
   add(`./${tarball}`, `@types/node@${version('@types/node')}`);
   const installed = realpathSync(join(dir, 'node_modules/0-integrations'));
   const { exports } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-  // Each key of `exports`, the wildcard as each built catalogue file.
   const subpaths = Object.keys(exports).flatMap(key => (key === './catalogue/*'
     ? readdirSync(join(installed, 'dist/catalogue')).filter(file => file.endsWith('.js')).map(file => `./catalogue/${file.slice(0, -3)}`)
     : [key]));
-  // A `.sql` subpath is a file to read, not a module: it is resolved and read, never imported or named as types.
   const sql = subpaths.filter(path => path.endsWith('.sql'));
   const modules = subpaths.filter(path => !path.endsWith('.sql') && path !== './react');
   write('imports.mjs', ["import { readFileSync } from 'node:fs';", "import { fileURLToPath } from 'node:url';",
@@ -50,7 +42,6 @@ try {
     ...modules.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`),
     ...sql.map(path => `if (!/(?:create|alter) table/iu.test(readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8'))) throw new Error('${path} is empty');`)].join('\n'));
   run('node', ['imports.mjs']);
-  // Every subpath's declarations, so one naming a package the tarball does not install fails the check.
   const named = modules.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
     : `import type * as m${String(at)} from '0-integrations${path.slice(1)}';`)).join('\n');
   write('consumer.ts', `${named}
@@ -107,28 +98,26 @@ assert.ok(consent.searchParams.get('state'));
     run(tsc, ['-p', dir]);
     run('node', ['--input-type=module', '--eval', "import Screen from './screen.js'; if (!Screen().type) throw new Error('missing component');"]);
   }
-  // Every file TypeScript reads, its own libraries aside, is the consumer's install: none is found further up the tree.
   const typescript = realpathSync(join(root, 'node_modules/typescript'));
   const outside = execFileSync(tsc, ['-p', dir, '--listFilesOnly'], { cwd: dir, encoding: 'utf8' }).split('\n')
     .filter(file => file !== '' && !file.startsWith(dir) && !file.startsWith(typescript));
   if (outside.length > 0) throw new Error(`these files are not in the tarball's install: ${outside.join(', ')}`);
   const zod = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /["']zod(\/[^"']*)?["']/u.test(readFileSync(join(installed, file), 'utf8')));
   if (zod.length > 0) throw new Error(`these declaration files name zod: ${zod.join(', ')}`);
-  // `@types/react` before 18.2.7 has no `JSX` namespace, and the peer range starts at 18.2.0: a component's declared
-  // return type is one every version has (`ReactElement`).
+  // @types/react < 18.2.7 lacks the JSX namespace; public components must return ReactElement.
   const jsx = globSync('dist/**/*.d.ts', { cwd: installed }).filter(file => /\bJSX\./u.test(readFileSync(join(installed, file), 'utf8')));
   if (jsx.length > 0) throw new Error(`these declaration files name React's JSX namespace, which React 18.2's types lack: ${jsx.join(', ')}`);
   if (process.argv.includes('--browser')) {
     const server = process.env.INTEGRATIONS_TEST_DATABASE_URL;
     if (!server) throw new Error('The browser tests require INTEGRATIONS_TEST_DATABASE_URL');
     const { testDatabase } = await import('../e2e/support/database.ts');
-    // The runner's types import its optional AI peer, even for deterministic browser tests.
+    // e2e types import its optional AI peer even for deterministic tests.
     add(`react-dom@${version('react-dom')}`, `postgres@${version('postgres')}`,
       'e2e@0.26.1', '@e2e-dev/web@0.17.2', 'esbuild@0.28.2', 'ai@7.0.186', '@types/json-schema@7.0.15');
     cpSync(join(root, 'scripts/browser'), dir, { recursive: true });
     cpSync(join(root, 'examples/reference-app/app.ts'), join(dir, 'app.ts'));
     const strict = ['--strict', '--module', 'nodenext', '--target', 'es2024'];
-    // The reference server uses Node's RequestInit.duplex. The browser test needs DOM types.
+    // Reference app needs Node RequestInit.duplex; browser test needs DOM types.
     run(tsc, [...strict, '--lib', 'es2024', '--types', 'node', '--declaration', '--outDir', 'tests', 'app.ts']);
     write('mount.js', `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';
       import Screen from './screen.js'; createRoot(document.body).render(createElement(Screen));`);

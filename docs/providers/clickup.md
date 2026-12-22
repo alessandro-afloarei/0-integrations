@@ -1,51 +1,51 @@
 # ClickUp
 
-Generated from [`src/catalogue/clickup.ts`](../../src/catalogue/clickup.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/clickup.ts`](../../src/catalogue/clickup.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.clickup.com/docs/authentication>
-- Id: `clickup`, imported from `0-integrations/catalogue/clickup`
+- Import: `import { clickup } from '0-integrations/catalogue/clickup'`
 - Categories: tasks
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.clickup.com/api/v2`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.clickup` holds the app's OAuth client and the `values` it pins; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.clickup` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://app.clickup.com/api`; the code is exchanged at `https://api.clickup.com/api/v2/oauth/token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://app.clickup.com/api`; the code is exchanged at `https://api.clickup.com/api/v2/oauth/token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/clickup`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://api.clickup.com/api/v2/oauth/token`.
+- Redirect URI: `<baseUrl>/callback/clickup`.
+- Scopes: none.
+- Refresh: `https://api.clickup.com/api/v2/oauth/token`.
 - Revoke: none declared.
 
 ### Key
 
-Offered in place of the first sign-in by `signInWith(clickup, 'key')` in `entries`.
+Use `signInWith(clickup, 'key')` in `entries` to select this sign-in.
 
-The person enters a key, sent on every call in the `authorization` header: nothing to refresh or revoke.
+The user enters a key, sent on every call in the `authorization` header; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiToken` | Personal API token | the person, secret |  |  | For your own ClickUp account: an app for other people connects with the OAuth 2 sign-in, as ClickUp requires. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiToken` | Personal API token | the user, secret | For your own ClickUp account: an app for other people connects with the OAuth 2 sign-in, as ClickUp requires. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.tasks.list(…)`
 
 `GET /list/{list_id}/task` · [docs](<https://developer.clickup.com/reference/gettasks>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `list_id` | path | a number | yes |  |
-| `subtasks` | query | a boolean | no |  |
-| `include_closed` | query | a boolean | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `list_id` | path | `number` | yes |
+| `subtasks` | query | `boolean` | no |
+| `include_closed` | query | `boolean` | no |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (an object with `status?` (a string)), `url?` (a string), `date_created?` (a string), `date_updated?` (a string), `parent?` (a string), `list?` (an object with `id?` (a string)).
+Yields `{ id: string; name?: string; status?: { status?: string }; url?: string; date_created?: string; date_updated?: string; parent?: string; list?: { id?: string } }`.
 
 Paged (`page`), read with `for await`.
 
@@ -53,50 +53,50 @@ Paged (`page`), read with `for await`.
 
 `GET /task/{task_id}` · [docs](<https://developer.clickup.com/reference/gettask>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `task_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `task_id` | path | `string` | yes |
 
-Returns an object with `id` (a string), `name?` (a string), `status?` (an object with `status?` (a string)), `url?` (a string), `date_created?` (a string), `date_updated?` (a string), `parent?` (a string), `list?` (an object with `id?` (a string)).
+Returns `{ id: string; name?: string; status?: { status?: string }; url?: string; date_created?: string; date_updated?: string; parent?: string; list?: { id?: string } }`.
 
 ### `api.tasks.create(…)`
 
 `POST /list/{list_id}/task` · [docs](<https://developer.clickup.com/reference/createtask>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `list_id` | path | a number | yes |  |
-| `name` | body | a string | yes |  |
-| `status` | body | a string | no |  |
-| `parent` | body | a string, or null | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `list_id` | path | `number` | yes |
+| `name` | body | `string` | yes |
+| `status` | body | `string` | no |
+| `parent` | body | `string` or `null` | no |
 
-Returns an object with `id` (a string), `name?` (a string), `status?` (an object with `status?` (a string)), `url?` (a string), `date_created?` (a string), `date_updated?` (a string), `parent?` (a string), `list?` (an object with `id?` (a string)).
+Returns `{ id: string; name?: string; status?: { status?: string }; url?: string; date_created?: string; date_updated?: string; parent?: string; list?: { id?: string } }`.
 
 ### `api.tasks.update(…)`
 
 `PUT /task/{task_id}` · [docs](<https://developer.clickup.com/reference/updatetask>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `task_id` | path | a string | yes |  |
-| `name` | body | a string | no |  |
-| `status` | body | a string | no |  |
-| `parent` | body | a string | no |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `task_id` | path | `string` | yes |
+| `name` | body | `string` | no |
+| `status` | body | `string` | no |
+| `parent` | body | `string` | no |
 
-Returns an object with `id` (a string), `name?` (a string), `status?` (an object with `status?` (a string)), `url?` (a string), `date_created?` (a string), `date_updated?` (a string), `parent?` (a string), `list?` (an object with `id?` (a string)).
+Returns `{ id: string; name?: string; status?: { status?: string }; url?: string; date_created?: string; date_updated?: string; parent?: string; list?: { id?: string } }`.
 
 ### `api.lists.list(…)`
 
 `GET /folder/{folder_id}/list` · [docs](<https://developer.clickup.com/reference/getlists>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `folder_id` | path | a number | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `folder_id` | path | `number` | yes |
 
-Returns an object with `lists` (a list, each an object with `id` (a string), `name` (a string), `status` (any JSON value), `folder` (an object with `id` (a string))).
+Returns `{ lists: { id: string; name: string; status: unknown; folder: { id: string } }[] }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-signature` header.
+HMAC-SHA256 of the raw body (hex) in `x-signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/clickup`.
+Webhook endpoint: `<baseUrl>/webhooks/clickup`.

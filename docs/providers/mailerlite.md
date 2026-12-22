@@ -1,28 +1,28 @@
 # MailerLite
 
-Generated from [`src/catalogue/mailerlite.ts`](../../src/catalogue/mailerlite.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/mailerlite.ts`](../../src/catalogue/mailerlite.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.mailerlite.com/getting-started>
-- Id: `mailerlite`, imported from `0-integrations/catalogue/mailerlite`
+- Import: `import { mailerlite } from '0-integrations/catalogue/mailerlite'`
 - Categories: marketing
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://connect.mailerlite.com/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `apiKey` | API key | the person, secret |  |  | Generate it in MailerLite under Integrations, MailerLite API. A key is bound to the user who created it and stops working if that user is removed. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `apiKey` | API key | the user, secret | Generate it in MailerLite under Integrations, MailerLite API. A key is bound to the user who created it and stops working if that user is removed. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.groups.list(…)`
 
@@ -30,10 +30,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[name]` | query | a string | no |  |
-| `limit` | query | an integer | no | 1000 by default, the most groups an account can have. |
+| `filter[name]` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 1000 by default, the most groups an account can have. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `active_count?` (an integer), `created_at?` (a string).
+Yields `{ id: string; name?: string; active_count?: integer; created_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -43,11 +43,11 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[status]` | query | a string | no | One or several of active, unsubscribed, unconfirmed, bounced and junk, separated by commas. |
-| `filter[group]` | query | a string | no | A group id or name. |
-| `limit` | query | an integer | no | 25 by default, at most 1000. |
+| `filter[status]` | query | `string` | no | One or several of active, unsubscribed, unconfirmed, bounced and junk, separated by commas. |
+| `filter[group]` | query | `string` | no | A group id or name. |
+| `limit` | query | `integer` | no | 25 by default, at most 1000. |
 
-Yields each record: an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value).
+Yields `{ id: string; email?: string; status?: string; source?: string; subscribed_at?: string; created_at?: string; updated_at?: string; fields?: unknown }`.
 
 Paged (`cursor`), read with `for await`.
 
@@ -57,9 +57,9 @@ Paged (`cursor`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes | A subscriber id or an email address. |
+| `id` | path | `string` | yes | A subscriber id or an email address. |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)), or `null` when it is not found.
+Returns `{ data: { id: string; email?: string; status?: string; source?: string; subscribed_at?: string; created_at?: string; updated_at?: string; fields?: unknown } }` (or `null` on 404).
 
 ### `api.subscribers.create(…)`
 
@@ -67,12 +67,12 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | body | a string | yes |  |
-| `fields` | body | any JSON value | no | Custom field values keyed by each field's key. |
-| `groups` | body | a list, each a string | no | Group ids to add the subscriber to; none is removed. |
-| `status` | body | a string, one of `active`, `unsubscribed`, `unconfirmed`, `bounced` | no | New subscribers default to active, or unconfirmed with double opt-in; junk is not offered. For an existing unsubscribed, bounced or junk subscriber the request fails with 422 if status is left out; active is ignored and any other status is applied (resubscribe, which reactivates them, is not declared; subscribers.update changes their other fields). |
+| `email` | body | `string` | yes |  |
+| `fields` | body | `unknown` | no | Custom field values keyed by each field's key. |
+| `groups` | body | `string[]` | no | Group ids to add the subscriber to; none is removed. |
+| `status` | body | `string` (`active`, `unsubscribed`, `unconfirmed`, `bounced`) | no | New subscribers default to active, or unconfirmed with double opt-in; junk is not offered. For an existing unsubscribed, bounced or junk subscriber the request fails with 422 if status is left out; active is ignored and any other status is applied (resubscribe, which reactivates them, is not declared; subscribers.update changes their other fields). |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)).
+Returns `{ data: { id: string; email?: string; status?: string; source?: string; subscribed_at?: string; created_at?: string; updated_at?: string; fields?: unknown } }`.
 
 ### `api.subscribers.update(…)`
 
@@ -80,13 +80,13 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | path | a string | yes |  |
-| `email` | body | a string | no |  |
-| `fields` | body | any JSON value | no | Custom field values keyed by each field's key. |
-| `groups` | body | a list, each a string | no | The complete set of group ids: the subscriber leaves any group not listed. |
-| `status` | body | a string, one of `active`, `unsubscribed`, `bounced` | no | unconfirmed and junk are not offered. Setting active on an unsubscribed, bounced or junk subscriber is ignored. |
+| `id` | path | `string` | yes |  |
+| `email` | body | `string` | no |  |
+| `fields` | body | `unknown` | no | Custom field values keyed by each field's key. |
+| `groups` | body | `string[]` | no | The complete set of group ids: the subscriber leaves any group not listed. |
+| `status` | body | `string` (`active`, `unsubscribed`, `bounced`) | no | unconfirmed and junk are not offered. Setting active on an unsubscribed, bounced or junk subscriber is ignored. |
 
-Returns an object with `data` (an object with `id` (a string), `email?` (a string), `status?` (a string), `source?` (a string), `subscribed_at?` (a string), `created_at?` (a string), `updated_at?` (a string), `fields?` (any JSON value)).
+Returns `{ data: { id: string; email?: string; status?: string; source?: string; subscribed_at?: string; created_at?: string; updated_at?: string; fields?: unknown } }`.
 
 ### `api.campaigns.list(…)`
 
@@ -94,10 +94,10 @@ Returns an object with `data` (an object with `id` (a string), `email?` (a strin
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter[status]` | query | a string, one of `sent`, `draft`, `ready` | no | Without it every status is returned (unless another filter is set, which then returns ready ones). |
-| `limit` | query | an integer | no | 25 by default, at most 100. |
+| `filter[status]` | query | `string` (`sent`, `draft`, `ready`) | no | Without it every status is returned (unless another filter is set, which then returns ready ones). |
+| `limit` | query | `integer` | no | 25 by default, at most 100. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string).
+Yields `{ id: string; name?: string; type?: string; status?: string; created_at?: string; updated_at?: string; scheduled_for?: string; finished_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -105,11 +105,11 @@ Paged (`page`), read with `for await`.
 
 `GET /campaigns/{campaign_id}` · [docs](<https://developers.mailerlite.com/api/campaigns#get-a-campaign>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `campaign_id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `campaign_id` | path | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string)), or `null` when it is not found.
+Returns `{ data: { id: string; name?: string; type?: string; status?: string; created_at?: string; updated_at?: string; scheduled_for?: string; finished_at?: string } }` (or `null` on 404).
 
 ### `api.campaigns.create(…)`
 
@@ -117,16 +117,16 @@ Returns an object with `data` (an object with `id` (a string), `name?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `name` | body | a string | yes |  |
-| `type` | body | `regular` | yes | A single email; the A/B, resend and multivariate types need settings this entry does not declare. |
-| `emails` | body | a list, each an object with `subject` (a string), `from_name` (a string), `from` (a string), `reply_to?` (a string), `content?` (a string) | yes | One email; from must already be verified on MailerLite. |
-| `groups` | body | a list, each a string | no |  |
-| `segments` | body | a list, each a string | no | Segment ids, used instead of groups when both are given. |
+| `name` | body | `string` | yes |  |
+| `type` | body | `"regular"` | yes | A single email; the A/B, resend and multivariate types need settings this entry does not declare. |
+| `emails` | body | `{ subject: string; from_name: string; from: string; reply_to?: string; content?: string }[]` | yes | One email; from must already be verified on MailerLite. |
+| `groups` | body | `string[]` | no |  |
+| `segments` | body | `string[]` | no | Segment ids, used instead of groups when both are given. |
 
-Returns an object with `data` (an object with `id` (a string), `name?` (a string), `type?` (a string), `status?` (a string), `created_at?` (a string), `updated_at?` (a string), `scheduled_for?` (a string), `finished_at?` (a string)).
+Returns `{ data: { id: string; name?: string; type?: string; status?: string; created_at?: string; updated_at?: string; scheduled_for?: string; finished_at?: string } }`.
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `signature` header.
+HMAC-SHA256 of the raw body (hex) in `signature`.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/mailerlite`.
+Webhook endpoint: `<baseUrl>/webhooks/mailerlite`.

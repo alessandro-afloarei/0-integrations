@@ -1,34 +1,34 @@
 # Printify
 
-Generated from [`src/catalogue/printify.ts`](../../src/catalogue/printify.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/printify.ts`](../../src/catalogue/printify.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developers.printify.com/>
-- Id: `printify`, imported from `0-integrations/catalogue/printify`
+- Import: `import { printify } from '0-integrations/catalogue/printify'`
 - Categories: ecommerce
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.printify.com/v1`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `webhooks` its `secrets` and `onDelivery`.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `webhooks` holds `secrets` + `onDelivery`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | Your own, or one a Printify merchant gives you: Printify's API terms let a merchant share it. Generate it under My Profile \> Connections with only the scopes shops.read, products.read and orders.read (it then reads the account's shops, products and orders, with each order's recipient name, email, phone and address). A token lasts a year. Not for a Printful Enterprise account: this connects to Printify. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Personal access token | the user, secret | Your own, or one a Printify merchant gives you: Printify's API terms let a merchant share it. Generate it under My Profile \> Connections with only the scopes shops.read, products.read and orders.read (it then reads the account's shops, products and orders, with each order's recipient name, email, phone and address). A token lasts a year. Not for a Printful Enterprise account: this connects to Printify. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.shops.list(…)`
 
 `GET /shops.json` · [docs](<https://developers.printify.com/>)
 
-Returns a list, each an object with `id` (an integer), `title?` (a string), `sales_channel?` (a string).
+Returns `{ id: integer; title?: string; sales_channel?: string }[]`.
 
 ### `api.products.list(…)`
 
@@ -36,10 +36,10 @@ Returns a list, each an object with `id` (an integer), `title?` (a string), `sal
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
-| `limit` | query | an integer | no | Results a page, at most 50. |
+| `shop_id` | path | `integer` | yes | A shop of the account, from `shops.list`. |
+| `limit` | query | `integer` | no | Results a page, at most 50. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `visible?` (a boolean), `is_locked?` (a boolean), `blueprint_id?` (an integer), `print_provider_id?` (an integer), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; title?: string; visible?: boolean; is_locked?: boolean; blueprint_id?: integer; print_provider_id?: integer; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -49,10 +49,10 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
-| `product_id` | path | a string | yes |  |
+| `shop_id` | path | `integer` | yes | A shop of the account, from `shops.list`. |
+| `product_id` | path | `string` | yes |  |
 
-Returns an object with `id` (a string), `title?` (a string), `visible?` (a boolean), `is_locked?` (a boolean), `blueprint_id?` (an integer), `print_provider_id?` (an integer), `created_at?` (a string), `updated_at?` (a string), or `null` when it is not found.
+Returns `{ id: string; title?: string; visible?: boolean; is_locked?: boolean; blueprint_id?: integer; print_provider_id?: integer; created_at?: string; updated_at?: string }` (or `null` on 404).
 
 ### `api.orders.list(…)`
 
@@ -60,12 +60,12 @@ Returns an object with `id` (a string), `title?` (a string), `visible?` (a boole
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
-| `limit` | query | an integer | no | Results a page, at most 50. |
-| `status` | query | a string | no | An order status (pending, on-hold, in-production, fulfilled, canceled…). |
-| `sku` | query | a string | no | Orders holding a product of this SKU. |
+| `shop_id` | path | `integer` | yes | A shop of the account, from `shops.list`. |
+| `limit` | query | `integer` | no | Results a page, at most 50. |
+| `status` | query | `string` | no | An order status (pending, on-hold, in-production, fulfilled, canceled…). |
+| `sku` | query | `string` | no | Orders holding a product of this SKU. |
 
-Yields each record: an object with `id` (a string), `app_order_id?` (a string), `status?` (a string), `total_price?` (an integer), `total_shipping?` (an integer), `total_tax?` (an integer), `created_at?` (a string), `line_items?` (a list, each an object with `product_id?` (a string), `variant_id?` (an integer), `quantity?` (an integer)).
+Yields `{ id: string; app_order_id?: string; status?: string; total_price?: integer; total_shipping?: integer; total_tax?: integer; created_at?: string; line_items?: { product_id?: string; variant_id?: integer; quantity?: integer }[] }`.
 
 Paged (`page`), read with `for await`.
 
@@ -75,14 +75,14 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `shop_id` | path | an integer | yes | A shop of the account, from `shops.list`. |
-| `order_id` | path | a string | yes |  |
+| `shop_id` | path | `integer` | yes | A shop of the account, from `shops.list`. |
+| `order_id` | path | `string` | yes |  |
 
-Returns an object with `id` (a string), `app_order_id?` (a string), `status?` (a string), `total_price?` (an integer), `total_shipping?` (an integer), `total_tax?` (an integer), `created_at?` (a string), `line_items?` (a list, each an object with `product_id?` (a string), `variant_id?` (an integer), `quantity?` (an integer)), or `null` when it is not found.
+Returns `{ id: string; app_order_id?: string; status?: string; total_price?: integer; total_shipping?: integer; total_tax?: integer; created_at?: string; line_items?: { product_id?: string; variant_id?: integer; quantity?: integer }[] }` (or `null` on 404).
 
 ## Webhook
 
-HMAC-SHA256 of the raw body, hex, in the `x-pfy-signature` header after `sha256=`.
-Each delivery is deduped on the body's `id`; a delivery without it is not deduped.
+HMAC-SHA256 of the raw body (hex) in `x-pfy-signature` after `sha256=`.
+Deduped on body `id`; deliveries without it are not deduped.
 
-The handler checks deliveries at its `baseUrl` followed by `/webhooks/printify`.
+Webhook endpoint: `<baseUrl>/webhooks/printify`.

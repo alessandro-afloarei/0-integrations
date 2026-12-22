@@ -4,6 +4,7 @@ import type { Page } from '../paginate.js';
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { breakcold } from '../catalogue/breakcold.js';
+import { pathSegment } from '../shapes.js';
 
 export type BreakcoldWorkspace = { id: string; name: string };
 export type BreakcoldObject = { id: string; workspaceId: string; slug: string; isSystem: boolean };
@@ -111,10 +112,7 @@ const segmentSchema = z.object({ id, meetingId: id, segmentIndex: z.number().int
 const pageSchema = z.object({ data: z.array(z.unknown()), pagination: z.object({ cursor: z.string().nullable(), hasMore: z.boolean() }) });
 const recordAnswerSchema = z.object({ record: recordSchema });
 const unwrap = (body: unknown, key: string): unknown => typeof body === 'object' && body !== null && key in body ? (body as Record<string, unknown>)[key] : body;
-function path(part: string) {
-  if (!part.trim() || part === '.' || part === '..') throw new TypeError('id_invalid');
-  return `/${encodeURIComponent(part)}`;
-}
+const path = (part: string) => `/${pathSegment(part)}`;
 
 export function breakcoldClient(input: { apiKey: string; fetch: typeof fetch; userAgent: string; signal?: AbortSignal; beforeRequest?: (url: URL) => void | Promise<void> }): BreakcoldClient {
   const http = createClient(breakcold, { token: input.apiKey, fetch: input.fetch, headers: { 'user-agent': input.userAgent }, beforeRequest: input.beforeRequest });

@@ -1,28 +1,28 @@
 # Bonusly
 
-Generated from [`src/catalogue/bonusly.ts`](../../src/catalogue/bonusly.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/bonusly.ts`](../../src/catalogue/bonusly.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://docs.bonus.ly/docs/authentication.md>
-- Id: `bonusly`, imported from `0-integrations/catalogue/bonusly`
+- Import: `import { bonusly } from '0-integrations/catalogue/bonusly'`
 - Categories: hr
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://bonus.ly/api`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### Key
 
-The person enters a key, sent on every call as a Bearer token in `authorization`: nothing to refresh or revoke.
+The user enters a key, sent on every call as a Bearer token in `authorization`; nothing to refresh or revoke.
 
-| Field | Title | Entered by | Default | Choices | Help |
-|---|---|---|---|---|---|
-| `accessToken` | Personal access token | the person, secret |  |  | A Global or Tech admin creates it under Company, Integrations, API \& Tokens, with user:read and read access to recognitions; it expires within 365 days. The API needs a paid plan. |
+| Field | Title | Entered by | Help |
+|---|---|---|---|
+| `accessToken` | Personal access token | the user, secret | A Global or Tech admin creates it under Company, Integrations, API \& Tokens, with user:read and read access to recognitions; it expires within 365 days. The API needs a paid plan. |
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.users.list(…)`
 
@@ -30,11 +30,11 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `email` | query | a string | no | Users whose email contains it. |
-| `include_archived` | query | a boolean | no | Deactivated users too. |
-| `limit` | query | an integer | no | 1 to 100, 100 by default. |
+| `email` | query | `string` | no | Users whose email contains it. |
+| `include_archived` | query | `boolean` | no | Deactivated users too. |
+| `limit` | query | `integer` | no | 1 to 100, 100 by default. |
 
-Yields each record: an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string).
+Yields `{ id: string; full_name: string; display_name: string; email: string; user_mode: string; status: string; last_active_at?: string; created_at?: string }`.
 
 Paged (`offset`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`offset`), read with `for await`.
 
 `GET /v1/users/{id}` · [docs](<https://docs.bonus.ly/reference/get_user.md>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | path | `string` | yes |
 
-Returns an object with `result` (an object with `id` (a string), `full_name` (a string), `display_name` (a string), `email` (a string), `user_mode` (a string), `status` (a string), `last_active_at?` (a string), `created_at?` (a string)), or `null` when it is not found.
+Returns `{ result: { id: string; full_name: string; display_name: string; email: string; user_mode: string; status: string; last_active_at?: string; created_at?: string } }` (or `null` on 404).
 
 ### `api.bonuses.list(…)`
 
@@ -54,13 +54,13 @@ Returns an object with `result` (an object with `id` (a string), `full_name` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `start_time` | query | a string | no | ISO 8601, inclusive. |
-| `end_time` | query | a string | no | ISO 8601, inclusive. |
-| `giver_email` | query | a string | no |  |
-| `receiver_email` | query | a string | no |  |
-| `hashtag` | query | a string | no |  |
-| `limit` | query | an integer | no | 1 to 100, 20 by default. |
+| `start_time` | query | `string` | no | ISO 8601, inclusive. |
+| `end_time` | query | `string` | no | ISO 8601, inclusive. |
+| `giver_email` | query | `string` | no |  |
+| `receiver_email` | query | `string` | no |  |
+| `hashtag` | query | `string` | no |  |
+| `limit` | query | `integer` | no | 1 to 100, 20 by default. |
 
-Yields each record: an object with `id` (a string), `parent_bonus_id?` (a string), `created_at?` (a string), `hashtag?` (a string), `giver` (an object with `id` (a string)), `receivers` (a list, each an object with `id` (a string)).
+Yields `{ id: string; parent_bonus_id?: string; created_at?: string; hashtag?: string; giver: { id: string }; receivers: { id: string }[] }`.
 
 Paged (`offset`), read with `for await`.

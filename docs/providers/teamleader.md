@@ -1,29 +1,29 @@
 # Teamleader Focus
 
-Generated from [`src/catalogue/teamleader.ts`](../../src/catalogue/teamleader.ts) by `pnpm providers`: do not edit. Every provider: [providers](../providers.md).
+Generated from [`src/catalogue/teamleader.ts`](../../src/catalogue/teamleader.ts) by `pnpm providers`. All providers: [providers](../providers.md).
 
 - Docs: <https://developer.focus.teamleader.eu/docs/authentication>
-- Id: `teamleader`, imported from `0-integrations/catalogue/teamleader`
+- Import: `import { teamleader } from '0-integrations/catalogue/teamleader'`
 - Categories: crm
-- Tier: declared, the entry passes the schema and the lints ([tiers](../../ROADMAP.md#tiers))
+- Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Base URL: `https://api.focus.teamleader.eu`
-- Connect: [the handler](../modules/handler.md#the-config): `entries` takes it; `oauth.teamleader` holds the app's OAuth client and the `values` it pins.
-- Call: [the client](../modules/client.md#operations): each operation below is a method of the client, `api`; a paged one is read with `for await`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.teamleader` holds OAuth client + pinned `values`.
+- Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
 
 ## Sign-in
 
 ### OAuth 2
 
-The person consents at `https://focus.teamleader.eu/oauth2/authorize`; the code is exchanged at `https://focus.teamleader.eu/oauth2/access_token`; the access token is sent on every call as a Bearer token in `authorization`.
+The user consents at `https://focus.teamleader.eu/oauth2/authorize`; the code is exchanged at `https://focus.teamleader.eu/oauth2/access_token`; the access token is sent as a Bearer token in `authorization`.
 
-- Redirect URI to register: the handler's `baseUrl` followed by `/callback/teamleader`.
-- Scopes asked: none.
-- Refresh: a grant with a refresh token is refreshed at `https://focus.teamleader.eu/oauth2/access_token`.
+- Redirect URI: `<baseUrl>/callback/teamleader`.
+- Scopes: none.
+- Refresh: `https://focus.teamleader.eu/oauth2/access_token`.
 - Revoke: none declared.
 
 ## Operations
 
-A key ending in `?` is optional: when the provider leaves it out or sends null, the result has no such key.
+Optional keys (`?`) are omitted when absent or null.
 
 ### `api.contacts.list(…)`
 
@@ -31,10 +31,10 @@ A key ending in `?` is optional: when the provider leaves it out or sends null, 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | an object with `email?` (an object with `type` (a string), `email` (a string)), `company_id?` (a string), `term?` (a string), `updated_since?` (a string) | no | email: { type: "primary", email }; term searches names, email and telephone. |
-| `page` | body | an object with `size?` (a number) | no | size: 20 by default. |
+| `filter` | body | `{ email?: { type: string; email: string }; company_id?: string; term?: string; updated_since?: string }` | no | email: { type: "primary", email }; term searches names, email and telephone. |
+| `page` | body | `{ size?: number }` | no | size: 20 by default. |
 
-Yields each record: an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `status?` (a string), `emails?` (a list, each an object with `type?` (a string), `email?` (a string)), `web_url?` (a string), `added_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; first_name?: string; last_name?: string; status?: string; emails?: { type?: string; email?: string }[]; web_url?: string; added_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -42,11 +42,11 @@ Paged (`page`), read with `for await`.
 
 `POST /contacts.info` · [docs](<https://developer.focus.teamleader.eu/docs/api/contacts-info>)
 
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | body | a string | yes |  |
+| Parameter | In | Type | Required |
+|---|---|---|---|
+| `id` | body | `string` | yes |
 
-Returns an object with `data` (an object with `id` (a string), `first_name?` (a string), `last_name?` (a string), `status?` (a string), `emails?` (a list, each an object with `type?` (a string), `email?` (a string)), `web_url?` (a string), `added_at?` (a string), `updated_at?` (a string)).
+Returns `{ data: { id: string; first_name?: string; last_name?: string; status?: string; emails?: { type?: string; email?: string }[]; web_url?: string; added_at?: string; updated_at?: string } }`.
 
 ### `api.contacts.create(…)`
 
@@ -54,11 +54,11 @@ Returns an object with `data` (an object with `id` (a string), `first_name?` (a 
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `last_name` | body | a string | yes |  |
-| `first_name` | body | a string | no |  |
-| `emails` | body | a list, each an object with `type` (a string), `email` (a string) | no | Each type is primary. |
+| `last_name` | body | `string` | yes |  |
+| `first_name` | body | `string` | no |  |
+| `emails` | body | `{ type: string; email: string }[]` | no | Each type is primary. |
 
-Returns an object with `data` (an object with `id` (a string), `type?` (a string)).
+Returns `{ data: { id: string; type?: string } }`.
 
 ### `api.contacts.update(…)`
 
@@ -66,12 +66,12 @@ Returns an object with `data` (an object with `id` (a string), `type?` (a string
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `id` | body | a string | yes |  |
-| `first_name` | body | a string | no |  |
-| `last_name` | body | a string | no |  |
-| `emails` | body | a list, each an object with `type` (a string), `email` (a string) | no | Each type is primary. |
+| `id` | body | `string` | yes |  |
+| `first_name` | body | `string` | no |  |
+| `last_name` | body | `string` | no |  |
+| `emails` | body | `{ type: string; email: string }[]` | no | Each type is primary. |
 
-Returns the answer as the provider sends it, or `null` when it is empty.
+Returns provider response as-is (or `null` when empty).
 
 ### `api.companies.list(…)`
 
@@ -79,10 +79,10 @@ Returns the answer as the provider sends it, or `null` when it is empty.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `filter` | body | an object with `term?` (a string), `updated_since?` (a string) | no |  |
-| `page` | body | an object with `size?` (a number) | no | size: 20 by default. |
+| `filter` | body | `{ term?: string; updated_since?: string }` | no |  |
+| `page` | body | `{ size?: number }` | no | size: 20 by default. |
 
-Yields each record: an object with `id` (a string), `name?` (a string), `status?` (a string), `website?` (a string), `web_url?` (a string), `added_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; name?: string; status?: string; website?: string; web_url?: string; added_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
 
@@ -92,8 +92,8 @@ Paged (`page`), read with `for await`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `page` | body | an object with `size?` (a number) | no | size: 20 by default. |
+| `page` | body | `{ size?: number }` | no | size: 20 by default. |
 
-Yields each record: an object with `id` (a string), `title?` (a string), `status?` (a string), `lead?` (an object with `customer?` (an object with `type?` (a string), `id?` (a string))), `estimated_value?` (an object with `amount?` (a number), `currency?` (a string)), `web_url?` (a string), `created_at?` (a string), `updated_at?` (a string).
+Yields `{ id: string; title?: string; status?: string; lead?: { customer?: { type?: string; id?: string } }; estimated_value?: { amount?: number; currency?: string }; web_url?: string; created_at?: string; updated_at?: string }`.
 
 Paged (`page`), read with `for await`.
