@@ -32,3 +32,22 @@ test('Google OAuth 2 PKCE sign-in, refresh, revoke, mailbox identify & thread bo
   const quota = fakeFetch([{ url: /^https:\/\/gmail\.googleapis\.com\//u, respond: () => Response.json({ error: { code: 403, errors: [{ reason: 'userRateLimitExceeded' }] } }, { status: 403 }) }]);
   await expect(googleMailbox({ token: () => Promise.resolve(GOOD_KEY), fetch: quota.fetch }).identify()).rejects.toMatchObject({ code: 'rate_limited' });
 });
+
+test('Google Calendar names the conference provider from the link, the solution, then its name', async () => {
+  const event = (id: string, conference: object) => ({ id, created: '2026-01-01T00:00:00Z', updated: '2026-01-01T00:00:00Z',
+    start: { dateTime: '2026-01-01T10:00:00Z' }, end: { dateTime: '2026-01-01T10:30:00Z' }, organizer: { email: 'org@example.test' }, ...conference });
+  const joined = (uri: string, conferenceSolution?: object) => ({ conferenceData: { conferenceSolution, entryPoints: [{ entryPointType: 'video', uri }] } });
+  const { fetch } = fakeFetch([{ url: /\/calendars\/primary\/events/u, respond: () => Response.json({ items: [
+    event('hangout', { hangoutLink: 'https://meet.google.com/abc' }),
+    event('meet host', joined('https://meet.google.com/abc')),
+    event('meet solution', joined('https://example.test/abc', { key: { type: 'hangoutsMeet' } })),
+    event('zoom', joined('https://us02web.zoom.us/j/1', { name: 'Zoom Meeting' })),
+    event('lookalike', joined('https://evilzoom.us/j/1')),
+    event('named', joined('https://webex.example.test/1', { name: 'Webex' })),
+    event('none', {}),
+  ] }) }]);
+  const { items } = await googleMailbox({ token: () => Promise.resolve(GOOD_KEY), fetch })
+    .events('primary', { start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z' });
+  expect(items.map(({ id, conference }) => [id, conference?.provider])).toEqual([['hangout', 'google_meet'], ['meet host', 'google_meet'],
+    ['meet solution', 'google_meet'], ['zoom', 'zoom'], ['lookalike', 'unknown'], ['named', 'webex'], ['none', undefined]]);
+});

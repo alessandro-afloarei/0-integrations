@@ -6,7 +6,7 @@ import { decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEm
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { google } from '../catalogue/google.js';
-import { datetime, pageSize, utc } from '../shapes.js';
+import { datetime, pageSize, parseUrl, utc } from '../shapes.js';
 
 const header = z.object({ name: z.string(), value: z.string() });
 type Part = { mimeType?: string | null | undefined; filename?: string | null | undefined; headers?: { name: string; value: string }[] | null | undefined;
@@ -77,7 +77,8 @@ const time = (value: z.infer<typeof eventTime>): MailboxEventTime =>
 function conference(event: z.infer<typeof eventSchema>): MailboxEvent['conference'] {
   const solution = event.conferenceData?.conferenceSolution;
   const url = event.hangoutLink ?? event.conferenceData?.entryPoints?.find(point => point.entryPointType === 'video')?.uri ?? null;
-  return conferenceOf(url, solution?.name?.toLowerCase(), event.hangoutLink || solution?.key?.type === 'hangoutsMeet' ? 'google_meet' : undefined, true);
+  const meet = event.hangoutLink || solution?.key?.type === 'hangoutsMeet' || parseUrl(url ?? '')?.hostname === 'meet.google.com';
+  return conferenceOf(url, solution?.name?.toLowerCase(), meet ? 'google_meet' : undefined);
 }
 
 async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
