@@ -218,7 +218,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
       fetch: (_i, init) => new Promise((_, reject) => { init?.signal?.addEventListener('abort', () => { reject(new Error('aborted')); }); }),
     });
     await expect(slow.json('/slow')).rejects.toMatchObject({ code: 'unavailable' });
-    const hostile = createClient(baseEntry, { token: 'k', fetch: () => Promise.resolve({} as Response) });
+    const hostile = createClient(baseEntry, { token: 'k', fetch: () => Promise.resolve({} as unknown as Response) });
     await expect(hostile.json('/bad')).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
