@@ -122,7 +122,7 @@ Returns provider response as-is (or `null` when empty).
 | `meetingId` | path | `integer` | yes |  |
 | `schedule_for_reminder` | query | `boolean` | no | `true` emails the host and alternative hosts that the meeting was cancelled; `false` sends no email. |
 
-Returns provider response as-is (or `null` when empty) (or `null` on 404).
+Returns provider response as-is (or `null` when empty or on 404).
 
 ## Webhook
 

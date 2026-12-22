@@ -5,9 +5,20 @@
 
 ## Unreleased
 
-- Hardened runtime edge cases: bounded all OAuth response bodies at 10 MiB, normalized JSON media-type checks, restricted Granola `413` fallback to transcript-inclusive requests, validated `ttlSeconds` in Postgres (`1..2147483647`) and Redis `Keys.add`, validated stored secret shapes and sealed vault format, rejected non-finite `sync` deadlines and invalid `content-length` in `guardedFetch`, normalized trailing slashes in `screen`, and deprecated ignored `foreignFetch` on `ClientOptions`.
-- Exported named types `Account` (`connect`, `vault`), `Checkpoint` (`client`), and `FirefliesTranscript` (`fireflies`).
-- Added `--auth key|oauth2|token` to `pnpm new <id>`, simplified generated provider pages, and trimmed documentation.
+- `open()` throws `SecretUnavailable` when a stored key or token field is missing or blank. The vault refuses
+  a sealed secret whose format it does not know.
+- OAuth calls read at most 10 MiB of any answer. A refused refresh is `GrantRevoked` even when the provider
+  writes `application/json` in another letter case or with extra spaces.
+- `Keys.add` on Postgres and Redis throws `ttl_invalid` unless the TTL is a whole number of at least 1. Postgres
+  stops at 2,147,483,647.
+- `sync` throws `until_invalid` for a deadline of `-Infinity`.
+- `guardedFetch` throws `body_length_mismatch` for an invalid `content-length` before it connects.
+- Granola pages a transcript only after HTTP 413 on the inline read. Other 413 answers reach the caller.
+- Google and Microsoft calendar events match Zoom and Teams links by exact domain, so `evilzoom.us` is no longer `zoom`.
+- The `screen` functions accept a `base` that ends in a slash.
+- `Account` is exported from `connect` and `vault`, `Checkpoint` from `client` and `FirefliesTranscript` from `fireflies`.
+- `foreignFetch` on `ClientOptions` is deprecated. The client always ignored it; pass `fetch`.
+- `pnpm new <id>` takes `--auth key|oauth2|token`.
 
 ## 0.19.0
 
@@ -123,8 +134,8 @@
 
 ## 0.15.0
 
-- Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in CONTRIBUTING.md and the
-  design: an entry declares a revoke wherever the provider documents one, refresh token first, with the client
+- Changed: revoke follows one standard, OAuth 2.0 Token Revocation (RFC 7009 §2.1), written in the
+  [entry rules](docs/entry-rules.md): an entry declares a revoke wherever the provider documents one, refresh token first, with the client
   authentication its page or metadata names, else HTTP Basic (RFC 8414 §2), the id and secret form-encoded first (RFC
   6749 §2.3.1). The table test refuses a revoke whose `token` list (RFC 7009's or a `client` revoke's) names `access`
   before `refresh`, a kind twice or none, and an RFC 7009 revoke with no `refresh` where the entry asks
@@ -137,8 +148,8 @@
   and so is sent once, as any call with a caller's signal.
 - New: a disconnect now revokes the grant on AWeber, Brevo, Brex, Buffer, Calendly, Factorial, FreshBooks, Front,
   Greenhouse, Lever, Razorpay, ShipBob, Timely, Trello, Wistia and Zettle, and revokes the access token on Easyship,
-  Kustomer (user), Thinkific, Todoist and Zendesk, whose endpoints take only that token (the waiting list records the
-  refresh token each may leave live).
+  Kustomer (user), Thinkific, Todoist and Zendesk, whose endpoints take only that token and may leave the
+  refresh token live.
 - Changed: Lexware Office, Outline and Zernio revoke the access token when a grant holds no refresh token (before,
   they revoked nothing then).
 - Fixed: a revoke sent as a request is done on an empty 2xx, as Zendesk, Kustomer and Zettle answer (204 No Content);

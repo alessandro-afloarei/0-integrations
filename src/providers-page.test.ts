@@ -138,8 +138,9 @@ function returns(op: Operation): string {
   }
   const head = 'method' in op && op.method === 'HEAD';
   const answer = head ? `response headers${op.result === undefined || shapeType(op.result) === '{}' ? '' : `: ${describe(op.result)}`}`
-    : op.result === 'bytes' ? 'unread `Response`' : op.result === undefined ? 'provider response as-is (or `null` when empty)' : describe(op.result);
-  return `Returns ${answer}${op.noContent ? ' (or `null` on empty 204)' : ''}${op.notFound ? ' (or `null` on 404)' : ''}.`;
+    : op.result === 'bytes' ? 'unread `Response`' : op.result === undefined ? 'provider response as-is' : describe(op.result);
+  const empty = [...!head && op.result === undefined ? ['when empty'] : [], ...op.noContent ? ['on empty 204'] : [], ...op.notFound ? ['on 404'] : []];
+  return `Returns ${answer}${empty.length === 0 ? '' : ` (or \`null\` ${empty.join(' or ')})`}.`;
 }
 
 function operation(entry: Entry, id: string, op: Operation): string[] {
