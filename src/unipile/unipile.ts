@@ -302,12 +302,12 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
         scopes: (answer.oauth_scope ?? '').split(',').map(scope => scope.trim()).filter(Boolean) };
     },
     async company(accountId, companyId) {
-      const c = parseAnswer(companySchema, await http.json(on(accountId, `/linkedin/company/${encodeURIComponent(companyId)}`)));
+      const c = parseAnswer(companySchema, await http.json(on(accountId, `/linkedin/company/${pathSegment(companyId)}`)));
       return { id: c.id, name: c.name, tagline: c.tagline ?? '', description: c.description ?? '', industry: c.industry ?? [],
         headcount: c.insights?.headcount ?? null, city: c.locations?.find(location => location.is_headquarter)?.city ?? null, profileUrl: c.profile_url ?? '' };
     },
     async posts(accountId, companyId, limit) {
-      const answer = parseAnswer(postsSchema, await http.json(on(accountId, `/users/${encodeURIComponent(companyId)}/posts`), { query: { limit: String(limit) } }));
+      const answer = parseAnswer(postsSchema, await http.json(on(accountId, `/users/${pathSegment(companyId)}/posts`), { query: { limit: String(limit) } }));
       return answer.data.flatMap(post => (post.text ? [{ url: post.share_url, text: post.text, createdAt: post.created_at ?? null, author: post.author?.display_name ?? '' }] : []));
     },
     async chats(accountId, { type, after, ...page }) {
@@ -344,7 +344,7 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
       }));
     },
     async thread(accountId, threadId) {
-      return mailPage(accountId, http.json(on(accountId, `/threads/${encodeURIComponent(threadId)}`))
+      return mailPage(accountId, http.json(on(accountId, `/threads/${pathSegment(threadId)}`))
         .then(answer => ({ data: parseAnswer(threadSchema, answer).emails, cursor: null })));
     },
     async calendars(accountId) {
@@ -353,12 +353,12 @@ export function unipileClient(input: { apiKey: string; fetch: typeof fetch }): U
       return calendars;
     },
     async events(accountId, calendarId, { start, end, updatedAfter, cursor, limit }) {
-      return listPage(on(accountId, `/calendars/${encodeURIComponent(calendarId)}/events`),
+      return listPage(on(accountId, `/calendars/${pathSegment(calendarId)}/events`),
         { expand_recurring: 'true', ...(start ? { start: utc(start) } : {}), ...(end ? { end: utc(end) } : {}), ...(updatedAfter ? { updated_after: utc(updatedAfter) } : {}) },
         eventRead, pageSize(limit, 100), cursor);
     },
     async deleteAccount(accountId) {
-      try { await http.json(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE', idempotent: true }); }
+      try { await http.json(`/accounts/${pathSegment(accountId)}`, { method: 'DELETE', idempotent: true }); }
       catch (error) { if (!(error instanceof ProviderHttpError && error.code === 'not_found')) throw error; }
     },
   };

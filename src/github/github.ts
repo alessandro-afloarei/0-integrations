@@ -6,7 +6,7 @@ import type { Page } from '../paginate.js';
 import { relNext } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { github } from '../catalogue/github.js';
-import { datetime, orNull, parseUrl } from '../shapes.js';
+import { datetime, orNull, parseUrl, pathSegment } from '../shapes.js';
 
 export type GitHubUser = { id: number; login: string; name: string | null };
 export type GitHubRepo = { id: number; name: string; full_name: string; owner: { login: string }; html_url: string; has_issues: boolean; archived: boolean };
@@ -51,7 +51,7 @@ export function githubClient(input: { token: string; fetch: typeof fetch; minInt
   return {
     user: async () => parseAnswer(userSchema, await http.json('/user')),
     repos: cursor => paged('/user/repos', repoSchema, cursor),
-    issues: ({ owner, repo, since, cursor }) => paged(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`, issueSchema, cursor,
+    issues: async ({ owner, repo, since, cursor }) => paged(`/repos/${pathSegment(owner)}/${pathSegment(repo)}/issues`, issueSchema, cursor,
       { state: 'all', sort: 'created', direction: 'asc', ...(since ? { since } : {}) }),
   };
 }

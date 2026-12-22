@@ -5,7 +5,7 @@ import { paginate, type Page } from '../paginate.js';
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { granola } from '../catalogue/granola.js';
-import { datetime } from '../shapes.js';
+import { datetime, pathSegment } from '../shapes.js';
 
 export type GranolaUser = { name: string | null; email: string };
 export type GranolaNoteSummary = { id: string; title: string | null; owner: GranolaUser; created_at: string; updated_at: string; deleted_at: string | null };
@@ -49,7 +49,7 @@ export function granolaClient(input: { apiKey: string; fetch: typeof fetch; minI
       return { ...parseEntries(summarySchema, page.notes), cursor: nextCursor(granola.paging.cursor, page) };
     },
     async note(id) {
-      const path = `/notes/${encodeURIComponent(id)}`;
+      const path = `/notes/${pathSegment(id)}`;
       try {
         const inline = await http.json(path, { query: { include: 'transcript' } });
         return { note: parseAnswer(noteSchema, inline), transcriptCut: false };

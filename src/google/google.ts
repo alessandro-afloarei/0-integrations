@@ -6,7 +6,7 @@ import { decodeWords, headerValue, keptHeaders, parseAddressList, type MailboxEm
 import { nextCursor } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { google } from '../catalogue/google.js';
-import { datetime, pageSize, parseUrl, utc } from '../shapes.js';
+import { datetime, pageSize, parseUrl, pathSegment, utc } from '../shapes.js';
 
 const header = z.object({ name: z.string(), value: z.string() });
 type Part = { mimeType?: string | null | undefined; filename?: string | null | undefined; headers?: { name: string; value: string }[] | null | undefined;
@@ -112,7 +112,7 @@ export function googleMailbox(input: { token: (rejected?: string) => Promise<str
       return { items, skipped: parsed.skipped, cursor: nextCursor(google.paging.pageToken, listed) };
     },
     async thread(threadId) {
-      const thread = parseAnswer(threadSchema, await gmail.json(`/users/me/threads/${encodeURIComponent(threadId)}`, { query: { format: 'full' } }));
+      const thread = parseAnswer(threadSchema, await gmail.json(`/users/me/threads/${pathSegment(threadId)}`, { query: { format: 'full' } }));
       const parsed = parseEntries(messageSchema, thread.messages ?? []);
       const read = parsed.items.flatMap(message => {
         if (message.labelIds?.includes('DRAFT')) return [];
@@ -132,7 +132,7 @@ export function googleMailbox(input: { token: (rejected?: string) => Promise<str
     },
     async events(calendarId, { start, end, cursor, limit }) {
       const window = { timeMin: new Date(seconds(start) * 1000).toISOString(), timeMax: new Date(seconds(end) * 1000).toISOString() };
-      const answer = parseAnswer(eventListSchema, await calendar.json(`/calendars/${encodeURIComponent(calendarId)}/events`, { query: {
+      const answer = parseAnswer(eventListSchema, await calendar.json(`/calendars/${pathSegment(calendarId)}/events`, { query: {
         ...window, singleEvents: 'true', orderBy: 'startTime', maxResults: String(pageSize(limit, 2500)), ...(cursor ? { pageToken: cursor } : {}) } }));
       const parsed = parseEntries(eventSchema, answer.items ?? []);
       const items = parsed.items.flatMap((event): MailboxEvent[] => {

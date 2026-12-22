@@ -12,6 +12,8 @@
 - `Keys.add` on Postgres and Redis throws `ttl_invalid` unless the TTL is a whole number of at least 1. Postgres
   stops at 2,147,483,647.
 - `sync` throws `until_invalid` for a deadline of `-Infinity`.
+- The Unipile, Google, Microsoft, GitHub, Attio and Granola adapters throw `id_invalid` for a blank, `.` or `..` id.
+  Such an id could reach a different endpoint.
 - `guardedFetch` throws `body_length_mismatch` for an invalid `content-length` before it connects.
 - Granola pages a transcript only after HTTP 413 on the inline read. Other 413 answers reach the caller.
 - Google and Microsoft calendar events match Zoom and Teams links by exact domain, so `evilzoom.us` is no longer `zoom`.

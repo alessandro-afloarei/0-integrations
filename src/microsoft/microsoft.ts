@@ -8,7 +8,7 @@ import type { Page } from '../paginate.js';
 import { followed, ownPath } from '../paging.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { microsoft } from '../catalogue/microsoft.js';
-import { datetime, emptyText, pageSize, utc } from '../shapes.js';
+import { datetime, emptyText, pageSize, pathSegment, utc } from '../shapes.js';
 
 const emailAddress = z.object({ name: z.string().nullish(), address: z.string().nullish() });
 const recipient = z.object({ emailAddress });
@@ -119,7 +119,8 @@ export function graphMailbox(input: Client<typeof microsoft> | { token: (rejecte
       return { id: calendar.id, name: calendar.name ?? '', is_primary: true, is_owned_by_user: true };
     },
     async events(calendarId, { start, end, cursor, limit }) {
-      const [{ email: owner }, page] = await Promise.all([identify(), list(`/me/calendars/${encodeURIComponent(calendarId)}/calendarView`,
+      const path = `/me/calendars/${pathSegment(calendarId)}/calendarView`;
+      const [{ email: owner }, page] = await Promise.all([identify(), list(path,
         { startDateTime: utc(start), endDateTime: utc(end), $top: String(pageSize(limit, 1000)) }, cursor)]);
       const parsed = parseEntries(eventSchema, page.value);
       const items: MailboxEvent[] = [];
