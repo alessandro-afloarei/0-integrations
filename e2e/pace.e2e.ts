@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { describe, expect, inject, test } from 'vitest';
+import { describe, expect, inject, test, vi } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
 import { client, type ClientOptions } from '0-integrations/client';
 import type { Keys } from '0-integrations/credentials';
@@ -53,11 +53,38 @@ describe.each(stores)('a pace shared on $name', ({ server, open }) => {
     const key = `pace:test:${randomUUID()}`;
     try {
       const started = performance.now();
-      const sent = await twentySenders(() => { const own = keys(); return holdMs => own.pace(key, 100, holdMs === undefined ? undefined : { holdMs }); });
+      const sent = await twentySenders(() => { const own = keys(); return ask => own.pace(key, 100, ask); });
       // From the start, not from the first send: a send can only be late, so a late first one would shorten the span.
       expect((sent.at(-1) ?? 0) - started).toBeGreaterThanOrEqual(5800);
       // Why 15, not 11: a send a busy runner delays bunches with the next ones, while unshared clocks send 20 at once.
       expect(Math.max(...sent.map((_, at) => inSecondFrom(sent, at)))).toBeLessThanOrEqual(15);
+    } finally { await close(); }
+  }, 30_000);
+
+  test('callers that give up under overload leave a queue no longer than the accepted wait', async () => {
+    const { keys, close } = open();
+    const [own, key] = [keys(), `pace:test:${randomUUID()}`];
+    const answers: number[] = [];
+    const sent: string[] = [];
+    const api = client({ ...entry, http: { ...entry.http, minIntervalMs: 50, retry: { limit: 0, maxWaitMs: 500 } } }, { token: 'k',
+      pace: async ask => { const answer = await own.pace(key, 50, ask); answers.push(answer); return answer; },
+      fetch: input => { sent.push(new URL(new Request(input).url).pathname); return Promise.resolve(Response.json({})); } });
+    try {
+      const giveUp = new AbortController();
+      const started = performance.now();
+      const calls = Promise.allSettled(Array.from({ length: 60 }, (_, at) => api.json(`/${String(at)}`, { signal: giveUp.signal })));
+      await vi.waitFor(() => { expect(answers).toHaveLength(60); }, 10_000);
+      const slots = 11 + Math.floor((performance.now() - started) / 50);
+      setTimeout(() => { giveUp.abort(); }, 100);
+      const refused = (await calls).flatMap((call, at) => (call.status === 'rejected' && (call.reason as { detail?: unknown }).detail === 'paced' ? [`/${String(at)}`] : []));
+      // Waits of 0 to 500 ms are 11 slots, and one more opens every 50 ms a busy runner takes to ask: 40 or more are refused within 450 ms.
+      expect(refused.length).toBeGreaterThanOrEqual(60 - slots);
+      expect(answers.filter(wait => wait > 500)).toHaveLength(refused.length);
+      expect(sent.filter(path => refused.includes(path))).toEqual([]);
+      // An accepted wait of 500 ms and one 50 ms slot make the queue at most 550 ms long. Sixty slots would be 3,000.
+      await new Promise(resolve => { setTimeout(resolve, 700); });
+      await expect(api.json('/last')).resolves.toEqual({});
+      expect(answers.at(-1)).toBe(0);
     } finally { await close(); }
   }, 30_000);
 });
@@ -66,7 +93,7 @@ test.skipIf(url === '')('ten clients from open() keep one connection\'s declared
   const world = await openWorld();
   world.serve([{ url: 'https://api.paced.test/ping', respond: () => Response.json({}) }]);
   const sent: number[] = [];
-  const app = await openApp({ ...world, fetch: (input, init) => { sent.push(performance.now()); return world.fetch(input, init); } }, [entry], { paced: true });
+  const app = await openApp({ ...world, fetch: (input, init) => { sent.push(performance.now()); return world.fetch(input, init); } }, [entry]);
   const sql = postgres(url, { max: 1 });
   try {
     const { connection: id } = await keyConnect(app, entry, { apiKey: GOOD_KEY });

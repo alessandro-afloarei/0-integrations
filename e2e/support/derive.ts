@@ -42,8 +42,8 @@ function storage() {
 }
 
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string | readonly string[]>>;
-  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource; paced?: boolean } = {}) {
-  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false, paced = false } = options;
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource } = {}) {
+  const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
@@ -69,9 +69,8 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
     keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value),
       get: key => keys.get(prefix + key),
-      // Off by default: the sweeps check entries, not pacing.
       // Unprefixed: a pace key holds a random connection id, so apps sharing a database cannot collide on it.
-      ...paced && { pace: keys.pace.bind(keys) },
+      pace: keys.pace.bind(keys),
       ...keys.prune && { prune: () => keys.prune?.() ?? Promise.resolve(0) } },
     keySource: options.keySource ?? keySource({ 1: randomBytes(32) }),
     user: request => {

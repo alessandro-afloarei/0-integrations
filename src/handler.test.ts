@@ -207,7 +207,7 @@ describe('handler, stores & testing contracts', () => {
       const { app } = await setup(entry, keys);
       const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
       await Promise.all([first?.json('/a'), second?.json('/b')]);
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }, { key, intervalMs: 150, ask: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }, { key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
       const [none, left] = answers.sort((a, b) => a - b);
       expect(none).toBe(0);
       expect(left).toBeGreaterThan(0);
@@ -219,11 +219,11 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const bare = paced();
       await (await (await setup(bare, keys)).app.open(bare, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
       pace.mockClear();
       const slow = paced(500);
       await (await (await setup(slow, keys)).app.open(slow, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
     });
 
     test.each([[150.5, 151], [200_000_000, 86_400_000]])('an interval of %d reaches the store as %d', async (interval, stored) => {
@@ -232,7 +232,7 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const { app } = await setup(entry, keys);
       await expect((await app.open(entry, 'row', owner))?.json('/a')).resolves.toEqual({});
-      expect(asked(pace)).toEqual([{ key, intervalMs: stored, ask: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: stored, ask: { maxWaitMs: 60_000 } }]);
     });
 
     test.each([
@@ -244,7 +244,7 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const { app } = await setup(entry, keys, () => Response.json({ access_token: 't', token_type: 'bearer', expires_in: 3600 }));
       await (await app.open(entry, 'row', owner))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
     });
 
     test.each([undefined, 150])('an option of 0 asks the store nothing (entry interval %s)', async declared => {
@@ -290,13 +290,34 @@ describe('handler, stores & testing contracts', () => {
       const { app } = await setup(entry, keys, () => new Response(null, { status: 429, headers: { 'retry-after': '2' } }));
       const first = await app.open(entry, 'row', owner);
       await expect(first?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
-      expect(asked(pace)).toEqual([{ key, intervalMs: 50, ask: undefined }, { key, intervalMs: 50, ask: { holdMs: 2000 } }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 50, ask: { maxWaitMs: 60_000 } }, { key, intervalMs: 50, ask: { holdMs: 2000 } }]);
       const waiting = new AbortController();
       const second = (await app.open(entry, 'row', owner))?.json('/b', { signal: waiting.signal });
       await vi.waitFor(() => { expect(answers).toHaveLength(3); });
       expect(answers[2]).toBeGreaterThan(1500);
       waiting.abort();
       await expect(second).rejects.toMatchObject({ code: 'unavailable' });
+    });
+
+    test('callers that give up under overload leave a queue no longer than the accepted wait', async () => {
+      const entry = defineProvider({ ...paced(), http: { baseUrl: 'https://api.paced.test', minIntervalMs: 50, retry: { limit: 0, maxWaitMs: 500 } } });
+      const keys = memoryKeys();
+      const { answers } = answered(keys);
+      const { app, sent } = await setup(entry, keys);
+      const api = await app.open(entry, 'row', owner);
+      const giveUp = new AbortController();
+      const calls = Promise.allSettled(Array.from({ length: 60 }, async () => api?.json('/a', { signal: giveUp.signal })));
+      await vi.waitFor(() => { expect(answers).toHaveLength(60); });
+      setTimeout(() => { giveUp.abort(); }, 100);
+      const ended = await calls;
+      const refused = ended.filter(call => call.status === 'rejected' && call.reason instanceof ProviderHttpError && call.reason.detail === 'paced');
+      expect(refused.length).toBeGreaterThanOrEqual(40);
+      expect(answers.filter(wait => wait > 500)).toHaveLength(refused.length);
+      expect(sent).toHaveLength(ended.filter(call => call.status === 'fulfilled').length);
+      // An accepted wait of 500 ms and one 50 ms slot make the queue at most 550 ms long. Sixty slots would be 3,000.
+      await new Promise(resolve => { setTimeout(resolve, 700); });
+      await expect(api?.json('/last')).resolves.toEqual({});
+      expect(answers.at(-1)).toBe(0);
     });
   });
 
