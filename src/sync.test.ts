@@ -62,6 +62,14 @@ test.each([0, -1, 1.5, NaN, Infinity])('a concurrency of %d is refused', concurr
   expect(() => syncWorker({ ...config, sources: [source], concurrency })).toThrow(new TypeError('concurrency_invalid'));
 });
 
+test.each([20, -0.1, NaN])('a hold share of %d is refused', holdShare => {
+  expect(() => syncWorker({ ...config, sources: [source], holdShare })).toThrow(new TypeError('hold_share_invalid'));
+});
+
+test.each([0, 0.2, 1])('a hold share of %d is accepted', holdShare => {
+  expect(() => syncWorker({ ...config, sources: [source], holdShare })).not.toThrow();
+});
+
 test.each([NaN, Infinity, -Infinity])('a tick until %d is refused', async until => {
   await expect(syncWorker({ ...config, sources: [source] }).tick({ until })).rejects.toThrow(new TypeError('until_invalid'));
 });

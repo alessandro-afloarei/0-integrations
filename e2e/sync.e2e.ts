@@ -1154,7 +1154,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
 
   test.each([
     [20, 100, {}, 'idle'], [21, 100, {}, 'held'], [21, 200, {}, 'idle'], [40, 200, {}, 'idle'], [41, 200, {}, 'held'],
-    [30, 100, { holdShare: 0.3 }, 'idle'], [30, 100, { holdShare: 0 }, 'held'], [20, 100, { holdShare: 0 }, 'idle'], [30, 100, { holdShare: NaN }, 'held'],
+    [30, 100, { holdShare: 0.3 }, 'idle'], [30, 100, { holdShare: 0 }, 'held'], [20, 100, { holdShare: 0 }, 'idle'],
   ])('%i deletions out of %i with %j leave the stream %s', async (count, of, config, state) => {
     worker = watching(config);
     world.crm.pageSize = 200;

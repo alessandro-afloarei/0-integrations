@@ -107,6 +107,8 @@ export function syncWorker(config: {
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
+  // A percentage such as 20 would let every deletion through.
+  if (!(holdShare >= 0 && holdShare <= 1)) throw new TypeError('hold_share_invalid');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
@@ -192,7 +194,6 @@ export function syncWorker(config: {
       }
 
       const { live, gone } = await store.sweepCounts(claim, stable);
-      // Says what may be deleted, not what may not: a share that is no number then holds.
       const allowed = isConfirmedSweep(claim) ? gone <= claim.heldDeletions : gone <= HOLD_ABOVE || gone <= live * holdShare;
       if (!allowed) { await complete(gone); return; }
 
