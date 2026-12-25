@@ -107,20 +107,34 @@ Always pass `onError`: when `run` cannot claim a stream, as without `postgres-00
 | Table | One row per | What you read there |
 |---|---|---|
 | `integrations.records` | record | `connection_id`, `stream`, `id`, `tenant_id`, `payload`, `first_seen_at`, `changed_at`, `deleted_at` |
-| `integrations.syncs` | connection and stream | Nothing directly: use [`status`](#states-and-reasons). |
+| `integrations.syncs` | connection and stream | `tenant_id`, `owner_id` and `provider`, in a join. For its health use [`status`](#states-and-reasons). |
 
 `payload` is the item as the source hands it over, minus what `jsonb` cannot hold (NUL characters and broken surrogates). `catalogueSource` hands over the provider's JSON as it came, and `hubspotCrm` leaves out empty properties. With `keep: false` it is null. `changed_at` moves when a record is new, has changed, was deleted or came back. A deleted record keeps its row, with `deleted_at` set and `payload` null.
 
 ```sql
 select id, payload, deleted_at, changed_at from integrations.records
 where connection_id = $1 and stream = $2 and changed_at >= $3
-  and (hash <> '' or deleted_at is not null) -- leaves out live records whose hand-over is not finished
+  and (payload is not null or deleted_at is not null) -- leaves out live records with no saved payload
 order by changed_at;
 ```
 
-`hash <> ''` leaves out live records whose hand-over to `onChanges` is under way or failed, a failed hand-over of a deletion included. They are not deleted. If you read a full snapshot with this filter, do not treat the missing rows as gone.
+While a change is being handed to `onChanges`, and after that failed, the row keeps the last payload that was saved. The filter keeps such a record. It leaves out one with no saved payload: a new record, or one back from a deletion, whose hand-over is not finished. After you change `keep` from `false` to `true`, it also leaves out every record that has not changed since. If you read a full snapshot with this filter, do not treat the missing rows as gone.
+
+With `keep: false` every payload is null, so filter with `(hash <> '' or deleted_at is not null)` instead. It leaves out every live record whose hand-over is under way or failed, a failed hand-over of a deletion included.
 
 `changed_at` is the time the write began, so a row can become visible just after one with a later time. Start `$3` a little before the last `changed_at` you read, and expect some rows twice.
+
+`integrations.records` has no owner and no provider. Join `integrations.syncs` for them, and only read from it:
+
+```sql
+select r.id, r.payload, s.provider from integrations.records r
+join integrations.syncs s on s.connection_id = r.connection_id and s.stream = r.stream
+where s.tenant_id = $1 and s.owner_id = $2 and r.stream = $3 and r.payload is not null;
+```
+
+A query over a whole tenant mixes the records of different owners' connections unless it filters on `owner_id` like this.
+
+You may delete rows that have `deleted_at` set, once everything that reads the table has seen the deletion. They hold no payload, and the worker does not need them. A record that comes back is `new` either way.
 
 ### Get each change in your code
 
@@ -215,7 +229,7 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 
 ### States and reasons
 
-`status(connectionId, owner)` returns one entry per stream: `stream`, `state`, `reason`, `pass`, `freshAsOf`, `nextRunAt`, `lastFullAt`, `live`, `deleted`, `heldDeletions` and `incomplete`. `freshAsOf` is when the last finished pass began. It is `null` before the first one ends, and again after `enable` with other arguments. `pass` is `full`, `changes`, `sweep`, or `null` between passes.
+`status(connectionId, owner)` returns one entry per stream: `stream`, `state`, `reason`, `pass`, `freshAsOf`, `nextRunAt`, `lastFullAt`, `live`, `deleted`, `heldDeletions` and `incomplete`. `freshAsOf` is when the last finished pass began. It is `null` before the first one ends, and again after `enable` with other arguments. `pass` is `full`, `changes`, `sweep`, or `null` between passes. The type of `reason` is exported as `SyncReason`.
 
 | State | Meaning |
 |---|---|
@@ -237,16 +251,16 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 
 A failed turn keeps the pages it saved, and a later turn goes on from there. "Growing wait" starts at 15 to 30 seconds and doubles with each failure in a row, up to 30 to 60 minutes.
 
-| Reason | What happened | What the worker does |
-|---|---|---|
-| `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. |
-| `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. |
-| `provider_error` | The provider refused the request, as with a `403`, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
-| `reconnect_needed` | The connection is `needs_reauth`, its grant was revoked, or the provider refused its key or token (a `401`). | `blocked`, with the bookmark kept. A refused key or token is tried again every 15 minutes. While the connection is `needs_reauth`, the provider is asked nothing. |
-| `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. |
-| `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. |
-| `destination_failed` | `onChanges` threw. | `failing` at once. Growing wait, then the same page again. |
-| `internal_error` | Anything else, such as a refused database statement. | Growing wait. `failing` after 5 failures in a row. |
+| Reason | What happened | What the worker does | What you do |
+|---|---|---|---|
+| `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. | Nothing. Alert on `freshAsOf` in case it lasts. |
+| `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. | Nothing. |
+| `provider_error` | The provider refused the request, as with a `403`, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. | Read the provider's `status` and `detail` in `onError`. |
+| `reconnect_needed` | The connection is `needs_reauth`, its grant was revoked, or the provider refused its key or token (a `401`). | `blocked`, with the bookmark kept. A refused key or token is tried again every 15 minutes. While the connection is `needs_reauth`, the provider is asked nothing. | Have the person reconnect, then call `syncNow`. |
+| `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. | Add the stream to `sources` in every process, then call `syncNow`. Or `disable` it. |
+| `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. | Use a source of your own that puts the id in `id`, then call `restart`. |
+| `destination_failed` | `onChanges` threw. | `failing` at once. Growing wait, then the same page again. | Read the error in `onError` and repair the destination. `syncNow` does not shorten the wait. `restart` does, at the cost of a full pass. |
+| `internal_error` | Anything else, such as a refused database statement. | Growing wait. `failing` after 5 failures in a row. | Read the error in `onError` and fix its cause. `syncNow` and `restart` act as for `destination_failed`. |
 
 After a reconnect, call `syncNow` to resume at once. After `disconnect` or a deauthorization webhook, each of the connection's streams is erased with its records when it is next due, and `onChanges` is not told. To erase them all right away, call `remove`.
 
@@ -283,7 +297,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 - **Keep it short and safe to repeat:** the worker renews its claim while `onChanges` runs. If the process is blocked, or cut off from the database, for longer than the claim time, another worker can take the stream, and your app can end with an older version of a record.
 - **Two writes:** with `onChanges` set, each new or changed record is written twice per page. A live row whose `hash` is empty is being handed to your app, as a change or as a deletion, or that hand-over failed. Its `payload`, if any, is the last version saved. A deleted row can keep an empty `hash`.
 - **Calls that never return:** an `onChanges` or a database call that never returns keeps its stream, and keeps `run` from resolving. Give both a timeout.
-- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. Events carry ids, counts and reasons only.
+- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. Such an error can quote part of a record, as a database error can, so send it only where record data may go. Events carry ids, counts and reasons only.
 
 #### Deletions that wait or are missed
 

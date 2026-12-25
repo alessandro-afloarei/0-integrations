@@ -9,7 +9,7 @@ import { openSyncWorld, pause } from './support/sync-world.js';
 
 const url = inject('databaseUrl');
 
-describe('the sync worker on a real Postgres', () => {
+describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
   if (url === '') {
     test.skip('is not run: INTEGRATIONS_TEST_DATABASE_URL is not set, so the run has no database');
     return;

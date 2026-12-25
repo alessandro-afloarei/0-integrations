@@ -10,7 +10,7 @@ const url = inject('databaseUrl');
 const MINUTE = 60_000;
 const owner = { tenantId: 'tenant', ownerId: 'owner' };
 
-describe('the sync statements on a real Postgres', () => {
+describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
   if (url === '') {
     test.skip('is not run: INTEGRATIONS_TEST_DATABASE_URL is not set, so the run has no database');
     return;

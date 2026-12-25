@@ -10,7 +10,7 @@ import type { Source } from './sync-source.js';
 import { syncStore, type Outcome, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import type { ConnectionStore } from './vault.js';
 
-export type { Checkpoint, SyncStatus };
+export type { Checkpoint, SyncReason, SyncStatus };
 export { catalogueSource, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
