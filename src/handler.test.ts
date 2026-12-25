@@ -12,6 +12,7 @@ import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
 import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
+import type { Keys } from './credentials.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
@@ -165,6 +166,62 @@ describe('handler, stores & testing contracts', () => {
     if (expired) expect((await store.connections.read('row'))?.version).toBe(3);
     expect(await store.connections.get('row')).toMatchObject(failure === 'token_revoked' || expired
       ? { status: 'needs_reauth', lastError: 'grant_revoked' } : { status: 'active', lastError: null });
+  });
+
+  describe('open shares the connection pace', () => {
+    const owner = { tenantId: 'team', ownerId: 'user' };
+    const paced = (minIntervalMs?: number) => defineProvider({
+      id: 'paced', name: 'Paced', categories: ['tasks'], fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+      auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.paced.test', ...minIntervalMs === undefined ? {} : { minIntervalMs } },
+    });
+    const setup = async (entry: ReturnType<typeof paced>, keys: Keys = memoryKeys()) => {
+      const store = memoryStore();
+      const keySecret = keySource({ 1: keyB64() });
+      const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: keySecret }).seal(owner.tenantId, 'row', { apiKey: 'k' });
+      await store.connections.insert({ id: 'row', ...owner, provider: 'paced', kind: 'key', account: null, accountKey: null, values: {}, sealed });
+      const sent: number[] = [];
+      const app = integrations({
+        entries: [entry], baseUrl: 'https://app.test/api', store, keys, keySource: keySecret,
+        user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+        fetch: () => { sent.push(Date.now()); return Promise.resolve(Response.json({})); },
+      });
+      return { app, sent };
+    };
+
+    test('two clients opened for one connection share its pace', async () => {
+      const entry = paced(300);
+      const { app, sent } = await setup(entry);
+      const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
+      await Promise.all([first?.json('/a'), second?.json('/b')]);
+      expect(Math.abs((sent[1] ?? 0) - (sent[0] ?? 0))).toBeGreaterThanOrEqual(250);
+    });
+
+    test('the fourth argument of open overrides the entry interval', async () => {
+      const entry = paced();
+      const { app, sent } = await setup(entry);
+      const [first, second] = await Promise.all([app.open(entry, 'row', owner, { minIntervalMs: 300 }), app.open(entry, 'row', owner, { minIntervalMs: 300 })]);
+      await Promise.all([first?.json('/a'), second?.json('/b')]);
+      expect(Math.abs((sent[1] ?? 0) - (sent[0] ?? 0))).toBeGreaterThanOrEqual(250);
+    });
+
+    test('a connection with no interval makes no pace call', async () => {
+      const entry = paced();
+      const keys = memoryKeys();
+      const pace = vi.spyOn(keys, 'pace');
+      const { app } = await setup(entry, keys);
+      await (await app.open(entry, 'row', owner))?.json('/a');
+      expect(pace).not.toHaveBeenCalled();
+    });
+
+    test('a store with no pace keeps the local clock', async () => {
+      const entry = paced(150);
+      const { add, get, take, prune } = memoryKeys();
+      const { app, sent } = await setup(entry, { add, get, take, prune });
+      const api = await app.open(entry, 'row', owner);
+      await api?.json('/a');
+      await api?.json('/b');
+      expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(140);
+    });
   });
 
   test('integrations() OAuth 2 connect, open, webhooks & disconnect', async () => {
