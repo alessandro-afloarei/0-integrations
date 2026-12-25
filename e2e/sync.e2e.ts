@@ -884,7 +884,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await world.sql`update integrations.syncs set state = 'failing', reason = 'provider_error', restarts = 2`;
     world.crm.failNext(429, { 'retry-after': '120' });
     await drain();
-    expect(await row()).toMatchObject({ state: 'failing', pass: 'full', reason: 'provider_error', restarts: 2 });
+    expect(await row()).toMatchObject({ state: 'failing', pass: 'full', reason: 'rate_limited', restarts: 2 });
     await between(100, 120);
     await again();
     expect(await row()).toMatchObject({ state: 'failing', pass: null, reason: 'provider_error', restarts: 2 });

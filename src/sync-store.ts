@@ -48,7 +48,8 @@ const UNSURE = "(pass = 'changes' or incomplete)";
 const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
 // A pass that starts over saves its first pages again, so a saved page proves nothing about a stream that has started over twice: it stays failing
 // until a changes pass finishes, a full pass finishes with no bookmark to read changes from, or a full pass starts from the bookmark of a finished one.
-// Every restart is a provider refusing the pass, so that is the reason it shows, whatever else fails meanwhile, unless it waits for a person.
+// Every restart is a provider refusing the pass, so that is the reason it goes back to once a page is saved or a pass ends.
+// A failure in between shows under its own reason while it lasts: a record with no id must not hide behind it.
 const STUCK = 'restarts >= 2';
 const STUCK_REASON = `case when ${STUCK} then 'provider_error' end`;
 // A full pass that leaves a bookmark says nothing about the changes pass that may go on from it, and be refused each time.
@@ -217,7 +218,7 @@ export function syncStore(query: Query) {
         when ${UNPROVEN} and ${STUCK} then 'failing' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
-    fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = case when restarts + $9::integer >= 2 and $8::text is distinct from 'blocked' then 'provider_error' else $5::text end,
+    fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5::text,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
       state = coalesce($8::text, case when state = 'blocked' or ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2)
         then 'failing' else state end),

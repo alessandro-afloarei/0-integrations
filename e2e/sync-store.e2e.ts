@@ -572,14 +572,14 @@ describe('the sync statements on a real Postgres', () => {
     expect(await store.fail(await due(), { ...outcome, counted: true })).toMatchObject({ state: 'failing', reason: 'provider_error', attempts: 1, restarts: 2 });
   });
 
-  test('a stuck stream keeps the reason it is stuck for through any other failure, except while it waits for a person', async () => {
+  test('a stuck stream shows each failure under its own reason, and stays failing unless it waits for a person', async () => {
     const fail = async (outcome: Partial<Parameters<typeof store.fail>[1]>) => store.fail(await due(), { reason: 'rate_limited', retryMs: 0, counted: false, ...outcome });
     await inPass('full', failing);
     await race.pool`update integrations.syncs set claimed_until = null`;
-    expect(await fail({})).toMatchObject(failing);
-    expect(await fail({ state: 'failing', reason: 'destination_failed', counted: true })).toMatchObject(failing);
+    expect(await fail({})).toMatchObject({ ...failing, reason: 'rate_limited' });
+    expect(await fail({ state: 'failing', reason: 'id_missing', counted: true })).toMatchObject({ ...failing, reason: 'id_missing' });
     expect(await fail({ state: 'blocked', reason: 'reconnect_needed' })).toMatchObject(blocked);
-    expect(await fail({})).toMatchObject(failing);
+    expect(await fail({})).toMatchObject({ ...failing, reason: 'rate_limited' });
   });
 
   test('restart and enable with other arguments forget the restarts, and the same arguments give a stuck stream back as failing', async () => {
