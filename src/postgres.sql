@@ -7,7 +7,7 @@
 --     alter table integrations.connections add foreign key (owner_id) references public.users (id) on delete cascade;
 --   removing expired keys, from its own scheduler (an expired key already reads as absent; this only frees the space):
 --     delete from integrations.keys where expires_at <= now();
--- The role the app's queries run as needs usage on the schema and select, insert, update and delete on the three
+-- The role the app's queries run as needs usage on the schema and select, insert, update and delete on all its
 -- tables. Keep the schema out of any data API your host serves to browsers.
 
 create schema if not exists integrations;
