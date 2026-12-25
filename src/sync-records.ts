@@ -1,0 +1,18 @@
+import { sorted } from './paging.js';
+import { isRecord } from './rules.js';
+import { sha256 } from './sigv4.js';
+
+export function recordId(raw: unknown): string | null {
+  const id = isRecord(raw) ? raw.id : undefined;
+  if (typeof id === 'string') return id || null;
+  return Number.isSafeInteger(id) ? String(id) : null;
+}
+
+export const recordHash = (raw: unknown): string => sha256(JSON.stringify(raw, sorted));
+
+// `jsonb` refuses \u0000, in a key as much as in a value.
+const bare = (text: string) => text.replaceAll('\0', '');
+const stripped = (_key: string, value: unknown) => (typeof value === 'string' ? bare(value)
+  : isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [bare(key), inner])) : value);
+
+export const storedPayload = (raw: unknown): string => JSON.stringify(raw, stripped);

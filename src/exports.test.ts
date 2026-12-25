@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
 const INTERNAL = new Set(['http-response', 'retry-after', 'parse', 'shapes', 'rules', 'account', 'paging', 'cache', 'token',
-  'attio/identity', 'fireflies/transcript', 'mailbox/conference', 'mailbox/fake', 'unipile/providers', 'http', 'guard', 'normal', 'sigv4', 'xml', 'catalogue-helpers']);
+  'attio/identity', 'fireflies/transcript', 'mailbox/conference', 'mailbox/fake', 'unipile/providers', 'http', 'guard', 'normal', 'sigv4', 'xml', 'catalogue-helpers', 'sync-records']);
 const target = (path: string) => ({ types: `./dist/${path}.d.ts`, default: `./dist/${path}.js` });
 
 test('package exports name every public source file and nothing else', () => {

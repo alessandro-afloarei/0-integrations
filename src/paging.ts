@@ -121,7 +121,7 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   return { page, read, seen, first, call, since, started };
 }
 
-const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+export const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
 
 const declared = frozenMemo((op: Operation) => {
   const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
