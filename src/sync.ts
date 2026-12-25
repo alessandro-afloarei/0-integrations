@@ -97,7 +97,7 @@ export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
   /** An error recorded as `internal_error`, one recorded as `provider_error`, with the provider's status and detail, one that kept the engine from
-   * recording a failure or from counting a pass, or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
+   * recording a failure, from counting a pass or from letting a stream go, or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
   onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
@@ -120,11 +120,11 @@ export function syncWorker(config: {
     try { await onChanges?.(change); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
   };
 
-  // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the claim is lost: nothing more is written.
+  // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the turn was evicted or lost its claim: nothing more is written.
   const turn = async (row: SyncRow, worker: string, until: number): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
-    let claim = { ...row, worker };
+    let claim = { ...row, worker }, letGo = true;
     const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
     // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
     const proceed = (left: SyncRow) => {
@@ -228,9 +228,17 @@ export function syncWorker(config: {
     } catch (error) {
       const outcome = outcomeOf(error, claim);
       if (['internal_error', 'provider_error', 'destination_failed'].includes(outcome.reason)) report(error instanceof TurnStopped ? error.cause : error);
-      // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark.
-      const failed = await store.fail(claim, outcome).catch((unwritten: unknown) => { report(unwritten); return null; });
-      if (failed) proceed(failed);
+      try {
+        const failed = await store.fail(claim, outcome);
+        if (failed) proceed(failed);
+      } catch (unwritten) {
+        report(unwritten);
+        // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark. Let go now, the stream would run again at once.
+        letGo = false;
+      }
+    } finally {
+      // Every way out leads here, with onChanges returned. An evicted turn still has the stream; after a finish, a yield or a failure this finds no row.
+      if (letGo) await store.release(claim).catch(report);
     }
   };
 

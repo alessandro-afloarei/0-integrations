@@ -76,8 +76,8 @@ describe('the sync worker on a real Postgres', () => {
   test('enable again changes the schedule and keeps the bookmark; after disable it resumes', async () => {
     await world.sql`update integrations.syncs set bookmark = '{"page":"x"}', generation = 3, claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${connectionId}`;
     await worker.disable(connectionId, owner, ['contacts']);
-    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ state: 'disabled', claimed_by: null, claimed_until: null });
-    expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ state: 'idle', claimed_by: 'w' });
+    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ state: 'disabled', claimed_by: 'w', claimed_until: expect.any(Date) as Date, revision: '1' });
+    expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ state: 'idle', claimed_by: 'w', revision: '0' });
     await worker.enable(connectionId, owner, { every: 120 });
     expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ state: 'idle', every_seconds: 120, bookmark: { page: 'x' }, generation: '3' });
     expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ claimed_by: 'w', bookmark: { page: 'x' } });
@@ -92,13 +92,13 @@ describe('the sync worker on a real Postgres', () => {
     expect(await wait()).toBeLessThanOrEqual(1);
   });
 
-  test('enable with new arguments starts the stream over, and takes it from a worker that is mid-pass', async () => {
+  test('enable with new arguments starts the stream over, and stops a worker that is mid-pass, which keeps its claim', async () => {
     const other = await world.syncRow(connectionId, 'notes');
     await world.sql`update integrations.syncs set pass = 'full', last_full_at = now(), claimed_by = 'w', claimed_until = now() + interval '1 hour'
       where connection_id = ${connectionId} and stream = 'contacts'`;
     await inAnHour();
     await worker.enable(connectionId, owner, { every: 60, args: { contacts: { org_id: 9 } } });
-    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ args: { org_id: 9 }, bookmark: null, pass: null, last_full_at: null, claimed_by: null, generation: '3' });
+    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ args: { org_id: 9 }, bookmark: null, pass: null, last_full_at: null, claimed_by: 'w', revision: '2', generation: '3' });
     expect(await world.sql`select stream from integrations.syncs where next_run_at <= now()`).toEqual([{ stream: 'contacts' }]);
     expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ bookmark: other.bookmark });
   });
@@ -135,22 +135,22 @@ describe('the sync worker on a real Postgres', () => {
     await world.sql`update integrations.syncs set pass = null, claimed_by = 'w' where connection_id = ${connectionId} and stream = 'contacts'`;
     expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 29)).toBe(false);
     expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(true);
-    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ pass: 'sweep', confirmed_generation: '3', claimed_by: null });
+    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ pass: 'sweep', confirmed_generation: '3', claimed_by: 'w', revision: '3' });
     expect(await worker.confirmDeletions(connectionId, owner, 'notes', 0)).toBe(false);
   });
 
-  test('restart starts one stream over and takes it from a worker that is mid-pass', async () => {
+  test('restart starts one stream over and stops a worker that is mid-pass, which keeps its claim', async () => {
     await world.sql`update integrations.syncs set bookmark = '{"page":"x"}', claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${connectionId}`;
     expect(await worker.restart(connectionId, owner, 'contacts')).toBe(true);
-    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ pass: null, bookmark: null, last_full_at: null, claimed_by: null });
-    expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ bookmark: { page: 'x' }, claimed_by: 'w' });
+    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ pass: null, bookmark: null, last_full_at: null, claimed_by: 'w', revision: '4' });
+    expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ bookmark: { page: 'x' }, claimed_by: 'w', revision: '0' });
     expect(await worker.restart(connectionId, owner, 'deals')).toBe(false);
   });
 
   test('syncNow leaves a stream alone while a live worker holds it, or while it is disabled', async () => {
     await inAnHour();
     expect(await worker.syncNow(connectionId, owner, ['notes'])).toBe(0);
-    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second' where connection_id = ${connectionId} and stream = 'notes'`;
+    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second' where connection_id = ${connectionId}`;
     expect(await worker.syncNow(connectionId, owner, ['notes'])).toBe(1);
     await worker.disable(connectionId, owner);
     await inAnHour();
@@ -1447,6 +1447,109 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(handedDeleted()).toEqual(['3', '4', '4']);
     expect([await deleted(), appCopy()]).toEqual([['4'], ['1', '2', '3']]);
     expect(await status()).toMatchObject({ state: 'idle', live: 3, deleted: 1 });
+  });
+
+  // An app that is slow with its first delivery: it applies what it is given only once it may go on. `log` has each hand-over and each end of one.
+  const slowApp = (first: (change: SyncChange) => boolean) => {
+    const slow = pause(), log: string[] = [], app = new Map<string, unknown>();
+    let waited = false;
+    worker = watching({ onChanges: async change => {
+      const what = [...change.records.map(({ id, raw }) => `${id} ${String((raw as { name?: string }).name)}`), ...change.deleted.map(id => `${id} deleted`)].join();
+      log.push(`given ${what}`);
+      if (!waited && first(change)) { waited = true; await slow.wait(); }
+      for (const { id, raw } of change.records) app.set(id, (raw as { name?: string }).name);
+      for (const id of change.deleted) app.delete(id);
+      log.push(`applied ${what}`);
+    } });
+    return { ...slow, log, app };
+  };
+
+  test('a deletion the app is slow to apply is over before the record that came back is handed over again', async () => {
+    const put3 = () => { world.crm.put('contacts', { id: 3, name: 'n3', update_time: '2026-01-01T00:00:00Z' }); };
+    world.crm.pageSize = 3;
+    put('contacts', 1, 2);
+    put3();
+    const { reached, go, log, app } = slowApp(change => change.deleted.length > 0);
+    await sync('contacts');
+    drop('contacts', 3);
+    log.length = 0;
+    const sweeping = full();
+    await reached;
+    put3();
+    await worker.restart(connectionId, owner, 'contacts');
+    const meanwhile = await drain();
+    go();
+    await sweeping;
+    await full();
+    expect({ meanwhile, log, app: [...app.keys()] }).toEqual({ meanwhile: { turns: 0 }, log: ['given 3 deleted', 'applied 3 deleted', 'given 3 n3', 'applied 3 n3'], app: ['1', '2', '3'] });
+    expect([await ids(), await deleted(), await status()]).toMatchObject([['1', '2', '3'], [], { state: 'idle' }]);
+  });
+
+  test.each<[string, () => Promise<unknown>]>([
+    ['restart', () => worker.restart(connectionId, owner, 'contacts')],
+    ['disable and enable', async () => {
+      await worker.disable(connectionId, owner);
+      await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    }],
+    ['enable with other arguments', () => worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { limit: 5 } } })],
+  ])('%s while the app is still applying a page starts no second turn before that is over, and the app ends with the newest version', async (_, act) => {
+    world.crm.put('contacts', { id: 1, name: 'version 1' });
+    const { reached, go, log, app } = slowApp(() => true);
+    const first = sync('contacts');
+    await reached;
+    world.crm.put('contacts', { id: 1, name: 'version 2' });
+    await act();
+    const meanwhile = await drain(), requests = world.crm.requests.length;
+    go();
+    await first;
+    expect({ meanwhile, requests, log, app: [...app] }).toEqual({ meanwhile: { turns: 0 }, requests: 1,
+      log: ['given 1 version 1', 'applied 1 version 1', 'given 1 version 2', 'applied 1 version 2'], app: [['1', 'version 2']] });
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ name: 'version 2' });
+    expect(await row()).toMatchObject({ state: 'idle', claimed_by: null });
+  });
+
+  test('a stream taken from a turn whose process is gone runs again once the claim has run out, and not before', async () => {
+    put('contacts', 1);
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await world.sql`update integrations.syncs set pass = 'full', state = 'syncing', claimed_by = 'gone', claimed_until = now() + interval '1 hour'`;
+    await worker.restart(connectionId, owner, 'contacts');
+    expect(await drain()).toEqual({ turns: 0 });
+    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    expect(await drain()).toEqual({ turns: 1 });
+    expect([await ids(), await row()]).toMatchObject([['1'], { state: 'idle', claimed_by: null }]);
+  });
+
+  // Each fenced statement of a turn, by a text only it has. With no time for a second page or batch, every turn yields too.
+  test.each(['pass_started_at = now()', 'with moved as', 'set pass = \'sweep\'', 'missing_since = s.generation', 'order by r.id', 'deleted_at = now()',
+    'set pass = null, fresh_as_of', 'set next_run_at = now(), claimed_by', 'set reason = '])('a turn evicted just before its statement with "%s" lets the stream go, and the next one ends as if nothing had happened', async text => {
+    put('notes', 1, 2, 3, 4);
+    await sync('notes');
+    drop('notes', 1);
+    await full('notes');
+    put('notes', 5);
+    const query = queryOf(world.sql);
+    let evicted = 0;
+    worker = watching({ turnMs: 0, query: async (asked, params) => {
+      if (evicted === 0 && asked.includes(text)) {
+        evicted++;
+        await worker.restart(connectionId, owner, 'notes');
+      }
+      return query(asked, params);
+    } }, page => (page === 1 && text === 'set reason = ' ? Promise.reject(new Error('destination down')) : Promise.resolve()));
+    await full('notes');
+    expect([evicted, await deleted('notes'), await ids('notes')]).toEqual([1, ['1'], ['1', '2', '3', '4', '5']]);
+    expect(await row('notes')).toMatchObject({ pass: null, state: 'idle', reason: null, claimed_by: null, claimed_until: null });
+  });
+
+  test('a stream that cannot be let go is handed to onError, and runs again once the claim is over', async () => {
+    put('contacts', 1);
+    const errors: unknown[] = [];
+    worker = watching({ query: refusing('set claimed_by = null'), onError: (...given) => { errors.push(given); } }, page => (page === 1 ? worker.restart(connectionId, owner, 'contacts') : Promise.resolve()));
+    expect(await sync('contacts')).toEqual({ turns: 1 });
+    expect(errors).toEqual([[new Error('connection lost'), { connectionId, stream: 'contacts' }]]);
+    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    expect(await drain()).toEqual({ turns: 1 });
+    expect(await row()).toMatchObject({ state: 'idle', claimed_by: null });
   });
 
   test.each<[string, number[], () => Promise<unknown>]>([

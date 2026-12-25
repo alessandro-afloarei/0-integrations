@@ -40,6 +40,12 @@ const OWNED = 'connection_id = $1 and tenant_id = $2 and owner_id = $3';
 const NAMED = '($4::text is null or stream in (select jsonb_array_elements_text($4::text::jsonb)))';
 const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and claimed_by = $4';
 const RELEASED = 'claimed_by = null, claimed_until = null';
+// By the claim's id alone: a turn that was evicted still holds the stream until its onChanges has returned.
+const HOLDER = 'connection_id = $1 and stream = $2 and claimed_by = $3';
+// Stops the turn that holds the stream, whose next fenced statement finds no row, and leaves it the claim: freed here, the stream would go to a second turn
+// while the first one's onChanges still runs, and the app would keep whichever of the two it applied last. A disabled stream has no turn left to stop,
+// and a remove that waits on its row would take a raised revision for a stream that came and went.
+const EVICTED = "revision = revision + case when state = 'disabled' then 0 else 1 end";
 const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text::boolean or r.missing_since < s.generation)';
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 // A changes pass learns nothing about deletions, and an incomplete one nothing sure: both leave a held one held.
@@ -59,8 +65,8 @@ const PROVEN = "($5 = 'full' and bookmark is not null)";
 // Five failures in a row before this pass are a trouble of their own, which a saved page ends.
 const UNSTUCK = `(${PROVEN} and state = 'failing' and ${STUCK} and attempts < 5)`;
 // A delete that waits on a row takes the row's newest version, but only the records from before the wait. A claim or a saved page raises the
-// revision, so the row of a stream that a worker had meanwhile stays: deleting it would orphan the records written then. `enable` and `disable`
-// raise nothing: what they can change is the state and the owner.
+// revision, so the row of a stream that a worker had meanwhile stays: deleting it would orphan the records written then. On a disabled stream
+// `enable` changes the state, and nothing else a person calls raises the revision.
 const ERASE_FOUND = `gone as (delete from integrations.syncs s using found f where s.connection_id = f.connection_id and s.stream = f.stream
     and s.tenant_id = f.tenant_id and s.owner_id = f.owner_id and s.state = f.state and s.revision = f.revision returning s.connection_id, s.stream)
   delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream`;
@@ -81,13 +87,13 @@ export function syncStore(query: Query) {
       written as (update integrations.records r set ${set} from s where ${JOINED} and r.deleted_at is null and ${where})
       select * from s`, [...fence(claim), ...params]);
   const disable = async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
-    await query(`update integrations.syncs set state = 'disabled', ${RELEASED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
+    await query(`update integrations.syncs set state = 'disabled', ${EVICTED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
   };
   return {
     disable,
     enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
-      // With other arguments the sub-select finds no row, which sets all seven to null: a worker still walking the old ones loses its claim,
-      // and what was held under them can no longer be confirmed. A record missing under them is not missing under the new ones either.
+      // With other arguments the sub-select finds no row, which sets all five to null, and a worker still walking the old ones is evicted:
+      // what was held under them can no longer be confirmed. A record missing under them is not missing under the new ones either.
       // Every flagged record is behind its stream's generation. That finds the ones flagged while this waited too, and `missing_since` would not.
       await query(`with other as (select generation from integrations.syncs where connection_id = $1 and stream = $2 and args <> $6::text::jsonb),
         forgotten as (update integrations.records r set missing_since = null from other
@@ -101,11 +107,12 @@ export function syncStore(query: Query) {
           held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
           reason = case when s.state = 'disabled' and s.restarts >= 2 and s.args = excluded.args then 'provider_error' else s.reason end,
           restarts = case when s.args = excluded.args then s.restarts else 0 end,
+          revision = s.revision + case when s.args = excluded.args then 0 else 1 end,
           next_run_at = case when s.args <> excluded.args then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
-          (pass, bookmark, fresh_as_of, last_full_at, held_generation, claimed_by, claimed_until) =
-            (select s.pass, s.bookmark, s.fresh_as_of, s.last_full_at, s.held_generation, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
+          (pass, bookmark, fresh_as_of, last_full_at, held_generation) =
+            (select s.pass, s.bookmark, s.fresh_as_of, s.last_full_at, s.held_generation where s.args = excluded.args)`,
       [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
     },
     // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, or for a row that stayed, a second remove finishes.
@@ -127,16 +134,16 @@ export function syncStore(query: Query) {
         and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() returning stream`,
       owned(owner, connectionId, streams))).length;
     },
-    // Releasing the claim stops a worker that is mid-pass, which would otherwise finish the old pass over this one.
+    // Evicting stops a worker that is mid-pass, which would otherwise finish the old pass over this one.
     restart: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
-      return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, restarts = 0, next_run_at = now(), ${RELEASED}
+      return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, restarts = 0, next_run_at = now(), ${EVICTED}
         where ${OWNED} and ${NAMED} returning *`, owned(owner, connectionId, [stream])) !== null;
     },
     // Only for the generation that was held, and between passes: a later full pass, under way or dropped, has raised the generation,
     // and a sweep now would delete all it has not reached. Only a complete pass holds, whatever a changes pass has found since.
     // The count is the one the person was shown: another full pass may have held more since.
     confirm: async (connectionId: string, owner: Owner, stream: string, count: number): Promise<boolean> => {
-      return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', incomplete = false, next_run_at = now(), ${RELEASED}
+      return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', incomplete = false, next_run_at = now(), ${EVICTED}
         where ${OWNED} and ${NAMED} and state = 'held' and held_generation = generation and held_deletions = $5::integer and pass is null returning *`,
       [...owned(owner, connectionId, [stream]), count]) !== null;
     },
@@ -193,7 +200,12 @@ export function syncStore(query: Query) {
         where s.connection_id = $1 and s.stream = $2 and r.changed_at >= s.pass_started_at`, [connectionId, stream]);
       return row as { changed: number; deleted: number };
     },
-    heartbeat: (claim: Claim, claimMs: number) => fenced(claim, `claimed_until = now() + $5::integer * interval '1 millisecond'`, claimMs),
+    // Answers false once the claim ran out and another turn has the stream, or the stream is gone.
+    heartbeat: async ({ connectionId, stream, worker }: Claim, claimMs: number): Promise<boolean> =>
+      await one(`update integrations.syncs set claimed_until = now() + $4::integer * interval '1 millisecond' where ${HOLDER} returning *`, [connectionId, stream, worker, claimMs]) !== null,
+    release: async ({ connectionId, stream, worker }: Claim): Promise<void> => {
+      await query(`update integrations.syncs set ${RELEASED} where ${HOLDER}`, [connectionId, stream, worker]);
+    },
     yieldTurn: (claim: Claim) => fenced(claim, `next_run_at = now(), ${RELEASED}`),
     toSweep: (claim: Claim) => fenced(claim, `pass = 'sweep'`),
     flagMissing: (claim: Claim) => fencedRecords(claim, 'missing_since = s.generation', 'r.generation < s.generation and r.missing_since is null'),

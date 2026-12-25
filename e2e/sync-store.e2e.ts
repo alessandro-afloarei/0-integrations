@@ -143,6 +143,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await race.behind(query => syncStore(query).disable(claim.connectionId, owner), query => page(query, claim, '1'))).toEqual([null, null]);
     expect([await records(), (await row())?.bookmark]).toEqual([[], null]);
     await add('contacts', claim.connectionId);
+    await store.release(claim);
     const again = held(await store.claim('a', MINUTE));
     expect(await race.behind(query => syncStore(query).remove(claim.connectionId, owner), query => page(query, again, '1'))).toEqual([null, null]);
     expect([await records(), await row()]).toEqual([[], undefined]);
@@ -192,6 +193,7 @@ describe('the sync statements on a real Postgres', () => {
     const claim = await claimed();
     await page(queryOf(race.pool), claim, 'old');
     await store.disable(claim.connectionId, owner);
+    await store.release(claim);
     await race.behind(query => comeAndGo(query, claim), erase(claim.connectionId));
     expect([(await records()).map(record => record.id as string), await row()]).toMatchObject([['new', 'old'], { state: 'disabled' }]);
     await store.remove(claim.connectionId, owner);
@@ -378,6 +380,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await missing()).toEqual([null, 2]);
     await store.enable({ ...claim, args: { org_id: 9 } });
     expect(await missing()).toEqual([null, null]);
+    await store.release(claim);
     await fullPass(['1'], 0);
     expect(await store.takeGone(await due(), false, '', 10)).toEqual([]);
   });
@@ -426,7 +429,9 @@ describe('the sync statements on a real Postgres', () => {
     ['a failure that starts over', kept, claim => store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true, restart: true })],
   ])('a hold cannot be confirmed after a later full pass was dropped by %s, until the next one holds its own', async (_, hold, drop) => {
     const connectionId = await holdThirty();
-    await drop(held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '99', '100')));
+    const claim = held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '99', '100'));
+    await drop(claim);
+    await store.release(claim);
     expect(await row()).toMatchObject({ ...hold, pass: null });
     const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
     expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
@@ -464,7 +469,9 @@ describe('the sync statements on a real Postgres', () => {
   ])('a confirmed sweep does not make the stream as fresh as a changes pass dropped by %s, and the next changes pass does', async (_, drop) => {
     const connectionId = await holdThirty();
     const [before] = await race.pool`update integrations.syncs set fresh_as_of = now() - interval '20 hours' returning fresh_as_of`;
-    await drop(held(await store.startPass(await due(), 'changes')));
+    const dropped = held(await store.startPass(await due(), 'changes'));
+    await drop(dropped);
+    await store.release(dropped);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     await store.finishPass(await due(), 0);
     expect(await row()).toMatchObject({ state: 'idle', fresh_as_of: before?.fresh_as_of as Date });
@@ -676,11 +683,87 @@ describe('the sync statements on a real Postgres', () => {
     expect(await row()).toMatchObject({ restarts: 0 });
   });
 
-  test('a heartbeat extends the claim at the same revision, and a turn yielded goes to the back of the queue', async () => {
+  // What a person or the app can call on a stream that a turn holds. Only a held stream between passes can be confirmed.
+  const evictions: [string, (inside: typeof store, claim: SyncRow & Claim) => Promise<unknown>][] = [
+    ['restart', (inside, claim) => inside.restart(claim.connectionId, owner, 'contacts')],
+    ['disable', (inside, claim) => inside.disable(claim.connectionId, owner)],
+    ['enable with other arguments', (inside, claim) => inside.enable({ ...claim, args: { org_id: 9 } })],
+    ['confirm', (inside, claim) => inside.confirm(claim.connectionId, owner, 'contacts', 30)],
+  ];
+  const claimedWhileHeld = async () => { await holdThirty(); return due(); };
+
+  test.each(evictions)('%s stops the turn that holds the stream and leaves it the claim, until it lets go or the claim runs out', async (_, evict) => {
+    const claim = await claimedWhileHeld(), before = await row();
+    await evict(store, claim);
+    expect(await row()).toMatchObject({ claimed_by: 'a', claimed_until: before?.claimed_until as Date, revision: String(claim.revision + 1) });
+    expect([await store.startPass(claim, 'full'), await page(queryOf(race.pool), claim, 'late'), await store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true })]).toEqual([null, null, null]);
+    await race.pool`update integrations.syncs set state = 'idle' where state = 'disabled'`;
+    expect(await store.claim('b', MINUTE)).toBeNull();
+    await store.release(claim);
+    expect(await row()).toMatchObject({ claimed_by: null, claimed_until: null });
+    expect(await store.claim('b', MINUTE)).not.toBeNull();
+    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    expect(await store.claim('c', MINUTE)).not.toBeNull();
+  });
+
+  test.each(evictions)('a page waiting on %s writes nothing', async (_, evict) => {
+    const claim = await claimedWhileHeld(), before = await records();
+    expect(await race.behind(query => evict(syncStore(query), claim), query => page(query, claim, 'late'))).toEqual([null, null]);
+    expect(await records()).toEqual(before);
+  });
+
+  // Not confirm: a hold is confirmed between passes only, when no page is being saved.
+  test.each(evictions.slice(0, 3))('%s waiting on a page that is being saved stops the turn that saved it', async (_, evict) => {
+    const claim = held(await store.startPass(await claimed(), 'full'));
+    let saved: SyncRow | null = null;
+    await race.behind(async query => { saved = await page(query, claim, '1'); }, query => evict(syncStore(query), claim));
+    expect((await records()).map(record => record.id as string)).toEqual(['1']);
+    expect(await row()).toMatchObject({ claimed_by: 'a' });
+    expect(await store.yieldTurn(held(saved))).toBeNull();
+  });
+
+  test('enable with the same arguments leaves the turn that holds the stream alone', async () => {
     const claim = await claimed();
-    expect(await store.heartbeat(claim, 10 * MINUTE)).toMatchObject({ revision: 1 });
-    expect(await race.pool`select from integrations.syncs where claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
-    expect(await store.heartbeat({ ...claim, worker: 'b' }, MINUTE)).toBeNull();
+    await store.enable({ ...claim, everySeconds: 120, fullEverySeconds: 120 });
+    expect(await store.startPass(claim, 'full')).toMatchObject({ revision: claim.revision });
+  });
+
+  test('release frees only the claim with its own id, whatever its revision, and leaves the next run where it is', async () => {
+    const claim = await claimed(), before = await row();
+    for (const other of [{ worker: 'b' }, { stream: 'notes' }, { connectionId: 'other' }]) await store.release({ ...claim, ...other });
+    expect(await row()).toEqual(before);
+    await store.release({ ...claim, revision: claim.revision - 1 });
+    expect(await row()).toEqual({ ...before, claimed_by: null, claimed_until: null });
+  });
+
+  test('a release waiting on another worker\'s claim frees nothing, and no claim passes on before a release is done', async () => {
+    const claim = await claimed();
+    await race.holder.begin(async tx => {
+      await syncStore(queryOf(tx)).release(claim);
+      expect(await store.claim('b', MINUTE)).toBeNull();
+    });
+    const second = held(await store.claim('a', MINUTE));
+    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    await race.behind(query => syncStore(query).claim('b', MINUTE), query => syncStore(query).release(second));
+    expect(await row()).toMatchObject({ claimed_by: 'b', claimed_until: expect.any(Date) as Date });
+  });
+
+  test.each(evictions.slice(0, 2))('a remove whose delete waits on %s of a stream that is disabled already erases it all the same', async (_, act) => {
+    const claim = await claimed();
+    await page(queryOf(race.pool), claim, '1');
+    await store.disable(claim.connectionId, owner);
+    await race.behind(query => act(syncStore(query), claim), erase(claim.connectionId));
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test('a heartbeat extends the claim with its own id, whatever its revision, and a turn yielded goes to the back of the queue', async () => {
+    const claim = await claimed();
+    for (const revision of [claim.revision, claim.revision - 1]) {
+      await race.pool`update integrations.syncs set claimed_until = now()`;
+      expect(await store.heartbeat({ ...claim, revision }, 10 * MINUTE)).toBe(true);
+      expect(await race.pool`select from integrations.syncs where revision = 1 and claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
+    }
+    expect(await store.heartbeat({ ...claim, worker: 'b' }, MINUTE)).toBe(false);
     const second = await add();
     await store.yieldTurn(claim);
     expect([await store.claim('b', MINUTE), await store.claim('b', MINUTE)]).toMatchObject([{ connectionId: second }, { connectionId: claim.connectionId }]);
