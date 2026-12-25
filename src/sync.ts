@@ -295,6 +295,8 @@ export function syncWorker(config: {
       const { provider } = connection;
       const source = byProvider.get(provider);
       if (!source) return false;
+      // Left out in silence, a filter with a misspelt name would copy the records it was meant to keep out.
+      for (const stream of Object.keys(args)) if (!streamOf(source, stream)) throw new TypeError(`stream_unknown: ${stream}`);
       const rows = (streams ?? Object.keys(source.streams)).map(stream => {
         const declared = streamOf(source, stream);
         if (!declared) throw new TypeError(`stream_unknown: ${stream}`);

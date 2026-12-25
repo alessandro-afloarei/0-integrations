@@ -358,6 +358,13 @@ describe('the HubSpot source', () => {
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
   });
 
+  test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {
+    const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    const pages = hubspotCrm().streams.contacts?.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
+    expect(fake.calls).toEqual([]);
+  });
+
   test('a full pass pages by ascending id and ends with a bookmark that a changes pass can start from', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
     try {

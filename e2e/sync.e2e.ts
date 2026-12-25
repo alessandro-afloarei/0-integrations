@@ -73,6 +73,12 @@ describe('the sync worker on a real Postgres', () => {
     expect(await world.syncRow(connectionId, 'notes')).toMatchObject({ every_seconds: 3600 });
   });
 
+  test('enable refuses arguments for a stream its source does not have, and changes nothing', async () => {
+    const before = await world.syncRow(connectionId, 'contacts');
+    await expect(worker.enable(connectionId, owner, { args: { contact: { org_id: 7 } }, every: 90 })).rejects.toThrow('stream_unknown: contact');
+    expect(await world.syncRow(connectionId, 'contacts')).toEqual(before);
+  });
+
   test('enable again changes the schedule and keeps the bookmark; after disable it resumes', async () => {
     await world.sql`update integrations.syncs set bookmark = '{"page":"x"}', generation = 3, claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${connectionId}`;
     await worker.disable(connectionId, owner, ['contacts']);

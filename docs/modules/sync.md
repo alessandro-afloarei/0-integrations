@@ -256,7 +256,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 
 | Function | What it does | Returns |
 |---|---|---|
-| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown`. |
+| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` or `args` that the source does not have. |
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
 | `remove(connectionId, owner)` | Stops every stream and erases the connection's syncs and records. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |

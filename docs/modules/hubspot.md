@@ -30,6 +30,7 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 ```
 
 - **Properties:** By default each turn reads the account's property list and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. The default also leaves out `hs_v2_time_in_current_stage`, described as the time spent in a stage so far; `hs_v2_date_entered_current_stage` says the same and stays. To store less, name the ones you want, and you get exactly those: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps the default. Naming fewer does not make fewer records count as changed: each record keeps its `updatedAt`, which moves with every edit.
+- **Arguments:** The three streams take none. One that is enabled with `args` asks HubSpot for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. Call `enable` again without them.
 - **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
 - **Changes:** Between full passes, each stream reads only what changed.
 - **Deletions:** A record is marked deleted when two full passes in a row do not find it, so with the default schedule that takes up to about two days. HubSpot says that a new or updated record may take a few moments to appear in its search, so missing from one pass does not prove that a record is gone.

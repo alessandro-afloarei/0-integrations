@@ -251,7 +251,9 @@ const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<HubSpotObject, readonly string[]>> } = {}): Source<typeof hubspot> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   const stream = (object: HubSpotObject): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
-    async *pages(client, { from, lookbackMs, signal }) {
+    async *pages(client, { args, from, lookbackMs, signal }) {
+      // Ignored, a filter would copy the records it was meant to keep out.
+      if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${object}`);
       let started = from?.started ?? '';
       // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
       const request: HttpClient['request'] = async (path, options) => {
