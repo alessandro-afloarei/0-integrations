@@ -763,10 +763,11 @@ export async function checkKeys(keys: Keys): Promise<void> {
     const rush = await Promise.all(Array.from({ length: 30 }, () => pace(key('rush'), 100, { maxWaitMs: 500 })));
     // Every send told to go must have reserved its slot: a refusal answered from stale data lets extra sends through.
     ok(owed(await pace(key('rush'), 100), (rush.filter(wait => wait <= 500).length + 1) * 100, since), 'more sends were allowed than slots reserved');
+    const rejected = (answer: Promise<number>) => answer.then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid');
     for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
-      ok(await pace(key('bad'), bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid interval was accepted');
-      ok(await pace(key('bad'), 100, { holdMs: bad }).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
-      ok(await pace(key('bad'), 100, { maxWaitMs: bad }).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid longest wait was accepted');
+      ok(await rejected(pace(key('bad'), bad)), 'an invalid interval was accepted');
+      ok(await rejected(pace(key('bad'), 100, { holdMs: bad })), 'an invalid hold was accepted');
+      ok(await rejected(pace(key('bad'), 100, { maxWaitMs: bad })), 'an invalid longest wait was accepted');
     }
   }
 }

@@ -6,6 +6,7 @@ import { client, type ClientOptions } from '0-integrations/client';
 import type { Keys } from '0-integrations/credentials';
 import { postgresKeys } from '0-integrations/postgres';
 import { redisKeys } from '0-integrations/redis';
+import { queryOf } from './support/database.js';
 import { GOOD_KEY, keyConnect, openApp } from './support/derive.js';
 import { openRedis, REDIS_URL } from './support/redis.js';
 import { openWorld } from './support/world.js';
@@ -32,7 +33,7 @@ test('without a shared pace, twenty senders on their own clocks leave together',
 const stores = [
   { name: 'Postgres', server: url, open: () => {
     const sql = postgres(url, { max: 10 });
-    const keys = postgresKeys((text, params) => sql.unsafe(text, params));
+    const keys = postgresKeys(queryOf(sql));
     return { keys: (): Required<Pick<Keys, 'pace'>> => keys, close: () => sql.end() };
   } },
   { name: 'Redis', server: REDIS_URL, open: () => {

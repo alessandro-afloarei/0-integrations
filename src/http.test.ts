@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { defineProvider } from './catalogue.js';
+import { defineProvider, type Retry } from './catalogue.js';
 import type { PaceAsk } from './credentials.js';
 import { ProviderHttpError, GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
@@ -18,6 +18,12 @@ const baseEntry = defineProvider({
   auth: [{ kind: 'key' }],
   http: { baseUrl: 'https://api.acme.test/v1' },
 });
+const retrying = (retry: Retry) => defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry } });
+// A pace that keeps what it was asked and gives these answers in turn, then 0.
+const recordingPace = (...answers: number[]) => {
+  const asked: PaceAsk[] = [];
+  return { asked, pace: (ask: PaceAsk) => { asked.push(ask); return Promise.resolve(answers.shift() ?? 0); } };
+};
 
 describe('errors, rules, xml, normal & retry-after', () => {
   test('error classes keep codes, status, and messages', () => {
@@ -259,11 +265,9 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a client with a pace waits for it before each send and does not use its local clock', async () => {
-    const waits = [0, 120];
-    const asked: PaceAsk[] = [];
+    const { asked, pace } = recordingPace(0, 120);
     const sent: number[] = [];
-    const http = createClient(baseEntry, { token: 'k', minIntervalMs: 5000,
-      pace: ask => { asked.push(ask); return Promise.resolve(waits.shift() ?? 0); },
+    const http = createClient(baseEntry, { token: 'k', minIntervalMs: 5000, pace,
       fetch: () => { sent.push(Date.now()); return Promise.resolve(Response.json({})); } });
     await http.json('/a');
     await http.json('/b');
@@ -273,10 +277,9 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a rate limit that is retried pushes the shared pace by the stated wait', async () => {
-    const asked: PaceAsk[] = [];
-    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1 } } });
+    const { asked, pace } = recordingPace();
     const respond = sequence(() => new Response(null, { status: 429, headers: { 'retry-after': '1' } }), () => Response.json({ ok: true }));
-    const http = createClient(retryEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+    const http = createClient(retrying({ limit: 1 }), { token: 'k', pace,
       fetch: () => Promise.resolve(respond()) });
     vi.useFakeTimers();
     try {
@@ -290,10 +293,9 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a rate limit that is not retried pushes the shared pace too', async () => {
-    const asked: PaceAsk[] = [];
-    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 30 } } });
+    const { asked, pace } = recordingPace();
     const respond = sequence(() => new Response(null, { status: 429, headers: { 'retry-after': '2' } }), () => new Response(null, { status: 429 }));
-    const http = createClient(retryEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+    const http = createClient(retrying({ limit: 1, defaultWaitMs: 30 }), { token: 'k', pace,
       fetch: () => Promise.resolve(respond()) });
     const call = http.json('/a', { method: 'POST', json: {} });
     await expect(call).rejects.toMatchObject({ code: 'rate_limited' });
@@ -305,9 +307,8 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
 
   test('a hold is never longer than a client may wait, so a provider cannot park the other callers for a day', async () => {
     const held = async (retry?: { limit: number; maxWaitMs?: number }, seconds = 86_400) => {
-      const asked: PaceAsk[] = [];
-      const http = createClient(defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', ...retry && { retry } } }), { token: 'k',
-        pace: ask => { asked.push(ask); return Promise.resolve(0); },
+      const { asked, pace } = recordingPace();
+      const http = createClient(retry ? retrying(retry) : baseEntry, { token: 'k', pace,
         fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } })) });
       await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: seconds * 1000 });
       return asked;
@@ -322,19 +323,18 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a rate limit that states no wait holds the shared pace for the default wait', async () => {
-    const asked: PaceAsk[] = [];
-    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 30 } } });
-    const http = createClient(retryEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+    const { asked, pace } = recordingPace();
+    const http = createClient(retrying({ limit: 1, defaultWaitMs: 30 }), { token: 'k', pace,
       fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '0' } })) });
     await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
     expect(asked.at(-1)).toEqual({ holdMs: 30 });
   });
 
   test('a retried rate limit that states no wait holds the shared pace for the default the entry declares for its limits', async () => {
-    const asked: PaceAsk[] = [];
+    const { asked, pace } = recordingPace();
     const limitEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1 }, rateLimit: { defaultWaitMs: 5000, when: [{ status: 429 }] } } });
     const respond = sequence(() => new Response(null, { status: 429 }), () => Response.json({ ok: true }));
-    const http = createClient(limitEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+    const http = createClient(limitEntry, { token: 'k', pace,
       fetch: () => Promise.resolve(respond()) });
     vi.useFakeTimers();
     try {
@@ -348,9 +348,8 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a rate limit that is retried and then answered with another holds the shared pace once per answer', async () => {
-    const asked: PaceAsk[] = [];
-    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 5 } } });
-    const http = createClient(retryEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+    const { asked, pace } = recordingPace();
+    const http = createClient(retrying({ limit: 1, defaultWaitMs: 5 }), { token: 'k', pace,
       fetch: () => Promise.resolve(new Response(null, { status: 429 })) });
     await expect(http.json('/a')).rejects.toMatchObject({ code: 'rate_limited' });
     expect(asked).toEqual([{ maxWaitMs: 60_000 }, { holdMs: 5 }, { maxWaitMs: 60_000 }, { holdMs: 5 }]);
@@ -374,18 +373,17 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a wait longer than the client accepts fails at once as a rate limit, and nothing is sent', async () => {
-    const asked: PaceAsk[] = [];
+    const { asked, pace } = recordingPace(60_001);
     const fetch = vi.fn<typeof globalThis.fetch>();
-    const http = createClient(baseEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(60_001); }, fetch });
+    const http = createClient(baseEntry, { token: 'k', pace, fetch });
     await expect(http.json('/a')).rejects.toMatchObject({ code: 'rate_limited', status: null, detail: 'paced', retryAfterMs: 60_001 });
     expect(asked).toEqual([{ maxWaitMs: 60_000 }]);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   test.each([[5000, 5000], [0, 60_000]])('an entry whose retry.maxWaitMs is %d accepts a wait of %d on the pace', async (declared, accepted) => {
-    const asked: PaceAsk[] = [];
-    const entry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, maxWaitMs: declared } } });
-    const http = createClient(entry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(accepted + 1); }, fetch: vi.fn<typeof globalThis.fetch>() });
+    const { asked, pace } = recordingPace(accepted + 1);
+    const http = createClient(retrying({ limit: 1, maxWaitMs: declared }), { token: 'k', pace, fetch: vi.fn<typeof globalThis.fetch>() });
     await expect(http.json('/a')).rejects.toMatchObject({ detail: 'paced', retryAfterMs: accepted + 1 });
     expect(asked).toEqual([{ maxWaitMs: accepted }]);
   });
@@ -441,7 +439,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
 
   test('a hold that fails before a retry fails the call with the store\'s own error', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '1' } })));
-    const http = createClient(defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1 } } }), { token: 'k',
+    const http = createClient(retrying({ limit: 1 }), { token: 'k',
       pace: ask => ('holdMs' in ask ? Promise.reject(new Error('store down')) : Promise.resolve(0)), fetch });
     await expect(http.json('/a')).rejects.toThrow('store down');
     expect(fetch).toHaveBeenCalledTimes(1);

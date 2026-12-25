@@ -10,11 +10,11 @@ import { sync } from '0-integrations/sync';
 import { checkConnectionStore, checkKeys, fakeProvider } from '0-integrations/testing';
 import type { NewConnection, Sealed } from '0-integrations/vault';
 import { issuesDb } from '../examples/linear-sync/store.js';
+import { queryOf } from './support/database.js';
 import { connectOAuth, GOOD_KEY, openApp, outcome } from './support/derive.js';
 import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
-const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
 const sleep = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
 const sealed = (text: string): Sealed => ({ ciphertext: Buffer.from(text).toString('base64'), iv: 'AQEBAQEBAQEBAQEB',
   authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 1, dekVersion: 1, format: 2 });

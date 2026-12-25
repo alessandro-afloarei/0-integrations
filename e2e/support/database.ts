@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import postgres from 'postgres';
 import type { TestProject } from 'vitest/node';
+import type { Query } from '0-integrations/postgres';
 
 declare module 'vitest' {
   export interface ProvidedContext { databaseUrl: string }
@@ -11,6 +12,8 @@ declare module 'vitest' {
 const require = createRequire(import.meta.url);
 const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']
   .map(file => readFileSync(require.resolve(`0-integrations/${file}`), 'utf8')).join('\n');
+
+export const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
 
 export default async function setup(project: TestProject): Promise<(() => Promise<void>) | undefined> {
   const server = process.env.INTEGRATIONS_TEST_DATABASE_URL ?? '';

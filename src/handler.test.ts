@@ -192,22 +192,22 @@ describe('handler, stores & testing contracts', () => {
     };
     const key = 'pace:paced:row';
     const asked = (pace: { mock: { calls: [key: string, intervalMs: number, ask?: PaceAsk | undefined][] } }) => pace.mock.calls.map(([k, intervalMs, ask]) => ({ key: k, intervalMs, ask }));
-
-    const answered = (keys: Required<Keys>) => {
+    const call = (intervalMs: number, ask: PaceAsk = { maxWaitMs: 60_000 }) => ({ key, intervalMs, ask });
+    const recordedKeys = () => {
+      const keys = memoryKeys();
       const answers: number[] = [];
       const store = keys.pace.bind(keys);
       const pace = vi.spyOn(keys, 'pace').mockImplementation(async (...args) => { const answer = await store(...args); answers.push(answer); return answer; });
-      return { pace, answers };
+      return { keys, pace, answers };
     };
 
     test('two clients opened for one connection share its pace', async () => {
       const entry = paced(150);
-      const keys = memoryKeys();
-      const { pace, answers } = answered(keys);
+      const { keys, pace, answers } = recordedKeys();
       const { app } = await setup(entry, keys);
       const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
       await Promise.all([first?.json('/a'), second?.json('/b')]);
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }, { key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
+      expect(asked(pace)).toEqual([call(150), call(150)]);
       const [none, left] = answers.sort((a, b) => a - b);
       expect(none).toBe(0);
       expect(left).toBeGreaterThan(0);
@@ -215,24 +215,22 @@ describe('handler, stores & testing contracts', () => {
     });
 
     test('the fourth argument of open overrides the entry interval', async () => {
-      const keys = memoryKeys();
-      const pace = vi.spyOn(keys, 'pace');
+      const { keys, pace } = recordedKeys();
       const bare = paced();
       await (await (await setup(bare, keys)).app.open(bare, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
+      expect(asked(pace)).toEqual([call(150)]);
       pace.mockClear();
       const slow = paced(500);
       await (await (await setup(slow, keys)).app.open(slow, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
+      expect(asked(pace)).toEqual([call(150)]);
     });
 
     test.each([[150.5, 151], [200_000_000, 86_400_000]])('an interval of %d reaches the store as %d', async (interval, stored) => {
       const entry = paced(interval);
-      const keys = memoryKeys();
-      const pace = vi.spyOn(keys, 'pace');
+      const { keys, pace } = recordedKeys();
       const { app } = await setup(entry, keys);
       await expect((await app.open(entry, 'row', owner))?.json('/a')).resolves.toEqual({});
-      expect(asked(pace)).toEqual([{ key, intervalMs: stored, ask: { maxWaitMs: 60_000 } }]);
+      expect(asked(pace)).toEqual([call(stored)]);
     });
 
     test.each([
@@ -240,33 +238,23 @@ describe('handler, stores & testing contracts', () => {
       { kind: 'token', request: { url: 'https://paced.test/token', body: { key: '{apiKey}' } } },
     ] as const)('a $kind connection shares the pace too', async auth => {
       const entry = paced(150, auth);
-      const keys = memoryKeys();
-      const pace = vi.spyOn(keys, 'pace');
+      const { keys, pace } = recordedKeys();
       const { app } = await setup(entry, keys, () => Response.json({ access_token: 't', token_type: 'bearer', expires_in: 3600 }));
       await (await app.open(entry, 'row', owner))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: { maxWaitMs: 60_000 } }]);
+      expect(asked(pace)).toEqual([call(150)]);
     });
 
-    test.each([undefined, 150])('an option of 0 asks the store nothing (entry interval %s)', async declared => {
+    test.each([
+      [undefined, { minIntervalMs: 0 }],
+      [150, { minIntervalMs: 0 }],
+      [undefined, undefined],
+    ])('a connection with no interval, or an option of 0, asks the store nothing (entry interval %s, options %j)', async (declared, options) => {
       const entry = paced(declared);
-      const keys = memoryKeys();
-      const pace = vi.spyOn(keys, 'pace');
+      const { keys, pace } = recordedKeys();
       const { app, sent } = await setup(entry, keys);
-      await expect((await app.open(entry, 'row', owner, { minIntervalMs: 0 }))?.json('/a')).resolves.toEqual({});
+      await expect((await app.open(entry, 'row', owner, options))?.json('/a')).resolves.toEqual({});
       expect(pace).not.toHaveBeenCalled();
       expect(sent).toHaveLength(1);
-    });
-
-    test('a connection with no interval makes no pace call', async () => {
-      const entry = paced();
-      const keys = memoryKeys();
-      const pace = vi.spyOn(keys, 'pace');
-      const { app, sent } = await setup(entry, keys);
-      const api = await app.open(entry, 'row', owner);
-      expect(api).not.toBeNull();
-      await api?.json('/a');
-      expect(sent).toHaveLength(1);
-      expect(pace).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -285,12 +273,11 @@ describe('handler, stores & testing contracts', () => {
 
     test('a rate limit on one client holds the pace for the others', async () => {
       const entry = paced(50);
-      const keys = memoryKeys();
-      const { pace, answers } = answered(keys);
+      const { keys, pace, answers } = recordedKeys();
       const { app } = await setup(entry, keys, () => new Response(null, { status: 429, headers: { 'retry-after': '2' } }));
       const first = await app.open(entry, 'row', owner);
       await expect(first?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
-      expect(asked(pace)).toEqual([{ key, intervalMs: 50, ask: { maxWaitMs: 60_000 } }, { key, intervalMs: 50, ask: { holdMs: 2000 } }]);
+      expect(asked(pace)).toEqual([call(50), call(50, { holdMs: 2000 })]);
       const waiting = new AbortController();
       const second = (await app.open(entry, 'row', owner))?.json('/b', { signal: waiting.signal });
       await vi.waitFor(() => { expect(answers).toHaveLength(3); });
@@ -301,8 +288,7 @@ describe('handler, stores & testing contracts', () => {
 
     test('callers that give up under overload leave a queue no longer than the accepted wait', async () => {
       const entry = defineProvider({ ...paced(), http: { baseUrl: 'https://api.paced.test', minIntervalMs: 50, retry: { limit: 0, maxWaitMs: 500 } } });
-      const keys = memoryKeys();
-      const { answers } = answered(keys);
+      const { keys, answers } = recordedKeys();
       const { app, sent } = await setup(entry, keys);
       const api = await app.open(entry, 'row', owner);
       const giveUp = new AbortController();
