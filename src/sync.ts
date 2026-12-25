@@ -66,24 +66,25 @@ export class TurnStopped extends Error {
 }
 
 /** @internal */
-export function outcomeOf(error: unknown, { attempts, pass, bookmark }: Pick<SyncRow, 'attempts' | 'pass' | 'bookmark'>): Outcome {
-  const growing = Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** attempts) * (0.5 + Math.random() / 2);
-  // Otherwise the next request is the first of a full pass already: a restart would change nothing, and as it does not wait it would run over and over.
-  const restarts = pass === 'changes' || bookmark !== null;
+export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }: Pick<SyncRow, 'attempts' | 'restarts' | 'pass' | 'bookmark'>): Outcome {
+  const growing = (times: number) => Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** times) * (0.5 + Math.random() / 2);
+  const again = growing(attempts), startOver = { reason: 'provider_error', retryMs: growing(restarts), restart: true } as const;
+  // Otherwise the next request is the first of a full pass already, and a restart would change nothing.
+  const canRestart = pass === 'changes' || bookmark !== null;
   if (error instanceof ProviderHttpError) {
     // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so.
     if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: error.retryAfterMs || RATE_LIMIT_MS, counted: false };
-    if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: growing, counted: true };
+    if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: again, counted: true };
     // The bookmark may be what the provider refuses, as an expired cursor is.
-    return { reason: 'provider_error', counted: true, ...attempts >= 2 && restarts ? { retryMs: 0, restart: true } : { retryMs: growing } };
+    return attempts >= 2 && canRestart ? { ...startOver, counted: true } : { reason: 'provider_error', retryMs: again, counted: true };
   }
   if (error instanceof RefreshBusy) return { reason: 'provider_unavailable', retryMs: REFRESH_MS, counted: false };
   if (error instanceof GrantRevoked) return { state: 'blocked', reason: 'reconnect_needed', retryMs: PERSON_MS, counted: false };
-  if (error instanceof TypeError && error.message === 'from_invalid' && restarts) return { reason: 'provider_error', retryMs: 0, counted: false, restart: true };
-  if (!(error instanceof TurnStopped)) return { reason: 'internal_error', retryMs: growing, counted: true };
+  if (error instanceof TypeError && error.message === 'from_invalid' && canRestart) return { ...startOver, counted: false };
+  if (!(error instanceof TurnStopped)) return { reason: 'internal_error', retryMs: again, counted: true };
   const { reason } = error;
   if (reason === 'id_missing') return { state: 'failing', reason, retryMs: LONGEST_WAIT_MS, counted: true };
-  if (reason === 'destination_failed') return { state: 'failing', reason, retryMs: growing, counted: true };
+  if (reason === 'destination_failed') return { state: 'failing', reason, retryMs: again, counted: true };
   return { state: 'blocked', reason, retryMs: PERSON_MS, counted: false };
 }
 
@@ -118,16 +119,19 @@ export function syncWorker(config: {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
     let claim = { ...row, worker };
-    // What only a saved page or a finished pass ends. `startPass` writes 'syncing' over it before anything is read.
-    let trouble = row.state === 'failing' || row.state === 'blocked' ? row.state : null;
-    const recovered = () => {
-      if (trouble) emit({ type: 'sync.recovered', ...at });
-      trouble = null;
+    // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
+    const proceed = (left: SyncRow) => {
+      const { state, reason } = left, before = claim.state;
+      claim = { ...left, worker };
+      if (state === before) return;
+      if ((state === 'failing' || state === 'blocked') && reason) emit({ type: `sync.${state}`, ...at, reason });
+      else if (before === 'failing' || before === 'blocked') emit({ type: 'sync.recovered', ...at });
     };
-    const complete = async () => {
+    const complete = async (changesNext: boolean) => {
       const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = onEvent ? await store.changedCount(claim) : 0;
-      if (!await store.finishPass(claim, 0)) return;
-      recovered();
+      const finished = await store.finishPass(claim, 0, changesNext);
+      if (!finished) return;
+      proceed(finished);
       emit({ type: 'sync.pass_completed', ...at, pass, changed, deleted: 0 });
     };
 
@@ -144,7 +148,7 @@ export function syncWorker(config: {
       if (claim.pass === null) {
         const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
         if (!started) return;
-        claim = { ...started, worker };
+        proceed(started);
       }
 
       for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: new AbortController().signal })) {
@@ -171,9 +175,12 @@ export function syncWorker(config: {
 
         const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
         if (!saved) return;
-        claim = { ...saved, worker };
-        recovered();
-        if (done) { await complete(); return; }
+        proceed(saved);
+        if (done) {
+          const nextRun = Date.now() + claim.everySeconds * 1000;
+          await complete(passOf({ ...claim, lastFullAt: claim.passStartedAt }, stream.changes, nextRun) === 'changes');
+          return;
+        }
         if (Date.now() >= until) { await store.yieldTurn(claim); return; }
       }
       throw new Error(`pages_ended_early: ${name}`);
@@ -182,9 +189,8 @@ export function syncWorker(config: {
       const report = (unexpected: unknown) => { observe(() => onError?.(unexpected, { connectionId, stream: name })); };
       if (outcome.reason === 'internal_error') report(error);
       // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark.
-      const failed = await store.fail(claim, { ...trouble && claim.state === 'syncing' && { state: trouble }, ...outcome })
-        .catch((unwritten: unknown) => { report(unwritten); return null; });
-      if ((failed?.state === 'failing' || failed?.state === 'blocked') && failed.state !== trouble) emit({ type: `sync.${failed.state}`, ...at, reason: outcome.reason });
+      const failed = await store.fail(claim, outcome).catch((unwritten: unknown) => { report(unwritten); return null; });
+      if (failed) proceed(failed);
     }
   };
 

@@ -8,7 +8,7 @@ type Pass = 'full' | 'changes' | 'sweep';
 export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>;
   everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;
   generation: number; revision: number; passStartedAt: string | null; lastFullAt: string | null; incomplete: boolean;
-  state: SyncState; reason: SyncReason | null; attempts: number; confirmedGeneration: number | null };
+  state: SyncState; reason: SyncReason | null; attempts: number; restarts: number; confirmedGeneration: number | null };
 export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason | null; pass: Pass | null;
   freshAsOf: string | null; nextRunAt: string; lastFullAt: string | null; live: number; deleted: number; heldDeletions: number;
   /** Since the last full pass started, an item had no usable id. When that pass read it, no deletion was looked for. */
@@ -23,14 +23,14 @@ type Time = Date | string;
 // A driver answers bigint as a string, and a time as a Date or a string.
 type Row = { connection_id: string; stream: string; tenant_id: string; owner_id: string; provider: string; args: Record<string, unknown>;
   every_seconds: number; full_every_seconds: number; next_run_at: Time; pass: Pass | null; bookmark: Checkpoint | null;
-  generation: string; revision: string; pass_started_at: Time | null; incomplete: boolean; state: SyncState; reason: SyncReason | null; attempts: number;
+  generation: string; revision: string; pass_started_at: Time | null; incomplete: boolean; state: SyncState; reason: SyncReason | null; attempts: number; restarts: number;
   fresh_as_of: Time | null; last_full_at: Time | null; held_deletions: number; confirmed_generation: string | null };
 
 const iso = (time: Time) => new Date(time).toISOString();
 const rowOf = (row: Row): SyncRow => ({ connectionId: row.connection_id, stream: row.stream, tenantId: row.tenant_id, ownerId: row.owner_id,
   provider: row.provider, args: row.args, everySeconds: row.every_seconds, fullEverySeconds: row.full_every_seconds, pass: row.pass, bookmark: row.bookmark,
   generation: Number(row.generation), revision: Number(row.revision), passStartedAt: row.pass_started_at && iso(row.pass_started_at),
-  lastFullAt: row.last_full_at && iso(row.last_full_at), incomplete: row.incomplete, state: row.state, reason: row.reason, attempts: row.attempts,
+  lastFullAt: row.last_full_at && iso(row.last_full_at), incomplete: row.incomplete, state: row.state, reason: row.reason, attempts: row.attempts, restarts: row.restarts,
   confirmedGeneration: row.confirmed_generation === null ? null : Number(row.confirmed_generation) });
 const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => ({ stream: row.stream, state: row.state, reason: row.reason, pass: row.pass,
   freshAsOf: row.fresh_as_of && iso(row.fresh_as_of), nextRunAt: iso(row.next_run_at), lastFullAt: row.last_full_at && iso(row.last_full_at),
@@ -46,6 +46,12 @@ const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 const UNSURE = "(pass = 'changes' or incomplete)";
 // A changes pass has the generation of the full pass before it, so a confirmed generation alone does not tell the sweep.
 const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
+// A pass that starts over saves its first pages again, so a saved page proves nothing about a stream that has started over twice: it stays failing
+// until the kind of pass that was refused gets to its end. Every restart is a provider_error, which is what is left once a blocked one reads again.
+const STUCK = 'restarts >= 2';
+const STUCK_REASON = `case when ${STUCK} then case when state = 'blocked' then 'provider_error' else reason end end`;
+// A full pass says nothing about a changes pass that is refused each time.
+const UNPROVEN = "(pass <> 'changes' and $6::text::boolean)";
 // A delete that waits on a row takes the row's newest version, but only the records from before the wait. A claim or a saved page raises the
 // revision, so the row of a stream that a worker had meanwhile stays: deleting it would orphan the records written then. `enable` and `disable`
 // raise nothing: what they can change is the state and the owner.
@@ -85,8 +91,9 @@ export function syncStore(query: Query) {
         on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
           state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'
-            when s.held_deletions > 0 then 'held' when s.pass is not null then 'syncing' else 'idle' end,
+            when s.held_deletions > 0 then 'held' when s.restarts >= 2 then 'failing' when s.pass is not null then 'syncing' else 'idle' end,
           held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
+          restarts = case when s.args = excluded.args then s.restarts else 0 end,
           next_run_at = case when s.args <> excluded.args then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
@@ -115,7 +122,7 @@ export function syncStore(query: Query) {
     },
     // Releasing the claim stops a worker that is mid-pass, which would otherwise finish the old pass over this one.
     restart: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
-      return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, next_run_at = now(), ${RELEASED}
+      return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, restarts = 0, next_run_at = now(), ${RELEASED}
         where ${OWNED} and ${NAMED} returning *`, owned(owner, connectionId, [stream])) !== null;
     },
     // Only for the generation that was held, and between passes: a later full pass, under way or dropped, has raised the generation,
@@ -140,7 +147,7 @@ export function syncStore(query: Query) {
         order by next_run_at limit 1 for update skip locked)
       returning *`, [worker, claimMs]),
     startPass: (claim: Claim, pass: 'full' | 'changes') => fenced(claim, `pass = $5, pass_started_at = now(), incomplete = case when $5 = 'full' then false else incomplete end,
-      state = case when state = 'held' then state else 'syncing' end,
+      state = case when state in ('held', 'failing', 'blocked') then state else 'syncing' end,
       generation = case when $5 = 'full' then generation + 1 else generation end, bookmark = case when $5 = 'full' then null else bookmark end`, pass),
     hashes: async (connectionId: string, stream: string, ids: readonly string[]): Promise<Map<string, { hash: string; deleted: boolean }>> => {
       const rows = await query(`select id, hash, deleted_at is not null as deleted from integrations.records
@@ -152,7 +159,8 @@ export function syncStore(query: Query) {
     // A payload is JSON text already, so it is placed as it is.
     savePage: (claim: Claim, { bookmark, incomplete, changed, seen }: Page, claimMs: number) => one(`with moved as (
         update integrations.syncs set bookmark = $5::text::jsonb, revision = revision + 1, incomplete = incomplete or $6::text::boolean,
-          attempts = 0, reason = null, state = case when state in ('failing', 'blocked') then 'syncing' else state end,
+          attempts = 0, reason = ${STUCK_REASON},
+          state = case when state not in ('failing', 'blocked') then state when ${STUCK} then 'failing' else 'syncing' end,
           claimed_until = now() + $9::integer * interval '1 millisecond'
         where ${FENCED} returning *
       ), saved as (
@@ -193,16 +201,19 @@ export function syncStore(query: Query) {
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
     // An incomplete full pass counts as one, or a stream with one item that never has an id would read everything on every run.
     // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
-    finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
-      last_full_at = case when pass = 'changes' or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0, reason = null,
+    // `changesNext` is false for a stream whose next pass is a full one again: a full pass that finished is then all it takes.
+    finishPass: (claim: Claim, held: number, changesNext: boolean) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
+      last_full_at = case when pass = 'changes' or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0,
+      restarts = case when ${UNPROVEN} then restarts else 0 end, reason = case when ${UNPROVEN} then ${STUCK_REASON} end,
       held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
-      state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
-      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
+      state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held'
+        when ${UNPROVEN} and ${STUCK} then 'failing' else 'idle' end,
+      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held, String(changesNext)),
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
-      next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer,
-      state = coalesce($8::text, case when $7::integer > 0 and attempts + $7::integer >= 5 then 'failing' else state end),
-      pass = case when $9::text::boolean then null else pass end, bookmark = case when $9::text::boolean then null else bookmark end, ${RELEASED}`,
-    reason, retryMs, counted ? 1 : 0, state ?? null, String(restart === true)),
+      next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
+      state = coalesce($8::text, case when ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2) then 'failing' else state end),
+      pass = case when $9::integer > 0 then null else pass end, bookmark = case when $9::integer > 0 then null else bookmark end, ${RELEASED}`,
+    reason, retryMs, counted ? 1 : 0, state ?? null, restart ? 1 : 0),
   };
 }

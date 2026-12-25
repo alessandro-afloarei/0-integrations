@@ -71,7 +71,7 @@ test.each([
   ['full', 'a full pass is due', true, { lastFullAt: '2026-01-01T00:00:00Z' }],
 ] as const)('a new pass is %s when %s', (pass, _, changes, row) => { expect(passOf({ ...read, ...row }, changes, now)).toBe(pass); });
 
-const first = { attempts: 0, pass: 'full', bookmark: null } as const, later = { ...first, bookmark: { page: '2' } };
+const first = { attempts: 0, restarts: 0, pass: 'full', bookmark: null } as const, later = { ...first, bookmark: { page: '2' } };
 const http = (code: ProviderHttpError['code'], retryAfterMs: number | null = null) => new ProviderHttpError(code, 400, null, { retryAfterMs });
 const grows = [15_000, 30_000] as const, grown = [60_000, 120_000] as const, longest = [1_800_000, 3_600_000] as const;
 const startsOver = { reason: 'provider_error', counted: true, restart: true } as const;
@@ -87,13 +87,16 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['a revoked sign-in', new GrantRevoked(), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
   ['a connection that needs a new sign-in', new TurnStopped('reconnect_needed'), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
   ['a stream that is in no source', new TurnStopped('stream_unknown'), {}, 900_000, { state: 'blocked', reason: 'stream_unknown', counted: false }],
-  ['a refused bookmark', new TypeError('from_invalid'), later, 0, { ...startsOver, counted: false }],
+  ['a refused bookmark', new TypeError('from_invalid'), later, grows, { ...startsOver, counted: false }],
+  ['a refused bookmark after two restarts', new TypeError('from_invalid'), { ...later, restarts: 2 }, grown, { ...startsOver, counted: false }],
+  ['a refused bookmark after many', new TypeError('from_invalid'), { ...later, restarts: 2000 }, longest, { ...startsOver, counted: false }],
   ['a refused bookmark where there is none', new TypeError('from_invalid'), first, grows, { reason: 'internal_error', counted: true }],
   ['a provider error', http('request_failed'), later, grows, { reason: 'provider_error', counted: true }],
   ['a second provider error on a saved page', http('invalid_response'), { ...later, attempts: 1 }, [30_000, 60_000], { reason: 'provider_error', counted: true }],
-  ['a third one on a saved page', http('request_failed'), { ...later, attempts: 2 }, 0, startsOver],
-  ['a later one on a saved page, after an outage', http('not_found'), { ...later, attempts: 6 }, 0, startsOver],
-  ['a third one on the first request of a changes pass', http('request_failed'), { pass: 'changes', bookmark: { page: null }, attempts: 2 }, 0, startsOver],
+  ['a third one on a saved page', http('request_failed'), { ...later, attempts: 2 }, grows, startsOver],
+  ['a third one after two restarts', http('request_failed'), { ...later, attempts: 2, restarts: 2 }, grown, startsOver],
+  ['a later one on a saved page, after an outage', http('not_found'), { ...later, attempts: 6 }, grows, startsOver],
+  ['a third one on the first request of a changes pass', http('request_failed'), { pass: 'changes', bookmark: { page: null }, attempts: 2 }, grows, startsOver],
   ['a third one on the first page of a full pass', http('rejected'), { attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
   ['a third one before any pass', http('rejected'), { pass: null, attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
   ['a first page whose items all have no id', new TurnStopped('id_missing'), {}, 3_600_000, { state: 'failing', reason: 'id_missing', counted: true }],

@@ -21,6 +21,7 @@ create table if not exists integrations.syncs (
   reason               text check (reason in ('rate_limited', 'provider_unavailable', 'provider_error', 'reconnect_needed', 'destination_failed',
                          'id_missing', 'stream_unknown', 'internal_error')),
   attempts             integer not null default 0,
+  restarts             integer not null default 0,
   fresh_as_of          timestamptz,
   last_full_at         timestamptz,
   held_deletions       integer not null default 0,
