@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_PACE_MS, type WithLock } from './credentials.js';
-import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
+import type { WithLock } from './credentials.js';
 import type { Integrations, Owner } from './handler.js';
 import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { recordHash, recordId, storedPayload } from './sync-records.js';
 import type { Source } from './sync-source.js';
-import { syncStore, type Outcome, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
+import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
+import { outcomeOf, passOf, TurnStopped } from './sync-turn.js';
 import type { ConnectionStore } from './vault.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
@@ -53,54 +53,26 @@ export type SyncEvent = { connectionId: string; tenantId: string; provider: stri
 
 const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
 const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000, POLL_MS = 1000, CONCURRENCY = 4;
-const FIRST_WAIT_MS = 30_000, LONGEST_WAIT_MS = 3_600_000, RATE_LIMIT_MS = 60_000, REFRESH_MS = 5000, PERSON_MS = 900_000;
 // A deletion of more records than this waits for a person when it is also more than `holdShare` of the live ones.
 const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
 
 const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
-/** @internal */
-export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow, 'bookmark' | 'lastFullAt' | 'fullEverySeconds'>, changes: boolean, now: number) =>
-  (changes && bookmark !== null && lastFullAt !== null && now - Date.parse(lastFullAt) < fullEverySeconds * 1000 ? 'changes' : 'full');
 
 // The generation of a confirmed hold is that of the changes passes after it too, so it does not tell the sweep on its own.
 const isConfirmedSweep = ({ pass, generation, confirmedGeneration }: SyncRow) => pass === 'sweep' && confirmedGeneration === generation;
 
-/** @internal What ends a turn that is no error of the provider or of the client. */
-export class TurnStopped extends Error {
-  constructor(readonly reason: 'reconnect_needed' | 'stream_unknown' | 'id_missing' | 'destination_failed', options?: ErrorOptions) { super(reason, options); }
-}
-
-/** @internal */
-export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }: Pick<SyncRow, 'attempts' | 'restarts' | 'pass' | 'bookmark'>): Outcome {
-  const growing = (times: number) => Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** times) * (0.5 + Math.random() / 2);
-  const again = growing(attempts), startOver = { reason: 'provider_error', retryMs: growing(restarts), restart: true } as const;
-  // Otherwise the next request is the first of a full pass already, and a restart would change nothing. A sweep has no request to refuse, and is not dropped.
-  const canRestart = pass !== 'sweep' && (pass === 'changes' || bookmark !== null);
-  if (error instanceof ProviderHttpError) {
-    // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so. One of years is a time sent as a wait.
-    if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: Math.min(error.retryAfterMs || RATE_LIMIT_MS, MAX_PACE_MS), counted: false };
-    if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: again, counted: true };
-    // A 403 has this code too, and a new key may not change it. `open` flags no connection for a plain key, so the refusal is all that tells.
-    if (error.code === 'rejected' && error.status === 401) return { state: 'blocked', reason: 'reconnect_needed', retryMs: PERSON_MS, counted: false };
-    // The bookmark may be what the provider refuses, as an expired cursor is. One inside a loop of cursors never leads out of it, and the pages saved there reset the attempts.
-    return canRestart && (attempts >= 2 || error.detail === 'cursor_repeated') ? { ...startOver, counted: true } : { reason: 'provider_error', retryMs: again, counted: true };
-  }
-  if (error instanceof RefreshBusy) return { reason: 'provider_unavailable', retryMs: REFRESH_MS, counted: false };
-  if (error instanceof GrantRevoked) return { state: 'blocked', reason: 'reconnect_needed', retryMs: PERSON_MS, counted: false };
-  if (error instanceof TypeError && error.message === 'from_invalid' && canRestart) return { ...startOver, counted: false };
-  if (!(error instanceof TurnStopped)) return { reason: 'internal_error', retryMs: again, counted: true };
-  const { reason } = error;
-  if (reason === 'id_missing') return { state: 'failing', reason, retryMs: LONGEST_WAIT_MS, counted: true };
-  if (reason === 'destination_failed') return { state: 'failing', reason, retryMs: again, counted: true };
-  return { state: 'blocked', reason, retryMs: PERSON_MS, counted: false };
-}
-
 export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
-  /** An error recorded as `internal_error`, one recorded as `provider_error`, with the provider's status and detail, one that kept the engine from
-   * claiming a stream, from keeping or letting go of a claim, from recording a failure or from counting a pass, or what `onChanges` threw, as it was thrown.
-   * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may. */
+  /**
+   * Called with:
+   * - an error recorded as `internal_error`
+   * - one recorded as `provider_error`, with the provider's status and detail
+   * - one that kept the engine from claiming a stream, from keeping or letting go of a claim, from recording a failure or from counting a pass
+   * - what `onChanges` threw, as it was thrown
+   *
+   * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may.
+   */
   onError?: (error: unknown, at?: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {

@@ -46,7 +46,7 @@ const HOLDER = 'connection_id = $1 and stream = $2 and claimed_by = $3';
 // while the first one's onChanges still runs, and the app would keep whichever of the two it applied last. A disabled stream has no turn left to stop,
 // and a remove that waits on its row would take a raised revision for a stream that came and went.
 const EVICTED = "revision = revision + case when state = 'disabled' then 0 else 1 end";
-const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text::boolean or r.missing_since < s.generation)';
+const gone = (param: 3 | 5) => `r.deleted_at is null and r.generation < s.generation and ($${String(param)}::text::boolean or r.missing_since < s.generation)`;
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 // A changes pass learns nothing about deletions, and an incomplete one nothing sure: both leave a held one held.
 const UNSURE = "(pass = 'changes' or incomplete)";
@@ -221,7 +221,7 @@ export function syncStore(query: Query) {
     toSweep: (claim: Claim) => fenced(claim, `pass = 'sweep'`),
     flagMissing: (claim: Claim) => fencedRecords(claim, 'missing_since = s.generation', 'r.generation < s.generation and r.missing_since is null'),
     sweepCounts: async ({ connectionId, stream }: Claim, stable: boolean): Promise<{ live: number; gone: number }> => {
-      const [row] = await query(`select count(*) filter (where r.deleted_at is null)::integer as live, count(*) filter (where ${GONE})::integer as gone
+      const [row] = await query(`select count(*) filter (where r.deleted_at is null)::integer as live, count(*) filter (where ${gone(3)})::integer as gone
         from integrations.syncs s join integrations.records r on ${JOINED} where s.connection_id = $1 and s.stream = $2`, [connectionId, stream, String(stable)]);
       return row as { live: number; gone: number };
     },
@@ -229,13 +229,13 @@ export function syncStore(query: Query) {
     // every record it has not read yet is behind the stream's generation. The mark may then never come, so their hashes are forgotten first:
     // a record that is read again counts as changed, whatever it holds, and the app gets it back. `after` is the last id of the batch before, '' for the first.
     // Null, as for a page, once the claim has run out or is another's: no ids would say that the sweep is over.
-    takeGone: async ({ connectionId, stream, revision, worker }: Claim, stable: boolean, after: string, limit: number, claimMs: number): Promise<string[] | null> => {
+    takeGone: async (claim: Claim, stable: boolean, after: string, limit: number, claimMs: number): Promise<string[] | null> => {
       const [row] = await query(`with s as (update integrations.syncs set claimed_until = now() + $8::integer * interval '1 millisecond'
-          where connection_id = $1 and stream = $2 and revision = $4::bigint and claimed_by = $5 and claimed_until > now() returning *),
-        batch as (select r.id from s, integrations.records r where r.connection_id = $1 and r.stream = $2 and ${GONE} and r.id > $6 order by r.id limit $7::integer),
+          where ${FENCED} and claimed_until > now() returning *),
+        batch as (select r.id from s, integrations.records r where r.connection_id = $1 and r.stream = $2 and ${gone(5)} and r.id > $6 order by r.id limit $7::integer),
         forgotten as (update integrations.records r set hash = '' from batch where r.connection_id = $1 and r.stream = $2 and r.id = batch.id returning r.id)
         select (select coalesce(jsonb_agg(id order by id), '[]') from forgotten) as ids from s`,
-      [connectionId, stream, String(stable), revision, worker, after, limit, claimMs]);
+      [...fence(claim), String(stable), after, limit, claimMs]);
       return row ? row.ids as string[] : null;
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',

@@ -3,7 +3,8 @@ import { defineProvider } from './catalogue.js';
 import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
-import { catalogueSource, outcomeOf, passOf, syncWorker, TurnStopped, type Source } from './sync.js';
+import { catalogueSource, syncWorker, type Source } from './sync.js';
+import { outcomeOf, passOf, TurnStopped } from './sync-turn.js';
 import { memoryStore } from './testing.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
