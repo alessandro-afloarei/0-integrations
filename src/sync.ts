@@ -129,9 +129,9 @@ export function syncWorker(config: {
       if ((state === 'failing' || state === 'blocked') && reason) emit({ type: `sync.${state}`, ...at, reason });
       else if (before === 'failing' || before === 'blocked') emit({ type: 'sync.recovered', ...at });
     };
-    const complete = async (changesNext: boolean) => {
+    const complete = async () => {
       const pass = claim.pass === 'changes' ? 'changes' : 'full';
-      const finished = await store.finishPass(claim, 0, changesNext);
+      const finished = await store.finishPass(claim, 0);
       if (!finished) return;
       proceed(finished);
       if (!onEvent) return;
@@ -181,11 +181,7 @@ export function syncWorker(config: {
         const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
         if (!saved) return;
         proceed(saved);
-        if (done) {
-          const nextRun = Date.now() + claim.everySeconds * 1000;
-          await complete(passOf({ ...claim, lastFullAt: claim.passStartedAt }, stream.changes, nextRun) === 'changes');
-          return;
-        }
+        if (done) { await complete(); return; }
         if (Date.now() >= until) { await store.yieldTurn(claim); return; }
       }
       throw new Error(`pages_ended_early: ${name}`);

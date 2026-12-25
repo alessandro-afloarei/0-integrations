@@ -45,7 +45,7 @@ describe('the sync statements on a real Postgres', () => {
   const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => String(from + at));
   const fullPass = async (seen: string[], holds: number) => {
     const claim = held(await store.startPass(await due(), 'full'));
-    await store.finishPass(held(await page(queryOf(race.pool), claim, ...seen)), holds, true);
+    await store.finishPass(held(await page(queryOf(race.pool), claim, ...seen)), holds);
   };
   // 100 records, of which the last full pass did not find 30.
   const holdThirty = async () => {
@@ -289,16 +289,16 @@ describe('the sync statements on a real Postgres', () => {
   test('a finished pass sets its times, and only a full one decides whether a deletion is held', async () => {
     let claim = held(await store.startPass(await claimed(), 'full'));
     const [started] = await race.pool`update integrations.syncs set pass_started_at = now() - interval '1 minute' returning pass_started_at`;
-    await store.finishPass(claim, 30, true);
+    await store.finishPass(claim, 30);
     const full = { state: 'held', held_deletions: 30, pass: null, fresh_as_of: started?.pass_started_at as Date, last_full_at: started?.pass_started_at as Date, claimed_by: null };
     expect(await row()).toMatchObject(full);
     expect(await race.pool`select from integrations.syncs where next_run_at between now() + interval '50 seconds' and now() + interval '60 seconds'`).toHaveLength(1);
     claim = held(await store.startPass(await due(), 'changes'));
     expect(claim).toMatchObject({ state: 'held', generation: 1 });
-    expect(await store.finishPass(claim, 0, true)).toMatchObject({ state: 'held' });
+    expect(await store.finishPass(claim, 0)).toMatchObject({ state: 'held' });
     expect(await row()).toMatchObject({ ...full, fresh_as_of: new Date(claim.passStartedAt ?? '') });
     claim = held(await store.startPass(await due(), 'full'));
-    await store.finishPass(claim, 0, true);
+    await store.finishPass(claim, 0);
     expect(await row()).toMatchObject({ state: 'idle', held_deletions: 0 });
   });
 
@@ -317,7 +317,7 @@ describe('the sync statements on a real Postgres', () => {
     const saved = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['5'] }, MINUTE));
     expect((await records()).find(record => record.id === '5')).toMatchObject({ generation: 2 });
     expect(await store.goneIds(saved, true, 1000)).not.toContain('5');
-    await store.finishPass(saved, 0, true);
+    await store.finishPass(saved, 0);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await sweep()).toBe(29);
     expect((await records()).find(record => record.id === '5')).toMatchObject({ deleted: false });
@@ -398,7 +398,7 @@ describe('the sync statements on a real Postgres', () => {
     const connectionId = await holdThirty();
     await race.pool`update integrations.syncs set last_full_at = now() - interval '20 hours'`;
     const claim = held(await store.startPass(await due(), 'full'));
-    await store.finishPass(held(await store.savePage(claim, { bookmark: null, incomplete: true, changed: [], seen: ['100'] }, MINUTE)), 0, true);
+    await store.finishPass(held(await store.savePage(claim, { bookmark: null, incomplete: true, changed: [], seen: ['100'] }, MINUTE)), 0);
     expect(await row()).toMatchObject({ state: 'held', held_deletions: 30, held_generation: '2', generation: '3', last_full_at: new Date(claim.passStartedAt ?? '') });
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(false);
   });
@@ -406,14 +406,14 @@ describe('the sync statements on a real Postgres', () => {
   test('a sweep dates the last full pass by its start, and a confirmed one leaves the time its hold set', async () => {
     const connectionId = await add();
     let claim = held(await store.toSweep(held(await store.startPass(await due(), 'full'))));
-    await store.finishPass(claim, 0, true);
+    await store.finishPass(claim, 0);
     expect(await row()).toMatchObject({ state: 'idle', pass: null, last_full_at: new Date(claim.passStartedAt ?? '') });
     claim = held(await store.toSweep(held(await store.startPass(await due(), 'full'))));
-    await store.finishPass(claim, 30, true);
+    await store.finishPass(claim, 30);
     const [before] = await race.pool`update integrations.syncs set last_full_at = now() - interval '20 hours' returning last_full_at`;
-    await store.finishPass(held(await store.startPass(await due(), 'changes')), 0, true);
+    await store.finishPass(held(await store.startPass(await due(), 'changes')), 0);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
-    await store.finishPass(await due(), 0, true);
+    await store.finishPass(await due(), 0);
     expect(await row()).toMatchObject({ state: 'idle', held_deletions: 0, held_generation: null, last_full_at: before?.last_full_at as Date });
   });
 
@@ -425,10 +425,10 @@ describe('the sync statements on a real Postgres', () => {
     const [before] = await race.pool`update integrations.syncs set fresh_as_of = now() - interval '20 hours' returning fresh_as_of`;
     await drop(held(await store.startPass(await due(), 'changes')));
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
-    await store.finishPass(await due(), 0, true);
+    await store.finishPass(await due(), 0);
     expect(await row()).toMatchObject({ state: 'idle', fresh_as_of: before?.fresh_as_of as Date });
     const claim = held(await store.startPass(await due(), 'changes'));
-    await store.finishPass(claim, 0, true);
+    await store.finishPass(claim, 0);
     expect(await row()).toMatchObject({ fresh_as_of: new Date(claim.passStartedAt ?? '') });
   });
 
@@ -533,16 +533,17 @@ describe('the sync statements on a real Postgres', () => {
     expect(await page(queryOf(race.pool), claim, '1')).toMatchObject({ ...after, attempts: 0 });
   });
 
-  test.each<['full' | 'changes' | 'sweep', boolean, Health, Health]>([
-    ['full', true, failing, failing],
-    ['sweep', true, failing, failing],
-    ['full', true, { ...failing, restarts: 1 }, { ...well, restarts: 1 }],
-    ['full', false, failing, well],
-    ['sweep', false, failing, well],
-    ['changes', true, failing, well],
-  ])('a finished %s pass, with a changes pass next %j, over %j leaves %j', async (pass, changesNext, before, after) => {
+  test.each<['full' | 'changes' | 'sweep', string | null, Health, Health]>([
+    ['full', 'x', failing, failing],
+    ['sweep', 'x', failing, failing],
+    ['full', 'x', { ...failing, restarts: 1 }, { ...well, restarts: 1 }],
+    ['full', null, failing, well],
+    ['sweep', null, failing, well],
+    ['changes', 'x', failing, well],
+  ])('a finished %s pass that leaves the bookmark %j, over %j leaves %j', async (pass, at, before, after) => {
     const claim = await inPass(pass, before);
-    expect(await store.finishPass(claim, 0, changesNext)).toMatchObject({ ...after, attempts: 0 });
+    if (at !== null) await race.pool`update integrations.syncs set bookmark = '{"page":"x"}'`;
+    expect(await store.finishPass(claim, 0)).toMatchObject({ ...after, attempts: 0 });
   });
 
   test('a new pass keeps failing and blocked', async () => {
@@ -550,6 +551,18 @@ describe('the sync statements on a real Postgres', () => {
       await race.pool`truncate integrations.syncs`;
       expect(await store.startPass(await inPass('full', health), 'full')).toMatchObject(health);
     }
+  });
+
+  test.each<['full' | 'changes', number, Health, Health]>([
+    ['full', 4, failing, { ...well, state: 'syncing' }],
+    ['full', 5, failing, { ...failing, restarts: 0 }],
+    ['full', 0, blocked, { ...blocked, restarts: 0 }],
+    ['full', 0, { ...well, restarts: 1 }, { ...well, state: 'syncing' }],
+    ['changes', 0, failing, failing],
+  ])('a new %s pass from the bookmark of a finished one, after %i failures, over %j leaves %j', async (pass, attempts, before, after) => {
+    const claim = await inPass('full', before);
+    await race.pool`update integrations.syncs set pass = null, bookmark = '{"page":"x"}', attempts = ${attempts}`;
+    expect(await store.startPass(claim, pass)).toMatchObject({ ...after, attempts });
   });
 
   test('a failure that starts over is remembered, counted or not, and the second one makes the stream failing', async () => {

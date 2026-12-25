@@ -861,13 +861,36 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
   });
 
-  test('a full pass ends the trouble of a stream that is only ever read in full, whatever it could do', async () => {
+  test('a daily stream whose changes are refused each time syncNow runs it early is failing from the second restart on, and stays so through its full passes', async () => {
     put('contacts', 1);
     await worker.enable(connectionId, owner, { streams: ['contacts'], every: 86_400 });
+    await drain();
+    world.crm.refuse = query => (query.has('updated_since') ? 400 : undefined);
+    for (const restarts of range(4)) {
+      const stuck = restarts >= 2;
+      // A stuck stream has a reason, which is a wait that syncNow does not cut short.
+      expect(await worker.syncNow(connectionId, owner)).toBe(restarts > 2 ? 0 : 1);
+      await runs(3);
+      expect(await row()).toMatchObject({ state: stuck ? 'failing' : 'syncing', pass: null, bookmark: null, reason: 'provider_error', restarts });
+      await again();
+      expect(await row()).toMatchObject({ state: stuck ? 'failing' : 'idle', pass: null, reason: stuck ? 'provider_error' : null, restarts, generation: String(restarts + 1) });
+    }
+    expect(events.filter(event => event.type !== 'sync.pass_completed')).toEqual([failingEvent()]);
+  });
+
+  // Every run comes later than fullEvery, so no changes pass ever runs: a worker that is seldom started, and a stream that is due once a day.
+  test.each([['the default schedule', {}], ['a daily one', { every: 86_400 }]])('a stream on %s that is only ever read in full recovers with the full pass after the one that worked', async (_, schedule) => {
+    put('contacts', 1);
+    await worker.enable(connectionId, owner, { streams: ['contacts'], ...schedule });
     await world.sql`update integrations.syncs set state = 'failing', reason = 'provider_error', restarts = 2`;
     await drain();
-    expect(await row()).toMatchObject({ state: 'idle', reason: null, restarts: 0 });
-    expect(told()).toEqual(['sync.recovered', 'sync.pass_completed']);
+    expect(await row()).toMatchObject({ state: 'failing', pass: null, reason: 'provider_error', restarts: 2, generation: '1' });
+    for (const generation of ['2', '3']) {
+      await world.sql`update integrations.syncs set last_full_at = last_full_at - interval '25 hours', next_run_at = now() - interval '1 hour'`;
+      await drain();
+      expect(await row()).toMatchObject({ state: 'idle', reason: null, restarts: 0, generation });
+    }
+    expect(told()).toEqual(['sync.pass_completed', 'sync.recovered', 'sync.pass_completed', 'sync.pass_completed']);
   });
 
   test('a provider that is down three times mid-pass does not lose the bookmark', async () => {

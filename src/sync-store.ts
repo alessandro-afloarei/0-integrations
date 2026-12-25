@@ -47,11 +47,16 @@ const UNSURE = "(pass = 'changes' or incomplete)";
 // A changes pass has the generation of the full pass before it, so a confirmed generation alone does not tell the sweep.
 const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
 // A pass that starts over saves its first pages again, so a saved page proves nothing about a stream that has started over twice: it stays failing
-// until the kind of pass that was refused gets to its end. Every restart is a provider_error, which is what is left once a blocked one reads again.
+// until a changes pass finishes, a full pass finishes with no bookmark to read changes from, or a full pass starts from the bookmark of a finished one.
+// Every restart is a provider_error, which is what is left once a blocked one reads again.
 const STUCK = 'restarts >= 2';
 const STUCK_REASON = `case when ${STUCK} then case when state = 'blocked' then 'provider_error' else reason end end`;
-// A full pass says nothing about a changes pass that is refused each time.
-const UNPROVEN = "(pass <> 'changes' and $6::text::boolean)";
+// A full pass that leaves a bookmark says nothing about the changes pass that may go on from it, and be refused each time.
+const UNPROVEN = "(pass <> 'changes' and bookmark is not null)";
+// A failure that starts over drops the bookmark, so one that is still there means that the last pass finished and nothing was refused since.
+const PROVEN = "($5 = 'full' and bookmark is not null)";
+// Five failures in a row before this pass are a trouble of their own, which a saved page ends.
+const UNSTUCK = `(${PROVEN} and state = 'failing' and ${STUCK} and attempts < 5)`;
 // A delete that waits on a row takes the row's newest version, but only the records from before the wait. A claim or a saved page raises the
 // revision, so the row of a stream that a worker had meanwhile stays: deleting it would orphan the records written then. `enable` and `disable`
 // raise nothing: what they can change is the state and the owner.
@@ -147,7 +152,8 @@ export function syncStore(query: Query) {
         order by next_run_at limit 1 for update skip locked)
       returning *`, [worker, claimMs]),
     startPass: (claim: Claim, pass: 'full' | 'changes') => fenced(claim, `pass = $5, pass_started_at = now(), incomplete = case when $5 = 'full' then false else incomplete end,
-      state = case when state in ('held', 'failing', 'blocked') then state else 'syncing' end,
+      state = case when state in ('held', 'failing', 'blocked') and not ${UNSTUCK} then state else 'syncing' end,
+      reason = case when not ${UNSTUCK} then reason end, restarts = case when ${PROVEN} then 0 else restarts end,
       generation = case when $5 = 'full' then generation + 1 else generation end, bookmark = case when $5 = 'full' then null else bookmark end`, pass),
     hashes: async (connectionId: string, stream: string, ids: readonly string[]): Promise<Map<string, { hash: string; deleted: boolean }>> => {
       const rows = await query(`select id, hash, deleted_at is not null as deleted from integrations.records
@@ -201,15 +207,14 @@ export function syncStore(query: Query) {
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
     // An incomplete full pass counts as one, or a stream with one item that never has an id would read everything on every run.
     // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
-    // `changesNext` is false for a stream whose next pass is a full one again: a full pass that finished is then all it takes.
-    finishPass: (claim: Claim, held: number, changesNext: boolean) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
+    finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
       last_full_at = case when pass = 'changes' or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0,
       restarts = case when ${UNPROVEN} then restarts else 0 end, reason = case when ${UNPROVEN} then ${STUCK_REASON} end,
       held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
       state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held'
         when ${UNPROVEN} and ${STUCK} then 'failing' else 'idle' end,
-      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held, String(changesNext)),
+      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
