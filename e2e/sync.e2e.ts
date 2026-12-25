@@ -1408,6 +1408,83 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([await deleted(), handedDeleted(), await status()]).toMatchObject([[], ['1'], { state: 'idle', live: 6, deleted: 0 }]);
   });
 
+  // The same content each time, so a record that comes back is unchanged.
+  const same = (...given: number[]) => { for (const id of given) world.crm.put('contacts', { id, update_time: '2026-01-01T00:00:00Z' }); };
+  // What an app has that does what it is told.
+  const appCopy = () => {
+    const has = new Set<string>();
+    for (const change of changes) {
+      for (const { id } of change.records) has.add(id);
+      for (const id of change.deleted) has.delete(id);
+    }
+    return [...has].sort();
+  };
+
+  test.each<[string, () => Promise<unknown>]>([
+    ['its claim ran out and a worker whose source no longer states the stream stable ended the sweep', async () => {
+      await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+      const { contacts } = world.source.streams;
+      if (!contacts) throw new Error('missing stream');
+      await drain(watching({ sources: [{ ...world.source, streams: { contacts: { ...contacts, stable: false } } }] }));
+      expect(await row()).toMatchObject({ pass: null, state: 'idle' });
+    }],
+    ['a person called restart', () => worker.restart(connectionId, owner, 'contacts')],
+  ])('deletions handed over but never marked, because %s: a record that is back unchanged is handed over again, and one that is not is deleted again', async (_, interrupt) => {
+    same(1, 2, 3, 4);
+    await sync('contacts');
+    drop('contacts', 3, 4);
+    const handing = pause();
+    worker = watching({ onChanges: async change => { changes.push(change); if (change.deleted.length > 0) await handing.wait(); } });
+    const handed = full();
+    await handing.reached;
+    await interrupt();
+    expect([await deleted(), appCopy()]).toEqual([[], ['1', '2']]);
+    same(3);
+    handing.go();
+    await handed;
+    await full();
+    expect(delivered().slice(4)).toEqual([['3', 'changed']]);
+    expect(handedDeleted()).toEqual(['3', '4', '4']);
+    expect([await deleted(), appCopy()]).toEqual([['4'], ['1', '2', '3']]);
+    expect(await status()).toMatchObject({ state: 'idle', live: 3, deleted: 1 });
+  });
+
+  test.each<[string, number[], () => Promise<unknown>]>([
+    ['restart', [1, 999], () => worker.restart(connectionId, owner, 'contacts')],
+    // The sweep goes on, and acts on what the last complete pass saw, so nothing comes back here.
+    ['disable and enable', [], async () => {
+      await worker.disable(connectionId, owner);
+      await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    }],
+    ['enable with new arguments', [1, 999], () => worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { limit: 600 } } })],
+  ])('%s while a sweep is under way deletes no record the provider has, and the ones that are gone are found', async (_, back, act) => {
+    world.crm.pageSize = 600;
+    same(...range(1200));
+    await sync('contacts');
+    drop('contacts', ...range(1100));
+    let deletions = 0;
+    worker = watching({ holdShare: 1, onChanges: change => {
+      changes.push(change);
+      return change.deleted.length > 0 && ++deletions === 2 ? Promise.reject(new Error('destination down')) : Promise.resolve();
+    } });
+    await full();
+    expect(await row()).toMatchObject({ pass: 'sweep', reason: 'destination_failed' });
+    // Record 1 is marked, and 999 was only handed over.
+    const marked = await deleted(), before = changes.length;
+    expect([marked.length, marked.includes('1'), marked.includes('999'), handedDeleted().includes('999')]).toEqual([1000, true, false, true]);
+    await act();
+    same(...back);
+    await again();
+    const provider = [...back, ...range(1200).slice(1100)].map(String).sort();
+    const live = async () => (await world.rows(connectionId, 'contacts')).filter(found => !found.deleted).map(found => found.id).sort();
+    expect([await live(), appCopy()]).toEqual([provider, provider]);
+    expect(changes.slice(before).flatMap(change => change.deleted).filter(id => provider.includes(id))).toEqual([]);
+    expect(await status()).toMatchObject({ state: 'idle', live: provider.length, deleted: 1200 - provider.length });
+    drop('contacts', 1200);
+    await full();
+    expect([await live(), appCopy()]).toEqual([provider.filter(id => id !== '1200'), provider.filter(id => id !== '1200')]);
+  });
+
   test('the records marked are the ones handed over, whatever onChanges does with the list', async () => {
     put('contacts', 1, 2, 3);
     await sync('contacts');

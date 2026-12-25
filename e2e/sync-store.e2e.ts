@@ -57,7 +57,7 @@ describe('the sync statements on a real Postgres', () => {
   // What a worker does with the stream on its next turn: it sweeps only where it was told to. Answers how many records are deleted after it.
   const sweep = async () => {
     const claim = await due();
-    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.goneIds(claim, true, '', 1000));
+    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.takeGone(claim, true, '', 1000));
     await store.yieldTurn(claim);
     return (await records()).filter(record => record.deleted).length;
   };
@@ -169,7 +169,7 @@ describe('the sync statements on a real Postgres', () => {
     await add('contacts', connectionId);
     await fullPass(['1'], 0);
     const claim = await due();
-    expect(await store.goneIds(claim, true, '', 10)).toEqual(['2']);
+    expect(await store.takeGone(claim, true, '', 10)).toEqual(['2']);
     await store.remove(connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
@@ -275,12 +275,12 @@ describe('the sync statements on a real Postgres', () => {
     claim = held(await store.startPass(claim, 'full'));
     await store.flagMissing(claim);
     expect((await records()).map(({ missing }) => missing as number | null)).toEqual([3, 2, 2]);
-    expect([await store.goneIds(claim, false, '', 10), await store.goneIds(claim, false, '', 1), await store.goneIds(claim, true, '', 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
-    expect([await store.goneIds(claim, true, '1', 1), await store.goneIds(claim, true, '2', 10), await store.goneIds(claim, true, '3', 10)]).toEqual([['2'], ['3'], []]);
+    expect([await store.takeGone(claim, false, '', 10), await store.takeGone(claim, false, '', 1), await store.takeGone(claim, true, '', 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
+    expect([await store.takeGone(claim, true, '1', 1), await store.takeGone(claim, true, '2', 10), await store.takeGone(claim, true, '3', 10)]).toEqual([['2'], ['3'], []]);
     expect(await store.markDeleted({ ...claim, worker: 'b' }, ['2'])).toBeNull();
     expect(await store.markDeleted(claim, ['2'])).not.toBeNull();
-    expect((await records())[1]).toEqual({ id: '2', hash: 'hash-2', payload: null, generation: 1, missing: 2, deleted: true });
-    expect([await store.sweepCounts(claim, false), await store.goneIds(claim, false, '', 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
+    expect((await records())[1]).toEqual({ id: '2', hash: '', payload: null, generation: 1, missing: 2, deleted: true });
+    expect([await store.sweepCounts(claim, false), await store.takeGone(claim, false, '', 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
     const deletedAt = () => race.pool`select changed_at, deleted_at from integrations.records where id = '2'`, before = [...await deletedAt()];
     await store.markDeleted(claim, ['2', '3']);
     expect([...await deletedAt()]).toEqual(before);
@@ -293,7 +293,7 @@ describe('the sync statements on a real Postgres', () => {
     const lost = held(await store.toSweep(held(await store.startPass(await due(), 'full'))));
     await race.pool`update integrations.syncs set claimed_until = null`;
     const taken = held(await store.startPass(await due(), 'full'));
-    expect([await store.goneIds(taken, true, '', 10), await store.goneIds(lost, true, '', 10), await store.goneIds({ ...taken, worker: 'b' }, true, '', 10)]).toEqual([['1', '2'], [], []]);
+    expect([await store.takeGone(taken, true, '', 10), await store.takeGone(lost, true, '', 10), await store.takeGone({ ...taken, worker: 'b' }, true, '', 10)]).toEqual([['1', '2'], [], []]);
   });
 
   test('a finished pass sets its times, and only a full one decides whether a deletion is held', async () => {
@@ -326,7 +326,7 @@ describe('the sync statements on a real Postgres', () => {
     const claim = held(await store.startPass(await due(), 'changes'));
     const saved = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['5'] }, MINUTE));
     expect((await records()).find(record => record.id === '5')).toMatchObject({ generation: 2 });
-    expect(await store.goneIds(saved, true, '', 1000)).not.toContain('5');
+    expect(await store.takeGone(saved, true, '', 1000)).not.toContain('5');
     await store.finishPass(saved, 0);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await sweep()).toBe(29);
@@ -379,13 +379,44 @@ describe('the sync statements on a real Postgres', () => {
     await store.enable({ ...claim, args: { org_id: 9 } });
     expect(await missing()).toEqual([null, null]);
     await fullPass(['1'], 0);
-    expect(await store.goneIds(await due(), false, '', 10)).toEqual([]);
+    expect(await store.takeGone(await due(), false, '', 10)).toEqual([]);
   });
 
   test('enable with new arguments also forgets the records flagged while it waited', async () => {
     const claim = await secondUnseen();
     await race.behind(query => syncStore(query).flagMissing(claim), query => syncStore(query).enable({ ...claim, args: { org_id: 9 } }));
     expect(await missing()).toEqual([null, null]);
+  });
+
+  const hashes = async () => (await records()).map(record => record.hash as string);
+
+  test('a batch of gone records is taken with its hashes forgotten, and a stale claim takes none and writes nothing', async () => {
+    await add();
+    await fullPass(['1', '2', '3'], 0);
+    const claim = held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '1'));
+    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.takeGone({ ...claim, ...stale }, true, '', 10)).toEqual([]);
+    expect(await hashes()).toEqual(['hash-1', 'hash-2', 'hash-3']);
+    expect(await store.takeGone(claim, true, '', 1)).toEqual(['2']);
+    expect(await hashes()).toEqual(['hash-1', '', 'hash-3']);
+    expect(await store.takeGone(claim, true, '', 10)).toEqual(['2', '3']);
+    expect(await records()).toMatchObject([{ hash: 'hash-1', generation: 2, deleted: false },
+      { hash: '', payload: { id: '2' }, generation: 1, deleted: false }, { hash: '', payload: { id: '3' }, generation: 1, deleted: false }]);
+  });
+
+  test('a batch waiting on another worker\'s claim takes none and writes nothing, and no claim passes on while a batch is being taken', async () => {
+    const claim = await secondUnseen();
+    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    await race.holder.begin(async tx => {
+      expect(await syncStore(queryOf(tx)).takeGone(claim, true, '', 10)).toEqual(['2']);
+      expect(await store.claim('b', MINUTE)).toBeNull();
+    });
+    await race.pool`update integrations.records set hash = 'hash-' || id`;
+    // The other worker has begun a full pass, in which no record is found yet.
+    expect(await race.behind(async query => {
+      const other = syncStore(query);
+      await other.startPass({ ...held(await other.claim('b', MINUTE)), worker: 'b' }, 'full');
+    }, query => syncStore(query).takeGone(claim, true, '', 10))).toEqual([[], []]);
+    expect(await hashes()).toEqual(['hash-1', 'hash-2']);
   });
 
   const kept = { state: 'held', held_deletions: 30 };

@@ -202,11 +202,14 @@ export function syncStore(query: Query) {
         from integrations.syncs s join integrations.records r on ${JOINED} where s.connection_id = $1 and s.stream = $2`, [connectionId, stream, String(stable)]);
       return row as { live: number; gone: number };
     },
-    // Only for the claim that asks: the app is told to delete these before anything is written, and once another worker has started a full pass,
-    // every record it has not read yet is behind the stream's generation. `after` is the last id of the batch before, '' for the first.
-    goneIds: async ({ connectionId, stream, revision, worker }: Claim, stable: boolean, after: string, limit: number): Promise<string[]> => {
-      return (await query(`select r.id from integrations.syncs s join integrations.records r on ${JOINED}
-        where s.connection_id = $1 and s.stream = $2 and s.revision = $4::bigint and s.claimed_by = $5 and ${GONE} and r.id > $6 order by r.id limit $7::integer`,
+    // Only for the claim that asks: the app is told to delete these before they are marked, and once another worker has started a full pass,
+    // every record it has not read yet is behind the stream's generation. The mark may then never come, so their hashes are forgotten first:
+    // a record that is read again counts as changed, whatever it holds, and the app gets it back. `after` is the last id of the batch before, '' for the first.
+    takeGone: async ({ connectionId, stream, revision, worker }: Claim, stable: boolean, after: string, limit: number): Promise<string[]> => {
+      return (await query(`with s as (select * from integrations.syncs where connection_id = $1 and stream = $2 and revision = $4::bigint and claimed_by = $5 for update),
+        batch as (select r.id from s, integrations.records r where r.connection_id = $1 and r.stream = $2 and ${GONE} and r.id > $6 order by r.id limit $7::integer),
+        forgotten as (update integrations.records r set hash = '' from batch where r.connection_id = $1 and r.stream = $2 and r.id = batch.id returning r.id)
+        select id from forgotten order by id`,
       [connectionId, stream, String(stable), revision, worker, after, limit])).map(row => row.id as string);
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',

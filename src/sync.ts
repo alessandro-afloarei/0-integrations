@@ -168,7 +168,7 @@ export function syncWorker(config: {
 
       let after = '';
       for (;;) {
-        const ids = await store.goneIds(claim, stable, after, SWEEP_BATCH), last = ids.at(-1);
+        const ids = await store.takeGone(claim, stable, after, SWEEP_BATCH), last = ids.at(-1);
         if (last === undefined) { await complete(0); return; }
         // A copy, because onChanges may empty the list it is given.
         await deliver({ ...at, ownerId, records: [], deleted: [...ids] });
