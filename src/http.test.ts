@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { defineProvider, type Retry } from './catalogue.js';
+import { defineProvider, type Entry, type Retry } from './catalogue.js';
 import type { PaceAsk } from './credentials.js';
 import { ProviderHttpError, GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
@@ -303,6 +303,20 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect(asked).toHaveLength(2);
     await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: null });
     expect(asked.at(-1)).toEqual({ holdMs: 30 });
+  });
+
+  test('a rate limit carried in a 200 answer holds the pace, and a plain 200 asks for no hold', async () => {
+    const body = { errors: [{ code: 'RATE' }] };
+    const asks = async (errors?: Entry['errors']) => {
+      const { asked, pace } = recordingPace();
+      const failing = defineProvider({ ...retrying({ limit: 1, defaultWaitMs: 30 }), ...errors && { errors } });
+      const http = createClient(failing, { token: 'k', pace, fetch: () => Promise.resolve(Response.json(body)) });
+      const outcome = await http.json('/a', { method: 'POST', json: {} }).then(() => 'answered', (error: unknown) => (error as ProviderHttpError).code);
+      return [outcome, asked];
+    };
+    expect(await asks()).toEqual(['answered', [{ maxWaitMs: 60_000 }]]);
+    expect(await asks({ detail: 'errors.0.code', failed: { path: 'errors.0' }, rules: [{ when: { detail: 'RATE' }, code: 'rate_limited' }] }))
+      .toEqual(['rate_limited', [{ maxWaitMs: 60_000 }, { holdMs: 30 }]]);
   });
 
   test('a hold is never longer than a client may wait, so a provider cannot park the other callers for a day', async () => {
