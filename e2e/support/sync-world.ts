@@ -60,7 +60,7 @@ export async function openSyncWorld(url: string) {
   const { crm, respond } = fakeCrm();
   world.serve([{ url: /^https:\/\/api\.crm\.test\//u, respond }]);
   const source: Source = catalogueSource(crmEntry, { contacts: { operation: 'contacts.list', stable: true }, notes: { operation: 'notes.list' } });
-  return { crm, source, sql, app: app.jobs,
+  return { crm, source, sql, app: app.jobs, store: app.store,
     async connect(): Promise<{ connectionId: string; owner: Owner }> {
       const { connection } = await keyConnect(app, crmEntry, { apiKey: GOOD_KEY });
       if (!connection) throw new Error('key connect failed');

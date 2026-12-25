@@ -57,6 +57,10 @@ test('two sources of one provider are refused', () => {
   expect(() => syncWorker({ ...config, sources: [source, catalogueSource(linear, {}), source] })).toThrow(new TypeError('source_duplicate: crm'));
 });
 
+test.each([NaN, Infinity, -Infinity])('a tick until %d is refused', async until => {
+  await expect(syncWorker({ ...config, sources: [source] }).tick({ until })).rejects.toThrow(new TypeError('until_invalid'));
+});
+
 const now = Date.parse('2026-01-02T00:00:00Z'), read = { bookmark: { page: null }, lastFullAt: '2026-01-01T00:00:01Z', fullEverySeconds: 86_400 };
 test.each([
   ['changes', 'all four hold', true, {}],

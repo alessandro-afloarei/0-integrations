@@ -82,7 +82,7 @@ export function syncWorker(config: {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     let claim = { ...row, worker };
     const complete = async () => {
-      const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = await store.changedCount(claim);
+      const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = onEvent ? await store.changedCount(claim) : 0;
       if (await store.finishPass(claim, 0)) emit({ type: 'sync.pass_completed', connectionId, tenantId, provider, stream: name, pass, changed, deleted: 0 });
     };
 
@@ -92,7 +92,7 @@ export function syncWorker(config: {
     const { entry, minIntervalMs } = source;
     const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
     if (!client) return store.removeGone(claim);
-    if (claim.pass === 'sweep') return complete();
+    if (claim.pass === 'sweep') throw new Error('not_built');
     if (claim.pass === null) {
       const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
       if (!started) return;
@@ -107,7 +107,8 @@ export function syncWorker(config: {
         if (id === null) incomplete = true;
         else items.set(id, item);
       }
-      if (incomplete && items.size === 0) throw new Error('id_missing');
+      // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
+      if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new Error('id_missing');
 
       const stored = await store.hashes(connectionId, name, [...items.keys()]);
       const records: SyncChange['records'] = [], changed: { id: string; hash: string; payload: string | null }[] = [], seen: string[] = [];
@@ -149,6 +150,7 @@ export function syncWorker(config: {
     },
     disable, remove, syncNow, restart, confirmDeletions, status,
     async tick({ until }: { until: number }): Promise<{ turns: number }> {
+      if (!Number.isFinite(until)) throw new TypeError('until_invalid');
       let turns = 0;
       while (Date.now() < until) {
         const row = await store.claim(worker, claimMs);

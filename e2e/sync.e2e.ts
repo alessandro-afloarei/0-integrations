@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest';
 import type { ProviderHttpError } from '0-integrations/errors';
 import type { Owner } from '0-integrations/handler';
-import type { Checkpoint, SyncChange, SyncEvent } from '0-integrations/sync';
+import type { Checkpoint, Source, SyncChange, SyncEvent } from '0-integrations/sync';
 import { queryOf } from './support/database.js';
 import { openSyncWorld } from './support/sync-world.js';
 
@@ -220,6 +220,9 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const status = async () => (await worker.status(connectionId, owner))[0];
   const delivered = () => changes.flatMap(change => change.records.map(({ id, kind }) => [id, kind]));
   const range = (count: number) => Array.from({ length: count }, (_, at) => at + 1);
+  // A source of one stream, contacts, that yields these pages. Only a page marked done says that it is the last.
+  const paged = (...pages: { raw: unknown[]; done?: true }[]): Source => ({ entry: world.source.entry, streams: { contacts: { changes: false, stable: true,
+    async *pages() { for (const [at, { raw, done = false }] of pages.entries()) yield await Promise.resolve({ raw, next: done ? null : { page: String(at + 2) }, done }); } } } });
 
   test('a first sync copies every record with every field, and hands each one over as new', async () => {
     for (const id of range(5)) world.crm.put('contacts', { id, name: `n${String(id)}`, custom_fields: { tier: 'gold' }, undeclared: id });
@@ -455,6 +458,79 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await attempt();
     expect(await row()).toMatchObject({ pass: 'full', bookmark: null, last_full_at: null, fresh_as_of: null });
     expect([await ids(), changes, events]).toEqual([[], [], []]);
+  });
+
+  test('a changes pass whose only item has no id completes, and leaves the stream incomplete', async () => {
+    put('contacts', 1);
+    await sync('contacts');
+    world.crm.answerNext([{ name: 'no id' }]);
+    await worker.syncNow(connectionId, owner);
+    await attempt();
+    expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'changes', changed: 0 });
+    expect(await status()).toMatchObject({ state: 'idle', incomplete: true, live: 1 });
+  });
+
+  test('a full pass whose last page is one item with no id completes with every other record, and leaves the stream incomplete', async () => {
+    put('contacts', 1, 2, 3);
+    worker = watching({}, () => { world.crm.answerNext([{ name: 'no id' }]); return Promise.resolve(); });
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await attempt();
+    expect(await ids()).toEqual(['1', '2']);
+    expect(events).toMatchObject([{ type: 'sync.pass_completed', pass: 'full', changed: 2 }]);
+    expect(await status()).toMatchObject({ state: 'idle', incomplete: true, lastFullAt: expect.any(String) as string });
+  });
+
+  test('a store that cannot answer whether the connection exists erases nothing', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    await due();
+    const get = vi.spyOn(world.store.connections, 'get').mockRejectedValue(new Error('store down'));
+    try { await attempt(); } finally { get.mockRestore(); }
+    expect(await ids()).toEqual(['1', '2', '3']);
+    expect(await row()).toMatchObject({ pass: null, generation: '1' });
+  });
+
+  test('a source whose pages end without a last one does not complete the pass', async () => {
+    worker = watching({ sources: [paged({ raw: [{ id: 1 }] })] });
+    await worker.enable(connectionId, owner);
+    await attempt();
+    expect(await ids()).toEqual(['1']);
+    expect(await row()).toMatchObject({ pass: 'full', bookmark: { page: '2' }, fresh_as_of: null, last_full_at: null });
+    expect(events).toEqual([]);
+  });
+
+  test.each([['changed content', 'b', [['1', 'new'], ['1', 'changed']]], ['the same content', 'a', [['1', 'new']]]])('one id on two pages of one pass, the second with %s', async (_, text, handed) => {
+    worker = watching({ sources: [paged({ raw: [{ id: 1, text: 'a' }] }, { raw: [{ id: 1, text }], done: true })] });
+    await worker.enable(connectionId, owner);
+    await drain();
+    expect(delivered()).toEqual(handed);
+    expect((await world.rows(connectionId, 'contacts')).map(found => found.payload)).toEqual([{ id: 1, text }]);
+  });
+
+  test('the ids 7 and \'7\' in one page are one record, with the later item', async () => {
+    world.crm.answerNext([{ id: 7, text: 'number' }, { id: '7', text: 'string' }]);
+    await sync('contacts');
+    expect(await world.rows(connectionId, 'contacts')).toEqual([{ id: '7', payload: { id: '7', text: 'string' }, deleted: false }]);
+    expect(delivered()).toEqual([['7', 'new']]);
+  });
+
+  test('without a listener a pass is not counted', async () => {
+    put('contacts', 1);
+    const query = queryOf(world.sql), asked: string[] = [];
+    worker = world.worker({ query: (text, params) => { asked.push(text); return query(text, params); } });
+    await sync('contacts');
+    expect(await row()).toMatchObject({ state: 'idle', pass: null, generation: '1' });
+    expect(asked.filter(text => text.includes('as changed'))).toEqual([]);
+  });
+
+  test('a confirmed hold is kept, and claimed once, while there is no sweep', async () => {
+    put('contacts', 1);
+    await sync('contacts');
+    await world.sql`update integrations.syncs set state = 'held', held_deletions = 30, held_generation = generation, next_run_at = now() + interval '1 hour'`;
+    expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(true);
+    const { revision } = await row();
+    await attempt();
+    expect(await row()).toMatchObject({ pass: 'sweep', held_deletions: 30, confirmed_generation: '1', revision: String(Number(revision) + 1) });
   });
 
   test('an empty account completes its first pass', async () => {
