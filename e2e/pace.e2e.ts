@@ -52,8 +52,10 @@ describe.each(stores)('a pace shared on $name', ({ server, open }) => {
     const { keys, close } = open();
     const key = `pace:test:${randomUUID()}`;
     try {
+      const started = performance.now();
       const sent = await twentySenders(() => { const own = keys(); return holdMs => own.pace(key, 100, holdMs); });
-      expect((sent.at(-1) ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(5800);
+      // From the start, not from the first send: a send can only be late, so a late first one would shorten the span.
+      expect((sent.at(-1) ?? 0) - started).toBeGreaterThanOrEqual(5800);
       // Why 15, not 11: a send a busy runner delays bunches with the next ones, while unshared clocks send 20 at once.
       expect(Math.max(...sent.map((_, at) => inSecondFrom(sent, at)))).toBeLessThanOrEqual(15);
     } finally { await close(); }
@@ -69,13 +71,14 @@ test.skipIf(url === '')('ten clients from open() keep one connection\'s declared
   try {
     const { connection: id } = await keyConnect(app, entry, { apiKey: GOOD_KEY });
     if (!id) throw new Error('key connect failed');
+    const started = performance.now();
     await Promise.all(Array.from({ length: 10 }, async () => {
       const api = await app.jobs.open(entry, id, app.owner);
       if (!api) throw new Error('missing connection');
       for (let n = 0; n < 3; n++) await api.json('/ping');
     }));
     expect(sent).toHaveLength(30);
-    expect((sent.at(-1) ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(2800);
+    expect((sent.at(-1) ?? 0) - started).toBeGreaterThanOrEqual(2800);
     const rows = await sql`select key from integrations.paces where key = ${`pace:${entry.id}:${id}`}`;
     expect(rows).toHaveLength(1);
   } finally { await Promise.all([sql.end(), app.close(), world.close()]); }

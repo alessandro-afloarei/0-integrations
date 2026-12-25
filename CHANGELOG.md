@@ -7,12 +7,15 @@
 
 ### Upgrade
 
-- **`postgresKeys` users** must apply [postgres-004.sql](src/postgres-004.sql) before deploying. Without its table,
-  every call through `open()` fails for an entry that declares `http.minIntervalMs`, as 16 catalogue entries do.
+- **`postgresKeys` users** must apply [postgres-004.sql](src/postgres-004.sql) before deploying, and grant the
+  app's role the same rights on `integrations.paces` as on the other tables. Without the table, `pruneKeys()` fails
+  for everyone, and every call through `open()` fails for an entry that declares `http.minIntervalMs`, as 16
+  catalogue entries do.
 - **Calls for those entries can be slower.** With `keys` that have `pace`, clients from separate `open()` calls now
   share one connection's interval, in any process that shares the keys. Before, each `open()` started its own clock,
   so the declared interval did not hold across them.
-- **`redisKeys` users** need Redis 5 or later for its `pace`.
+- **`redisKeys` users** need Redis 5 or later. On an older server, calls through `open()` fail for those same
+  entries.
 
 ### Fixes and additions
 
