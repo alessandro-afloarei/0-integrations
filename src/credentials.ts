@@ -25,7 +25,7 @@ export async function release(keys: Keys, key: string, token: string): Promise<v
 
 /** @internal */
 export const paceError = (intervalMs: number, holdMs?: number): TypeError | undefined =>
-  [intervalMs, holdMs].every(ms => ms === undefined || (Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000)) ? undefined : new TypeError('pace_invalid');
+  [intervalMs, holdMs ?? intervalMs].every(ms => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000) ? undefined : new TypeError('pace_invalid');
 
 export function lockFrom(keys: Keys): WithLock {
   return async (key, ttlSeconds, work) => {
