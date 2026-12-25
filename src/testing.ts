@@ -735,17 +735,20 @@ export async function checkKeys(keys: Keys): Promise<void> {
 
   if (keys.pace) {
     const pace = keys.pace.bind(keys);
+    // Latency only ever shortens a wait: it is at most what was reserved, and at least that minus the time spent since.
+    const owed = (wait: number, reserved: number, since: number) => wait <= reserved && wait >= reserved - (Date.now() - since) - 10;
+    let since = Date.now();
     ok(await pace(key('pace'), 200) === 0, 'the first send on a new pace key had to wait');
-    const second = await pace(key('pace'), 200);
-    ok(second > 100 && second <= 200, 'the second send did not wait about one interval');
+    ok(owed(await pace(key('pace'), 200), 200, since), 'the second send did not wait one interval');
     ok(await pace(key('other'), 200) === 0, 'one pace key slowed another');
+    since = Date.now();
     const waits = (await Promise.all(Array.from({ length: 8 }, () => pace(key('crowd'), 100)))).sort((a, b) => a - b);
-    ok(waits.every((wait, at) => wait >= at * 100 - 50 && wait <= at * 100 + 50), 'sends at once did not each get their own slot');
+    ok(waits.every((wait, at) => wait <= at * 100) && owed(await pace(key('crowd'), 100), 800, since), 'sends at once did not each get their own slot');
+    since = Date.now();
     ok(await pace(key('hold'), 100, 1000) === 0, 'a hold made its own caller wait');
-    const held = await pace(key('hold'), 100);
-    ok(held > 800 && held <= 1000, 'a hold did not push the next send back');
+    ok(owed(await pace(key('hold'), 100), 1000, since), 'a hold did not push the next send back');
     await pace(key('hold'), 100, 50);
-    ok(await pace(key('hold'), 100) > 800, 'a shorter hold shortened the wait');
+    ok(owed(await pace(key('hold'), 100), 1100, since), 'a shorter hold shortened the wait');
     for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
       ok(await pace(key('bad'), bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid interval was accepted');
       ok(await pace(key('bad'), 100, bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
