@@ -39,9 +39,9 @@ export function redisKeys(command: Command, prefix = 'integrations:'): Keys & Re
       const invalid = paceError(intervalMs, ask);
       if (invalid) throw invalid;
       const mode = ask === undefined ? [] : 'holdMs' in ask ? ['hold', String(ask.holdMs)] : ['max', String(ask.maxWaitMs)];
-      const wait = valueOf(await command(['EVAL', PACE, '1', prefix + key, String(intervalMs), ...mode]));
-      if (wait === null || !/^\d+$/u.test(wait)) throw unexpected();
-      return Number(wait);
+      const reply = await command(['EVAL', PACE, '1', prefix + key, String(intervalMs), ...mode]);
+      if (typeof reply !== 'string' || !/^\d+$/u.test(reply)) throw unexpected();
+      return Number(reply);
     },
   };
 }

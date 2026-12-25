@@ -25,8 +25,12 @@ export async function release(keys: Keys, key: string, token: string): Promise<v
 }
 
 /** @internal */
+export const MAX_PACE_MS = 86_400_000;
+/** @internal */
+export const paceMs = (ms: number) => Math.min(Math.ceil(ms), MAX_PACE_MS);
+/** @internal */
 export const paceError = (intervalMs: number, ask?: PaceAsk): TypeError | undefined =>
-  [intervalMs, ask === undefined ? intervalMs : 'holdMs' in ask ? ask.holdMs : ask.maxWaitMs].every(ms => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000) ? undefined : new TypeError('pace_invalid');
+  [intervalMs, ask === undefined ? intervalMs : 'holdMs' in ask ? ask.holdMs : ask.maxWaitMs].every(ms => Number.isSafeInteger(ms) && ms >= 1 && ms <= MAX_PACE_MS) ? undefined : new TypeError('pace_invalid');
 
 export function lockFrom(keys: Keys): WithLock {
   return async (key, ttlSeconds, work) => {

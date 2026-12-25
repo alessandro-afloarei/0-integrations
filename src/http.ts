@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
-import type { PaceAsk } from './credentials.js';
+import { paceMs, type PaceAsk } from './credentials.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
-import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
@@ -408,8 +408,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
   // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
-  const holdCap = Math.min(Math.ceil(entry.http.retry?.maxWaitMs ?? 60_000), 86_400_000);
-  const maxWaitMs = holdCap || 60_000;
+  const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
+  const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
   async function pace(signal?: AbortSignal): Promise<void> {
     if (input.pace) {
       const shared = await unlessAborted(input.pace({ maxWaitMs }), signal);
@@ -422,7 +422,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (gap > 0) await sleep(gap, signal);
   }
   const hold = async (ms: number, signal?: AbortSignal) => {
-    const holdMs = Math.min(Math.ceil(ms), holdCap);
+    const holdMs = Math.min(paceMs(ms), holdCap);
     if (input.pace && holdMs > 0) await unlessAborted(input.pace({ holdMs }), signal);
   };
   const holdLimit = async (response: ProviderResponse, signal?: AbortSignal) => {

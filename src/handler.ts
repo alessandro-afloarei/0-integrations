@@ -5,7 +5,7 @@ import { signInWith, type Auth, type Category, type Entry, type Field, type Webh
 import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
-import { accessGrant, lockFrom, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
+import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
@@ -440,8 +440,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const minIntervalMs = opened?.minIntervalMs ?? provider.http.minIntervalMs;
     const sharedPace = keys.pace?.bind(keys);
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
-      ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, Math.min(Math.ceil(minIntervalMs), 86_400_000), ask) : undefined;
-    const clientOptions = { ...options(entry.id), minIntervalMs: opened?.minIntervalMs, pace };
+      ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
