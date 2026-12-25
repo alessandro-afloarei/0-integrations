@@ -261,24 +261,44 @@ describe('the sync statements on a real Postgres', () => {
   test.each([false, true])('a confirmed hold is due at once and deletes the records that were held, with incomplete %j from a later changes pass', async incomplete => {
     const connectionId = await holdThirty();
     await race.pool`update integrations.syncs set incomplete = ${incomplete}`;
-    expect(await store.confirm(connectionId, owner, 'contacts')).toBe(true);
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await row()).toMatchObject({ pass: 'sweep', incomplete: false, confirmed_generation: '2' });
     expect(await race.pool`select from integrations.syncs where next_run_at <= now()`).toHaveLength(1);
     expect(await sweep()).toBe(30);
   });
 
-  test.each<[string, (claim: SyncRow & Claim) => Promise<unknown>]>([
-    ['restart', claim => store.restart(claim.connectionId, owner, 'contacts')],
-    ['enable with new arguments', claim => store.enable({ ...claim, args: { org_id: 9 } })],
-    ['a failure that starts over', claim => store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true, restart: true })],
-  ])('a hold cannot be confirmed after a later full pass was dropped by %s, until the next one holds its own', async (_, drop) => {
+  test('a hold is confirmed only with the count it has now, not with the one a person was shown before another pass', async () => {
+    const connectionId = await holdThirty();
+    await fullPass(ids(41, 100), 40);
+    const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
+    expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
+    expect(await store.confirm(connectionId, owner, 'contacts', 40)).toBe(true);
+    expect(await sweep()).toBe(40);
+  });
+
+  test('enable with new arguments voids a hold that was found under the old ones', async () => {
+    const connectionId = await holdThirty();
+    await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: { org_id: 9 }, everySeconds: 60, fullEverySeconds: 60 });
+    const [status] = await store.status(connectionId, owner);
+    const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
+    expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
+    expect(status).toMatchObject({ state: 'idle', heldDeletions: 0, live: 100 });
+    expect(await row()).toMatchObject({ held_generation: null });
+  });
+
+  const kept = { state: 'held', held_deletions: 30 };
+  test.each<[string, object, (claim: SyncRow & Claim) => Promise<unknown>]>([
+    ['restart', kept, claim => store.restart(claim.connectionId, owner, 'contacts')],
+    ['enable with new arguments', { state: 'idle', held_deletions: 0 }, claim => store.enable({ ...claim, args: { org_id: 9 } })],
+    ['a failure that starts over', kept, claim => store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true, restart: true })],
+  ])('a hold cannot be confirmed after a later full pass was dropped by %s, until the next one holds its own', async (_, hold, drop) => {
     const connectionId = await holdThirty();
     await drop(held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '99', '100')));
-    expect(await row()).toMatchObject({ state: 'held', held_deletions: 30, pass: null });
-    const confirmed = await store.confirm(connectionId, owner, 'contacts');
+    expect(await row()).toMatchObject({ ...hold, pass: null });
+    const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
     expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
     await fullPass(ids(31, 100), 30);
-    expect(await store.confirm(connectionId, owner, 'contacts')).toBe(true);
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await sweep()).toBe(30);
   });
 
@@ -288,7 +308,7 @@ describe('the sync statements on a real Postgres', () => {
     const claim = held(await store.startPass(await due(), 'full'));
     await store.finishPass(held(await store.savePage(claim, { bookmark: null, incomplete: true, changed: [], seen: ['100'] }, MINUTE)), 0);
     expect(await row()).toMatchObject({ state: 'held', held_deletions: 30, held_generation: '2', generation: '3', last_full_at: before?.last_full_at as Date });
-    expect(await store.confirm(connectionId, owner, 'contacts')).toBe(false);
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(false);
   });
 
   test('a sweep dates the last full pass by its start, and a confirmed one leaves the time its hold set', async () => {
@@ -300,9 +320,24 @@ describe('the sync statements on a real Postgres', () => {
     await store.finishPass(claim, 30);
     const [before] = await race.pool`update integrations.syncs set last_full_at = now() - interval '20 hours' returning last_full_at`;
     await store.finishPass(held(await store.startPass(await due(), 'changes')), 0);
-    expect(await store.confirm(connectionId, owner, 'contacts')).toBe(true);
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     await store.finishPass(await due(), 0);
     expect(await row()).toMatchObject({ state: 'idle', held_deletions: 0, held_generation: null, last_full_at: before?.last_full_at as Date });
+  });
+
+  test.each<[string, (claim: SyncRow & Claim) => Promise<unknown>]>([
+    ['restart', claim => store.restart(claim.connectionId, owner, 'contacts')],
+    ['a failure that starts over', claim => store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true, restart: true })],
+  ])('a confirmed sweep does not make the stream as fresh as a changes pass dropped by %s, and the next changes pass does', async (_, drop) => {
+    const connectionId = await holdThirty();
+    const [before] = await race.pool`update integrations.syncs set fresh_as_of = now() - interval '20 hours' returning fresh_as_of`;
+    await drop(held(await store.startPass(await due(), 'changes')));
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
+    await store.finishPass(await due(), 0);
+    expect(await row()).toMatchObject({ state: 'idle', fresh_as_of: before?.fresh_as_of as Date });
+    const claim = held(await store.startPass(await due(), 'changes'));
+    await store.finishPass(claim, 0);
+    expect(await row()).toMatchObject({ fresh_as_of: new Date(claim.passStartedAt ?? '') });
   });
 
   test('a new pass starts complete, a full one from the first page and a changes one from the bookmark', async () => {

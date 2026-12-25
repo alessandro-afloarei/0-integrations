@@ -42,6 +42,8 @@ const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 // A changes pass learns nothing about deletions, and an incomplete one nothing sure: both leave a held one held.
 const UNSURE = "(pass = 'changes' or incomplete)";
+// A changes pass has the generation of the full pass before it, so a confirmed generation alone does not tell the sweep.
+const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
 const ERASE_RECORDS = 'delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream';
 
 export function syncStore(query: Query) {
@@ -65,18 +67,20 @@ export function syncStore(query: Query) {
   return {
     disable,
     enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
-      // With other arguments the sub-select finds no row, which sets all five to null: a worker still walking the old ones loses its claim.
+      // With other arguments the sub-select finds no row, which sets all six to null: a worker still walking the old ones loses its claim,
+      // and what was held under them can no longer be confirmed.
       await query(`insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
         values ($1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer)
         on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
-          state = case when s.state <> 'disabled' then s.state when s.held_deletions > 0 then 'held'
-            when s.pass is not null and s.args = excluded.args then 'syncing' else 'idle' end,
+          state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'
+            when s.held_deletions > 0 then 'held' when s.pass is not null then 'syncing' else 'idle' end,
+          held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end,
           next_run_at = case when s.args <> excluded.args then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
-          (pass, bookmark, last_full_at, claimed_by, claimed_until) =
-            (select s.pass, s.bookmark, s.last_full_at, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
+          (pass, bookmark, last_full_at, held_generation, claimed_by, claimed_until) =
+            (select s.pass, s.bookmark, s.last_full_at, s.held_generation, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
       [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
     },
     // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, a second remove finishes.
@@ -105,9 +109,11 @@ export function syncStore(query: Query) {
     },
     // Only for the generation that was held, and between passes: a later full pass, under way or dropped, has raised the generation,
     // and a sweep now would delete all it has not reached. Only a complete pass holds, whatever a changes pass has found since.
-    confirm: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
+    // The count is the one the person was shown: another full pass may have held more since.
+    confirm: async (connectionId: string, owner: Owner, stream: string, count: number): Promise<boolean> => {
       return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', incomplete = false, next_run_at = now(), ${RELEASED}
-        where ${OWNED} and ${NAMED} and state = 'held' and held_generation = generation and pass is null returning *`, owned(owner, connectionId, [stream])) !== null;
+        where ${OWNED} and ${NAMED} and state = 'held' and held_generation = generation and held_deletions = $5::integer and pass is null returning *`,
+      [...owned(owner, connectionId, [stream]), count]) !== null;
     },
     status: async (connectionId: string, owner: Owner): Promise<SyncStatus[]> => {
       const rows = await query(`select s.*, c.live, c.deleted from integrations.syncs s cross join lateral (
@@ -165,9 +171,9 @@ export function syncStore(query: Query) {
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
-    // A confirmed sweep ends no full pass: the one that held it has set the time already.
-    finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = pass_started_at,
-      last_full_at = case when ${UNSURE} or confirmed_generation = generation then last_full_at else pass_started_at end, attempts = 0, reason = null,
+    // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
+    finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
+      last_full_at = case when ${UNSURE} or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0, reason = null,
       held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
       state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,

@@ -112,7 +112,7 @@ describe('the sync worker on a real Postgres', () => {
       expect(await worker.status(connectionId, other)).toEqual([]);
       expect(await worker.syncNow(connectionId, other)).toBe(0);
       expect(await worker.restart(connectionId, other, 'contacts')).toBe(false);
-      expect(await worker.confirmDeletions(connectionId, other, 'contacts')).toBe(false);
+      expect(await worker.confirmDeletions(connectionId, other, 'contacts', 30)).toBe(false);
       await worker.disable(connectionId, other);
       await worker.remove(connectionId, other);
     }
@@ -129,11 +129,12 @@ describe('the sync worker on a real Postgres', () => {
 
   test('confirmDeletions sweeps a held stream between passes, and never a full pass that is part way', async () => {
     await world.sql`update integrations.syncs set pass = 'full' where connection_id = ${connectionId} and stream = 'contacts'`;
-    expect(await worker.confirmDeletions(connectionId, owner, 'contacts')).toBe(false);
+    expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(false);
     await world.sql`update integrations.syncs set pass = null, claimed_by = 'w' where connection_id = ${connectionId} and stream = 'contacts'`;
-    expect(await worker.confirmDeletions(connectionId, owner, 'contacts')).toBe(true);
+    expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 29)).toBe(false);
+    expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ pass: 'sweep', confirmed_generation: '3', claimed_by: null });
-    expect(await worker.confirmDeletions(connectionId, owner, 'notes')).toBe(false);
+    expect(await worker.confirmDeletions(connectionId, owner, 'notes', 0)).toBe(false);
   });
 
   test('restart starts one stream over and takes it from a worker that is mid-pass', async () => {
