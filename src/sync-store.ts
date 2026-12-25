@@ -92,9 +92,9 @@ export function syncStore(query: Query) {
           returning s.connection_id, s.stream) ${ERASE_RECORDS}`, fence(claim));
     },
     syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
-      // A reason is a wait the provider or a failure asked for. Only a blocked stream waits for a person, who may just have acted.
+      // A reason is a wait the provider or a failure asked for. Only these two wait for a person, who may just have acted.
       // Not now(): a call that waited for another one on this row would compare with a time before the one just written.
-      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled' and (reason is null or state = 'blocked')
+      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled' and (reason is null or reason in ('reconnect_needed', 'stream_unknown'))
         and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() returning stream`,
       owned(owner, connectionId, streams))).length;
     },
