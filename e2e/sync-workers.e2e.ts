@@ -48,7 +48,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
   const cursors = () => world.crm.requests.map(request => request.query.get('cursor'));
   const delivered = () => changes.map(change => change.records.map(record => record.id).join());
   const isClaim = (text: string) => text.includes('for update skip locked');
-  const isHeartbeat = (text: string) => text.includes('set claimed_until = now()');
+  const isHeartbeat = (text: string) => text.startsWith('update integrations.syncs set claimed_until = now()');
   // The due streams of one connection, each a walk over the same contacts.
   const manyStreams = (count: number, options?: { minIntervalMs: number }): Source =>
     catalogueSource(world.entry, Object.fromEntries(Array.from({ length: count }, (_, at) => [`s${String(at)}`, { operation: 'contacts.list' }])), options);
@@ -75,17 +75,19 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     const child = spawn(process.execPath, [fileURLToPath(new URL('support/sync-child.mjs', import.meta.url))],
       { env: { ...world.childEnv, CLAIM_MS: '1500' }, stdio: ['pipe', 'ignore', 'pipe'] });
     const exit = once(child, 'exit');
-    let said = '';
-    child.stderr.on('data', chunk => { said += String(chunk); });
-    try {
-      await Promise.race([page.reached, exit.then(() => { throw new Error(`the child ended by itself: ${said}`); })]);
-    } finally {
+    const kill = async () => {
       child.kill('SIGKILL');
       await exit;
-    }
+      expect(() => process.kill(child.pid ?? 0, 0)).toThrow('ESRCH');
+    };
+    // A test that times out reaches no line of its own after that.
+    cleanups.push(kill);
+    let said = '';
+    child.stderr.on('data', chunk => { said += String(chunk); });
+    await Promise.race([page.reached, exit.then(() => { throw new Error(`the child ended by itself: ${said}`); })]);
+    await kill();
     expect([child.signalCode, said]).toEqual(['SIGKILL', '']);
-    expect(() => process.kill(child.pid ?? 0, 0)).toThrow('ESRCH');
-    const left = await row();
+    const left = await row(), asked = world.crm.requests.length;
     expect(left).toMatchObject({ pass: 'full', bookmark: { page: '20' }, claimed_by: expect.any(String) as string });
     expect(await world.rows(connectionId, 'contacts')).toHaveLength(20);
     world.crm.hold = undefined;
@@ -103,7 +105,8 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     expect((await world.rows(connectionId, 'contacts')).map(record => record.payload)).toEqual(world.crm.all('contacts'));
     // It went on from the page the dead worker was waiting for.
     expect(cursors().filter(cursor => cursor === '20')).toHaveLength(2);
-    expect(world.crm.requests).toHaveLength(101);
+    // Its own requests only: a child that stood still for longer than its claim may have asked for a page twice.
+    expect(world.crm.requests.length - asked).toBe(90);
   });
 
   test('one stream of 500 pages and 50 small streams of other tenants, on 2 workers: every small stream finishes first', async () => {
@@ -132,8 +135,10 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     put('notes', 1);
     await enable('contacts', 'notes');
     await world.sql`update integrations.syncs set next_run_at = now() - interval '1 minute' where stream = 'contacts'`;
-    running({ concurrency: 1, turnMs: 0 });
+    const worker = running({ concurrency: 1, turnMs: 0 });
     await idle();
+    // The event comes after the row is idle, and before the turn is over.
+    await worker.stop();
     expect(events).toMatchObject([{ type: 'sync.pass_completed', stream: 'notes' }, { type: 'sync.pass_completed', stream: 'contacts', changed: 10 }]);
     expect(world.crm.requests.slice(0, 3).map(request => request.stream)).toEqual(['contacts', 'notes', 'contacts']);
   });
@@ -371,7 +376,6 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       let refused = 0;
       const first = tick({ query: (text, params) => (isHeartbeat(text) && refused++ < 2 ? Promise.reject(down) : queryOf(world.sql)(text, params)) });
       await page.reached;
-      await world.sql`update integrations.syncs set claimed_until = now()`;
       for (let beats = 0; beats < 2; beats++) beat();
       await vi.waitFor(() => { expect(errors).toHaveLength(2); }, LONG);
       page.go();
@@ -379,6 +383,26 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       expect(errors).toEqual(Array(2).fill([down, { connectionId, stream: 'contacts' }]));
       expect(delivered()).toEqual(['1,2', '3,4', '5']);
       expect(await row()).toMatchObject({ state: 'idle', reason: null, attempts: 0 });
+    });
+
+    test('a heartbeat refused after its turn has ended is not handed to onError: run has resolved, and the app may have closed its pool', async () => {
+      put('contacts', 1);
+      await enable('contacts');
+      const handing = pause(), beating = pause();
+      const worker = running({ onChanges: handing.wait, query: async (text, params) => {
+        if (!isHeartbeat(text)) return queryOf(world.sql)(text, params);
+        await beating.wait();
+        throw new Error('pool closed');
+      } });
+      await handing.reached;
+      beat();
+      await beating.reached;
+      handing.go();
+      await idle();
+      await worker.stop();
+      beating.go();
+      await new Promise(resolve => { setImmediate(resolve); });
+      expect(errors).toEqual([]);
     });
 
     test.each<[string, () => Promise<never>]>([

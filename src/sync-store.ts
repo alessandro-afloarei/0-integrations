@@ -171,11 +171,14 @@ export function syncStore(query: Query) {
     },
     // Before these records go to the app: if the page is never saved, a record that is read again counts as changed, whatever it holds, and one that is not
     // is a live record the next complete full pass misses. That goes for one marked deleted too: a sweep would never look at it again.
-    handOver: (claim: Claim, ids: readonly string[]) => one(`with s as (select * from integrations.syncs where ${FENCED} for update),
+    // It was just read, so whatever passes missed it before count no more. Not under a claim that has run out, though nobody has taken it: another worker may
+    // at any moment, and would deliver beside this one.
+    handOver: (claim: Claim, ids: readonly string[], claimMs: number) => one(`with s as (
+        update integrations.syncs set claimed_until = now() + $6::integer * interval '1 millisecond' where ${FENCED} and claimed_until > now() returning *),
       handed as (insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation)
         select $1, $2, r.id, s.tenant_id, '', s.generation from s, jsonb_array_elements_text($5::text::jsonb) as r(id)
-        on conflict (connection_id, stream, id) do update set hash = '', deleted_at = null)
-      select * from s`, [...fence(claim), JSON.stringify(ids)]),
+        on conflict (connection_id, stream, id) do update set hash = '', deleted_at = null, missing_since = null)
+      select * from s`, [...fence(claim), JSON.stringify(ids), claimMs]),
     // The caller always sends the unchanged ids in `seen`, on a full pass and on a changes pass: a record a changes pass has read is at the provider,
     // and with its old generation a confirmed hold would delete it. One that is at this generation already is not written.
     // A payload is JSON text already, so it is placed as it is.
@@ -201,8 +204,9 @@ export function syncStore(query: Query) {
       `[${changed.map(({ id, hash, payload }) => `{"id":${JSON.stringify(id)},"hash":${JSON.stringify(hash)},"payload":${payload ?? 'null'}}`).join()}]`,
       JSON.stringify(seen), claimMs]),
     // Both times are the database's own. A pass can take many turns on many workers, so none of them can count it alone.
+    // A live record with no hash belongs to a page that was handed over and never saved: it has not changed yet, and may be gone.
     passCounts: async ({ connectionId, stream }: Claim): Promise<{ changed: number; deleted: number }> => {
-      const [row] = await query(`select count(*) filter (where r.deleted_at is null)::integer as changed, count(r.deleted_at)::integer as deleted
+      const [row] = await query(`select count(*) filter (where r.deleted_at is null and r.hash <> '')::integer as changed, count(r.deleted_at)::integer as deleted
         from integrations.syncs s join integrations.records r on ${JOINED}
         where s.connection_id = $1 and s.stream = $2 and r.changed_at >= s.pass_started_at`, [connectionId, stream]);
       return row as { changed: number; deleted: number };
@@ -224,12 +228,15 @@ export function syncStore(query: Query) {
     // Only for the claim that asks: the app is told to delete these before they are marked, and once another worker has started a full pass,
     // every record it has not read yet is behind the stream's generation. The mark may then never come, so their hashes are forgotten first:
     // a record that is read again counts as changed, whatever it holds, and the app gets it back. `after` is the last id of the batch before, '' for the first.
-    takeGone: async ({ connectionId, stream, revision, worker }: Claim, stable: boolean, after: string, limit: number): Promise<string[]> => {
-      return (await query(`with s as (select * from integrations.syncs where connection_id = $1 and stream = $2 and revision = $4::bigint and claimed_by = $5 for update),
+    // Null, as for a page, once the claim has run out or is another's: no ids would say that the sweep is over.
+    takeGone: async ({ connectionId, stream, revision, worker }: Claim, stable: boolean, after: string, limit: number, claimMs: number): Promise<string[] | null> => {
+      const [row] = await query(`with s as (update integrations.syncs set claimed_until = now() + $8::integer * interval '1 millisecond'
+          where connection_id = $1 and stream = $2 and revision = $4::bigint and claimed_by = $5 and claimed_until > now() returning *),
         batch as (select r.id from s, integrations.records r where r.connection_id = $1 and r.stream = $2 and ${GONE} and r.id > $6 order by r.id limit $7::integer),
         forgotten as (update integrations.records r set hash = '' from batch where r.connection_id = $1 and r.stream = $2 and r.id = batch.id returning r.id)
-        select id from forgotten order by id`,
-      [connectionId, stream, String(stable), revision, worker, after, limit])).map(row => row.id as string);
+        select (select coalesce(jsonb_agg(id order by id), '[]') from forgotten) as ids from s`,
+      [connectionId, stream, String(stable), revision, worker, after, limit, claimMs]);
+      return row ? row.ids as string[] : null;
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),

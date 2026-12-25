@@ -1083,6 +1083,24 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([await deleted('notes'), handedDeleted()]).toEqual([[], []]);
   });
 
+  test.each([['marked deleted', 2, 'new'], ['missed once', 1, 'changed']])('a record that was %s and is handed over in a page that is never saved is not missing any more: only two more misses in a row delete it', async (_, misses, kind) => {
+    put('notes', 1, 2, 3);
+    await sync('notes');
+    drop('notes', 2);
+    for (let miss = 0; miss < misses; miss++) await full('notes');
+    expect(await deleted('notes')).toEqual(misses === 2 ? ['2'] : []);
+    put('notes', 2);
+    changes.length = 0;
+    worker = watching({}, page => (page === 1 ? Promise.reject(new Error('destination down')) : Promise.resolve()));
+    await full('notes');
+    expect(delivered()).toEqual([['2', kind]]);
+    drop('notes', 2);
+    await again();
+    expect([await deleted('notes'), handedDeleted(), await row('notes')]).toMatchObject([[], [], { state: 'idle', pass: null }]);
+    await full('notes');
+    expect([await deleted('notes'), handedDeleted()]).toEqual([['2'], ['2']]);
+  });
+
   test('a full pass that fails part way marks nothing, however often it is tried, and the one that completes does', async () => {
     put('contacts', 1, 2, 3, 4, 5);
     await sync('contacts');
@@ -1608,6 +1626,40 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await sync('contacts');
     expect([changes, events, await ids()]).toEqual([[], [], []]);
     expect(await row()).toMatchObject({ claimed_by: 'other', bookmark: null });
+  });
+
+  test.each([['a page', 'select id, hash', 'full', []], ['a batch of a sweep', 'as live', 'sweep', [['1', 'changed']]]])('a claim that ran out just before %s is handed over, and that nobody took, writes nothing and delivers nothing, and the next turn hands it over', async (_, text, pass, before) => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    changes.length = 0;
+    world.crm.put('contacts', { id: 1, name: 'renamed' });
+    drop('contacts', 3);
+    const query = queryOf(world.sql);
+    let expired = false;
+    worker = watching({ query: async (asked, params) => {
+      const answer = await query(asked, params);
+      if (!expired && asked.includes(text)) {
+        expired = true;
+        // Not due for an hour, so that this tick has no second turn.
+        await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second', next_run_at = now() + interval '1 hour'`;
+      }
+      return answer;
+    } });
+    expect(await full()).toEqual({ turns: 1 });
+    expect([delivered(), handedDeleted(), await deleted()]).toEqual([before, [], []]);
+    expect(await world.sql`select id from integrations.records where hash = ''`).toEqual([]);
+    expect(await row()).toMatchObject({ pass, claimed_by: null, reason: null });
+    await again();
+    expect([delivered(), handedDeleted(), await deleted()]).toEqual([[['1', 'changed']], ['3'], ['3']]);
+  });
+
+  test('a record that was handed over, and is gone before its page is ever saved, is not counted as changed', async () => {
+    put('contacts', 1, 2);
+    worker = watching({ query: refusing('with moved as') });
+    await sync('contacts');
+    drop('contacts', 2);
+    await again();
+    expect(events).toMatchObject([{ type: 'sync.pass_completed', pass: 'full', changed: 1, deleted: 0 }]);
   });
 
   test('only a page with something to hand over costs a statement more, and none does without onChanges', async () => {

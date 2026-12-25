@@ -57,7 +57,7 @@ describe('the sync statements on a real Postgres', () => {
   // What a worker does with the stream on its next turn: it sweeps only where it was told to. Answers how many records are deleted after it.
   const sweep = async () => {
     const claim = await due();
-    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.takeGone(claim, true, '', 1000));
+    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.takeGone(claim, true, '', 1000, MINUTE) ?? []);
     await store.yieldTurn(claim);
     return (await records()).filter(record => record.deleted).length;
   };
@@ -170,7 +170,7 @@ describe('the sync statements on a real Postgres', () => {
     await add('contacts', connectionId);
     await fullPass(['1'], 0);
     const claim = await due();
-    expect(await store.takeGone(claim, true, '', 10)).toEqual(['2']);
+    expect(await store.takeGone(claim, true, '', 10, MINUTE)).toEqual(['2']);
     await store.remove(connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
@@ -277,12 +277,12 @@ describe('the sync statements on a real Postgres', () => {
     claim = held(await store.startPass(claim, 'full'));
     await store.flagMissing(claim);
     expect((await records()).map(({ missing }) => missing as number | null)).toEqual([3, 2, 2]);
-    expect([await store.takeGone(claim, false, '', 10), await store.takeGone(claim, false, '', 1), await store.takeGone(claim, true, '', 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
-    expect([await store.takeGone(claim, true, '1', 1), await store.takeGone(claim, true, '2', 10), await store.takeGone(claim, true, '3', 10)]).toEqual([['2'], ['3'], []]);
+    expect([await store.takeGone(claim, false, '', 10, MINUTE), await store.takeGone(claim, false, '', 1, MINUTE), await store.takeGone(claim, true, '', 10, MINUTE)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
+    expect([await store.takeGone(claim, true, '1', 1, MINUTE), await store.takeGone(claim, true, '2', 10, MINUTE), await store.takeGone(claim, true, '3', 10, MINUTE)]).toEqual([['2'], ['3'], []]);
     expect(await store.markDeleted({ ...claim, worker: 'b' }, ['2'])).toBeNull();
     expect(await store.markDeleted(claim, ['2'])).not.toBeNull();
     expect((await records())[1]).toEqual({ id: '2', hash: '', payload: null, generation: 1, missing: 2, deleted: true });
-    expect([await store.sweepCounts(claim, false), await store.takeGone(claim, false, '', 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
+    expect([await store.sweepCounts(claim, false), await store.takeGone(claim, false, '', 10, MINUTE)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
     const deletedAt = () => race.pool`select changed_at, deleted_at from integrations.records where id = '2'`, before = [...await deletedAt()];
     await store.markDeleted(claim, ['2', '3']);
     expect([...await deletedAt()]).toEqual(before);
@@ -295,7 +295,7 @@ describe('the sync statements on a real Postgres', () => {
     const lost = held(await store.toSweep(held(await store.startPass(await due(), 'full'))));
     await race.pool`update integrations.syncs set claimed_until = null`;
     const taken = held(await store.startPass(await due(), 'full'));
-    expect([await store.takeGone(taken, true, '', 10), await store.takeGone(lost, true, '', 10), await store.takeGone({ ...taken, worker: 'b' }, true, '', 10)]).toEqual([['1', '2'], [], []]);
+    expect([await store.takeGone(taken, true, '', 10, MINUTE), await store.takeGone(lost, true, '', 10, MINUTE), await store.takeGone({ ...taken, worker: 'b' }, true, '', 10, MINUTE)]).toEqual([['1', '2'], null, null]);
   });
 
   test('a finished pass sets its times, and only a full one decides whether a deletion is held', async () => {
@@ -328,7 +328,7 @@ describe('the sync statements on a real Postgres', () => {
     const claim = held(await store.startPass(await due(), 'changes'));
     const saved = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['5'] }, MINUTE));
     expect((await records()).find(record => record.id === '5')).toMatchObject({ generation: 2 });
-    expect(await store.takeGone(saved, true, '', 1000)).not.toContain('5');
+    expect(await store.takeGone(saved, true, '', 1000, MINUTE)).not.toContain('5');
     await store.finishPass(saved, 0);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await sweep()).toBe(29);
@@ -382,7 +382,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await missing()).toEqual([null, null]);
     await store.release(claim);
     await fullPass(['1'], 0);
-    expect(await store.takeGone(await due(), false, '', 10)).toEqual([]);
+    expect(await store.takeGone(await due(), false, '', 10, MINUTE)).toEqual([]);
   });
 
   test('enable with new arguments also forgets the records flagged while it waited', async () => {
@@ -397,58 +397,77 @@ describe('the sync statements on a real Postgres', () => {
     await add();
     await fullPass(['1', '2', '3'], 0);
     const claim = held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '1'));
-    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.takeGone({ ...claim, ...stale }, true, '', 10)).toEqual([]);
+    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.takeGone({ ...claim, ...stale }, true, '', 10, MINUTE)).toBeNull();
     expect(await hashes()).toEqual(['hash-1', 'hash-2', 'hash-3']);
-    expect(await store.takeGone(claim, true, '', 1)).toEqual(['2']);
+    expect(await store.takeGone(claim, true, '', 1, MINUTE)).toEqual(['2']);
     expect(await hashes()).toEqual(['hash-1', '', 'hash-3']);
-    expect(await store.takeGone(claim, true, '', 10)).toEqual(['2', '3']);
+    expect(await store.takeGone(claim, true, '', 10, MINUTE)).toEqual(['2', '3']);
     expect(await records()).toMatchObject([{ hash: 'hash-1', generation: 2, deleted: false },
       { hash: '', payload: { id: '2' }, generation: 1, deleted: false }, { hash: '', payload: { id: '3' }, generation: 1, deleted: false }]);
   });
 
-  test('a batch waiting on another worker\'s claim takes none and writes nothing, and no claim passes on while a batch is being taken', async () => {
+  // The claim runs out while this transaction is open: over for everyone else, and not for its own statements, whose now() is the time it began.
+  const runsOut = async (tx: Parameters<Parameters<typeof race.holder.begin>[1]>[0]) => {
+    await tx`select now()`;
+    await race.pool`update integrations.syncs set claimed_until = now()`;
+  };
+
+  test('under a claim that has run out, though nobody has taken it, nothing is handed over, and under one that lasts it is extended', async () => {
+    const claim = await secondUnseen(), before = await records();
+    const statements = [() => store.handOver(claim, ['1', 'new'], 10 * MINUTE), () => store.takeGone(claim, true, '', 10, 10 * MINUTE)];
+    for (const statement of statements) {
+      await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+      expect(await statement()).toBeNull();
+      expect(await records()).toEqual(before);
+    }
+    for (const statement of statements) {
+      await race.pool`update integrations.syncs set claimed_until = now() + interval '1 minute'`;
+      expect(await statement()).not.toBeNull();
+      expect(await race.pool`select from integrations.syncs where claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
+    }
+  });
+
+  test('a batch waiting on a restart takes none and writes nothing, and no claim passes on while a batch is being taken', async () => {
     const claim = await secondUnseen();
-    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
     await race.holder.begin(async tx => {
-      expect(await syncStore(queryOf(tx)).takeGone(claim, true, '', 10)).toEqual(['2']);
+      await runsOut(tx);
+      expect(await syncStore(queryOf(tx)).takeGone(claim, true, '', 10, MINUTE)).toEqual(['2']);
       expect(await store.claim('b', MINUTE)).toBeNull();
     });
     await race.pool`update integrations.records set hash = 'hash-' || id`;
-    // The other worker has begun a full pass, in which no record is found yet.
-    expect(await race.behind(async query => {
-      const other = syncStore(query);
-      await other.startPass({ ...held(await other.claim('b', MINUTE)), worker: 'b' }, 'full');
-    }, query => syncStore(query).takeGone(claim, true, '', 10))).toEqual([[], []]);
+    // A claim that another worker may take is over for this one before it could wait.
+    expect(await race.behind(query => syncStore(query).restart(claim.connectionId, owner, 'contacts'), query => syncStore(query).takeGone(claim, true, '', 10, MINUTE))).toEqual([null, null]);
     expect(await hashes()).toEqual(['hash-1', 'hash-2']);
   });
 
-  test('records about to be handed over lose their hash, one with no row gets an empty one, a deleted one is live again, and a stale claim writes nothing', async () => {
+  test('records about to be handed over lose their hash and are not missing any more, one with no row gets an empty one, a deleted one is live again, and a stale claim writes nothing', async () => {
     await add();
     await fullPass(['1', '2', '3'], 0);
     let claim = held(await store.startPass(await due(), 'full'));
     await store.markDeleted(claim, ['3']);
+    await race.pool`update integrations.records set missing_since = 1 where id <> '2'`;
     const before = await records();
-    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.handOver({ ...claim, ...stale }, ['1', '3', '4'])).toBeNull();
+    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.handOver({ ...claim, ...stale }, ['1', '3', '4'], MINUTE)).toBeNull();
     expect(await records()).toEqual(before);
-    expect(await store.handOver(claim, ['1', '3', '4'])).toMatchObject({ revision: claim.revision });
+    expect(await store.handOver(claim, ['1', '3', '4'], MINUTE)).toMatchObject({ revision: claim.revision });
     expect(await records()).toEqual([{ id: '1', hash: '', payload: { id: '1' }, generation: 1, missing: null, deleted: false }, before[1],
       { id: '3', hash: '', payload: null, generation: 1, missing: null, deleted: false }, { id: '4', hash: '', payload: null, generation: 2, missing: null, deleted: false }]);
     expect(await store.hashes(claim.connectionId, 'contacts', ['4'])).toEqual(new Map([['4', { hash: '', deleted: false }]]));
     expect(await store.sweepCounts(claim, true)).toEqual({ live: 4, gone: 3 });
     // The next full pass does not find them, so each is one to delete.
     claim = held(await store.startPass(claim, 'full'));
-    expect(await store.takeGone(claim, true, '', 10)).toEqual(['1', '2', '3', '4']);
+    expect(await store.takeGone(claim, true, '', 10, MINUTE)).toEqual(['1', '2', '3', '4']);
   });
 
-  test('a hand-over waiting on another worker\'s claim writes nothing, and no claim passes on before one is written', async () => {
+  test('a hand-over waiting on a restart writes nothing, and no claim passes on before one is written', async () => {
     const claim = await secondUnseen();
-    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
     await race.holder.begin(async tx => {
-      expect(await syncStore(queryOf(tx)).handOver(claim, ['1'])).not.toBeNull();
+      await runsOut(tx);
+      expect(await syncStore(queryOf(tx)).handOver(claim, ['1'], MINUTE)).not.toBeNull();
       expect(await store.claim('b', MINUTE)).toBeNull();
     });
     const before = await records();
-    expect(await race.behind(query => syncStore(query).claim('b', MINUTE), query => syncStore(query).handOver(claim, ['1', '2', 'new']))).toEqual([null, null]);
+    expect(await race.behind(query => syncStore(query).restart(claim.connectionId, owner, 'contacts'), query => syncStore(query).handOver(claim, ['1', '2', 'new'], MINUTE))).toEqual([null, null]);
     expect(await records()).toEqual(before);
   });
 

@@ -130,7 +130,7 @@ export function syncWorker(config: {
   const turn = async ({ row, worker, heldAt }: { row: SyncRow; worker: string; heldAt: number }, until: number, stop?: AbortSignal): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
-    let claim = { ...row, worker }, letGo = true;
+    let claim = { ...row, worker }, letGo = true, ended = false;
     const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
     const over = () => Date.now() >= until || stop?.aborted === true;
 
@@ -143,7 +143,9 @@ export function syncWorker(config: {
       if (lost.signal.aborted) return;
       const askedAt = performance.now();
       // An error does not say whether the claim is still there, so the turn goes on for as long as the last one that was granted lasts.
-      store.heartbeat(claim, claimMs).then(held => { if (held) heldAt = askedAt; else lost.abort(); }, report);
+      store.heartbeat(claim, claimMs).then(held => { if (held) heldAt = askedAt; else lost.abort(); },
+        // Once run has resolved, the app may have closed its database.
+        (error: unknown) => { if (!ended) report(error); });
     }, claimMs / 3);
 
     const deliver = async (change: SyncChange) => {
@@ -196,7 +198,9 @@ export function syncWorker(config: {
 
       let after = '';
       for (;;) {
-        const ids = await store.takeGone(claim, stable, after, SWEEP_BATCH), last = ids.at(-1);
+        const ids = await store.takeGone(claim, stable, after, SWEEP_BATCH, claimMs);
+        if (!ids) return;
+        const last = ids.at(-1);
         if (last === undefined) { await complete(0); return; }
         // A copy, because onChanges may empty the list it is given.
         await deliver({ ...at, ownerId, records: [], deleted: [...ids] });
@@ -247,7 +251,7 @@ export function syncWorker(config: {
           changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
         }
         if (onChanges && records.length > 0) {
-          if (!await store.handOver(claim, changed.map(({ id }) => id))) return;
+          if (!await store.handOver(claim, changed.map(({ id }) => id), claimMs)) return;
           await deliver({ ...at, ownerId, records, deleted: [] });
         }
 
@@ -274,6 +278,7 @@ export function syncWorker(config: {
     } finally {
       // Also where the claim is left to run out, which it never would while this goes on.
       clearInterval(heartbeat);
+      ended = true;
       // Every way out leads here, with onChanges returned. An evicted turn still has the stream; after a finish, a yield or a failure this finds no row.
       if (letGo) await store.release(claim).catch(report);
     }
