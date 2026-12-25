@@ -182,19 +182,31 @@ describe('the sync statements on a real Postgres', () => {
     await inside.disable(schedule.connectionId, owner, [schedule.stream]);
   };
 
+  // Only the delete runs here: a disable that waited too would give it a snapshot with the new record in it.
+  const erase = (connectionId: string) => (query: Query) => {
+    let statements = 0;
+    return syncStore((text, params) => statements++ === 0 ? Promise.resolve([]) : query(text, params)).remove(connectionId, owner);
+  };
+
   test('a remove whose delete waits on a stream that came and went keeps that stream, and a second remove erases it with its new records', async () => {
     const claim = await claimed();
     await page(queryOf(race.pool), claim, 'old');
     await store.disable(claim.connectionId, owner);
-    // Only the delete runs here: a disable that waited too would give it a snapshot with the new record in it.
-    const erase = (query: Query) => {
-      let statements = 0;
-      return syncStore((text, params) => statements++ === 0 ? Promise.resolve([]) : query(text, params)).remove(claim.connectionId, owner);
-    };
-    await race.behind(query => comeAndGo(query, claim), erase);
+    await race.behind(query => comeAndGo(query, claim), erase(claim.connectionId));
     expect([(await records()).map(record => record.id as string), await row()]).toMatchObject([['new', 'old'], { state: 'disabled' }]);
     await store.remove(claim.connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test.each([{ ...owner, ownerId: 'other' }, { ...owner, tenantId: 'other' }])('a remove whose delete waits on a stream that became %j\'s erases nothing of it', async other => {
+    const claim = await claimed();
+    await page(queryOf(race.pool), claim, '1');
+    await store.disable(claim.connectionId, owner);
+    await race.behind(async query => {
+      await syncStore(query).enable({ ...claim, ...other });
+      await syncStore(query).disable(claim.connectionId, other);
+    }, erase(claim.connectionId));
+    expect([(await records()).map(record => record.id as string), await row()]).toMatchObject([['1'], { state: 'disabled', tenant_id: other.tenantId, owner_id: other.ownerId }]);
   });
 
   // Three streams of a connection that is gone: contacts is claimed, notes is disabled, deals is enabled. Each has one record.
@@ -322,6 +334,7 @@ describe('the sync statements on a real Postgres', () => {
 
   test('a hold is confirmed only with the count it has now, not with the one a person was shown before another pass', async () => {
     const connectionId = await holdThirty();
+    expect(await store.confirm(connectionId, owner, 'contacts', 31)).toBe(false);
     await fullPass(ids(41, 100), 40);
     const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
     expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
@@ -331,12 +344,38 @@ describe('the sync statements on a real Postgres', () => {
 
   test('enable with new arguments voids a hold that was found under the old ones', async () => {
     const connectionId = await holdThirty();
+    await race.pool`update integrations.syncs set incomplete = true`;
     await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: { org_id: 9 }, everySeconds: 60, fullEverySeconds: 60 });
     const [status] = await store.status(connectionId, owner);
     const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
     expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
-    expect(status).toMatchObject({ state: 'idle', heldDeletions: 0, live: 100 });
+    expect(status).toMatchObject({ state: 'idle', heldDeletions: 0, live: 100, freshAsOf: null, incomplete: false });
     expect(await row()).toMatchObject({ held_generation: null });
+  });
+
+  // Two records, and a full pass that is part way and has not found the second.
+  const secondUnseen = async () => {
+    await add();
+    await fullPass(['1', '2'], 0);
+    return held(await page(queryOf(race.pool), held(await store.startPass(await due(), 'full')), '1'));
+  };
+  const missing = async () => (await records()).map(record => record.missing as number | null);
+
+  test('enable with new arguments forgets which records were missing under the old ones, and the same arguments do not', async () => {
+    const claim = await secondUnseen();
+    await store.flagMissing(claim);
+    await store.enable(claim);
+    expect(await missing()).toEqual([null, 2]);
+    await store.enable({ ...claim, args: { org_id: 9 } });
+    expect(await missing()).toEqual([null, null]);
+    await fullPass(['1'], 0);
+    expect(await store.goneIds(claim, false, 10)).toEqual([]);
+  });
+
+  test('enable with new arguments also forgets the records flagged while it waited', async () => {
+    const claim = await secondUnseen();
+    await race.behind(query => syncStore(query).flagMissing(claim), query => syncStore(query).enable({ ...claim, args: { org_id: 9 } }));
+    expect(await missing()).toEqual([null, null]);
   });
 
   const kept = { state: 'held', held_deletions: 30 };
@@ -393,13 +432,11 @@ describe('the sync statements on a real Postgres', () => {
     expect(await row()).toMatchObject({ fresh_as_of: new Date(claim.passStartedAt ?? '') });
   });
 
-  test('a new pass starts complete, a full one from the first page and a changes one from the bookmark', async () => {
-    let claim = await claimed();
-    for (const [pass, bookmark] of [['changes', { page: 'x' }], ['full', null]] as const) {
-      await race.pool`update integrations.syncs set bookmark = '{"page":"x"}', incomplete = true`;
-      claim = held(await store.startPass(claim, pass));
-      expect(claim).toMatchObject({ pass, bookmark, incomplete: false });
-    }
+  test('a full pass starts complete, from the first page and in a new generation, and a changes one goes on from the bookmark as it was', async () => {
+    const claim = await claimed();
+    await race.pool`update integrations.syncs set bookmark = '{"page":"x"}', incomplete = true`;
+    expect(await store.startPass(claim, 'changes')).toMatchObject({ pass: 'changes', bookmark: { page: 'x' }, generation: 0, incomplete: true });
+    expect(await store.startPass(claim, 'full')).toMatchObject({ pass: 'full', bookmark: null, generation: 1, incomplete: false });
   });
 
   test('enable after disable gives back the state the row is in', async () => {
@@ -409,7 +446,7 @@ describe('the sync statements on a real Postgres', () => {
       await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args, everySeconds: 60, fullEverySeconds: 60 });
       return row();
     };
-    expect(await again()).toMatchObject({ state: 'held', held_deletions: 30 });
+    expect(await again()).toMatchObject({ state: 'held', held_deletions: 30, fresh_as_of: expect.any(Date) as Date });
     await fullPass(ids(1, 100), 0);
     expect(await again()).toMatchObject({ state: 'idle' });
     await store.startPass(await due(), 'full');
