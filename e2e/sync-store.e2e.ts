@@ -509,6 +509,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(recovered).toMatchObject({ state: 'syncing', attempts: 0, reason: null, pass: 'full', bookmark: { page: '1' } });
     await store.yieldTurn(held(recovered));
     expect(await fail({ restart: true })).toMatchObject({ pass: null, bookmark: null });
+    expect(await row()).toMatchObject({ claimed_by: null, claimed_until: null });
   });
 
   test('a heartbeat extends the claim at the same revision, and a turn yielded goes to the back of the queue', async () => {

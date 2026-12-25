@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { defineProvider } from '0-integrations/catalogue';
 import type { Owner } from '0-integrations/handler';
 import { catalogueSource, syncWorker, type Source } from '0-integrations/sync';
 import { queryOf, testDatabase } from './database.js';
-import { GOOD_KEY, keyConnect, openApp } from './derive.js';
+import { keyConnect, openApp } from './derive.js';
 import { openWorld } from './world.js';
 
 type Item = Record<string, unknown>;
 
 const crmEntry = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  identify: { request: { path: '/me' }, id: 'id' },
   // No retry of the client's own: a failing answer reaches the caller at once.
   http: { baseUrl: 'https://api.crm.test', retry: { limit: 0 } },
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, page: { kind: 'page', send: { query: 'page' }, list: 'items', more: 'more' } },
@@ -25,12 +27,14 @@ function fakeCrm() {
   const requests: { at: number; stream: string; query: URLSearchParams }[] = [];
   let scripted: Response | undefined;
   const crm = { pageSize: 2, requests,
+    // The status every matching request is answered with, for as long as it is set.
+    refuse: undefined as ((query: URLSearchParams) => number | undefined) | undefined,
     put(stream: string, record: Item) {
       const records = streams.get(stream) ?? new Map<string, Item>();
       streams.set(stream, records.set(String(record.id), { update_time: new Date().toISOString(), ...record }));
     },
     drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
-    clear() { streams.clear(); requests.length = 0; },
+    clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; },
     failNext(status: number, headers: Record<string, string> = {}) { scripted = Response.json({}, { status, headers }); },
     // The next request is answered with these items as they are, on a page that is the last one.
     answerNext(items: Item[]) { scripted = Response.json({ items }); } };
@@ -41,6 +45,8 @@ function fakeCrm() {
     const answer = scripted;
     scripted = undefined;
     if (answer) return answer;
+    const refused = crm.refuse?.(query);
+    if (refused !== undefined) return Response.json({}, { status: refused });
     const since = Date.parse(query.get('updated_since') ?? '') || 0, cursor = query.get('cursor'), limit = Number(query.get('limit') ?? crm.pageSize);
     const found = [...streams.get(stream)?.values() ?? []].filter(record => Date.parse(String(record.update_time)) >= since).sort(byId);
     // A cursor is the last id answered, so records that come and go never shift a page; a page number has no such care.
@@ -58,11 +64,13 @@ export async function openSyncWorld(url: string) {
   const app = await openApp(world, [crmEntry], { databaseUrl });
   const sql = postgres(databaseUrl, { max: 10 });
   const { crm, respond } = fakeCrm();
-  world.serve([{ url: /^https:\/\/api\.crm\.test\//u, respond }]);
+  // An API key is an account of its own, so connecting with the same key again is a reconnect.
+  world.serve([{ url: /^https:\/\/api\.crm\.test\/me$/u, respond: request => Response.json({ id: request.headers.get('authorization')?.slice(-36) }) },
+    { url: /^https:\/\/api\.crm\.test\//u, respond }]);
   const source: Source = catalogueSource(crmEntry, { contacts: { operation: 'contacts.list', stable: true }, notes: { operation: 'notes.list' } });
   return { crm, source, sql, app: app.jobs, store: app.store,
-    async connect(): Promise<{ connectionId: string; owner: Owner }> {
-      const { connection } = await keyConnect(app, crmEntry, { apiKey: GOOD_KEY });
+    async connect(apiKey: string = randomUUID()): Promise<{ connectionId: string; owner: Owner }> {
+      const { connection } = await keyConnect(app, crmEntry, { apiKey });
       if (!connection) throw new Error('key connect failed');
       return { connectionId: connection, owner: app.owner };
     },

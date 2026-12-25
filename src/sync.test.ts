@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
-import { catalogueSource, passOf, syncWorker, type Source } from './sync.js';
+import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
+import { catalogueSource, outcomeOf, passOf, syncWorker, TurnStopped, type Source } from './sync.js';
 import { memoryStore } from './testing.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
@@ -69,3 +70,41 @@ test.each([
   ['full', 'no full pass has completed', true, { lastFullAt: null }],
   ['full', 'a full pass is due', true, { lastFullAt: '2026-01-01T00:00:00Z' }],
 ] as const)('a new pass is %s when %s', (pass, _, changes, row) => { expect(passOf({ ...read, ...row }, changes, now)).toBe(pass); });
+
+const first = { attempts: 0, pass: 'full', bookmark: null } as const, later = { ...first, bookmark: { page: '2' } };
+const http = (code: ProviderHttpError['code'], retryAfterMs: number | null = null) => new ProviderHttpError(code, 400, null, { retryAfterMs });
+const grows = [15_000, 30_000] as const, grown = [60_000, 120_000] as const, longest = [1_800_000, 3_600_000] as const;
+const startsOver = { reason: 'provider_error', counted: true, restart: true } as const;
+test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: number | readonly [number, number], Omit<ReturnType<typeof outcomeOf>, 'retryMs'>]>([
+  ['a rate limit with a stated wait', http('rate_limited', 120_000), {}, 120_000, { reason: 'rate_limited', counted: false }],
+  ['a rate limit with none', http('rate_limited'), { attempts: 9 }, 60_000, { reason: 'rate_limited', counted: false }],
+  ['a rate limit that states no wait at all', http('rate_limited', 0), {}, 60_000, { reason: 'rate_limited', counted: false }],
+  ['a refused pace ask', new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: 90_000 }), {}, 90_000, { reason: 'rate_limited', counted: false }],
+  ['a provider that is down', http('unavailable'), {}, grows, { reason: 'provider_unavailable', counted: true }],
+  ['a provider that is down for the third time on a saved page', http('unavailable'), { ...later, attempts: 2 }, grown, { reason: 'provider_unavailable', counted: true }],
+  ['a provider that has been down for long', http('unavailable'), { attempts: 2000 }, longest, { reason: 'provider_unavailable', counted: true }],
+  ['a token another process refreshes', new RefreshBusy(), {}, 5000, { reason: 'provider_unavailable', counted: false }],
+  ['a revoked sign-in', new GrantRevoked(), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
+  ['a connection that needs a new sign-in', new TurnStopped('reconnect_needed'), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
+  ['a stream that is in no source', new TurnStopped('stream_unknown'), {}, 900_000, { state: 'blocked', reason: 'stream_unknown', counted: false }],
+  ['a refused bookmark', new TypeError('from_invalid'), later, 0, { ...startsOver, counted: false }],
+  ['a refused bookmark where there is none', new TypeError('from_invalid'), first, grows, { reason: 'internal_error', counted: true }],
+  ['a provider error', http('request_failed'), later, grows, { reason: 'provider_error', counted: true }],
+  ['a second provider error on a saved page', http('invalid_response'), { ...later, attempts: 1 }, [30_000, 60_000], { reason: 'provider_error', counted: true }],
+  ['a third one on a saved page', http('request_failed'), { ...later, attempts: 2 }, 0, startsOver],
+  ['a later one on a saved page, after an outage', http('not_found'), { ...later, attempts: 6 }, 0, startsOver],
+  ['a third one on the first request of a changes pass', http('request_failed'), { pass: 'changes', bookmark: { page: null }, attempts: 2 }, 0, startsOver],
+  ['a third one on the first page of a full pass', http('rejected'), { attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
+  ['a third one before any pass', http('rejected'), { pass: null, attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
+  ['a first page whose items all have no id', new TurnStopped('id_missing'), {}, 3_600_000, { state: 'failing', reason: 'id_missing', counted: true }],
+  ['an onChanges that threw', new TurnStopped('destination_failed'), { attempts: 2 }, grown, { state: 'failing', reason: 'destination_failed', counted: true }],
+  ['a lost deadlock', Object.assign(new Error('deadlock detected'), { code: '40P01' }), {}, grows, { reason: 'internal_error', counted: true }],
+  ['any other error', new TypeError('x is not a function'), { ...later, attempts: 2 }, grown, { reason: 'internal_error', counted: true }],
+  ['a thrown value that is no error', undefined, {}, grows, { reason: 'internal_error', counted: true }],
+])('the outcome of %s', (_, error, row, wait, expected) => {
+  const { retryMs, ...outcome } = outcomeOf(error, { ...first, ...row });
+  expect(outcome).toEqual(expected);
+  const [from, to] = typeof wait === 'number' ? [wait, wait] : wait;
+  expect(retryMs).toBeGreaterThanOrEqual(from);
+  expect(retryMs).toBeLessThanOrEqual(to);
+});

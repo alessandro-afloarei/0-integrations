@@ -16,7 +16,7 @@ export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason 
 export type Claim = Pick<SyncRow, 'connectionId' | 'stream' | 'revision'> & { worker: string };
 type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'>;
 type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly { id: string; hash: string; payload: string | null }[]; seen: readonly string[] };
-type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
+export type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
 
 type Param = Parameters<Query>[1][number];
 type Time = Date | string;

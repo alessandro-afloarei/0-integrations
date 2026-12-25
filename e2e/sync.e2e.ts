@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest';
-import type { ProviderHttpError } from '0-integrations/errors';
+import { ProviderHttpError } from '0-integrations/errors';
 import type { Owner } from '0-integrations/handler';
+import type { Query } from '0-integrations/postgres';
 import type { Checkpoint, Source, SyncChange, SyncEvent } from '0-integrations/sync';
 import { queryOf } from './support/database.js';
 import { openSyncWorld } from './support/sync-world.js';
@@ -209,15 +211,24 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       onChanges: async change => { changes.push(change); await before(++pages); }, ...config });
   };
   const drain = (by = worker) => by.tick({ until: Date.now() + 20_000 });
-  // Whether a failing turn rejects is not what these tests are about.
-  const attempt = (by = worker) => drain(by).catch(() => undefined);
   const put = (stream: string, ...ids: number[]) => { for (const id of ids) world.crm.put(stream, { id, name: `n${String(id)}` }); };
   const sync = async (...streams: string[]) => { await worker.enable(connectionId, owner, { streams }); return drain(); };
-  // Due, and free: until a failed turn releases its claim, the claim would keep the stream for five minutes.
-  const due = () => world.sql`update integrations.syncs set next_run_at = now(), claimed_by = null, claimed_until = null`;
+  const due = () => world.sql`update integrations.syncs set next_run_at = now()`;
+  const again = async () => { await due(); return drain(); };
   const ids = async (stream = 'contacts') => (await world.rows(connectionId, stream)).map(row => row.id);
   const row = (stream = 'contacts') => world.syncRow(connectionId, stream);
   const status = async () => (await worker.status(connectionId, owner))[0];
+  const told = () => events.map(event => event.type);
+  // Until the next run, on the database's clock. A busy machine can take seconds to come here, so a lower bound needs some room.
+  const waits = async () => Number((await world.sql`select extract(epoch from next_run_at - now()) as seconds from integrations.syncs`)[0]?.seconds);
+  const between = async (from: number, to: number) => { const seconds = await waits(); expect(seconds).toBeGreaterThan(from); expect(seconds).toBeLessThanOrEqual(to); };
+  // A database that refuses the first statement with each of these texts, once.
+  const refusing = (...texts: string[]): Query => (text, params) => {
+    const at = texts.findIndex(part => text.includes(part));
+    if (at === -1) return queryOf(world.sql)(text, params);
+    texts.splice(at, 1);
+    return Promise.reject(new Error('connection lost'));
+  };
   const delivered = () => changes.flatMap(change => change.records.map(({ id, kind }) => [id, kind]));
   const range = (count: number) => Array.from({ length: count }, (_, at) => at + 1);
   // A source of one stream, contacts, that yields these pages. Only a page marked done says that it is the last.
@@ -321,24 +332,27 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(started).toMatchObject([{ pass: 'full', bookmark: null, generation: '1' }, { pass: 'changes', bookmark, generation: '1' }, { pass: 'full', bookmark: null, generation: '2' }]);
   });
 
-  test('onChanges that throws leaves the bookmark where it was, and the page is delivered again', async () => {
+  test('onChanges that throws, whatever it throws, leaves the bookmark where it was, and the page is delivered again', async () => {
     put('contacts', 1, 2, 3, 4, 5);
     let afterFirstPage: unknown;
     worker = watching({}, async page => {
-      if (page !== 2) return;
+      if (page !== 2 && page !== 3) return;
       afterFirstPage = (await row()).bookmark;
-      throw new Error('destination down');
+      throw new ProviderHttpError('rate_limited', 429);
     });
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
-    await attempt();
-    expect(afterFirstPage).toMatchObject({ page: '2' });
-    expect(await row()).toMatchObject({ bookmark: afterFirstPage, pass: 'full' });
-    expect(await ids()).toEqual(['1', '2']);
-    await due();
     await drain();
-    expect(delivered().map(([id]) => id)).toEqual(['1', '2', '3', '4', '3', '4', '5']);
+    expect(afterFirstPage).toMatchObject({ page: '2' });
+    expect(await row()).toMatchObject({ bookmark: afterFirstPage, pass: 'full', state: 'failing', reason: 'destination_failed', attempts: 1, claimed_by: null });
+    expect(await ids()).toEqual(['1', '2']);
+    await again();
+    expect(await row()).toMatchObject({ state: 'failing', attempts: 2 });
+    await between(10, 60);
+    await again();
+    expect(delivered().map(([id]) => id)).toEqual(['1', '2', '3', '4', '3', '4', '3', '4', '5']);
     expect(await ids()).toEqual(['1', '2', '3', '4', '5']);
-    expect(await row()).toMatchObject({ state: 'idle', generation: '1' });
+    expect(await row()).toMatchObject({ state: 'idle', reason: null, attempts: 0, generation: '1' });
+    expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
   });
 
   test('the same id twice in one page is saved once, with the later item', async () => {
@@ -455,9 +469,13 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   test('a page whose items all have no id does not pass for an empty one', async () => {
     world.crm.answerNext([{ name: 'no id' }, { id: null }]);
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
-    await attempt();
-    expect(await row()).toMatchObject({ pass: 'full', bookmark: null, last_full_at: null, fresh_as_of: null });
-    expect([await ids(), changes, events]).toEqual([[], [], []]);
+    await drain();
+    expect(await row()).toMatchObject({ pass: 'full', bookmark: null, last_full_at: null, fresh_as_of: null, state: 'failing', reason: 'id_missing' });
+    await between(3500, 3600);
+    expect([await ids(), changes, told()]).toEqual([[], [], ['sync.failing']]);
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', reason: null });
+    expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
   });
 
   test('a changes pass whose only item has no id completes, and leaves the stream incomplete', async () => {
@@ -465,7 +483,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await sync('contacts');
     world.crm.answerNext([{ name: 'no id' }]);
     await worker.syncNow(connectionId, owner);
-    await attempt();
+    await drain();
     expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'changes', changed: 0 });
     expect(await status()).toMatchObject({ state: 'idle', incomplete: true, live: 1 });
   });
@@ -474,7 +492,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     put('contacts', 1, 2, 3);
     worker = watching({}, () => { world.crm.answerNext([{ name: 'no id' }]); return Promise.resolve(); });
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
-    await attempt();
+    await drain();
     expect(await ids()).toEqual(['1', '2']);
     expect(events).toMatchObject([{ type: 'sync.pass_completed', pass: 'full', changed: 2 }]);
     expect(await status()).toMatchObject({ state: 'idle', incomplete: true, lastFullAt: expect.any(String) as string });
@@ -485,17 +503,17 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await sync('contacts');
     await due();
     const get = vi.spyOn(world.store.connections, 'get').mockRejectedValue(new Error('store down'));
-    try { await attempt(); } finally { get.mockRestore(); }
+    try { await drain(); } finally { get.mockRestore(); }
     expect(await ids()).toEqual(['1', '2', '3']);
-    expect(await row()).toMatchObject({ pass: null, generation: '1' });
+    expect(await row()).toMatchObject({ pass: null, generation: '1', reason: 'internal_error', attempts: 1 });
   });
 
   test('a source whose pages end without a last one does not complete the pass', async () => {
     worker = watching({ sources: [paged({ raw: [{ id: 1 }] })] });
     await worker.enable(connectionId, owner);
-    await attempt();
+    await drain();
     expect(await ids()).toEqual(['1']);
-    expect(await row()).toMatchObject({ pass: 'full', bookmark: { page: '2' }, fresh_as_of: null, last_full_at: null });
+    expect(await row()).toMatchObject({ pass: 'full', bookmark: { page: '2' }, fresh_as_of: null, last_full_at: null, reason: 'internal_error' });
     expect(events).toEqual([]);
   });
 
@@ -529,7 +547,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await world.sql`update integrations.syncs set state = 'held', held_deletions = 30, held_generation = generation, next_run_at = now() + interval '1 hour'`;
     expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(true);
     const { revision } = await row();
-    await attempt();
+    await drain();
     expect(await row()).toMatchObject({ pass: 'sweep', held_deletions: 30, confirmed_generation: '1', revision: String(Number(revision) + 1) });
   });
 
@@ -586,5 +604,195 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await due();
     await drain(watching({ app: { open: () => Promise.resolve(null) } }));
     expect([await worker.status(connectionId, owner), await ids()]).toEqual([[], []]);
+  });
+
+  test('a rate limit runs again after the stated wait and is not counted', async () => {
+    put('contacts', 1);
+    world.crm.failNext(429, { 'retry-after': '120' });
+    await sync('contacts');
+    expect(await row()).toMatchObject({ state: 'syncing', reason: 'rate_limited', attempts: 0, claimed_by: null });
+    await between(100, 120);
+    expect(events).toEqual([]);
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', reason: null });
+  });
+
+  test('five failures in a row make the stream failing, and it is still retried', async () => {
+    put('contacts', 1);
+    world.crm.refuse = () => 500;
+    await sync('contacts');
+    for (const attempts of range(4)) {
+      expect(await row()).toMatchObject({ state: 'syncing', reason: 'provider_unavailable', attempts });
+      await again();
+    }
+    expect(await row()).toMatchObject({ state: 'failing', reason: 'provider_unavailable', attempts: 5 });
+    await between(220, 480);
+    await again();
+    expect(events).toEqual([{ type: 'sync.failing', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', reason: 'provider_unavailable' }]);
+    world.crm.refuse = undefined;
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', reason: null, attempts: 0 });
+    expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
+  });
+
+  test('a needs_reauth connection causes no provider calls, and resumes after a reconnect', async () => {
+    const key = randomUUID();
+    ({ connectionId } = await world.connect(key));
+    put('contacts', 1);
+    await sync('contacts');
+    await world.app.markNeedsReauth(connectionId, owner);
+    const before = world.crm.requests.length;
+    for (const time of ['once', 'and again']) {
+      expect(await worker.syncNow(connectionId, owner), time).toBe(1);
+      await drain();
+      expect(await status()).toMatchObject({ state: 'blocked', reason: 'reconnect_needed' });
+      await between(880, 900);
+    }
+    expect(world.crm.requests).toHaveLength(before);
+    expect((await world.connect(key)).connectionId).toBe(connectionId);
+    await worker.syncNow(connectionId, owner);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', reason: null });
+    expect(told()).toEqual(['sync.pass_completed', 'sync.blocked', 'sync.recovered', 'sync.pass_completed']);
+  });
+
+  test.each(['failing', 'blocked'])('a %s stream stays so, and says nothing, through a new pass that saves no page', async state => {
+    put('contacts', 1);
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await world.sql`update integrations.syncs set state = ${state}, attempts = 5`;
+    world.crm.failNext(429);
+    await drain();
+    expect(await row()).toMatchObject({ state, pass: 'full', reason: 'rate_limited', attempts: 5 });
+    expect(events).toEqual([]);
+    await again();
+    expect(told()).toEqual(['sync.recovered', 'sync.pass_completed']);
+  });
+
+  test('a refused bookmark leads to a full pass without a person', async () => {
+    put('contacts', 1);
+    await sync('contacts');
+    await world.sql`update integrations.syncs set bookmark = '{"page":"x","call":"0000000000000000"}', pass = 'changes'`;
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', pass: null, reason: null, attempts: 0, generation: '2' });
+    expect(events).toMatchObject([{ pass: 'full' }, { type: 'sync.pass_completed', pass: 'full' }]);
+  });
+
+  test('a cursor the provider rejects three times leads to a full pass without a person', async () => {
+    put('contacts', 1, 2, 3, 4, 5);
+    world.crm.refuse = query => (query.get('cursor') === '2' ? 400 : undefined);
+    await sync('contacts');
+    for (const attempts of [1, 2]) {
+      expect(await row()).toMatchObject({ pass: 'full', bookmark: { page: '2' }, reason: 'provider_error', attempts, generation: '1' });
+      await again();
+    }
+    // The third refusal starts over at once: the first page is read again, in a new generation.
+    expect(world.crm.requests.map(request => request.query.get('cursor'))).toEqual([null, '2', '2', '2', null, '2']);
+    world.crm.refuse = undefined;
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', generation: '2' });
+    expect(await ids()).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  test('a changes pass whose first request is refused three times ends in a full pass', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    world.crm.refuse = query => (query.has('updated_since') ? 400 : undefined);
+    for (const attempts of [1, 2]) {
+      await again();
+      expect(await row()).toMatchObject({ pass: 'changes', reason: 'provider_error', attempts, generation: '1' });
+    }
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', pass: null, reason: null, attempts: 0, generation: '2' });
+    expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'full' });
+  });
+
+  test('a provider that is down three times mid-pass does not lose the bookmark', async () => {
+    put('contacts', 1, 2, 3);
+    world.crm.refuse = query => (query.has('cursor') ? 503 : undefined);
+    await sync('contacts');
+    const { bookmark } = await row();
+    expect(bookmark).toMatchObject({ page: '2' });
+    await again();
+    await again();
+    expect(await row()).toMatchObject({ pass: 'full', bookmark, reason: 'provider_unavailable', attempts: 3, generation: '1' });
+  });
+
+  test('a stream that is no longer in sources is blocked, the worker goes on, and the stream resumes once it is back', async () => {
+    put('contacts', 1);
+    put('notes', 1);
+    await sync('contacts', 'notes');
+    const { contacts } = world.source.streams;
+    if (!contacts) throw new Error('missing stream');
+    events.length = 0;
+    await due();
+    expect(await drain(watching({ sources: [{ ...world.source, streams: { contacts } }] }))).toEqual({ turns: 2 });
+    expect([await row(), await row('notes')]).toMatchObject([{ state: 'idle' }, { state: 'blocked', reason: 'stream_unknown', attempts: 0 }]);
+    await due();
+    expect(await drain(watching({ sources: [] }))).toEqual({ turns: 2 });
+    expect(await row()).toMatchObject({ state: 'blocked', reason: 'stream_unknown' });
+    expect(told().filter(type => type === 'sync.blocked')).toHaveLength(2);
+    expect(await worker.syncNow(connectionId, owner)).toBe(2);
+    await drain();
+    expect(await worker.status(connectionId, owner)).toMatchObject([{ state: 'idle', live: 1 }, { state: 'idle', live: 1 }]);
+  });
+
+  test('an unexpected error is recorded, handed to onError, and stops neither the worker nor the other streams', async () => {
+    put('notes', 1);
+    const error = new Error('a bug in the source'), errors: unknown[] = [];
+    worker = watching({ sources: [{ ...world.source, streams: { ...world.source.streams, contacts: { changes: true, stable: true, pages: () => { throw error; } } } }],
+      onError: (...given) => { errors.push(given); throw new Error('observer'); } });
+    expect(await sync('contacts', 'notes')).toEqual({ turns: 2 });
+    expect([await row(), await row('notes')]).toMatchObject([{ state: 'syncing', reason: 'internal_error', attempts: 1, claimed_by: null }, { state: 'idle' }]);
+    expect(errors).toEqual([[error, { connectionId, stream: 'contacts' }]]);
+  });
+
+  test.each([['a page', 'with moved as', []], ['the end of a pass', 'set pass = null, fresh_as_of', ['1', '2', '3']]])('a database that refuses %s once costs one retry', async (_, text, saved) => {
+    put('notes', 1, 2, 3);
+    world.crm.pageSize = 3;
+    worker = watching({ query: refusing(text) });
+    try {
+      await sync('notes');
+      expect(await row('notes')).toMatchObject({ pass: 'full', reason: 'internal_error', attempts: 1, claimed_by: null });
+      await between(5, 30);
+      expect(await ids('notes')).toEqual(saved);
+      await again();
+    } finally { world.crm.pageSize = 2; }
+    expect(await row('notes')).toMatchObject({ state: 'idle', reason: null, generation: '1' });
+    expect(await ids('notes')).toEqual(['1', '2', '3']);
+  });
+
+  test('a failure that cannot be written down is handed to onError too, and the stream runs again once the claim is over', async () => {
+    put('contacts', 1);
+    const errors: unknown[] = [];
+    worker = watching({ query: refusing('with moved as', 'set reason = '), onError: error => { errors.push(error); } });
+    expect(await sync('contacts')).toEqual({ turns: 1 });
+    expect(errors).toEqual([new Error('connection lost'), new Error('connection lost')]);
+    expect(await row()).toMatchObject({ pass: 'full', reason: null, claimed_by: expect.any(String) as string });
+    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    await drain();
+    expect(await row()).toMatchObject({ state: 'idle', claimed_by: null });
+  });
+
+  test('a connection that is gone keeps its stream and records when erasing them fails, until the next turn erases them', async () => {
+    put('contacts', 1);
+    await sync('contacts');
+    await world.app.disconnect(connectionId, owner);
+    worker = watching({ query: refusing('delete from integrations.syncs') });
+    await again();
+    expect(await row()).toMatchObject({ reason: 'internal_error', attempts: 1, claimed_by: null });
+    expect(await ids()).toEqual(['1']);
+    await again();
+    expect([await worker.status(connectionId, owner), await ids()]).toEqual([[], []]);
+  });
+
+  test('events carry ids, counts and reasons, and no record contents', async () => {
+    world.crm.put('contacts', { id: 1, tier: 'gold' });
+    worker = watching({}, page => (page === 1 ? Promise.reject(new Error('gold refused')) : Promise.resolve()));
+    await sync('contacts');
+    await again();
+    await world.app.markNeedsReauth(connectionId, owner);
+    await again();
+    expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed', 'sync.blocked']);
+    expect(JSON.stringify(events)).not.toContain('gold');
   });
 });

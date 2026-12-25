@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { WithLock } from './credentials.js';
+import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
 import type { Integrations, Owner } from './handler.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { recordHash, recordId, storedPayload } from './sync-records.js';
 import type { Source } from './sync-source.js';
-import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
+import { syncStore, type Outcome, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import type { ConnectionStore } from './vault.js';
 
 export type { Checkpoint, SyncStatus };
@@ -51,6 +52,7 @@ export type SyncEvent = { connectionId: string; tenantId: string; provider: stri
 
 const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
 const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000;
+const FIRST_WAIT_MS = 30_000, LONGEST_WAIT_MS = 3_600_000, RATE_LIMIT_MS = 60_000, REFRESH_MS = 5000, PERSON_MS = 900_000;
 const notBuilt = () => Promise.reject(new Error('not_built'));
 
 const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
@@ -58,12 +60,41 @@ const streamOf = (source: Source | undefined, stream: string) => (source && Obje
 export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow, 'bookmark' | 'lastFullAt' | 'fullEverySeconds'>, changes: boolean, now: number) =>
   (changes && bookmark !== null && lastFullAt !== null && now - Date.parse(lastFullAt) < fullEverySeconds * 1000 ? 'changes' : 'full');
 
+/** @internal What ends a turn that is no error of the provider or of the client. */
+export class TurnStopped extends Error {
+  constructor(readonly reason: 'reconnect_needed' | 'stream_unknown' | 'id_missing' | 'destination_failed') { super(reason); }
+}
+
+/** @internal */
+export function outcomeOf(error: unknown, { attempts, pass, bookmark }: Pick<SyncRow, 'attempts' | 'pass' | 'bookmark'>): Outcome {
+  const growing = Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** attempts) * (0.5 + Math.random() / 2);
+  // Otherwise the next request is the first of a full pass already: a restart would change nothing, and as it does not wait it would run over and over.
+  const restarts = pass === 'changes' || bookmark !== null;
+  if (error instanceof ProviderHttpError) {
+    // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so.
+    if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: error.retryAfterMs || RATE_LIMIT_MS, counted: false };
+    if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: growing, counted: true };
+    // The bookmark may be what the provider refuses, as an expired cursor is.
+    return { reason: 'provider_error', counted: true, ...attempts >= 2 && restarts ? { retryMs: 0, restart: true } : { retryMs: growing } };
+  }
+  if (error instanceof RefreshBusy) return { reason: 'provider_unavailable', retryMs: REFRESH_MS, counted: false };
+  if (error instanceof GrantRevoked) return { state: 'blocked', reason: 'reconnect_needed', retryMs: PERSON_MS, counted: false };
+  if (error instanceof TypeError && error.message === 'from_invalid' && restarts) return { reason: 'provider_error', retryMs: 0, counted: false, restart: true };
+  if (!(error instanceof TurnStopped)) return { reason: 'internal_error', retryMs: growing, counted: true };
+  const { reason } = error;
+  if (reason === 'id_missing') return { state: 'failing', reason, retryMs: LONGEST_WAIT_MS, counted: true };
+  if (reason === 'destination_failed') return { state: 'failing', reason, retryMs: growing, counted: true };
+  return { state: 'blocked', reason, retryMs: PERSON_MS, counted: false };
+}
+
 export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
+  /** An error the engine did not expect, which it has recorded as `internal_error`, or one that kept it from recording a failure. */
+  onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS } = config;
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
@@ -72,62 +103,89 @@ export function syncWorker(config: {
   }
   const store = syncStore(query), worker = randomUUID();
   const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = store;
-  const emit = (event: SyncEvent) => {
-    if (!onEvent) return;
-    try { void Promise.resolve(onEvent(event)).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
+  const observe = (call: () => unknown) => {
+    try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
+  };
+  const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
+
+  // What the app throws may look like an error of the provider, so it is marked as the app's here.
+  const deliver = async (change: SyncChange) => {
+    try { await onChanges?.(change); } catch { throw new TurnStopped('destination_failed'); }
   };
 
   // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the claim is lost: nothing more is written.
   const turn = async (row: SyncRow, until: number): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
+    const at = { connectionId, tenantId, provider, stream: name };
     let claim = { ...row, worker };
+    // What only a saved page or a finished pass ends. `startPass` writes 'syncing' over it before anything is read.
+    let trouble = row.state === 'failing' || row.state === 'blocked' ? row.state : null;
+    const recovered = () => {
+      if (trouble) emit({ type: 'sync.recovered', ...at });
+      trouble = null;
+    };
     const complete = async () => {
       const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = onEvent ? await store.changedCount(claim) : 0;
-      if (await store.finishPass(claim, 0)) emit({ type: 'sync.pass_completed', connectionId, tenantId, provider, stream: name, pass, changed, deleted: 0 });
+      if (!await store.finishPass(claim, 0)) return;
+      recovered();
+      emit({ type: 'sync.pass_completed', ...at, pass, changed, deleted: 0 });
     };
 
-    if (!await connections.get(connectionId)) return store.removeGone(claim);
-    const source = byProvider.get(provider), stream = streamOf(source, name);
-    if (!source || !stream) throw new TypeError(`stream_unknown: ${name}`);
-    const { entry, minIntervalMs } = source;
-    const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
-    if (!client) return store.removeGone(claim);
-    if (claim.pass === 'sweep') throw new Error('not_built');
-    if (claim.pass === null) {
-      const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
-      if (!started) return;
-      claim = { ...started, worker };
-    }
-
-    for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: new AbortController().signal })) {
-      const items = new Map<string, unknown>();
-      let incomplete = false;
-      for (const item of raw) {
-        const id = recordId(item);
-        if (id === null) incomplete = true;
-        else items.set(id, item);
+    try {
+      const connection = await connections.get(connectionId);
+      if (!connection) { await store.removeGone(claim); return; }
+      if (connection.status === 'needs_reauth') throw new TurnStopped('reconnect_needed');
+      const source = byProvider.get(provider), stream = streamOf(source, name);
+      if (!source || !stream) throw new TurnStopped('stream_unknown');
+      const { entry, minIntervalMs } = source;
+      const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
+      if (!client) { await store.removeGone(claim); return; }
+      if (claim.pass === 'sweep') throw new Error('not_built');
+      if (claim.pass === null) {
+        const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
+        if (!started) return;
+        claim = { ...started, worker };
       }
-      // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
-      if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new Error('id_missing');
 
-      const stored = await store.hashes(connectionId, name, [...items.keys()]);
-      const records: SyncChange['records'] = [], changed: { id: string; hash: string; payload: string | null }[] = [], seen: string[] = [];
-      for (const [id, item] of items) {
-        const known = stored.get(id), hash = recordHash(item);
-        if (known?.hash === hash && !known.deleted) { seen.push(id); continue; }
-        records.push({ id, raw: item, kind: known && !known.deleted ? 'changed' : 'new' });
-        // Before onChanges, which may write on the record it is given.
-        changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
+      for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: new AbortController().signal })) {
+        const items = new Map<string, unknown>();
+        let incomplete = false;
+        for (const item of raw) {
+          const id = recordId(item);
+          if (id === null) incomplete = true;
+          else items.set(id, item);
+        }
+        // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
+        if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new TurnStopped('id_missing');
+
+        const stored = await store.hashes(connectionId, name, [...items.keys()]);
+        const records: SyncChange['records'] = [], changed: { id: string; hash: string; payload: string | null }[] = [], seen: string[] = [];
+        for (const [id, item] of items) {
+          const known = stored.get(id), hash = recordHash(item);
+          if (known?.hash === hash && !known.deleted) { seen.push(id); continue; }
+          records.push({ id, raw: item, kind: known && !known.deleted ? 'changed' : 'new' });
+          // Before onChanges, which may write on the record it is given.
+          changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
+        }
+        if (records.length > 0) await deliver({ ...at, ownerId, records, deleted: [] });
+
+        const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
+        if (!saved) return;
+        claim = { ...saved, worker };
+        recovered();
+        if (done) { await complete(); return; }
+        if (Date.now() >= until) { await store.yieldTurn(claim); return; }
       }
-      if (onChanges && records.length > 0) await onChanges({ connectionId, tenantId, ownerId, provider, stream: name, records, deleted: [] });
-
-      const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
-      if (!saved) return;
-      claim = { ...saved, worker };
-      if (done) return complete();
-      if (Date.now() >= until) { await store.yieldTurn(claim); return; }
+      throw new Error(`pages_ended_early: ${name}`);
+    } catch (error) {
+      const outcome = outcomeOf(error, claim);
+      const report = (unexpected: unknown) => { observe(() => onError?.(unexpected, { connectionId, stream: name })); };
+      if (outcome.reason === 'internal_error') report(error);
+      // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark.
+      const failed = await store.fail(claim, { ...trouble && claim.state === 'syncing' && { state: trouble }, ...outcome })
+        .catch((unwritten: unknown) => { report(unwritten); return null; });
+      if ((failed?.state === 'failing' || failed?.state === 'blocked') && failed.state !== trouble) emit({ type: `sync.${failed.state}`, ...at, reason: outcome.reason });
     }
-    throw new Error(`pages_ended_early: ${name}`);
   };
 
   return {
