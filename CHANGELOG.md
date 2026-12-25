@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- `Keys` has an optional `pace`. With it, every client `open()` returns for one connection shares that connection's
+  request interval across processes. Postgres needs `postgres-004.sql`. `open()` takes a fourth argument,
+  `{ minIntervalMs }`. A hold after a rate limit is never longer than the entry's `retry.maxWaitMs`, or 60 seconds
+  when it declares none.
 - A walk page has `raw`, the provider's items before they are trimmed to the declared shape.
 - `open()` throws `SecretUnavailable` when a stored key or token field is missing or blank. The vault refuses
   a sealed secret whose format it does not know.
