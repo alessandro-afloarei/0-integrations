@@ -115,21 +115,27 @@ export function postgresKeys(query: Query): Required<Keys> {
         select (select count(*) from deleted)::int + (select count(*) from passed)::int as deleted`, []);
       return Number(row?.deleted ?? 0);
     },
-    async pace(key, intervalMs, holdMs) {
-      const invalid = paceError(intervalMs, holdMs);
+    async pace(key, intervalMs, ask) {
+      const invalid = paceError(intervalMs, ask);
       if (invalid) throw invalid;
-      if (holdMs !== undefined) {
+      if (ask && 'holdMs' in ask) {
         await query(`insert into integrations.paces as p (key, next_at)
           values ($1, clock_timestamp() + $2::integer * interval '1 millisecond')
-          on conflict (key) do update set next_at = greatest(p.next_at, excluded.next_at)`, [key, holdMs]);
+          on conflict (key) do update set next_at = greatest(p.next_at, excluded.next_at)`, [key, ask.holdMs]);
         return 0;
       }
       const [row] = await query(`insert into integrations.paces as p (key, next_at)
         values ($1, clock_timestamp() + $2::integer * interval '1 millisecond')
-        on conflict (key) do update
-          set next_at = greatest(p.next_at, clock_timestamp()) + $2::integer * interval '1 millisecond'
-        returning greatest(0, ceil(extract(epoch from (next_at - clock_timestamp())) * 1000)::integer - $2::integer) as wait`, [key, intervalMs]);
-      return Number(row?.wait ?? 0);
+        on conflict (key) do update set
+          prev_at = p.next_at,
+          next_at = case when $3::integer is not null and p.next_at > clock_timestamp() + $3::integer * interval '1 millisecond'
+            then p.next_at
+            else greatest(p.next_at, clock_timestamp()) + $2::integer * interval '1 millisecond' end
+        returning greatest(0, ceil(extract(epoch from (coalesce(prev_at, clock_timestamp()) - clock_timestamp())) * 1000))::bigint as wait,
+          (prev_at is not null and next_at = prev_at) as refused`, [key, intervalMs, ask?.maxWaitMs ?? null]);
+      const wait = Number(row?.wait ?? 0);
+      // The clock moves on between the refusal and the answer, so the wait can read a hair under the longest one allowed.
+      return row?.refused === true ? Math.max(wait, (ask?.maxWaitMs ?? 0) + 1) : wait;
     },
   };
 }

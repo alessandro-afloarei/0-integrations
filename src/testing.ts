@@ -653,14 +653,17 @@ export function memoryKeys(): Required<Keys> {
       for (const [key, row] of kept) {
         if (row.until <= now) { kept.delete(key); deleted += 1; }
       }
+      for (const [key, next] of paced) {
+        if (next <= now) { paced.delete(key); deleted += 1; }
+      }
       return Promise.resolve(deleted);
     },
-    pace(key, intervalMs, holdMs) {
-      const invalid = paceError(intervalMs, holdMs);
+    pace(key, intervalMs, ask) {
+      const invalid = paceError(intervalMs, ask);
       if (invalid) return Promise.reject(invalid);
       const now = Date.now(), next = Math.max(paced.get(key) ?? 0, now);
-      if (holdMs !== undefined) { paced.set(key, Math.max(next, now + holdMs)); return Promise.resolve(0); }
-      paced.set(key, next + intervalMs);
+      if (ask && 'holdMs' in ask) { paced.set(key, Math.max(next, now + ask.holdMs)); return Promise.resolve(0); }
+      if (!ask || next - now <= ask.maxWaitMs) paced.set(key, next + intervalMs);
       return Promise.resolve(next - now);
     },
   };
@@ -745,13 +748,24 @@ export async function checkKeys(keys: Keys): Promise<void> {
     const waits = (await Promise.all(Array.from({ length: 8 }, () => pace(key('crowd'), 100)))).sort((a, b) => a - b);
     ok(waits.every((wait, at) => owed(wait, at * 100, since)) && owed(await pace(key('crowd'), 100), 800, since), 'sends at once did not each get their own slot');
     since = performance.now();
-    ok(await pace(key('hold'), 100, 1000) === 0, 'a hold made its own caller wait');
+    ok(await pace(key('hold'), 100, { holdMs: 1000 }) === 0, 'a hold made its own caller wait');
     ok(owed(await pace(key('hold'), 100), 1000, since), 'a hold did not push the next send back');
-    await pace(key('hold'), 100, 50);
+    await pace(key('hold'), 100, { holdMs: 50 });
     ok(owed(await pace(key('hold'), 100), 1100, since), 'a shorter hold shortened the wait');
+    since = performance.now();
+    await pace(key('refuse'), 100, { holdMs: 5000 });
+    ok(owed(await pace(key('refuse'), 100, { maxWaitMs: 1000 }), 5000, since), 'a wait longer than the caller allows was not answered in full');
+    ok(owed(await pace(key('refuse'), 100, { maxWaitMs: 10_000 }), 5000, since), 'a refused send reserved a slot');
+    ok(owed(await pace(key('refuse'), 100), 5100, since), 'an allowed wait did not reserve its slot');
+    ok(await pace(key('fresh'), 5000, { maxWaitMs: 1000 }) === 0, 'the first send on a new key was refused');
+    since = performance.now();
+    await pace(key('burst'), 100, { holdMs: 5000 });
+    const refused = await Promise.all(Array.from({ length: 30 }, () => pace(key('burst'), 100, { maxWaitMs: 500 })));
+    ok(refused.every(wait => wait > 500) && owed(await pace(key('burst'), 100, { maxWaitMs: 10_000 }), 5000, since), 'sends at once slipped past a refusal');
     for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
       ok(await pace(key('bad'), bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid interval was accepted');
-      ok(await pace(key('bad'), 100, bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
+      ok(await pace(key('bad'), 100, { holdMs: bad }).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
+      ok(await pace(key('bad'), 100, { maxWaitMs: bad }).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid longest wait was accepted');
     }
   }
 }

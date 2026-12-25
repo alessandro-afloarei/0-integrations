@@ -440,7 +440,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const minIntervalMs = opened?.minIntervalMs ?? provider.http.minIntervalMs;
     const sharedPace = keys.pace?.bind(keys);
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
-      ? (holdMs?: number) => sharedPace(`pace:${entry.id}:${connectionId}`, Math.min(Math.ceil(minIntervalMs), 86_400_000), holdMs) : undefined;
+      ? (holdMs?: number) => sharedPace(`pace:${entry.id}:${connectionId}`, Math.min(Math.ceil(minIntervalMs), 86_400_000), holdMs === undefined ? undefined : { holdMs }) : undefined;
     const clientOptions = { ...options(entry.id), minIntervalMs: opened?.minIntervalMs, pace };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;

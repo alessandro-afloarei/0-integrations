@@ -53,7 +53,7 @@ describe.each(stores)('a pace shared on $name', ({ server, open }) => {
     const key = `pace:test:${randomUUID()}`;
     try {
       const started = performance.now();
-      const sent = await twentySenders(() => { const own = keys(); return holdMs => own.pace(key, 100, holdMs); });
+      const sent = await twentySenders(() => { const own = keys(); return holdMs => own.pace(key, 100, holdMs === undefined ? undefined : { holdMs }); });
       // From the start, not from the first send: a send can only be late, so a late first one would shorten the span.
       expect((sent.at(-1) ?? 0) - started).toBeGreaterThanOrEqual(5800);
       // Why 15, not 11: a send a busy runner delays bunches with the next ones, while unshared clocks send 20 at once.

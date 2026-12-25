@@ -12,7 +12,7 @@ import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
 import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
-import type { Keys } from './credentials.js';
+import type { Keys, PaceAsk } from './credentials.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
@@ -191,7 +191,7 @@ describe('handler, stores & testing contracts', () => {
       return { app, sent };
     };
     const key = 'pace:paced:row';
-    const asked = (pace: { mock: { calls: [string, number, (number | undefined)?][] } }) => pace.mock.calls.map(([k, intervalMs, holdMs]) => ({ key: k, intervalMs, holdMs }));
+    const asked = (pace: { mock: { calls: [key: string, intervalMs: number, ask?: PaceAsk | undefined][] } }) => pace.mock.calls.map(([k, intervalMs, ask]) => ({ key: k, intervalMs, ask }));
 
     const answered = (keys: Required<Keys>) => {
       const answers: number[] = [];
@@ -207,7 +207,7 @@ describe('handler, stores & testing contracts', () => {
       const { app } = await setup(entry, keys);
       const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
       await Promise.all([first?.json('/a'), second?.json('/b')]);
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }, { key, intervalMs: 150, holdMs: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }, { key, intervalMs: 150, ask: undefined }]);
       const [none, left] = answers.sort((a, b) => a - b);
       expect(none).toBe(0);
       expect(left).toBeGreaterThan(0);
@@ -219,11 +219,11 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const bare = paced();
       await (await (await setup(bare, keys)).app.open(bare, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
       pace.mockClear();
       const slow = paced(500);
       await (await (await setup(slow, keys)).app.open(slow, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
     });
 
     test.each([[150.5, 151], [200_000_000, 86_400_000]])('an interval of %d reaches the store as %d', async (interval, stored) => {
@@ -232,7 +232,7 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const { app } = await setup(entry, keys);
       await expect((await app.open(entry, 'row', owner))?.json('/a')).resolves.toEqual({});
-      expect(asked(pace)).toEqual([{ key, intervalMs: stored, holdMs: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: stored, ask: undefined }]);
     });
 
     test.each([
@@ -244,7 +244,7 @@ describe('handler, stores & testing contracts', () => {
       const pace = vi.spyOn(keys, 'pace');
       const { app } = await setup(entry, keys, () => Response.json({ access_token: 't', token_type: 'bearer', expires_in: 3600 }));
       await (await app.open(entry, 'row', owner))?.json('/a');
-      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, ask: undefined }]);
     });
 
     test.each([undefined, 150])('an option of 0 asks the store nothing (entry interval %s)', async declared => {
@@ -290,7 +290,7 @@ describe('handler, stores & testing contracts', () => {
       const { app } = await setup(entry, keys, () => new Response(null, { status: 429, headers: { 'retry-after': '2' } }));
       const first = await app.open(entry, 'row', owner);
       await expect(first?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
-      expect(asked(pace)).toEqual([{ key, intervalMs: 50, holdMs: undefined }, { key, intervalMs: 50, holdMs: 2000 }]);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 50, ask: undefined }, { key, intervalMs: 50, ask: { holdMs: 2000 } }]);
       const waiting = new AbortController();
       const second = (await app.open(entry, 'row', owner))?.json('/b', { signal: waiting.signal });
       await vi.waitFor(() => { expect(answers).toHaveLength(3); });
@@ -594,6 +594,12 @@ describe('handler, stores & testing contracts', () => {
     const shared = memoryKeys();
     await Promise.all([checkKeys(shared), checkKeys(shared)]);
     await checkConnectionStore(memoryStore());
+
+    const paced = memoryKeys();
+    await paced.pace('past', 1);
+    await paced.pace('ahead', 1, { holdMs: 60_000 });
+    await new Promise(resolve => { setTimeout(resolve, 10); });
+    expect([await paced.prune(), await paced.pace('ahead', 1, { maxWaitMs: 1 })]).toEqual([1, expect.any(Number)]);
 
     const kv = new Map<string, string>();
     const run: Command = ([cmd, ...args]) => {

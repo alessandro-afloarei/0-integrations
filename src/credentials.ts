@@ -10,12 +10,13 @@ const REFRESH_REREAD_WINDOW_MS = 5000;
 const REFRESH_MARGIN_MS = 15 * 60_000;
 
 export type WithLock = <T>(key: string, ttlSeconds: number, work: () => Promise<T>) => Promise<T | 'busy'>;
+export type PaceAsk = { holdMs: number } | { maxWaitMs: number };
 export interface Keys {
   add(key: string, value: string, ttlSeconds: number): Promise<boolean>;
   get?(key: string): Promise<string | null>;
   take(key: string, value?: string): Promise<string | null>;
   prune?(): Promise<number>;
-  pace?(key: string, intervalMs: number, holdMs?: number): Promise<number>;
+  pace?(key: string, intervalMs: number, ask?: PaceAsk): Promise<number>;
 }
 
 /** @internal */
@@ -24,8 +25,8 @@ export async function release(keys: Keys, key: string, token: string): Promise<v
 }
 
 /** @internal */
-export const paceError = (intervalMs: number, holdMs?: number): TypeError | undefined =>
-  [intervalMs, holdMs ?? intervalMs].every(ms => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000) ? undefined : new TypeError('pace_invalid');
+export const paceError = (intervalMs: number, ask?: PaceAsk): TypeError | undefined =>
+  [intervalMs, ask === undefined ? intervalMs : 'holdMs' in ask ? ask.holdMs : ask.maxWaitMs].every(ms => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000) ? undefined : new TypeError('pace_invalid');
 
 export function lockFrom(keys: Keys): WithLock {
   return async (key, ttlSeconds, work) => {

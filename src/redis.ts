@@ -10,10 +10,11 @@ const PACE = `local t = redis.call('TIME')
 local now = t[1] * 1000 + math.floor(t[2] / 1000)
 local next = tonumber(redis.call('GET', KEYS[1])) or 0
 local wait = 0
-if ARGV[2] then
-  next = math.max(next, now + tonumber(ARGV[2]))
+if ARGV[2] == 'hold' then
+  next = math.max(next, now + tonumber(ARGV[3]))
 else
   wait = math.max(0, next - now)
+  if ARGV[2] == 'max' and wait > tonumber(ARGV[3]) then return string.format('%.0f', wait) end
   next = math.max(next, now) + tonumber(ARGV[1])
 end
 redis.call('SET', KEYS[1], string.format('%.0f', next), 'PX', next - now + 1000)
@@ -34,10 +35,11 @@ export function redisKeys(command: Command, prefix = 'integrations:'): Keys & Re
     },
     get: key => command(['GET', prefix + key]).then(valueOf),
     take: (key, value) => command(['EVAL', TAKE, '1', prefix + key, ...(value === undefined ? [] : [value])]).then(valueOf),
-    async pace(key, intervalMs, holdMs) {
-      const invalid = paceError(intervalMs, holdMs);
+    async pace(key, intervalMs, ask) {
+      const invalid = paceError(intervalMs, ask);
       if (invalid) throw invalid;
-      const wait = valueOf(await command(['EVAL', PACE, '1', prefix + key, String(intervalMs), ...(holdMs === undefined ? [] : [String(holdMs)])]));
+      const mode = ask === undefined ? [] : 'holdMs' in ask ? ['hold', String(ask.holdMs)] : ['max', String(ask.maxWaitMs)];
+      const wait = valueOf(await command(['EVAL', PACE, '1', prefix + key, String(intervalMs), ...mode]));
       if (wait === null || !/^\d+$/u.test(wait)) throw unexpected();
       return Number(wait);
     },

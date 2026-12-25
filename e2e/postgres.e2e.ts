@@ -289,10 +289,19 @@ describe('the Postgres adapter on a real server', () => {
     expect(JSON.stringify(plan)).toContain('keys_expires');
   });
 
+  test.each(['a row already there', 'no row yet'])('sends waiting behind an uncommitted hold are refused by it, with %s', async row => {
+    const key = `pace:${randomUUID()}`;
+    if (row !== 'no row yet') await keys.pace(key, 1);
+    const waits = await behind(query => postgresKeys(query).pace(key, 100, { holdMs: 60_000 }), query => postgresKeys(query).pace(key, 100, { maxWaitMs: 1000 }));
+    expect(waits.every(wait => wait > 1000)).toBe(true);
+    const left = await keys.pace(key, 100, { maxWaitMs: 1000 });
+    expect([left > 1000, left <= 60_000]).toEqual([true, true]);
+  });
+
   test('prune removes a pace row whose time has passed and keeps one that has not', async () => {
     const [past, ahead] = [`pace:${randomUUID()}`, `pace:${randomUUID()}`];
     await keys.pace(past, 1);
-    await keys.pace(ahead, 1, 60_000);
+    await keys.pace(ahead, 1, { holdMs: 60_000 });
     await sleep(20);
     await keys.prune();
     const rows = await pool`select key from integrations.paces where key in (${past}, ${ahead})`;
