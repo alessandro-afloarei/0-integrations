@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
-import { defineProvider, signInWith, type Webhook } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Webhook } from './catalogue.js';
 import { exa } from './catalogue/exa.js';
 import { firecrawl } from './catalogue/firecrawl.js';
 import { granola } from './catalogue/granola.js';
@@ -170,19 +170,22 @@ describe('handler, stores & testing contracts', () => {
 
   describe('open shares the connection pace', () => {
     const owner = { tenantId: 'team', ownerId: 'user' };
-    const paced = (minIntervalMs?: number) => defineProvider({
+    const paced = (minIntervalMs?: number, auth: Entry['auth'][0] = { kind: 'key' }) => defineProvider({
       id: 'paced', name: 'Paced', categories: ['tasks'], fields: [{ name: 'apiKey', title: 'API key', secret: true }],
-      auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.paced.test', ...minIntervalMs === undefined ? {} : { minIntervalMs } },
+      auth: [auth], http: { baseUrl: 'https://api.paced.test', ...minIntervalMs === undefined ? {} : { minIntervalMs } },
     });
     const setup = async (entry: ReturnType<typeof paced>, keys: Keys = memoryKeys(), answer = () => Response.json({})) => {
       const store = memoryStore();
       const keySecret = keySource({ 1: keyB64() });
-      const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: keySecret }).seal(owner.tenantId, 'row', { apiKey: 'k' });
-      await store.connections.insert({ id: 'row', ...owner, provider: 'paced', kind: 'key', account: null, accountKey: null, values: {}, sealed });
+      const { kind } = entry.auth[0];
+      const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: keySecret }).seal(owner.tenantId, 'row',
+        kind === 'oauth2' ? { accessToken: 'k', refreshToken: null, expiresAt: null } : { apiKey: 'k' });
+      await store.connections.insert({ id: 'row', ...owner, provider: 'paced', kind, account: null, accountKey: null, values: {}, sealed });
       const sent: number[] = [];
       const app = integrations({
         entries: [entry], baseUrl: 'https://app.test/api', store, keys, keySource: keySecret,
         user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+        ...kind === 'oauth2' && { oauth: { paced: { client: { clientId: 'id', clientSecret: 'secret' } } } },
         fetch: () => { sent.push(Date.now()); return Promise.resolve(answer()); },
       });
       return { app, sent };
@@ -223,20 +226,57 @@ describe('handler, stores & testing contracts', () => {
       expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
     });
 
+    test.each([[150.5, 151], [200_000_000, 86_400_000]])('an interval of %d reaches the store as %d', async (interval, stored) => {
+      const entry = paced(interval);
+      const keys = memoryKeys();
+      const pace = vi.spyOn(keys, 'pace');
+      const { app } = await setup(entry, keys);
+      await expect((await app.open(entry, 'row', owner))?.json('/a')).resolves.toEqual({});
+      expect(asked(pace)).toEqual([{ key, intervalMs: stored, holdMs: undefined }]);
+    });
+
+    test.each([
+      { kind: 'oauth2', authorizeUrl: 'https://paced.test/auth', tokenUrl: 'https://paced.test/token' },
+      { kind: 'token', request: { url: 'https://paced.test/token', body: { key: '{apiKey}' } } },
+    ] as const)('a $kind connection shares the pace too', async auth => {
+      const entry = paced(150, auth);
+      const keys = memoryKeys();
+      const pace = vi.spyOn(keys, 'pace');
+      const { app } = await setup(entry, keys, () => Response.json({ access_token: 't', token_type: 'bearer', expires_in: 3600 }));
+      await (await app.open(entry, 'row', owner))?.json('/a');
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
+    });
+
+    test.each([undefined, 150])('an option of 0 asks the store nothing (entry interval %s)', async declared => {
+      const entry = paced(declared);
+      const keys = memoryKeys();
+      const pace = vi.spyOn(keys, 'pace');
+      const { app, sent } = await setup(entry, keys);
+      await expect((await app.open(entry, 'row', owner, { minIntervalMs: 0 }))?.json('/a')).resolves.toEqual({});
+      expect(pace).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(1);
+    });
+
     test('a connection with no interval makes no pace call', async () => {
       const entry = paced();
       const keys = memoryKeys();
       const pace = vi.spyOn(keys, 'pace');
-      const { app } = await setup(entry, keys);
-      await (await app.open(entry, 'row', owner))?.json('/a');
+      const { app, sent } = await setup(entry, keys);
+      const api = await app.open(entry, 'row', owner);
+      expect(api).not.toBeNull();
+      await api?.json('/a');
+      expect(sent).toHaveLength(1);
       expect(pace).not.toHaveBeenCalled();
     });
 
-    test('a store with no pace keeps the local clock', async () => {
-      const entry = paced(150);
+    test.each([
+      ['the entry', 150, undefined],
+      ['the option', undefined, { minIntervalMs: 150 }],
+    ])('a store with no pace keeps the local clock on the interval of %s', async (_from, declared, options) => {
+      const entry = paced(declared);
       const { add, get, take, prune } = memoryKeys();
       const { app, sent } = await setup(entry, { add, get, take, prune });
-      const api = await app.open(entry, 'row', owner);
+      const api = await app.open(entry, 'row', owner, options);
       const started = Date.now();
       await api?.json('/a');
       await api?.json('/b');

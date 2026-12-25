@@ -303,15 +303,20 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test('a hold is never longer than a client may wait, so a provider cannot park the other callers for a day', async () => {
-    const held = async (retry?: { limit: number; maxWaitMs?: number }) => {
+    const held = async (retry?: { limit: number; maxWaitMs?: number }, seconds = 86_400) => {
       const asked: (number | undefined)[] = [];
       const http = createClient(defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', ...retry && { retry } } }), { token: 'k',
         pace: holdMs => { asked.push(holdMs); return Promise.resolve(0); },
-        fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '86400' } })) });
-      await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 86_400_000 });
-      return asked.at(-1);
+        fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } })) });
+      await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: seconds * 1000 });
+      return asked;
     };
-    expect([await held(), await held({ limit: 1 }), await held({ limit: 1, maxWaitMs: 5000 })]).toEqual([60_000, 60_000, 5000]);
+    expect([await held(), await held({ limit: 1 }), await held({ limit: 1, maxWaitMs: 5000 })])
+      .toEqual([[undefined, 60_000], [undefined, 60_000], [undefined, 5000]]);
+    expect([await held({ limit: 0, maxWaitMs: 5000 }), await held({ limit: 1, maxWaitMs: 200_000_000 }), await held({ limit: 1, maxWaitMs: 1000.5 }),
+      await held({ limit: 1, maxWaitMs: 0 })]).toEqual([[undefined, 5000], [undefined, 86_400_000], [undefined, 1001], [undefined]]);
+    // Only a stated wait over a day can show the day's ceiling.
+    expect(await held({ limit: 1, maxWaitMs: 200_000_000 }, 172_800)).toEqual([undefined, 86_400_000]);
   });
 
   test('a rate limit that states no wait holds the shared pace for the default wait', async () => {
