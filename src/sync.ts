@@ -53,12 +53,17 @@ export type SyncEvent = { connectionId: string; tenantId: string; provider: stri
 const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
 const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000;
 const FIRST_WAIT_MS = 30_000, LONGEST_WAIT_MS = 3_600_000, RATE_LIMIT_MS = 60_000, REFRESH_MS = 5000, PERSON_MS = 900_000;
+// A deletion of more records than this waits for a person when it is also more than `holdShare` of the live ones.
+const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
 const notBuilt = () => Promise.reject(new Error('not_built'));
 
 const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
 /** @internal */
 export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow, 'bookmark' | 'lastFullAt' | 'fullEverySeconds'>, changes: boolean, now: number) =>
   (changes && bookmark !== null && lastFullAt !== null && now - Date.parse(lastFullAt) < fullEverySeconds * 1000 ? 'changes' : 'full');
+
+// The generation of a confirmed hold is that of the changes passes after it too, so it does not tell the sweep on its own.
+const isConfirmedSweep = ({ pass, generation, confirmedGeneration }: SyncRow) => pass === 'sweep' && confirmedGeneration === generation;
 
 /** @internal What ends a turn that is no error of the provider or of the client. */
 export class TurnStopped extends Error {
@@ -69,8 +74,8 @@ export class TurnStopped extends Error {
 export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }: Pick<SyncRow, 'attempts' | 'restarts' | 'pass' | 'bookmark'>): Outcome {
   const growing = (times: number) => Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** times) * (0.5 + Math.random() / 2);
   const again = growing(attempts), startOver = { reason: 'provider_error', retryMs: growing(restarts), restart: true } as const;
-  // Otherwise the next request is the first of a full pass already, and a restart would change nothing.
-  const canRestart = pass === 'changes' || bookmark !== null;
+  // Otherwise the next request is the first of a full pass already, and a restart would change nothing. A sweep has no request to refuse, and is not dropped.
+  const canRestart = pass !== 'sweep' && (pass === 'changes' || bookmark !== null);
   if (error instanceof ProviderHttpError) {
     // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so. One of years is a time sent as a wait.
     if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: Math.min(error.retryAfterMs || RATE_LIMIT_MS, MAX_PACE_MS), counted: false };
@@ -96,7 +101,7 @@ export function syncWorker(config: {
   onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS } = config;
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
@@ -129,15 +134,50 @@ export function syncWorker(config: {
       if ((state === 'failing' || state === 'blocked') && reason) emit({ type: `sync.${state}`, ...at, reason });
       else if (before === 'failing' || before === 'blocked') emit({ type: 'sync.recovered', ...at });
     };
-    const complete = async () => {
-      const pass = claim.pass === 'changes' ? 'changes' : 'full';
-      const finished = await store.finishPass(claim, 0);
+    const complete = async (held: number) => {
+      const pass = claim.pass === 'changes' ? 'changes' : 'full', readNothing = isConfirmedSweep(claim);
+      const finished = await store.finishPass(claim, held);
       if (!finished) return;
       proceed(finished);
+      if (held > 0) emit({ type: 'sync.deletions_held', ...at, count: held });
       if (!onEvent) return;
       // Only now, and on its own: a stream whose bookmark is null would read its whole list again for a count that failed.
-      const changed = await store.changedCount(claim).catch((uncounted: unknown) => { report(uncounted); return null; });
-      if (changed !== null) emit({ type: 'sync.pass_completed', ...at, pass, changed, deleted: 0 });
+      const counts = await store.passCounts(claim).catch((uncounted: unknown) => { report(uncounted); return null; });
+      // What changed before a confirmed sweep was counted with the pass that read it.
+      if (counts) emit({ type: 'sync.pass_completed', ...at, pass, changed: readNothing ? 0 : counts.changed, deleted: counts.deleted });
+    };
+
+    // Marks the records that the last full pass did not find. A turn can end between any two of these statements: the next one begins here again,
+    // and finds only what is not marked yet.
+    const sweep = async (stable: boolean) => {
+      // A record with no usable id may be any of those that seem to be missing.
+      if (claim.incomplete) { await complete(0); return; }
+      const swept = await store.toSweep(claim);
+      if (!swept) return;
+      proceed(swept);
+      if (!stable) {
+        const flagged = await store.flagMissing(claim);
+        if (!flagged) return;
+        proceed(flagged);
+      }
+
+      const { live, gone } = await store.sweepCounts(claim, stable);
+      // Says what may be deleted, not what may not: a share that is no number then holds.
+      const allowed = isConfirmedSweep(claim) ? gone <= claim.heldDeletions : gone <= HOLD_ABOVE || gone <= live * holdShare;
+      if (!allowed) { await complete(gone); return; }
+
+      let after = '';
+      for (;;) {
+        const ids = await store.goneIds(claim, stable, after, SWEEP_BATCH), last = ids.at(-1);
+        if (last === undefined) { await complete(0); return; }
+        // A copy, because onChanges may empty the list it is given.
+        await deliver({ ...at, ownerId, records: [], deleted: [...ids] });
+        const marked = await store.markDeleted(claim, ids);
+        if (!marked) return;
+        proceed(marked);
+        if (Date.now() >= until) { await store.yieldTurn(claim); return; }
+        after = last;
+      }
     };
 
     try {
@@ -149,7 +189,7 @@ export function syncWorker(config: {
       const { entry, minIntervalMs } = source;
       const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
       if (!client) { await store.removeGone(claim); return; }
-      if (claim.pass === 'sweep') throw new Error('not_built');
+      if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
       if (claim.pass === null) {
         const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
         if (!started) return;
@@ -181,7 +221,7 @@ export function syncWorker(config: {
         const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
         if (!saved) return;
         proceed(saved);
-        if (done) { await complete(); return; }
+        if (done) { await (claim.pass === 'changes' ? complete(0) : sweep(stream.stable)); return; }
         if (Date.now() >= until) { await store.yieldTurn(claim); return; }
       }
       throw new Error(`pages_ended_early: ${name}`);

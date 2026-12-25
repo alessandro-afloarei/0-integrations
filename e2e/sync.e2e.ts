@@ -557,16 +557,6 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(asked.filter(text => text.includes('as changed'))).toEqual([]);
   });
 
-  test('a confirmed hold is kept, and claimed once, while there is no sweep', async () => {
-    put('contacts', 1);
-    await sync('contacts');
-    await world.sql`update integrations.syncs set state = 'held', held_deletions = 30, held_generation = generation, next_run_at = now() + interval '1 hour'`;
-    expect(await worker.confirmDeletions(connectionId, owner, 'contacts', 30)).toBe(true);
-    const { revision } = await row();
-    await drain();
-    expect(await row()).toMatchObject({ pass: 'sweep', held_deletions: 30, confirmed_generation: '1', revision: String(Number(revision) + 1) });
-  });
-
   test('an empty account completes its first pass', async () => {
     await sync('contacts', 'notes');
     expect(await worker.status(connectionId, owner)).toMatchObject([{ state: 'idle', live: 0, freshAsOf: expect.any(String) as string }, { state: 'idle', freshAsOf: expect.any(String) as string }]);
@@ -946,13 +936,13 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(errors).toEqual([[error, { connectionId, stream: 'contacts' }]]);
   });
 
-  test.each([['a page', 'with moved as', []], ['the end of a pass', 'set pass = null, fresh_as_of', ['1', '2', '3']]])('a database that refuses %s once costs one retry', async (_, text, saved) => {
+  test.each([['a page', 'with moved as', 'full', []], ['the end of a pass', 'set pass = null, fresh_as_of', 'sweep', ['1', '2', '3']]])('a database that refuses %s once costs one retry', async (_, text, pass, saved) => {
     put('notes', 1, 2, 3);
     world.crm.pageSize = 3;
     worker = watching({ query: refusing(text) });
     try {
       await sync('notes');
-      expect(await row('notes')).toMatchObject({ pass: 'full', reason: 'internal_error', attempts: 1, claimed_by: null });
+      expect(await row('notes')).toMatchObject({ pass, reason: 'internal_error', attempts: 1, claimed_by: null });
       await between(5, 30);
       expect(await ids('notes')).toEqual(saved);
       await again();
@@ -1025,5 +1015,392 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await again();
     expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed', 'sync.blocked']);
     expect(JSON.stringify(events)).not.toContain('gold');
+  });
+
+  const drop = (stream: string, ...gone: number[]) => { for (const id of gone) world.crm.drop(stream, id); };
+  const full = async (stream = 'contacts') => { await worker.restart(connectionId, owner, stream); return drain(); };
+  const changesPass = async () => { await worker.syncNow(connectionId, owner); return drain(); };
+  const confirm = (count: number, stream = 'contacts') => worker.confirmDeletions(connectionId, owner, stream, count);
+  const deleted = async (stream = 'contacts') => (await world.rows(connectionId, stream)).filter(found => found.deleted).map(found => found.id);
+  const handedDeleted = () => changes.flatMap(change => change.deleted);
+  const heldEvents = () => events.flatMap(event => (event.type === 'sync.deletions_held' ? [event.count] : []));
+  const lastThirty = range(100).slice(70);
+  // 100 contacts, of which a full pass no longer finds the last 30.
+  const holdThirty = async () => {
+    world.crm.pageSize = 100;
+    put('contacts', ...range(100));
+    await sync('contacts');
+    drop('contacts', ...lastThirty);
+    await full();
+    changes.length = 0;
+  };
+
+  test('on a stable stream, a deleted record is marked after one complete full pass, and is new when it comes back', async () => {
+    put('contacts', 1, 2, 3, 4, 5);
+    await sync('contacts');
+    changes.length = 0;
+    drop('contacts', 3);
+    await changesPass();
+    expect(await deleted()).toEqual([]);
+    await full();
+    expect((await world.rows(connectionId, 'contacts'))[2]).toEqual({ id: '3', deleted: true, payload: null });
+    expect(changes).toEqual([{ connectionId, ...owner, provider: 'crm', stream: 'contacts', records: [], deleted: ['3'] }]);
+    expect(await status()).toMatchObject({ state: 'idle', live: 4, deleted: 1, heldDeletions: 0 });
+    expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'full', changed: 0, deleted: 1 });
+    const { pass_started_at } = await row();
+    expect(await row()).toMatchObject({ last_full_at: pass_started_at, fresh_as_of: pass_started_at });
+    await full();
+    expect(handedDeleted()).toEqual(['3']);
+    world.crm.put('contacts', { id: 3, name: 'back' });
+    await changesPass();
+    expect(delivered()).toEqual([['3', 'new']]);
+    expect((await world.rows(connectionId, 'contacts'))[2]).toMatchObject({ deleted: false, payload: { name: 'back' } });
+  });
+
+  test('on a stream not stated stable, it takes two full passes in a row, and the first one that missed it is remembered', async () => {
+    put('notes', 1, 2, 3);
+    await sync('notes');
+    drop('notes', 1);
+    await full('notes');
+    expect([await deleted('notes'), handedDeleted()]).toEqual([[], []]);
+    await full('notes');
+    expect([await deleted('notes'), handedDeleted()]).toEqual([['1'], ['1']]);
+    expect(await world.sql`select missing_since from integrations.records where id = '1'`).toEqual([{ missing_since: '2' }]);
+  });
+
+  test('a record missing from one pass and back in the next is not deleted, nor by the next pass that misses it', async () => {
+    put('notes', 1, 2, 3);
+    await sync('notes');
+    drop('notes', 1);
+    await full('notes');
+    put('notes', 1);
+    await full('notes');
+    expect(await deleted('notes')).toEqual([]);
+    drop('notes', 1);
+    await full('notes');
+    expect([await deleted('notes'), handedDeleted()]).toEqual([[], []]);
+  });
+
+  test('a full pass that fails part way marks nothing, however often it is tried, and the one that completes does', async () => {
+    put('contacts', 1, 2, 3, 4, 5);
+    await sync('contacts');
+    drop('contacts', 4);
+    world.crm.refuse = query => (query.has('cursor') ? 500 : undefined);
+    await full();
+    await runs(2);
+    expect(await row()).toMatchObject({ pass: 'full', bookmark: { page: '2' }, reason: 'provider_unavailable', attempts: 3 });
+    expect([await deleted(), handedDeleted()]).toEqual([[], []]);
+    world.crm.refuse = undefined;
+    await again();
+    expect([await deleted(), handedDeleted()]).toEqual([['4'], ['4']]);
+  });
+
+  test.each(['contacts', 'notes'])('a full pass over %s with an item that has no id marks and flags nothing', async stream => {
+    put(stream, 1, 2, 3);
+    await sync(stream);
+    drop(stream, 3);
+    world.crm.answerNext([{ id: 1, name: 'renamed' }, { name: 'no id' }]);
+    await full(stream);
+    expect((await world.rows(connectionId, stream))[0]?.payload).toEqual({ id: 1, name: 'renamed' });
+    expect(await status()).toMatchObject({ state: 'idle', incomplete: true, live: 3, deleted: 0 });
+    expect(await world.sql`select distinct missing_since from integrations.records`).toEqual([{ missing_since: null }]);
+    expect(handedDeleted()).toEqual([]);
+  });
+
+  test('a deletion above the limit is held, raises the event, and confirmDeletions applies it with the count that was shown', async () => {
+    await holdThirty();
+    expect(await status()).toMatchObject({ state: 'held', heldDeletions: 30, live: 100, deleted: 0 });
+    expect(events.slice(-2)).toEqual([{ type: 'sync.deletions_held', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', count: 30 },
+      { type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 0, deleted: 0 }]);
+    for (const wrong of [0, 29, 31]) expect(await confirm(wrong)).toBe(false);
+    await again();
+    expect([await status(), handedDeleted()]).toMatchObject([{ state: 'held', heldDeletions: 30, live: 100 }, []]);
+    world.crm.put('contacts', { id: 1, name: 'still updating' });
+    await changesPass();
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ name: 'still updating' });
+    expect(events.at(-1)).toMatchObject({ pass: 'changes', changed: 1 });
+    const { last_full_at, fresh_as_of } = await row();
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', heldDeletions: 0, live: 70, deleted: 30 });
+    expect(await deleted()).toEqual(lastThirty.map(String));
+    expect(handedDeleted().sort()).toEqual(lastThirty.map(String).sort());
+    expect(await row()).toMatchObject({ last_full_at, fresh_as_of, held_generation: null });
+    expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'full', changed: 0, deleted: 30 });
+    expect(heldEvents()).toEqual([30]);
+  });
+
+  test.each([
+    [20, 100, {}, 'idle'], [21, 100, {}, 'held'], [21, 200, {}, 'idle'], [40, 200, {}, 'idle'], [41, 200, {}, 'held'],
+    [30, 100, { holdShare: 0.3 }, 'idle'], [30, 100, { holdShare: 0 }, 'held'], [20, 100, { holdShare: 0 }, 'idle'], [30, 100, { holdShare: NaN }, 'held'],
+  ])('%i deletions out of %i with %j leave the stream %s', async (count, of, config, state) => {
+    worker = watching(config);
+    world.crm.pageSize = 200;
+    put('contacts', ...range(of));
+    await sync('contacts');
+    drop('contacts', ...range(count));
+    await full();
+    const held = state === 'held';
+    expect(await status()).toMatchObject({ state, heldDeletions: held ? count : 0, deleted: held ? 0 : count });
+    expect(handedDeleted()).toHaveLength(held ? 0 : count);
+  });
+
+  test('a held deletion is applied by a later full pass that is back under the limit', async () => {
+    await holdThirty();
+    put('contacts', ...lastThirty.slice(5));
+    await full();
+    expect(await status()).toMatchObject({ state: 'idle', heldDeletions: 0, live: 95, deleted: 5 });
+    expect(await deleted()).toEqual(lastThirty.slice(0, 5).map(String));
+  });
+
+  test('a hold cannot be confirmed once a later full pass has started, or was dropped, and the next complete one holds its own', async () => {
+    await holdThirty();
+    world.crm.pageSize = 50;
+    world.crm.refuse = query => (query.has('cursor') ? 500 : undefined);
+    await full();
+    expect(await row()).toMatchObject({ pass: 'full', held_deletions: 30 });
+    expect(await confirm(30)).toBe(false);
+    await worker.restart(connectionId, owner, 'contacts');
+    expect(await status()).toMatchObject({ state: 'held', pass: null, heldDeletions: 30 });
+    expect(await confirm(30)).toBe(false);
+    world.crm.refuse = undefined;
+    drop('contacts', 1);
+    await drain();
+    expect([await status(), heldEvents()]).toMatchObject([{ state: 'held', heldDeletions: 31, live: 100 }, [30, 31]]);
+    expect(await confirm(30)).toBe(false);
+    expect(await confirm(31)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 69, deleted: 31 });
+  });
+
+  test('a hold does not outlive new arguments', async () => {
+    await holdThirty();
+    await worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { limit: 100 } } });
+    expect(await confirm(30)).toBe(false);
+    expect([await status(), handedDeleted()]).toMatchObject([{ state: 'idle', heldDeletions: 0, live: 100, deleted: 0 }, []]);
+  });
+
+  test('a full pass with an item that has no id leaves a hold as it was, and it cannot be confirmed before a complete one', async () => {
+    await holdThirty();
+    world.crm.answerNext([{ id: 1 }, { name: 'no id' }]);
+    await full();
+    expect(await status()).toMatchObject({ state: 'held', heldDeletions: 30, live: 100, incomplete: true });
+    expect(await confirm(30)).toBe(false);
+    await full();
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 70, deleted: 30, incomplete: false });
+  });
+
+  test('a confirmed sweep that finds more than was held deletes nothing, and holds again with the new count', async () => {
+    world.crm.pageSize = 100;
+    put('notes', ...range(100));
+    await sync('notes');
+    drop('notes', ...lastThirty);
+    await full('notes');
+    // Missing from one pass only, so not among the held: until the source states the stream stable.
+    drop('notes', 1, 2, 3, 4, 5);
+    await full('notes');
+    expect(await status()).toMatchObject({ state: 'held', heldDeletions: 30 });
+    expect(await confirm(30, 'notes')).toBe(true);
+    const { notes } = world.source.streams;
+    if (!notes) throw new Error('missing stream');
+    worker = watching({ sources: [{ ...world.source, streams: { notes: { ...notes, stable: true } } }] });
+    await drain();
+    expect([await status(), handedDeleted(), heldEvents()]).toMatchObject([{ state: 'held', pass: null, heldDeletions: 35, live: 100, deleted: 0 }, [], [30, 35]]);
+    expect(await confirm(30, 'notes')).toBe(false);
+    expect(await confirm(35, 'notes')).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 65, deleted: 35 });
+  });
+
+  test('a held record that a changes pass reads unchanged is not deleted when the hold is confirmed', async () => {
+    const back = { id: 80, name: 'n80', update_time: new Date().toISOString() };
+    world.crm.pageSize = 100;
+    put('contacts', ...range(100));
+    world.crm.put('contacts', back);
+    await sync('contacts');
+    drop('contacts', ...lastThirty);
+    await full();
+    changes.length = 0;
+    world.crm.put('contacts', back);
+    await changesPass();
+    expect(changes).toEqual([]);
+    expect(await status()).toMatchObject({ state: 'held', heldDeletions: 30 });
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 71, deleted: 29 });
+    expect([await deleted(), handedDeleted()].map(found => found.includes('80'))).toEqual([false, false]);
+  });
+
+  test('a confirmed sweep interrupted after its first batch goes on with the next turn, marks nothing twice, and ends no trouble', async () => {
+    world.crm.pageSize = 500;
+    put('contacts', ...range(2500));
+    await sync('contacts');
+    drop('contacts', ...range(2500));
+    await full();
+    expect(await status()).toMatchObject({ state: 'held', heldDeletions: 2500 });
+    expect(await confirm(2500)).toBe(true);
+    changes.length = 0;
+    events.length = 0;
+    const marks = () => world.sql<{ id: string; changed_at: Date }[]>`select id, changed_at::text, deleted_at::text from integrations.records where deleted_at is not null order by id`;
+    const query = queryOf(world.sql), from: unknown[] = [];
+    worker = watching({ query: (text, params) => { if (text.includes('order by r.id')) from.push(params[5]); return query(text, params); } },
+      batch => (batch === 2 ? Promise.reject(new Error('destination down')) : Promise.resolve()));
+    await drain();
+    expect(await row()).toMatchObject({ pass: 'sweep', state: 'failing', reason: 'destination_failed', attempts: 1, claimed_by: null });
+    const first = [...await marks()];
+    expect(first).toHaveLength(1000);
+    await again();
+    const all = [...await marks()], before = new Set(first.map(found => found.id));
+    expect(all).toHaveLength(2500);
+    expect(all.filter(found => before.has(found.id))).toEqual(first);
+    expect(changes.map(change => change.deleted.length)).toEqual([1000, 1000, 1000, 500]);
+    expect(changes[2]?.deleted).toEqual(changes[1]?.deleted);
+    expect(new Set(handedDeleted()).size).toBe(2500);
+    // Each batch is read from where the one before it ended.
+    const ends = changes.map(change => change.deleted.at(-1));
+    expect(from).toEqual(['', ends[0], '', ends[2], ends[3]]);
+    expect(await row()).toMatchObject({ pass: null, state: 'failing', reason: 'destination_failed', held_deletions: 0 });
+    await again();
+    expect(await row()).toMatchObject({ state: 'idle', reason: null });
+    expect(told()).toEqual(['sync.failing', 'sync.pass_completed', 'sync.recovered', 'sync.pass_completed']);
+  });
+
+  test('a sweep stops after turnMs and the next turn goes on, and the event counts the whole pass', async () => {
+    world.crm.pageSize = 500;
+    put('contacts', ...range(1200));
+    await sync('contacts');
+    drop('contacts', ...range(1100));
+    worker = watching({ turnMs: 1, holdShare: 1 }, () => new Promise(resolve => { setTimeout(resolve, 5); }));
+    events.length = 0;
+    expect((await full()).turns).toBeGreaterThan(2);
+    expect(await status()).toMatchObject({ state: 'idle', live: 100, deleted: 1100 });
+    expect(handedDeleted()).toHaveLength(1100);
+    expect(events).toMatchObject([{ type: 'sync.pass_completed', pass: 'full', changed: 0, deleted: 1100 }]);
+  });
+
+  test('a failed sweep that is no confirmed one is over, and the stream recovered, once the next turn finishes it', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    drop('contacts', 3);
+    worker = watching({}, batch => (batch === 1 ? Promise.reject(new Error('destination down')) : Promise.resolve()));
+    await full();
+    expect(await row()).toMatchObject({ pass: 'sweep', state: 'failing', reason: 'destination_failed' });
+    const asked = world.crm.requests.length;
+    await again();
+    expect(world.crm.requests).toHaveLength(asked);
+    expect(await row()).toMatchObject({ pass: null, state: 'idle', reason: null });
+    expect([await deleted(), handedDeleted()]).toEqual([['3'], ['3', '3']]);
+    expect(told().slice(-2)).toEqual(['sync.recovered', 'sync.pass_completed']);
+  });
+
+  test.each(['set pass = \'sweep\'', 'missing_since = s.generation', 'as live', 'order by r.id', 'deleted_at = now()', 'set pass = null, fresh_as_of']
+    .flatMap(text => [[text, 'is refused'], [text, 'is written and its answer lost']]))('a sweep whose statement with "%s" %s ends as one that was not interrupted', async (text, how) => {
+    put('notes', 1, 2, 3, 4);
+    await sync('notes');
+    drop('notes', 1);
+    await full('notes');
+    drop('notes', 2);
+    const query = queryOf(world.sql);
+    let interrupted = 0;
+    worker = watching({ query: async (asked, params) => {
+      if (interrupted > 0 || !asked.includes(text)) return query(asked, params);
+      interrupted++;
+      if (how !== 'is refused') await query(asked, params);
+      throw new Error('connection lost');
+    } });
+    await full('notes');
+    expect(interrupted).toBe(1);
+    // Only where the pass was finished and the answer lost is there a new pass, the second one without note 2.
+    const finished = (await row('notes')).pass === null;
+    await again();
+    expect(await deleted('notes')).toEqual(finished ? ['1', '2'] : ['1']);
+    expect(await world.sql`select id, missing_since from integrations.records where missing_since is not null order by id`)
+      .toEqual([{ id: '1', missing_since: '2' }, { id: '2', missing_since: '3' }]);
+    expect(await row('notes')).toMatchObject({ pass: null, state: 'idle', reason: null, attempts: 0 });
+  });
+
+  test('a worker that loses its claim during a sweep hands over no live record', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    changes.length = 0;
+    const query = queryOf(world.sql);
+    let taken = false;
+    worker = watching({ query: async (text, params) => {
+      if (!taken && text.includes('order by r.id')) {
+        taken = true;
+        // Another worker has begun a full pass, in which no record is found yet.
+        await world.sql`update integrations.syncs set claimed_by = 'other', claimed_until = now() + interval '1 hour', revision = revision + 1, pass = 'full', generation = generation + 1`;
+      }
+      return query(text, params);
+    } });
+    events.length = 0;
+    await full();
+    expect(taken).toBe(true);
+    expect([changes, events, await deleted()]).toEqual([[], [], []]);
+    expect(await row()).toMatchObject({ claimed_by: 'other', pass: 'full' });
+  });
+
+  test('a worker whose claim is taken while a batch is handed over marks nothing', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    drop('contacts', 3);
+    worker = watching({}, () => world.sql`update integrations.syncs set claimed_by = 'other', claimed_until = now() + interval '1 hour', revision = revision + 1`);
+    events.length = 0;
+    await full();
+    expect([await deleted(), events]).toEqual([[], []]);
+    expect(await row()).toMatchObject({ claimed_by: 'other', pass: 'sweep' });
+  });
+
+  test('the records marked are the ones handed over, whatever onChanges does with the list', async () => {
+    put('contacts', 1, 2, 3);
+    await sync('contacts');
+    drop('contacts', 2, 3);
+    worker = watching({ onChanges: change => { change.deleted.splice(0, 2, '1'); return Promise.resolve(); } });
+    await full();
+    expect(await deleted()).toEqual(['2', '3']);
+  });
+
+  test('without onChanges a deleted record is marked all the same', async () => {
+    worker = world.worker();
+    put('contacts', 1, 2);
+    await sync('contacts');
+    drop('contacts', 2);
+    await full();
+    expect(await deleted()).toEqual(['2']);
+  });
+
+  test('a stuck stream that reaches a hold stays failing, after disable and enable too, and is held and can be confirmed once it recovers', async () => {
+    world.crm.pageSize = 100;
+    put('contacts', ...range(100));
+    await sync('contacts');
+    world.crm.refuse = query => (query.has('updated_since') ? 400 : undefined);
+    await runs(7);
+    expect(await row()).toMatchObject({ state: 'failing', reason: 'provider_error', restarts: 2, pass: null });
+    drop('contacts', ...lastThirty);
+    await again();
+    const stuck = { state: 'failing', reason: 'provider_error', heldDeletions: 30, live: 100, deleted: 0 };
+    expect(await status()).toMatchObject(stuck);
+    expect(told().filter(type => type !== 'sync.pass_completed')).toEqual(['sync.failing', 'sync.deletions_held']);
+    await worker.disable(connectionId, owner);
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    expect(await status()).toMatchObject(stuck);
+    expect(await confirm(30)).toBe(false);
+    world.crm.refuse = undefined;
+    await again();
+    expect(await status()).toMatchObject({ state: 'held', reason: null, heldDeletions: 30 });
+    expect(told().slice(-2)).toEqual(['sync.recovered', 'sync.pass_completed']);
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 70, deleted: 30 });
+  });
+
+  test('a confirmed sweep does not forget that the stream has started over', async () => {
+    await holdThirty();
+    await world.sql`update integrations.syncs set restarts = 1`;
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await row()).toMatchObject({ state: 'idle', restarts: 1, held_deletions: 0 });
   });
 });

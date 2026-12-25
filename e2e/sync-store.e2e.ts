@@ -57,7 +57,7 @@ describe('the sync statements on a real Postgres', () => {
   // What a worker does with the stream on its next turn: it sweeps only where it was told to. Answers how many records are deleted after it.
   const sweep = async () => {
     const claim = await due();
-    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.goneIds(claim, true, 1000));
+    if (claim.pass === 'sweep' && !claim.incomplete) await store.markDeleted(claim, await store.goneIds(claim, true, '', 1000));
     await store.yieldTurn(claim);
     return (await records()).filter(record => record.deleted).length;
   };
@@ -109,7 +109,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await race.pool`select from integrations.syncs where claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
     expect(saved).toEqual({ connectionId: claim.connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60,
       pass: 'full', bookmark: { page: 'B' }, generation: 1, revision: 2, passStartedAt: claim.passStartedAt, lastFullAt: null, incomplete: true,
-      state: 'syncing', reason: null, attempts: 0, restarts: 0, confirmedGeneration: null });
+      state: 'syncing', reason: null, attempts: 0, restarts: 0, heldDeletions: 0, confirmedGeneration: null });
     expect(claim.passStartedAt).toMatch(/^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/u);
     expect(await records()).toEqual([{ id: '"2"', hash: 'h2', payload: null, generation: 1, missing: null, deleted: false },
       { id: '1', hash: 'h1', payload: { id: 1, note: 'it\'s "$1"' }, generation: 1, missing: null, deleted: false }]);
@@ -169,7 +169,7 @@ describe('the sync statements on a real Postgres', () => {
     await add('contacts', connectionId);
     await fullPass(['1'], 0);
     const claim = await due();
-    expect(await store.goneIds(claim, true, 10)).toEqual(['2']);
+    expect(await store.goneIds(claim, true, '', 10)).toEqual(['2']);
     await store.remove(connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
@@ -275,15 +275,25 @@ describe('the sync statements on a real Postgres', () => {
     claim = held(await store.startPass(claim, 'full'));
     await store.flagMissing(claim);
     expect((await records()).map(({ missing }) => missing as number | null)).toEqual([3, 2, 2]);
-    expect([await store.goneIds(claim, false, 10), await store.goneIds(claim, false, 1), await store.goneIds(claim, true, 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
+    expect([await store.goneIds(claim, false, '', 10), await store.goneIds(claim, false, '', 1), await store.goneIds(claim, true, '', 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
+    expect([await store.goneIds(claim, true, '1', 1), await store.goneIds(claim, true, '2', 10), await store.goneIds(claim, true, '3', 10)]).toEqual([['2'], ['3'], []]);
     expect(await store.markDeleted({ ...claim, worker: 'b' }, ['2'])).toBeNull();
     expect(await store.markDeleted(claim, ['2'])).not.toBeNull();
     expect((await records())[1]).toEqual({ id: '2', hash: 'hash-2', payload: null, generation: 1, missing: 2, deleted: true });
-    expect([await store.sweepCounts(claim, false), await store.goneIds(claim, false, 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
+    expect([await store.sweepCounts(claim, false), await store.goneIds(claim, false, '', 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
     const deletedAt = () => race.pool`select changed_at, deleted_at from integrations.records where id = '2'`, before = [...await deletedAt()];
     await store.markDeleted(claim, ['2', '3']);
     expect([...await deletedAt()]).toEqual(before);
     expect(await store.sweepCounts(claim, false)).toEqual({ live: 1, gone: 0 });
+  });
+
+  test('a worker that lost its claim is given no ids, though the pass of another one makes every record look gone', async () => {
+    await add();
+    await fullPass(['1', '2'], 0);
+    const lost = held(await store.toSweep(held(await store.startPass(await due(), 'full'))));
+    await race.pool`update integrations.syncs set claimed_until = null`;
+    const taken = held(await store.startPass(await due(), 'full'));
+    expect([await store.goneIds(taken, true, '', 10), await store.goneIds(lost, true, '', 10), await store.goneIds({ ...taken, worker: 'b' }, true, '', 10)]).toEqual([['1', '2'], [], []]);
   });
 
   test('a finished pass sets its times, and only a full one decides whether a deletion is held', async () => {
@@ -316,7 +326,7 @@ describe('the sync statements on a real Postgres', () => {
     const claim = held(await store.startPass(await due(), 'changes'));
     const saved = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['5'] }, MINUTE));
     expect((await records()).find(record => record.id === '5')).toMatchObject({ generation: 2 });
-    expect(await store.goneIds(saved, true, 1000)).not.toContain('5');
+    expect(await store.goneIds(saved, true, '', 1000)).not.toContain('5');
     await store.finishPass(saved, 0);
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
     expect(await sweep()).toBe(29);
@@ -369,7 +379,7 @@ describe('the sync statements on a real Postgres', () => {
     await store.enable({ ...claim, args: { org_id: 9 } });
     expect(await missing()).toEqual([null, null]);
     await fullPass(['1'], 0);
-    expect(await store.goneIds(claim, false, 10)).toEqual([]);
+    expect(await store.goneIds(await due(), false, '', 10)).toEqual([]);
   });
 
   test('enable with new arguments also forgets the records flagged while it waited', async () => {
@@ -528,6 +538,7 @@ describe('the sync statements on a real Postgres', () => {
     [blocked, failing],
     [{ ...blocked, restarts: 1 }, { state: 'syncing', reason: null, restarts: 1 }],
     [{ ...failing, state: 'held' }, { ...failing, state: 'held' }],
+    [{ ...failing, reason: 'rate_limited' }, failing],
   ])('a saved page over %j leaves %j', async (before, after) => {
     const claim = await inPass('full', before);
     expect(await page(queryOf(race.pool), claim, '1')).toMatchObject({ ...after, attempts: 0 });
@@ -544,6 +555,38 @@ describe('the sync statements on a real Postgres', () => {
     const claim = await inPass(pass, before);
     if (at !== null) await race.pool`update integrations.syncs set bookmark = '{"page":"x"}'`;
     expect(await store.finishPass(claim, 0)).toMatchObject({ ...after, attempts: 0 });
+  });
+
+  // A confirmed sweep reads nothing, so it proves nothing: it ends the hold, and no trouble.
+  test.each<[Health, Health]>([
+    [failing, failing],
+    [{ ...failing, state: 'held' }, failing],
+    [{ state: 'failing', reason: 'destination_failed', restarts: 1 }, { state: 'failing', reason: 'destination_failed', restarts: 1 }],
+    [{ ...blocked, restarts: 0 }, { ...blocked, restarts: 0 }],
+    [{ state: 'held', reason: null, restarts: 1 }, { ...well, restarts: 1 }],
+    [{ state: 'held', reason: 'rate_limited', restarts: 0 }, well],
+  ])('a confirmed sweep over %j leaves %j, with a bookmark or without one', async (before, after) => {
+    for (const bookmark of [null, '{"page":"x"}']) {
+      await race.pool`truncate integrations.syncs`;
+      const claim = await inPass('sweep', before);
+      await race.pool`update integrations.syncs set bookmark = ${bookmark}::text::jsonb, held_deletions = 30, held_generation = generation, confirmed_generation = generation`;
+      expect(await store.finishPass(claim, 0)).toMatchObject({ ...after, heldDeletions: 0 });
+      expect(await row()).toMatchObject({ held_generation: null });
+    }
+  });
+
+  test('a stuck stream that holds a deletion stays failing, after disable and enable too, and is held once a changes pass finishes', async () => {
+    const claim = await inPass('sweep', failing), stuck = { ...failing, held_deletions: 30, held_generation: '0' };
+    await race.pool`update integrations.syncs set bookmark = '{"page":"x"}'`;
+    await store.finishPass(claim, 30);
+    expect(await row()).toMatchObject(stuck);
+    await store.disable(claim.connectionId, owner);
+    await store.enable(claim);
+    expect(await row()).toMatchObject(stuck);
+    expect(await store.confirm(claim.connectionId, owner, 'contacts', 30)).toBe(false);
+    await store.finishPass(held(await store.startPass(await due(), 'changes')), 0);
+    expect(await row()).toMatchObject({ state: 'held', reason: null, restarts: 0, held_deletions: 30 });
+    expect(await store.confirm(claim.connectionId, owner, 'contacts', 30)).toBe(true);
   });
 
   test('a new pass keeps failing and blocked', async () => {

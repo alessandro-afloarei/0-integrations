@@ -34,7 +34,7 @@ function fakeCrm() {
       streams.set(stream, records.set(String(record.id), { update_time: new Date().toISOString(), ...record }));
     },
     drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
-    clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; },
+    clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; crm.pageSize = 2; },
     failNext(status: number, headers: Record<string, string> = {}) { scripted = Response.json({}, { status, headers }); },
     // The next request is answered with these items as they are, on a page that is the last one.
     answerNext(items: Item[]) { scripted = Response.json({ items }); } };

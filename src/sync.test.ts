@@ -100,6 +100,8 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['a later one on a saved page, after an outage', http('not_found'), { ...later, attempts: 6 }, grows, startsOver],
   ['a third one on the first request of a changes pass', http('request_failed'), { pass: 'changes', bookmark: { page: null }, attempts: 2 }, grows, startsOver],
   ['a third one on the first page of a full pass', http('rejected'), { attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
+  ['a third one during a sweep, which is tried again', http('request_failed'), { ...later, pass: 'sweep', attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
+  ['a refused bookmark during a sweep', new TypeError('from_invalid'), { ...later, pass: 'sweep' }, grows, { reason: 'internal_error', counted: true }],
   ['a third one before any pass', http('rejected'), { pass: null, attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
   ['a first page whose items all have no id', new TurnStopped('id_missing'), {}, 3_600_000, { state: 'failing', reason: 'id_missing', counted: true }],
   ['an onChanges that threw', new TurnStopped('destination_failed'), { attempts: 2 }, grown, { state: 'failing', reason: 'destination_failed', counted: true }],
