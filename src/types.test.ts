@@ -131,7 +131,8 @@ function checkTypes() {
     tokenSource(s2s, { secret: { clientSecret: 's' }, values: { accountId: 'a', clientId: 'c' } }),
     accessToken({ vault: {} as Vault, secrets: postgresStore(query).connections, connectionId: 'c1', provider: linear, withLock, refresh: () => Promise.resolve(grant) }),
     app.open(linear, 'c1', owner), app.disconnect('c1', owner),
-    sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: () => Promise.resolve() }),
+    sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: page => { expectTypeOf(page.raw).toEqualTypeOf<unknown[]>(); return Promise.resolve(); } }),
+    expectTypeOf(api.walk('issues.list', { teamId: '1' })).toExtend<AsyncGenerator<{ raw: unknown[] }>>(),
     verifyWebhook, challengeAnswer, deliveryId, readCappedBody, fakeProvider, fakeFetch, fakeDelivery,
     listProviders, connectPath, connectKey, readLanding, controlOf, wordsFor, keys, {} as Vault, {} as Entry,
   ];

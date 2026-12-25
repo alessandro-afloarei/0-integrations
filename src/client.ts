@@ -17,7 +17,7 @@ type Args<O> = O extends { params: infer Ps }
   : Record<string, never>;
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
 type Resume = { from?: Checkpoint | null };
-type Walked<R> = { records: R[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
+type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
 type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
@@ -259,13 +259,14 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
-        const page: Walked<unknown> = { records: [], skipped: [], next, done };
+        const page: Walked<unknown> = { records: [], raw: [], skipped: [], next, done };
         for (const answer of items) {
-          if (item === undefined) { page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
+          if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
           const read = records === undefined ? answer : readPath(answer, records);
           const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read;
           if ((found === undefined || found === null) && (counted || (holder !== undefined && checkOf({}, xml)(holder.reduce<unknown>((value, key) => readPath(value, key), answer)) !== INVALID))) continue;
           if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
+          page.raw = page.raw.concat(found);
           const parsed = parseEntries(schemaOf(item, xml), found);
           page.records = page.records.concat(parsed.items);
           page.skipped = page.skipped.concat(parsed.skipped);
