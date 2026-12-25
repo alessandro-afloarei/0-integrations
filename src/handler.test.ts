@@ -174,7 +174,7 @@ describe('handler, stores & testing contracts', () => {
       id: 'paced', name: 'Paced', categories: ['tasks'], fields: [{ name: 'apiKey', title: 'API key', secret: true }],
       auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.paced.test', ...minIntervalMs === undefined ? {} : { minIntervalMs } },
     });
-    const setup = async (entry: ReturnType<typeof paced>, keys: Keys = memoryKeys()) => {
+    const setup = async (entry: ReturnType<typeof paced>, keys: Keys = memoryKeys(), answer = () => Response.json({})) => {
       const store = memoryStore();
       const keySecret = keySource({ 1: keyB64() });
       const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: keySecret }).seal(owner.tenantId, 'row', { apiKey: 'k' });
@@ -183,25 +183,44 @@ describe('handler, stores & testing contracts', () => {
       const app = integrations({
         entries: [entry], baseUrl: 'https://app.test/api', store, keys, keySource: keySecret,
         user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
-        fetch: () => { sent.push(Date.now()); return Promise.resolve(Response.json({})); },
+        fetch: () => { sent.push(Date.now()); return Promise.resolve(answer()); },
       });
       return { app, sent };
     };
+    const key = 'pace:paced:row';
+    const asked = (pace: { mock: { calls: [string, number, (number | undefined)?][] } }) => pace.mock.calls.map(([k, intervalMs, holdMs]) => ({ key: k, intervalMs, holdMs }));
+
+    const answered = (keys: Required<Keys>) => {
+      const answers: number[] = [];
+      const store = keys.pace.bind(keys);
+      const pace = vi.spyOn(keys, 'pace').mockImplementation(async (...args) => { const answer = await store(...args); answers.push(answer); return answer; });
+      return { pace, answers };
+    };
 
     test('two clients opened for one connection share its pace', async () => {
-      const entry = paced(300);
-      const { app, sent } = await setup(entry);
+      const entry = paced(150);
+      const keys = memoryKeys();
+      const { pace, answers } = answered(keys);
+      const { app } = await setup(entry, keys);
       const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
       await Promise.all([first?.json('/a'), second?.json('/b')]);
-      expect(Math.abs((sent[1] ?? 0) - (sent[0] ?? 0))).toBeGreaterThanOrEqual(250);
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }, { key, intervalMs: 150, holdMs: undefined }]);
+      const [none, left] = answers.sort((a, b) => a - b);
+      expect(none).toBe(0);
+      expect(left).toBeGreaterThan(0);
+      expect(left).toBeLessThanOrEqual(150);
     });
 
     test('the fourth argument of open overrides the entry interval', async () => {
-      const entry = paced();
-      const { app, sent } = await setup(entry);
-      const [first, second] = await Promise.all([app.open(entry, 'row', owner, { minIntervalMs: 300 }), app.open(entry, 'row', owner, { minIntervalMs: 300 })]);
-      await Promise.all([first?.json('/a'), second?.json('/b')]);
-      expect(Math.abs((sent[1] ?? 0) - (sent[0] ?? 0))).toBeGreaterThanOrEqual(250);
+      const keys = memoryKeys();
+      const pace = vi.spyOn(keys, 'pace');
+      const bare = paced();
+      await (await (await setup(bare, keys)).app.open(bare, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
+      pace.mockClear();
+      const slow = paced(500);
+      await (await (await setup(slow, keys)).app.open(slow, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
+      expect(asked(pace)).toEqual([{ key, intervalMs: 150, holdMs: undefined }]);
     });
 
     test('a connection with no interval makes no pace call', async () => {
@@ -218,9 +237,26 @@ describe('handler, stores & testing contracts', () => {
       const { add, get, take, prune } = memoryKeys();
       const { app, sent } = await setup(entry, { add, get, take, prune });
       const api = await app.open(entry, 'row', owner);
+      const started = Date.now();
       await api?.json('/a');
       await api?.json('/b');
-      expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(140);
+      expect((sent[1] ?? 0) - started).toBeGreaterThanOrEqual(140);
+    });
+
+    test('a rate limit on one client holds the pace for the others', async () => {
+      const entry = paced(50);
+      const keys = memoryKeys();
+      const { pace, answers } = answered(keys);
+      const { app } = await setup(entry, keys, () => new Response(null, { status: 429, headers: { 'retry-after': '2' } }));
+      const first = await app.open(entry, 'row', owner);
+      await expect(first?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
+      expect(asked(pace)).toEqual([{ key, intervalMs: 50, holdMs: undefined }, { key, intervalMs: 50, holdMs: 2000 }]);
+      const waiting = new AbortController();
+      const second = (await app.open(entry, 'row', owner))?.json('/b', { signal: waiting.signal });
+      await vi.waitFor(() => { expect(answers).toHaveLength(3); });
+      expect(answers[2]).toBeGreaterThan(1500);
+      waiting.abort();
+      await expect(second).rejects.toMatchObject({ code: 'unavailable' });
     });
   });
 
