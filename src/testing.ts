@@ -2,7 +2,7 @@ import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyP
 import { isDeepStrictEqual } from 'node:util';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
-import { lockFrom, type Keys, type WithLock } from './credentials.js';
+import { lockFrom, paceError, type Keys, type WithLock } from './credentials.js';
 import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders } from './http.js';
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, secretFields, setOwn, textOf } from './rules.js';
@@ -656,8 +656,8 @@ export function memoryKeys(): Required<Keys> {
       return Promise.resolve(deleted);
     },
     pace(key, intervalMs, holdMs) {
-      const valid = (ms: number) => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000;
-      if (!valid(intervalMs) || (holdMs !== undefined && !valid(holdMs))) return Promise.reject(new TypeError('pace_invalid'));
+      const invalid = paceError(intervalMs, holdMs);
+      if (invalid) return Promise.reject(invalid);
       const now = Date.now(), next = Math.max(paced.get(key) ?? 0, now);
       if (holdMs !== undefined) { paced.set(key, Math.max(next, now + holdMs)); return Promise.resolve(0); }
       paced.set(key, next + intervalMs);

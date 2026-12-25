@@ -500,7 +500,7 @@ describe('handler, stores & testing contracts', () => {
       await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
       await db.exec(`insert into integrations.connections (id, tenant_id, owner_id, provider, kind, "values", sealed)
         values ('legacy', 'team', 'owner', 'exa', 'key', '{}', '{}')`);
-      for (const file of ['postgres-002.sql', 'postgres-003.sql']) {
+      for (const file of ['postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']) {
         const sql = readFileSync(new URL(file, import.meta.url), 'utf8');
         await db.exec(sql);
         await db.exec(sql);

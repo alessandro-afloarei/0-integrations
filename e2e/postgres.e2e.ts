@@ -288,4 +288,14 @@ describe('the Postgres adapter on a real server', () => {
     });
     expect(JSON.stringify(plan)).toContain('keys_expires');
   });
+
+  test('prune removes a pace row whose time has passed and keeps one that has not', async () => {
+    const [past, ahead] = [`pace:${randomUUID()}`, `pace:${randomUUID()}`];
+    await keys.pace(past, 1);
+    await keys.pace(ahead, 1, 60_000);
+    await sleep(20);
+    await keys.prune();
+    const rows = await pool`select key from integrations.paces where key in (${past}, ${ahead})`;
+    expect(rows.map(row => row.key as string)).toEqual([ahead]);
+  });
 });

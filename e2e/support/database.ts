@@ -9,7 +9,7 @@ declare module 'vitest' {
 }
 
 const require = createRequire(import.meta.url);
-const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql']
+const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']
   .map(file => readFileSync(require.resolve(`0-integrations/${file}`), 'utf8')).join('\n');
 
 export default async function setup(project: TestProject): Promise<(() => Promise<void>) | undefined> {

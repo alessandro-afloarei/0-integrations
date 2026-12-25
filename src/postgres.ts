@@ -1,4 +1,4 @@
-import type { Keys } from './credentials.js';
+import { paceError, type Keys } from './credentials.js';
 import type { Connection, ConnectionStatus, ConnectionStore, Sealed } from './vault.js';
 
 export type Query = (text: string, params: Param[]) => Promise<readonly Record<string, unknown>[]>;
@@ -91,7 +91,7 @@ export function postgresStore(query: Query): ConnectionStore {
   };
 }
 
-export function postgresKeys(query: Query): Required<Omit<Keys, 'pace'>> {
+export function postgresKeys(query: Query): Required<Keys> {
   return {
     async add(key, value, ttlSeconds) {
       if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 2_147_483_647) throw new TypeError('ttl_invalid');
@@ -110,8 +110,26 @@ export function postgresKeys(query: Query): Required<Omit<Keys, 'pace'>> {
       return row ? row.value as string : null;
     },
     async prune() {
-      const [row] = await query('with deleted as (delete from integrations.keys where expires_at <= statement_timestamp() returning 1) select count(*)::int as deleted from deleted', []);
+      const [row] = await query(`with deleted as (delete from integrations.keys where expires_at <= statement_timestamp() returning 1),
+        passed as (delete from integrations.paces where next_at <= statement_timestamp() returning 1)
+        select (select count(*) from deleted)::int + (select count(*) from passed)::int as deleted`, []);
       return Number(row?.deleted ?? 0);
+    },
+    async pace(key, intervalMs, holdMs) {
+      const invalid = paceError(intervalMs, holdMs);
+      if (invalid) throw invalid;
+      if (holdMs !== undefined) {
+        await query(`insert into integrations.paces as p (key, next_at)
+          values ($1, clock_timestamp() + $2::integer * interval '1 millisecond')
+          on conflict (key) do update set next_at = greatest(p.next_at, excluded.next_at)`, [key, holdMs]);
+        return 0;
+      }
+      const [row] = await query(`insert into integrations.paces as p (key, next_at)
+        values ($1, clock_timestamp() + $2::integer * interval '1 millisecond')
+        on conflict (key) do update
+          set next_at = greatest(p.next_at, clock_timestamp()) + $2::integer * interval '1 millisecond'
+        returning greatest(0, ceil(extract(epoch from (next_at - clock_timestamp())) * 1000)::integer - $2::integer) as wait`, [key, intervalMs]);
+      return Number(row?.wait ?? 0);
     },
   };
 }
