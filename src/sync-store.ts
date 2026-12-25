@@ -98,11 +98,12 @@ export function syncStore(query: Query) {
       // With other arguments the sub-select finds no row, which sets all five to null, and a worker still walking the old ones is evicted:
       // what was held under them can no longer be confirmed. A record missing under them is not missing under the new ones either.
       // Every flagged record is behind its stream's generation. That finds the ones flagged while this waited too, and `missing_since` would not.
-      await query(`with other as (select generation from integrations.syncs where connection_id = $1 and stream = $2 and args <> $6::text::jsonb),
-        forgotten as (update integrations.records r set missing_since = null from other
-          where r.connection_id = $1 and r.stream = $2 and r.deleted_at is null and r.generation < other.generation)
+      // The generation is read from the locked row, after the wait: a full pass that began meanwhile has raised it, and flagged records behind the new one.
+      await query(`with locked as (select generation, args from integrations.syncs where connection_id = $1 and stream = $2 for update),
+        forgotten as (update integrations.records r set missing_since = null from locked
+          where locked.args <> $6::text::jsonb and r.connection_id = $1 and r.stream = $2 and r.deleted_at is null and r.generation < locked.generation)
         insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
-        values ($1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer)
+        select $1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer from (select) new left join locked on true
         on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
           state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'

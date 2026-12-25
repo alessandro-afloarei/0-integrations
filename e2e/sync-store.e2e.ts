@@ -391,6 +391,18 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
     expect(await missing()).toEqual([null, null]);
   });
 
+  test('enable with new arguments also forgets a record flagged by a full pass that began while it waited', async () => {
+    await add();
+    await fullPass(['1', '2'], 0);
+    const claim = await due();
+    // The racers read the stream before this commits: at its old generation, which neither record is behind.
+    await race.behind(async query => {
+      const inside = syncStore(query);
+      await inside.flagMissing(held(await page(query, held(await inside.startPass(claim, 'full')), '1')));
+    }, query => syncStore(query).enable({ ...claim, args: { org_id: 9 } }));
+    expect(await missing()).toEqual([null, null]);
+  });
+
   const hashes = async () => (await records()).map(record => record.hash as string);
 
   test('a batch of gone records is taken with its hashes forgotten, and a stale claim takes none and writes nothing', async () => {
