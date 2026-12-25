@@ -20,7 +20,7 @@ import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource, typ
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor } from './screen.js';
-import { sync, type Checkpoint } from './sync.js';
+import { catalogueSource, sync, type Checkpoint, type Source } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type Account as VaultAccount, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -133,6 +133,7 @@ function checkTypes() {
     app.open(linear, 'c1', owner), app.open(linear, 'c1', owner, { minIntervalMs: 100 }), app.disconnect('c1', owner),
     sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: page => { expectTypeOf(page.raw).toEqualTypeOf<unknown[]>(); return Promise.resolve(); } }),
     expectTypeOf(api.walk('issues.list', { teamId: '1' })).toExtend<AsyncGenerator<{ raw: unknown[] }>>(),
+    [catalogueSource(acme, { issues: { operation: 'issues.list' } }), catalogueSource(linear, {})] satisfies readonly Source[],
     verifyWebhook, challengeAnswer, deliveryId, readCappedBody, fakeProvider, fakeFetch, fakeDelivery,
     listProviders, connectPath, connectKey, readLanding, controlOf, wordsFor, keys, {} as Vault, {} as Entry,
   ];

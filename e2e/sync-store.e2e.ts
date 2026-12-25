@@ -1,0 +1,222 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest';
+import type { Query } from '0-integrations/postgres';
+// Not a package export: these statements are private, and their races need two connections on one row.
+import { syncStore, type Claim, type SyncRow } from '../dist/sync-store.js';
+import { queryOf, testDatabase } from './support/database.js';
+import { openRace } from './support/race.js';
+
+const url = inject('databaseUrl');
+const MINUTE = 60_000;
+const owner = { tenantId: 'tenant', ownerId: 'owner' };
+
+describe('the sync statements on a real Postgres', () => {
+  if (url === '') {
+    test.skip('is not run: INTEGRATIONS_TEST_DATABASE_URL is not set, so the run has no database');
+    return;
+  }
+  // A claim takes any stream that is due, so these tests need a database no worker of another file reads.
+  let own: Awaited<ReturnType<typeof testDatabase>>, race: ReturnType<typeof openRace>, store: ReturnType<typeof syncStore>;
+  beforeAll(async () => {
+    own = await testDatabase(url);
+    race = openRace(own.url);
+    store = syncStore(queryOf(race.pool));
+  }, 30_000);
+  afterAll(async () => { await race.close(); await own.drop(); });
+  beforeEach(() => race.pool`truncate integrations.syncs, integrations.records`);
+
+  const add = async (stream = 'contacts', connectionId: string = randomUUID()) => {
+    await store.enable({ connectionId, stream, ...owner, provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60 });
+    return connectionId;
+  };
+  const held = (row: SyncRow | null): SyncRow & Claim => {
+    if (!row) throw new Error('nothing was claimed');
+    return { ...row, worker: 'a' };
+  };
+  const claimed = async () => { await add(); return held(await store.claim('a', MINUTE)); };
+  const item = (id: string) => ({ id, hash: `hash-${id}`, payload: `{"id":"${id}"}` });
+  const page = (query: Query, claim: Claim, ...ids: string[]) =>
+    syncStore(query).savePage(claim, { bookmark: { page: ids.join() }, incomplete: false, changed: ids.map(item), seen: [] }, MINUTE);
+  const records = async () => [...await race.pool`select id, hash, payload, generation::integer, missing_since::integer as missing, deleted_at is not null as deleted
+    from integrations.records order by id collate "C"`];
+  const row = async () => (await race.pool`select * from integrations.syncs`)[0];
+  const lock = (query: Query) => query('select from integrations.syncs for update', []);
+
+  test('a claimer skips a row another transaction has locked, and takes the one due longest among the rest', async () => {
+    const [first, second] = [await add(), await add(), await add()];
+    await race.pool`update integrations.syncs set next_run_at = now() - case connection_id when ${first} then 3 when ${second} then 2 else 1 end * interval '1 minute'`;
+    await race.holder.begin(async tx => {
+      await tx`select from integrations.syncs where connection_id = ${first} for update`;
+      expect(await store.claim('b', MINUTE)).toMatchObject({ connectionId: second, revision: 1 });
+    });
+    expect(await store.claim('b', MINUTE)).toMatchObject({ connectionId: first });
+  });
+
+  test('two claimers racing never take the same row, and leave none', async () => {
+    await Promise.all(Array.from({ length: 50 }, () => add()));
+    const taken: string[] = [];
+    await Promise.all(race.racers.map(async (sql, at) => {
+      for (let row; (row = await syncStore(queryOf(sql)).claim(`racer ${String(at)}`, MINUTE)) !== null;) taken.push(row.connectionId);
+    }));
+    expect([taken.length, new Set(taken).size]).toEqual([50, 50]);
+  });
+
+  test('of two claims racing for one row, one takes it, a hundred times over', async () => {
+    await add();
+    for (let round = 0; round < 100; round++) {
+      const won = (await Promise.all(race.racers.map(sql => syncStore(queryOf(sql)).claim('a', MINUTE)))).filter(row => row !== null);
+      expect(won).toHaveLength(1);
+      await store.yieldTurn(held(won[0] ?? null));
+    }
+  });
+
+  test('a claim passes on once it runs out, and never while it lasts, the stream is disabled or not due', async () => {
+    const connectionId = await add();
+    expect(await store.claim('a', 1)).not.toBeNull();
+    await race.pool`select pg_sleep(0.01)`;
+    expect(await store.claim('b', MINUTE)).toMatchObject({ revision: 2 });
+    expect(await store.claim('c', MINUTE)).toBeNull();
+    await store.disable(connectionId, owner);
+    expect(await store.claim('c', MINUTE)).toBeNull();
+    await race.pool`update integrations.syncs set state = 'idle', next_run_at = now() + interval '1 minute'`;
+    expect(await store.claim('c', MINUTE)).toBeNull();
+  });
+
+  test('a page saves its records and its bookmark together, and answers the row it leaves', async () => {
+    const claim = held(await store.startPass(await claimed(), 'full'));
+    const saved = await store.savePage(claim, { bookmark: { page: 'B' }, incomplete: true, seen: [],
+      changed: [{ id: '1', hash: 'h1', payload: '{"id":1,"note":"it\'s \\"$1\\""}' }, { id: '"2"', hash: 'h2', payload: null }] }, MINUTE);
+    expect(saved).toEqual({ connectionId: claim.connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60,
+      pass: 'full', bookmark: { page: 'B' }, generation: 1, revision: 2, passStartedAt: claim.passStartedAt, lastFullAt: null, incomplete: true,
+      state: 'syncing', reason: null, attempts: 0, confirmedGeneration: null });
+    expect(claim.passStartedAt).toMatch(/^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/u);
+    expect(await records()).toEqual([{ id: '"2"', hash: 'h2', payload: null, generation: 1, missing: null, deleted: false },
+      { id: '1', hash: 'h1', payload: { id: 1, note: 'it\'s "$1"' }, generation: 1, missing: null, deleted: false }]);
+    await store.savePage({ ...claim, revision: 2 }, { bookmark: null, incomplete: false, changed: [], seen: ['1'] }, MINUTE);
+    expect(await race.pool`select bookmark is null as empty, incomplete from integrations.syncs`).toEqual([{ empty: true, incomplete: true }]);
+  });
+
+  test.each([{ revision: 0 }, { revision: 2 }, { worker: 'b' }, { stream: 'notes' }])('a page of a claim with %j writes nothing at all', async change => {
+    const claim = await claimed(), before = await row();
+    expect(await page(queryOf(race.pool), { ...claim, ...change }, '1')).toBeNull();
+    expect([await records(), await row()]).toEqual([[], before]);
+  });
+
+  test('of two pages of one claim behind a lock on the row, one is saved and the other writes nothing', async () => {
+    const claim = await claimed();
+    const saved = await race.behind(lock, (query, at) => page(query, claim, `racer ${String(at)}`));
+    const winner = `racer ${String(saved.findIndex(row => row !== null))}`;
+    expect(saved.filter(row => row !== null)).toHaveLength(1);
+    expect((await records()).map(record => record.id as string)).toEqual([winner]);
+    expect(await row()).toMatchObject({ bookmark: { page: winner }, revision: '2' });
+  });
+
+  test('a page waiting on another worker\'s claim writes nothing', async () => {
+    const claim = await claimed();
+    expect(await race.behind(query => query("update integrations.syncs set claimed_by = 'b', revision = revision + 1", []), query => page(query, claim, '1'))).toEqual([null, null]);
+    expect(await records()).toEqual([]);
+  });
+
+  test('a page waiting on a disable, or on a remove, writes nothing', async () => {
+    const claim = await claimed();
+    expect(await race.behind(query => syncStore(query).disable(claim.connectionId, owner), query => page(query, claim, '1'))).toEqual([null, null]);
+    expect([await records(), (await row())?.bookmark]).toEqual([[], null]);
+    await add('contacts', claim.connectionId);
+    const again = held(await store.claim('a', MINUTE));
+    expect(await race.behind(query => syncStore(query).remove(claim.connectionId, owner), query => page(query, again, '1'))).toEqual([null, null]);
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test('a remove waiting on a page that is being saved erases the records of that page too', async () => {
+    const claim = await claimed();
+    await race.behind(query => page(query, claim, '1', '2'), query => syncStore(query).remove(claim.connectionId, owner));
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test('a remove for no owner erases a connection, and one for its tenant spares the records of another owner', async () => {
+    const claim = await claimed();
+    await page(queryOf(race.pool), claim, '1');
+    await store.remove(claim.connectionId, { ...owner, ownerId: 'someone-else' });
+    expect(await records()).toHaveLength(1);
+    await store.remove(claim.connectionId);
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test('a record found again is live, with a new hash, and one seen unchanged only moves to this generation', async () => {
+    const first = held(await store.startPass(await claimed(), 'full'));
+    await page(queryOf(race.pool), first, '1', '2');
+    let claim: SyncRow & Claim = { ...first, revision: 2 };
+    await store.markDeleted(claim, ['1']);
+    expect(await store.hashes(claim.connectionId, 'contacts', ['1', '2', '3'])).toEqual(new Map([['1', { hash: 'hash-1', deleted: true }], ['2', { hash: 'hash-2', deleted: false }]]));
+    const before = await race.pool`select changed_at from integrations.records where id = '2'`;
+    claim = held(await store.startPass(claim, 'full'));
+    await race.pool`update integrations.records set missing_since = 1`;
+    await store.savePage(claim, { bookmark: null, incomplete: false, changed: [{ id: '1', hash: 'new', payload: '{}' }], seen: ['2'] }, MINUTE);
+    expect(await records()).toEqual([{ id: '1', hash: 'new', payload: {}, generation: 2, missing: null, deleted: false },
+      { id: '2', hash: 'hash-2', payload: { id: '2' }, generation: 2, missing: null, deleted: false }]);
+    expect(await race.pool`select changed_at from integrations.records where id = '2'`).toEqual(before);
+  });
+
+  test('a record missing from one pass is flagged, and gone after the next one, or at once on a stable stream', async () => {
+    let claim = held(await store.startPass(await claimed(), 'full'));
+    await page(queryOf(race.pool), claim, '1', '2', '3');
+    claim = held(await store.startPass({ ...claim, revision: 2 }, 'full'));
+    claim = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['1'] }, MINUTE));
+    expect(await store.toSweep(claim)).toMatchObject({ pass: 'sweep', generation: 2 });
+    expect(await store.flagMissing(claim)).toMatchObject({ generation: 2 });
+    expect((await records()).map(({ missing }) => missing as number | null)).toEqual([null, 2, 2]);
+    expect([await store.sweepCounts(claim, false), await store.sweepCounts(claim, true)]).toEqual([{ live: 3, gone: 0 }, { live: 3, gone: 2 }]);
+    claim = held(await store.startPass(claim, 'full'));
+    expect([await store.goneIds(claim, false, 10), await store.goneIds(claim, false, 1), await store.goneIds(claim, true, 10)]).toEqual([['2', '3'], ['2'], ['1', '2', '3']]);
+    expect(await store.markDeleted({ ...claim, worker: 'b' }, ['2'])).toBeNull();
+    expect(await store.markDeleted(claim, ['2'])).not.toBeNull();
+    expect((await records())[1]).toEqual({ id: '2', hash: 'hash-2', payload: null, generation: 1, missing: 2, deleted: true });
+    expect([await store.sweepCounts(claim, false), await store.goneIds(claim, false, 10)]).toEqual([{ live: 2, gone: 1 }, ['3']]);
+  });
+
+  test('a finished pass sets its times, and only a full one decides whether a deletion is held', async () => {
+    let claim = held(await store.startPass(await claimed(), 'full'));
+    const [started] = await race.pool`update integrations.syncs set pass_started_at = now() - interval '1 minute' returning pass_started_at`;
+    await store.finishPass(claim, 30);
+    const full = { state: 'held', held_deletions: 30, pass: null, fresh_as_of: started?.pass_started_at as Date, last_full_at: started?.pass_started_at as Date, claimed_by: null };
+    expect(await row()).toMatchObject(full);
+    expect(await race.pool`select from integrations.syncs where next_run_at between now() + interval '50 seconds' and now() + interval '60 seconds'`).toHaveLength(1);
+    const due = async () => { await race.pool`update integrations.syncs set next_run_at = now()`; return held(await store.claim('a', MINUTE)); };
+    claim = held(await store.startPass(await due(), 'changes'));
+    expect(claim).toMatchObject({ state: 'held', generation: 1 });
+    expect(await store.finishPass(claim, 0)).toMatchObject({ state: 'held' });
+    expect(await row()).toMatchObject({ ...full, fresh_as_of: new Date(claim.passStartedAt ?? '') });
+    claim = held(await store.startPass(await due(), 'full'));
+    await store.finishPass(claim, 0);
+    expect(await row()).toMatchObject({ state: 'idle', held_deletions: 0 });
+  });
+
+  test('a failure releases the claim, waits, and turns failing at the fifth in a row', async () => {
+    await add();
+    const fail = async (outcome: Partial<Parameters<typeof store.fail>[1]>) => {
+      await race.pool`update integrations.syncs set next_run_at = now()`;
+      return store.fail(held(await store.claim('a', MINUTE)), { reason: 'provider_error', retryMs: 1000, counted: true, ...outcome });
+    };
+    // A provider can state a wait longer than an integer of milliseconds holds, and a random one has a fraction.
+    expect(await fail({ counted: false, reason: 'rate_limited', retryMs: 3e9 + 0.5 })).toMatchObject({ state: 'idle', reason: 'rate_limited', attempts: 0 });
+    expect(await race.pool`select from integrations.syncs where next_run_at > now() + interval '34 days' and claimed_by is null`).toHaveLength(1);
+    for (const attempts of [1, 2, 3, 4]) expect(await fail({})).toMatchObject({ state: 'idle', attempts });
+    expect(await fail({})).toMatchObject({ state: 'failing', attempts: 5 });
+    expect(await fail({ state: 'blocked' })).toMatchObject({ state: 'blocked', attempts: 6 });
+    await race.pool`update integrations.syncs set next_run_at = now(), pass = 'full'`;
+    const recovered = await page(queryOf(race.pool), held(await store.claim('a', MINUTE)), '1');
+    expect(recovered).toMatchObject({ state: 'syncing', attempts: 0, reason: null, pass: 'full', bookmark: { page: '1' } });
+    await store.yieldTurn(held(recovered));
+    expect(await fail({ restart: true })).toMatchObject({ pass: null, bookmark: null });
+  });
+
+  test('a heartbeat extends the claim at the same revision, and a turn yielded goes to the back of the queue', async () => {
+    const claim = await claimed();
+    expect(await store.heartbeat(claim, 10 * MINUTE)).toMatchObject({ revision: 1 });
+    expect(await race.pool`select from integrations.syncs where claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
+    expect(await store.heartbeat({ ...claim, worker: 'b' }, MINUTE)).toBeNull();
+    const second = await add();
+    await store.yieldTurn(claim);
+    expect([await store.claim('b', MINUTE), await store.claim('b', MINUTE)]).toMatchObject([{ connectionId: second }, { connectionId: claim.connectionId }]);
+  });
+});

@@ -1,0 +1,79 @@
+import postgres from 'postgres';
+import { defineProvider } from '0-integrations/catalogue';
+import type { Owner } from '0-integrations/handler';
+import { catalogueSource, syncWorker, type Source } from '0-integrations/sync';
+import { queryOf, testDatabase } from './database.js';
+import { GOOD_KEY, keyConnect, openApp } from './derive.js';
+import { openWorld } from './world.js';
+
+type Item = Record<string, unknown>;
+
+const crmEntry = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }],
+  // No retry of the client's own: a failing answer reaches the caller at once.
+  http: { baseUrl: 'https://api.crm.test', retry: { limit: 0 } },
+  paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } }, page: { kind: 'page', send: { query: 'page' }, list: 'items', more: 'more' } },
+  operations: {
+    'contacts.list': { path: '/contacts', paging: 'cursor', records: 'items', since: { param: 'updated_since' },
+      params: { updated_since: { in: 'query', type: 'string' }, limit: { in: 'query', type: 'integer' } }, result: { items: [{ id: 'integer' }], 'next?': 'string' } },
+    'notes.list': { path: '/notes', paging: 'page', records: 'items', result: { items: [{ id: 'integer' }], more: 'boolean' } },
+  } });
+
+const byId = (a: Item, b: Item) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true });
+
+function fakeCrm() {
+  const streams = new Map<string, Map<string, Item>>();
+  const requests: { at: number; stream: string; query: URLSearchParams }[] = [];
+  let failure: Response | undefined;
+  const crm = { pageSize: 2, requests,
+    put(stream: string, record: Item) {
+      const records = streams.get(stream) ?? new Map<string, Item>();
+      streams.set(stream, records.set(String(record.id), { update_time: new Date().toISOString(), ...record }));
+    },
+    drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
+    failNext(status: number, headers: Record<string, string> = {}) { failure = Response.json({}, { status, headers }); } };
+  const respond = (request: Request) => {
+    const { pathname, searchParams: query } = new URL(request.url);
+    const stream = pathname.slice(1);
+    requests.push({ at: Date.now(), stream, query });
+    const failed = failure;
+    failure = undefined;
+    if (failed) return failed;
+    const since = Date.parse(query.get('updated_since') ?? '') || 0, cursor = query.get('cursor'), limit = Number(query.get('limit') ?? crm.pageSize);
+    const found = [...streams.get(stream)?.values() ?? []].filter(record => Date.parse(String(record.update_time)) >= since).sort(byId);
+    // A cursor is the last id answered, so records that come and go never shift a page; a page number has no such care.
+    const left = cursor === null ? found.slice((Number(query.get('page') ?? 1) - 1) * limit) : found.filter(record => byId(record, { id: cursor }) > 0);
+    const items = left.slice(0, limit), more = left.length > limit;
+    return Response.json({ items, ...(stream === 'notes' ? { more } : more && { next: String(items.at(-1)?.id) }) });
+  };
+  return { crm, respond };
+}
+
+// Each world has a database of its own: a worker claims any stream that is due, another test file's too.
+export async function openSyncWorld(url: string) {
+  const { url: databaseUrl, drop } = await testDatabase(url);
+  const world = await openWorld();
+  const app = await openApp(world, [crmEntry], { databaseUrl });
+  const sql = postgres(databaseUrl, { max: 10 });
+  const { crm, respond } = fakeCrm();
+  world.serve([{ url: /^https:\/\/api\.crm\.test\//u, respond }]);
+  const source: Source = catalogueSource(crmEntry, { contacts: { operation: 'contacts.list', stable: true }, notes: { operation: 'notes.list' } });
+  return { crm, source, sql, app: app.jobs,
+    async connect(): Promise<{ connectionId: string; owner: Owner }> {
+      const { connection } = await keyConnect(app, crmEntry, { apiKey: GOOD_KEY });
+      if (!connection) throw new Error('key connect failed');
+      return { connectionId: connection, owner: app.owner };
+    },
+    worker: (config: Partial<Parameters<typeof syncWorker>[0]> = {}) =>
+      syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [source], ...config }),
+    async rows(connectionId: string, stream: string): Promise<{ id: string; payload: unknown; deleted: boolean }[]> {
+      const rows = await sql<{ id: string; payload: unknown; deleted: boolean }[]>`select id, payload, deleted_at is not null as deleted
+        from integrations.records where connection_id = ${connectionId} and stream = ${stream}`;
+      return rows.sort(byId);
+    },
+    async syncRow(connectionId: string, stream: string): Promise<Record<string, unknown>> {
+      const [row] = await sql`select * from integrations.syncs where connection_id = ${connectionId} and stream = ${stream}`;
+      if (!row) throw new Error(`no syncs row for ${stream}`);
+      return row;
+    },
+    async close() { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); } };
+}

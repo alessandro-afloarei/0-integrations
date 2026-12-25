@@ -1,0 +1,168 @@
+import type { Owner } from './handler.js';
+import type { Checkpoint } from './paging.js';
+import type { Query } from './postgres.js';
+
+type SyncState = 'idle' | 'syncing' | 'failing' | 'blocked' | 'held' | 'disabled';
+export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown';
+type Pass = 'full' | 'changes' | 'sweep';
+export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>;
+  everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;
+  generation: number; revision: number; passStartedAt: string | null; lastFullAt: string | null; incomplete: boolean;
+  state: SyncState; reason: SyncReason | null; attempts: number; confirmedGeneration: number | null };
+export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason | null; pass: Pass | null;
+  freshAsOf: string | null; nextRunAt: string; lastFullAt: string | null; live: number; deleted: number; heldDeletions: number };
+export type Claim = Pick<SyncRow, 'connectionId' | 'stream' | 'revision'> & { worker: string };
+type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'>;
+type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly { id: string; hash: string; payload: string | null }[]; seen: readonly string[] };
+type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
+
+type Param = Parameters<Query>[1][number];
+type Time = Date | string;
+// A driver answers bigint as a string, and a time as a Date or a string.
+type Row = { connection_id: string; stream: string; tenant_id: string; owner_id: string; provider: string; args: Record<string, unknown>;
+  every_seconds: number; full_every_seconds: number; next_run_at: Time; pass: Pass | null; bookmark: Checkpoint | null;
+  generation: string; revision: string; pass_started_at: Time | null; incomplete: boolean; state: SyncState; reason: SyncReason | null; attempts: number;
+  fresh_as_of: Time | null; last_full_at: Time | null; held_deletions: number; confirmed_generation: string | null };
+
+const iso = (time: Time) => new Date(time).toISOString();
+const rowOf = (row: Row): SyncRow => ({ connectionId: row.connection_id, stream: row.stream, tenantId: row.tenant_id, ownerId: row.owner_id,
+  provider: row.provider, args: row.args, everySeconds: row.every_seconds, fullEverySeconds: row.full_every_seconds, pass: row.pass, bookmark: row.bookmark,
+  generation: Number(row.generation), revision: Number(row.revision), passStartedAt: row.pass_started_at && iso(row.pass_started_at),
+  lastFullAt: row.last_full_at && iso(row.last_full_at), incomplete: row.incomplete, state: row.state, reason: row.reason, attempts: row.attempts,
+  confirmedGeneration: row.confirmed_generation === null ? null : Number(row.confirmed_generation) });
+const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => ({ stream: row.stream, state: row.state, reason: row.reason, pass: row.pass,
+  freshAsOf: row.fresh_as_of && iso(row.fresh_as_of), nextRunAt: iso(row.next_run_at), lastFullAt: row.last_full_at && iso(row.last_full_at),
+  live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions });
+
+const OWNED = 'connection_id = $1 and tenant_id = $2 and owner_id = $3';
+const NAMED = '($4::text is null or stream in (select jsonb_array_elements_text($4::text::jsonb)))';
+const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and claimed_by = $4';
+const RELEASED = 'claimed_by = null, claimed_until = null';
+const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text::boolean or r.missing_since < s.generation)';
+const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
+
+export function syncStore(query: Query) {
+  const one = async (text: string, params: Param[]) => {
+    const [row] = await query(text, params);
+    return row ? rowOf(row as Row) : null;
+  };
+  const owned = ({ tenantId, ownerId }: Owner, connectionId: string, streams?: readonly string[]) =>
+    [connectionId, tenantId, ownerId, streams ? JSON.stringify(streams) : null];
+  const fence = ({ connectionId, stream, revision, worker }: Claim) => [connectionId, stream, revision, worker];
+  const fenced = (claim: Claim, set: string, ...params: Param[]) =>
+    one(`update integrations.syncs set ${set} where ${FENCED} returning *`, [...fence(claim), ...params]);
+  // The lock keeps the claim from passing to another worker until the records are written.
+  const fencedRecords = (claim: Claim, set: string, where: string, ...params: Param[]) =>
+    one(`with s as (select * from integrations.syncs where ${FENCED} for update),
+      written as (update integrations.records r set ${set} from s where ${JOINED} and r.deleted_at is null and ${where})
+      select * from s`, [...fence(claim), ...params]);
+  return {
+    enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
+      // With other arguments the sub-select finds no row, which sets all five to null: a worker still walking the old ones loses its claim.
+      await query(`insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
+        values ($1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer)
+        on conflict (connection_id, stream) do update set args = excluded.args,
+          every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
+          state = case when s.state = 'disabled' then 'idle' else s.state end,
+          next_run_at = case when s.args <> excluded.args then now()
+            when excluded.every_seconds < s.every_seconds then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
+            else s.next_run_at end,
+          (pass, bookmark, last_full_at, claimed_by, claimed_until) =
+            (select s.pass, s.bookmark, s.last_full_at, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
+      [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
+    },
+    disable: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
+      await query(`update integrations.syncs set state = 'disabled', ${RELEASED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
+    },
+    // Two statements in this order: a page being saved holds the syncs row, so the second one sees the records it wrote.
+    remove: async (connectionId: string, owner?: Owner): Promise<void> => {
+      await query(`delete from integrations.syncs where ${owner ? OWNED : 'connection_id = $1'}`, owner ? [connectionId, owner.tenantId, owner.ownerId] : [connectionId]);
+      // A record names no owner. A syncs row that is still there belongs to someone else, and so do its records.
+      await query(`delete from integrations.records where connection_id = $1 ${owner ? 'and tenant_id = $2' : ''}
+        and not exists (select from integrations.syncs where connection_id = $1)`, owner ? [connectionId, owner.tenantId] : [connectionId]);
+    },
+    syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
+      // Not now(): a call that waited for another one on this row would compare with a time before the one just written.
+      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled'
+        and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() returning stream`,
+      owned(owner, connectionId, streams))).length;
+    },
+    // Releasing the claim stops a worker that is mid-pass, which would otherwise finish the old pass over this one.
+    restart: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
+      return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, next_run_at = now(), ${RELEASED}
+        where ${OWNED} and ${NAMED} returning *`, owned(owner, connectionId, [stream])) !== null;
+    },
+    // Only between passes: a full pass under way has raised the generation, and a sweep now would delete all it has not reached.
+    confirm: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
+      return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', next_run_at = now(), ${RELEASED}
+        where ${OWNED} and ${NAMED} and state = 'held' and pass is null returning *`, owned(owner, connectionId, [stream])) !== null;
+    },
+    status: async (connectionId: string, owner: Owner): Promise<SyncStatus[]> => {
+      const rows = await query(`select s.*, c.live, c.deleted from integrations.syncs s cross join lateral (
+          select count(*) filter (where r.deleted_at is null)::integer as live, count(r.deleted_at)::integer as deleted
+          from integrations.records r where ${JOINED}) c
+        where ${OWNED} order by s.stream`, [connectionId, owner.tenantId, owner.ownerId]);
+      return rows.map(row => statusOf(row as Parameters<typeof statusOf>[0]));
+    },
+    claim: (worker: string, claimMs: number) => one(`update integrations.syncs set claimed_by = $1, claimed_until = now() + $2::integer * interval '1 millisecond', revision = revision + 1
+      where (connection_id, stream) = (
+        select connection_id, stream from integrations.syncs
+        where next_run_at <= now() and state <> 'disabled' and (claimed_until is null or claimed_until < now())
+        order by next_run_at limit 1 for update skip locked)
+      returning *`, [worker, claimMs]),
+    startPass: (claim: Claim, pass: 'full' | 'changes') => fenced(claim, `pass = $5, pass_started_at = now(), incomplete = false,
+      state = case when state = 'held' then state else 'syncing' end,
+      generation = case when $5 = 'full' then generation + 1 else generation end, bookmark = case when $5 = 'full' then null else bookmark end`, pass),
+    hashes: async (connectionId: string, stream: string, ids: readonly string[]): Promise<Map<string, { hash: string; deleted: boolean }>> => {
+      const rows = await query(`select id, hash, deleted_at is not null as deleted from integrations.records
+        where connection_id = $1 and stream = $2 and id in (select jsonb_array_elements_text($3::text::jsonb))`, [connectionId, stream, JSON.stringify(ids)]);
+      return new Map((rows as { id: string; hash: string; deleted: boolean }[]).map(({ id, hash, deleted }) => [id, { hash, deleted }]));
+    },
+    // A payload is JSON text already, so it is placed as it is.
+    savePage: (claim: Claim, { bookmark, incomplete, changed, seen }: Page, claimMs: number) => one(`with moved as (
+        update integrations.syncs set bookmark = $5::text::jsonb, revision = revision + 1, incomplete = incomplete or $6::text::boolean,
+          attempts = 0, reason = null, state = case when state in ('failing', 'blocked') then 'syncing' else state end,
+          claimed_until = now() + $9::integer * interval '1 millisecond'
+        where ${FENCED} returning *
+      ), saved as (
+        insert into integrations.records (connection_id, stream, id, tenant_id, hash, payload, generation)
+        select $1, $2, r.id, moved.tenant_id, r.hash, r.payload, moved.generation
+        from moved, jsonb_to_recordset($7::text::jsonb) as r(id text, hash text, payload jsonb)
+        on conflict (connection_id, stream, id) do update
+          set hash = excluded.hash, payload = excluded.payload, generation = excluded.generation,
+            missing_since = null, deleted_at = null, changed_at = now()
+      ), seen as (
+        update integrations.records r set generation = moved.generation, missing_since = null
+        from moved where r.connection_id = $1 and r.stream = $2 and r.id in (select jsonb_array_elements_text($8::text::jsonb))
+      )
+      select * from moved`, [...fence(claim), bookmark && JSON.stringify(bookmark), String(incomplete),
+      `[${changed.map(({ id, hash, payload }) => `{"id":${JSON.stringify(id)},"hash":${JSON.stringify(hash)},"payload":${payload ?? 'null'}}`).join()}]`,
+      JSON.stringify(seen), claimMs]),
+    heartbeat: (claim: Claim, claimMs: number) => fenced(claim, `claimed_until = now() + $5::integer * interval '1 millisecond'`, claimMs),
+    yieldTurn: (claim: Claim) => fenced(claim, `next_run_at = now(), ${RELEASED}`),
+    toSweep: (claim: Claim) => fenced(claim, `pass = 'sweep'`),
+    flagMissing: (claim: Claim) => fencedRecords(claim, 'missing_since = s.generation', 'r.generation < s.generation and r.missing_since is null'),
+    sweepCounts: async ({ connectionId, stream }: Claim, stable: boolean): Promise<{ live: number; gone: number }> => {
+      const [row] = await query(`select count(*) filter (where r.deleted_at is null)::integer as live, count(*) filter (where ${GONE})::integer as gone
+        from integrations.syncs s join integrations.records r on ${JOINED} where s.connection_id = $1 and s.stream = $2`, [connectionId, stream, String(stable)]);
+      return row as { live: number; gone: number };
+    },
+    goneIds: async ({ connectionId, stream }: Claim, stable: boolean, limit: number): Promise<string[]> => {
+      return (await query(`select r.id from integrations.syncs s join integrations.records r on ${JOINED}
+        where s.connection_id = $1 and s.stream = $2 and ${GONE} order by r.id limit $4::integer`, [connectionId, stream, String(stable), limit])).map(row => row.id as string);
+    },
+    markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
+      'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
+    // A changes pass learns nothing about deletions, so it leaves a held one held.
+    finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = pass_started_at,
+      last_full_at = case when pass = 'changes' then last_full_at else pass_started_at end, attempts = 0, reason = null,
+      held_deletions = case when pass = 'changes' then held_deletions else $5::integer end,
+      state = case when (case when pass = 'changes' then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
+      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
+    fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
+      next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer,
+      state = coalesce($8::text, case when attempts + $7::integer >= 5 then 'failing' else state end),
+      pass = case when $9::text::boolean then null else pass end, bookmark = case when $9::text::boolean then null else bookmark end, ${RELEASED}`,
+    reason, retryMs, counted ? 1 : 0, state ?? null, String(restart === true)),
+  };
+}
