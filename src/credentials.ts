@@ -15,6 +15,7 @@ export interface Keys {
   get?(key: string): Promise<string | null>;
   take(key: string, value?: string): Promise<string | null>;
   prune?(): Promise<number>;
+  pace?(key: string, intervalMs: number, holdMs?: number): Promise<number>;
 }
 
 /** @internal */

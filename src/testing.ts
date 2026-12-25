@@ -631,6 +631,7 @@ export function sequence(...responses: readonly (() => Response)[]): () => Respo
 
 export function memoryKeys(): Required<Keys> {
   const kept = new Map<string, { value: string; until: number }>();
+  const paced = new Map<string, number>();
   const live = (key: string) => { const row = kept.get(key); if (row && row.until <= Date.now()) kept.delete(key); return kept.get(key); };
   return {
     add(key, value, ttlSeconds) {
@@ -653,6 +654,14 @@ export function memoryKeys(): Required<Keys> {
         if (row.until <= now) { kept.delete(key); deleted += 1; }
       }
       return Promise.resolve(deleted);
+    },
+    pace(key, intervalMs, holdMs) {
+      const valid = (ms: number) => Number.isSafeInteger(ms) && ms >= 1 && ms <= 86_400_000;
+      if (!valid(intervalMs) || (holdMs !== undefined && !valid(holdMs))) return Promise.reject(new TypeError('pace_invalid'));
+      const now = Date.now(), next = Math.max(paced.get(key) ?? 0, now);
+      if (holdMs !== undefined) { paced.set(key, Math.max(next, now + holdMs)); return Promise.resolve(0); }
+      paced.set(key, next + intervalMs);
+      return Promise.resolve(next - now);
     },
   };
 }
@@ -723,6 +732,25 @@ export async function checkKeys(keys: Keys): Promise<void> {
   } finally { open(); }
   ok(await second === 'second', 'the second holder did not run its work');
   await keys.take(key('old'));
+
+  if (keys.pace) {
+    const pace = keys.pace.bind(keys);
+    ok(await pace(key('pace'), 200) === 0, 'the first send on a new pace key had to wait');
+    const second = await pace(key('pace'), 200);
+    ok(second > 100 && second <= 200, 'the second send did not wait about one interval');
+    ok(await pace(key('other'), 200) === 0, 'one pace key slowed another');
+    const waits = (await Promise.all(Array.from({ length: 8 }, () => pace(key('crowd'), 100)))).sort((a, b) => a - b);
+    ok(waits.every((wait, at) => wait >= at * 100 - 50 && wait <= at * 100 + 50), 'sends at once did not each get their own slot');
+    ok(await pace(key('hold'), 100, 1000) === 0, 'a hold made its own caller wait');
+    const held = await pace(key('hold'), 100);
+    ok(held > 800 && held <= 1000, 'a hold did not push the next send back');
+    await pace(key('hold'), 100, 50);
+    ok(await pace(key('hold'), 100) > 800, 'a shorter hold shortened the wait');
+    for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
+      ok(await pace(key('bad'), bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid interval was accepted');
+      ok(await pace(key('bad'), 100, bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
+    }
+  }
 }
 
 export async function checkConnectionStore(store: ConnectionStore): Promise<void> {

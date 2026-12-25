@@ -91,7 +91,7 @@ export function postgresStore(query: Query): ConnectionStore {
   };
 }
 
-export function postgresKeys(query: Query): Required<Keys> {
+export function postgresKeys(query: Query): Required<Omit<Keys, 'pace'>> {
   return {
     async add(key, value, ttlSeconds) {
       if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 2_147_483_647) throw new TypeError('ttl_invalid');
