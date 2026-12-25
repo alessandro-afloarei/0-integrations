@@ -279,10 +279,12 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Hu
       // A search body of more than 3,000 characters is refused (the page of SEARCH_INTERVAL_MS), and the names of an account's properties can be more than that:
       // so a search finds the ids, and a batch read has the records.
       const load = async (afterId?: string) => {
-        const { results, paging } = await call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, changedFrom, [], PAGE_SIZE, afterId));
+        const { total, results, paging } = await call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, changedFrom, [], PAGE_SIZE, afterId));
         const ids = results.map(({ id }) => id), cursor = paging?.next ? ids.at(-1) : null;
-        // More to come after no record: ending here would delete the records not read.
-        if (cursor === undefined) throw new ProviderHttpError('invalid_response', null);
+        // More to come after no record, an end with records still to come, or ids that do not rise: going on would delete the records not read.
+        if (cursor === undefined || (cursor === null && total > ids.length) || ids.some((id, at) => at > 0 && !(Number(id) > Number(ids[at - 1])))) {
+          throw new ProviderHttpError('invalid_response', null);
+        }
         const items = [];
         for (let start = 0; start < ids.length; start += READ_BATCH) items.push(...await read(ids.slice(start, start + READ_BATCH)));
         return { items, skipped: [], cursor };

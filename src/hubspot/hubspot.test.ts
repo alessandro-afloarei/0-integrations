@@ -515,6 +515,18 @@ describe('the HubSpot source', () => {
     expect(asked).toBe(1);
   });
 
+  test.each([
+    ['says more records match than it gave, with no way to the next ones', ['1', '2'], { total: 5 }],
+    ['gives its records out of the order of their ids', ['10', '9'], { total: 2 }],
+    ['gives one record twice', ['9', '9'], { total: 2 }],
+  ])('a search that %s fails the page, so a full pass is never quietly short', async (_, ids, rest) => {
+    // The batch read has every record, so only the search's own answer can fail the page.
+    const contacts = ['1', '2', '9', '10'].map(id => ({ id, properties: {}, updatedAt: '2026-01-01T00:00:00.000Z' }));
+    const routes = fakeHubSpot({ ...data, contacts }).filter(route => route.url !== 'https://api.hubapi.com/crm/objects/2026-09/contacts/search');
+    await expect(read([...routes, { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/search',
+      respond: () => Response.json({ ...rest, results: ids.map(id => contacts.find(contact => contact.id === id)) }) }])).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
   test.each(['/crm/properties/2026-09/contacts', '/crm/objects/2026-09/contacts/search', '/crm/objects/2026-09/contacts/batch/read'])('the signal ends a request to %s that is in flight', async path => {
     const abort = new AbortController(), held = `https://api.hubapi.com${path}`;
     const routes = fakeHubSpot(data).filter(route => route.url !== held);
