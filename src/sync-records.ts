@@ -4,7 +4,8 @@ import { sha256 } from './sigv4.js';
 
 export function recordId(raw: unknown): string | null {
   const id = isRecord(raw) ? raw.id : undefined;
-  if (typeof id === 'string') return id || null;
+  // An id Postgres cannot store as text is no id: the record is counted, and the pass is not complete.
+  if (typeof id === 'string') return id !== '' && !id.includes('\0') && id.isWellFormed() ? id : null;
   return Number.isSafeInteger(id) ? String(id) : null;
 }
 
