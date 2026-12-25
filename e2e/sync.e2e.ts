@@ -878,6 +878,19 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(events.filter(event => event.type !== 'sync.pass_completed')).toEqual([failingEvent()]);
   });
 
+  test('a stuck stream that is rate limited and then finishes a full pass still shows the reason it is stuck for', async () => {
+    put('contacts', 1);
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await world.sql`update integrations.syncs set state = 'failing', reason = 'provider_error', restarts = 2`;
+    world.crm.failNext(429, { 'retry-after': '120' });
+    await drain();
+    expect(await row()).toMatchObject({ state: 'failing', pass: 'full', reason: 'provider_error', restarts: 2 });
+    await between(100, 120);
+    await again();
+    expect(await row()).toMatchObject({ state: 'failing', pass: null, reason: 'provider_error', restarts: 2 });
+    expect(told()).toEqual(['sync.pass_completed']);
+  });
+
   // Every run comes later than fullEvery, so no changes pass ever runs: a worker that is seldom started, and a stream that is due once a day.
   test.each([['the default schedule', {}], ['a daily one', { every: 86_400 }]])('a stream on %s that is only ever read in full recovers with the full pass after the one that worked', async (_, schedule) => {
     put('contacts', 1);
@@ -957,6 +970,16 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(world.crm.requests.map(request => request.query.get('page'))).toEqual([null, '2']);
     expect(errors).toEqual([[new Error('connection lost'), { connectionId, stream: 'notes' }]]);
     expect(events).toEqual([]);
+  });
+
+  test('a stream that recovers with a pass whose count fails says so all the same', async () => {
+    put('notes', 1);
+    worker = watching({ query: refusing('as changed') });
+    await worker.enable(connectionId, owner, { streams: ['notes'] });
+    await world.sql`update integrations.syncs set state = 'failing', reason = 'provider_error', restarts = 2`;
+    await drain();
+    expect(await row('notes')).toMatchObject({ state: 'idle', restarts: 0 });
+    expect(told()).toEqual(['sync.recovered']);
   });
 
   test('what onChanges throws reaches onError as it is', async () => {

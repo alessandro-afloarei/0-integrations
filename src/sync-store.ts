@@ -48,9 +48,9 @@ const UNSURE = "(pass = 'changes' or incomplete)";
 const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
 // A pass that starts over saves its first pages again, so a saved page proves nothing about a stream that has started over twice: it stays failing
 // until a changes pass finishes, a full pass finishes with no bookmark to read changes from, or a full pass starts from the bookmark of a finished one.
-// Every restart is a provider_error, which is what is left once a blocked one reads again.
+// Every restart is a provider refusing the pass, so that is the reason it shows, whatever else fails meanwhile, unless it waits for a person.
 const STUCK = 'restarts >= 2';
-const STUCK_REASON = `case when ${STUCK} then case when state = 'blocked' then 'provider_error' else reason end end`;
+const STUCK_REASON = `case when ${STUCK} then 'provider_error' end`;
 // A full pass that leaves a bookmark says nothing about the changes pass that may go on from it, and be refused each time.
 const UNPROVEN = "(pass <> 'changes' and bookmark is not null)";
 // A failure that starts over drops the bookmark, so one that is still there means that the last pass finished and nothing was refused since.
@@ -98,6 +98,7 @@ export function syncStore(query: Query) {
           state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'
             when s.held_deletions > 0 then 'held' when s.restarts >= 2 then 'failing' when s.pass is not null then 'syncing' else 'idle' end,
           held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
+          reason = case when s.state = 'disabled' and s.restarts >= 2 and s.args = excluded.args then 'provider_error' else s.reason end,
           restarts = case when s.args = excluded.args then s.restarts else 0 end,
           next_run_at = case when s.args <> excluded.args then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
@@ -216,7 +217,7 @@ export function syncStore(query: Query) {
         when ${UNPROVEN} and ${STUCK} then 'failing' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
-    fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
+    fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = case when restarts + $9::integer >= 2 and $8::text is distinct from 'blocked' then 'provider_error' else $5::text end,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
       state = coalesce($8::text, case when state = 'blocked' or ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2)
         then 'failing' else state end),
