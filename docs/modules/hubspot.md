@@ -20,6 +20,21 @@ Sign in with `startConnect(hubspot, ...)` and `finishConnect(hubspot, ...)`:
 - Identity resolves `hub_id` as `{ id: portalId, name: "Portal <portalId>" }`.
 - `reusesGrant: true`: HubSpot can reuse an existing refresh token on re-consent, so failed-identity cleanup does not auto-revoke it. Call `revokeGrant(hubspot, { ...grant, client, fetch })` explicitly when disconnecting.
 
+## Sync
+
+`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies` and `deals`:
+
+```ts
+const worker = syncWorker({ app, store, query, sources: [hubspotCrm()], onChanges });
+await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
+```
+
+- **Properties:** By default each turn reads the account's property list and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. To store less, name the ones you want: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps all of its properties.
+- **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
+- **Changes:** Each stream reads only what changed, and a record deleted in HubSpot is found by the next full pass.
+- **Pace:** One request every 200 ms per connection, HubSpot's limit of five searches a second. A search body holds 3,000 characters, so an account with many properties takes several searches for each page of 200 records.
+- **Scopes:** The default ones are enough, for the property list too.
+
 ## Fake (`0-integrations/hubspot/fake`)
 
-`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, and `activities`.
+`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have).

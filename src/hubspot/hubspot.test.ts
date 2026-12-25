@@ -1,11 +1,15 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { hubspot } from '../catalogue/hubspot.js';
+import { client } from '../client.js';
 import { finishConnect, startConnect } from '../connect.js';
 import { GrantRevoked } from '../errors.js';
 import { exchangeCode, refreshGrant, revokeGrant } from '../oauth.js';
-import { fakeFetch } from '../testing.js';
+import type { Checkpoint } from '../paging.js';
+import { recordHash } from '../sync-records.js';
+import type { StreamPage } from '../sync-source.js';
+import { fakeFetch, type Route } from '../testing.js';
 import { fakeHubSpot, type HubSpotFakeData } from './fake.js';
-import { changedRecords, hubspotClient, parseEmailHeaders } from './hubspot.js';
+import { changedRecords, hubspotClient, hubspotCrm, parseEmailHeaders, type HubSpotObject, type HubSpotRecord } from './hubspot.js';
 
 const clientCreds = { clientId: 'cid', clientSecret: 'csec' };
 const redirectUri = 'https://app.test/api/integrations/callback/hubspot';
@@ -329,4 +333,144 @@ describe('HubSpot email headers', () => {
       expect(read({ to: [...headers.to, { email }, null], cc: [{ email }] }))
         .toMatchObject({ complete: false, to: ['casey+work@example.com', null, null], cc: [null] });
     });
+});
+
+describe('the HubSpot source', () => {
+  type Search = { filterGroups?: { filters: { propertyName: string; operator: string; value: string }[] }[]; sorts: unknown[]; properties: string[]; limit: number };
+  const record = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z'): HubSpotRecord => ({ id: String(id), properties, updatedAt });
+  const records = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => record(from + at));
+  const read = async (routes: readonly Route[], { object = 'contacts', from = null, signal = new AbortController().signal, ...options }:
+  { object?: HubSpotObject; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
+    const fake = fakeFetch(routes), pages: StreamPage[] = [];
+    const api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
+    const searches = fake.calls.filter(call => call.url.endsWith('/search')).map(call => JSON.parse(call.body) as Search);
+    return { pages, searches, raw: pages.flatMap(page => page.raw) as HubSpotRecord[], paths: fake.calls.map(call => `${call.method} ${new URL(call.url).pathname}`) };
+  };
+  const filtersOf = (searches: readonly Search[]) => searches.map(search => search.filterGroups?.flatMap(group => group.filters));
+  const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
+  const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
+
+  test('it has three streams that read changes and page in a stable order, at five searches a second', () => {
+    const { streams, ...source } = hubspotCrm();
+    expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
+    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, true], ['companies', true, true], ['deals', true, true]]);
+  });
+
+  test('a full pass pages by ascending id and ends with a bookmark that a changes pass can start from', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
+    try {
+      const { pages, searches } = await read(fakeHubSpot({ ...data, contacts: records(1, 450) }));
+      const started = '2026-01-02T00:00:00Z';
+      expect(pages.map(page => page.raw.length)).toEqual([200, 200, 50]);
+      expect(pages.map(({ next, done }) => ({ next, done }))).toEqual([{ next: { page: '200', started }, done: false },
+        { next: { page: '400', started }, done: false }, { next: { page: null, since: started }, done: true }]);
+      expect(filtersOf(searches)).toEqual([undefined, [after('200')], [after('400')]]);
+      expect(searches.map(({ sorts, limit }) => ({ sorts, limit }))).toEqual(Array(3).fill({ sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }], limit: 200 }));
+    } finally { clock.mockRestore(); }
+  });
+
+  test.each([['contacts', 'lastmodifieddate'], ['companies', 'hs_lastmodifieddate'], ['deals', 'hs_lastmodifieddate']] as const)('a changes pass over %s filters %s from the saved time minus the lookback', async (object, property) => {
+    const rows = [record(1, {}, '2026-01-01T09:54:59.000Z'), record(2)];
+    const { raw, searches } = await read(fakeHubSpot({ ...data, [object]: rows }), { object, from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    expect(filtersOf(searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z', property)]]);
+    expect(raw.map(({ id }) => id)).toEqual(['2']);
+  });
+
+  test('a pass resumed in the middle goes on after the saved id with the same filter, and ends with the time it began', async () => {
+    const from = { page: '200', started: '2026-01-01T11:00:00Z', since: '2026-01-01T10:00:00Z' };
+    const { pages, searches } = await read(fakeHubSpot({ ...data, contacts: records(1, 450) }), { from });
+    expect(filtersOf(searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z'), after('200')], [changedFrom('2026-01-01T09:55:00Z'), after('400')]]);
+    expect(pages.map(page => [page.raw.length, page.next, page.done])).toEqual([[200, { ...from, page: '400' }, false], [50, { page: null, since: from.started }, true]]);
+  });
+
+  test('every property of the account is asked for, custom ones too, and empty values are left out of a record that is otherwise as HubSpot sent it', async () => {
+    const sent = { ...record(1, { email: '', firstname: null, my_custom: 'x' }), createdAt: '2026-01-01T00:00:00.000Z', archived: false };
+    const { raw, searches, paths } = await read(fakeHubSpot({ ...data, contacts: [sent], properties: { contacts: ['email', 'firstname', 'my_custom'] } }));
+    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search']);
+    expect(searches[0]?.properties).toEqual(['email', 'firstname', 'my_custom']);
+    expect(raw).toEqual([{ ...sent, properties: { my_custom: 'x' } }]);
+  });
+
+  test('a list from the app is used as given, with no property request, and only for its own stream', async () => {
+    const properties = { contacts: ['email'] };
+    const { searches, paths } = await read(fakeHubSpot({ ...data, contacts: records(1, 201) }), { properties });
+    expect(paths).toEqual(Array(2).fill('POST /crm/objects/2026-09/contacts/search'));
+    expect(searches.map(search => search.properties)).toEqual([['email'], ['email']]);
+    expect((await read(fakeHubSpot(data), { properties, object: 'deals' })).paths[0]).toBe('GET /crm/properties/2026-09/deals');
+  });
+
+  test('a new empty property changes no hash', async () => {
+    const hashed = async (properties: HubSpotRecord['properties']) => (await read(fakeHubSpot({ ...data, contacts: [record(1, properties)] }))).raw.map(recordHash);
+    const before = await hashed({ email: 'ada@example.com' });
+    expect(await hashed({ email: 'ada@example.com', added: null, other: '' })).toEqual(before);
+    expect(await hashed({ email: 'ada@example.com', added: 'x' })).not.toEqual(before);
+  });
+
+  // As HubSpot does, and the module's fake does not: a search has only the properties it asked for, and a body of more than 3,000 characters is refused.
+  const NAMES = Array.from({ length: 200 }, (_, at) => `custom_property_with_a_long_name_${String(at)}`);
+  const strict = (rows: () => readonly HubSpotRecord[]): Route[] => [
+    { url: 'https://api.hubapi.com/crm/properties/2026-09/contacts', respond: () => Response.json({ results: NAMES.map(name => ({ name })) }) },
+    { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/search', respond: async request => {
+      const body = await request.text(), search = JSON.parse(body) as Search;
+      if (body.length > 3000) return Response.json({ category: 'VALIDATION_ERROR' }, { status: 400 });
+      const last = Number(filtersOf([search])[0]?.find(filter => filter.propertyName === 'hs_object_id')?.value ?? 0);
+      const found = rows().filter(({ id }) => Number(id) > last), results = found.slice(0, search.limit);
+      return Response.json({ total: found.length, results: results.map(row => ({ ...row, properties: Object.fromEntries(search.properties.map(name => [name, row.properties[name] ?? null])) })),
+        ...results.length < found.length && { paging: { next: { after: String(search.limit) } } } });
+    } }];
+  const full = (id: number, value = String(id)) => record(id, Object.fromEntries(NAMES.map(name => [name, value])));
+
+  test('more property names than one search can hold are asked for in several, whose answers are put together by id', async () => {
+    const rows = Array.from({ length: 201 }, (_, at) => full(at + 1));
+    const { pages, raw, searches } = await read(strict(() => rows), { from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    expect(raw).toEqual(rows);
+    expect(pages.map(page => page.raw.length)).toEqual([200, 1]);
+    const parts = searches.length / 2;
+    expect(parts).toBeGreaterThan(1);
+    expect(searches.slice(0, parts).flatMap(search => search.properties)).toEqual(NAMES);
+    expect(filtersOf(searches)).toEqual([...Array<unknown>(parts).fill([changedFrom('2026-01-01T09:55:00Z')]), ...Array<unknown>(parts).fill([changedFrom('2026-01-01T09:55:00Z'), after('200')])]);
+  });
+
+  // Ids 11 to 410, and what becomes of them between the first search of a page and the second.
+  const start = Array.from({ length: 400 }, (_, at) => full(at + 11));
+  const without12 = start.filter(({ id }) => id !== '12');
+  test.each<[string, HubSpotRecord[], HubSpotRecord[]]>([
+    // It is read by the next changes pass, which starts from before this one.
+    ['one that comes pushes the last one off the page', [full(5), ...start], start],
+    ['one that goes lets another one in', without12, without12],
+  ])('no record is skipped or read in part where, between two searches of one page, %s', async (_, later, expected) => {
+    let asked = 0;
+    const { pages, raw } = await read(strict(() => (++asked === 1 ? start : later)));
+    expect(raw).toEqual(expected);
+    expect(pages.at(-1)).toMatchObject({ done: true });
+  });
+
+  test('a record that changes between two searches of one page keeps the earlier time, so the next pass sees it changed', async () => {
+    let asked = 0;
+    const later = { ...full(1, 'later'), updatedAt: '2026-01-01T12:00:00.000Z' };
+    const { raw } = await read(strict(() => [++asked === 1 ? full(1, 'earlier') : later]));
+    expect(raw[0]?.updatedAt).toBe(full(1).updatedAt);
+    expect((await read(strict(() => [later]))).raw.map(recordHash)).not.toEqual(raw.map(recordHash));
+  });
+
+  test('an answer that says there is more and has no record to go on from does not end the pass', async () => {
+    const routes = fakeHubSpot(data).filter(route => route.url !== 'https://api.hubapi.com/crm/objects/2026-09/contacts/search');
+    let asked = 0;
+    await expect(read([...routes, { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/search',
+      respond: () => { asked++; return Response.json({ total: 5, results: [], paging: { next: { after: '200' } } }); } }])).rejects.toMatchObject({ code: 'invalid_response' });
+    // Nor does it give a page, whose bookmark would be kept.
+    expect(asked).toBe(1);
+  });
+
+  test.each(['/crm/properties/2026-09/contacts', '/crm/objects/2026-09/contacts/search'])('the signal ends a request to %s that is in flight', async path => {
+    const abort = new AbortController(), held = `https://api.hubapi.com${path}`;
+    const routes = fakeHubSpot(data).filter(route => route.url !== held);
+    // Answers only the abort that reaches this very request, as fetch does.
+    const respond = ({ signal }: Request) => new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => { reject(signal.reason as Error); });
+      abort.abort(new Error('claim lost'));
+    });
+    await expect(read([...routes, { url: held, respond }], { signal: abort.signal })).rejects.toMatchObject({ code: 'unavailable' });
+  });
 });

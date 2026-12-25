@@ -17,6 +17,8 @@ export type HubSpotFakeData = {
   }>>;
   pipelines: readonly { id: string; label: string; stages: readonly { id: string; label: string }[] }[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string }[];
+  /** The names of the account's properties: those its records have, where an object is left out. */
+  properties?: Partial<Record<HubSpotObject, readonly string[]>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };
@@ -160,6 +162,10 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       const records = [...data[object], ...data.cohort?.[object] ?? []].filter(r => ids.has(r.id));
       if (object !== 'deals' || !body.propertiesWithHistory?.includes('dealstage')) return results(records);
       return results(records.map(r => ({ ...r, propertiesWithHistory: { dealstage: data.dealStageHistory?.[r.id] ?? [] } })));
+    })),
+    ...OBJECTS.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
+      const data = readData();
+      return results((data.properties?.[object] ?? [...new Set(data[object].flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
     route('GET', '/crm/owners/2026-09', () => results(readData().owners)),

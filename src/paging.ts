@@ -16,7 +16,7 @@ export type Checkpoint = { page: string | null; read?: number; seen?: string; fi
 
 const END = { items: [], skipped: [], cursor: null };
 const digest = (text: string) => sha256(text).slice(0, 16);
-const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
+export const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
 
 export function nextCursor(shape: Cursor, answer: unknown, record: unknown = answer): string | null {
   const value = readPath(record, shape.next);
