@@ -216,6 +216,8 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const due = () => world.sql`update integrations.syncs set next_run_at = now()`;
   const again = async () => { await due(); return drain(); };
   const ids = async (stream = 'contacts') => (await world.rows(connectionId, stream)).map(row => row.id);
+  // Without the records that were handed over and whose page was never saved.
+  const saved = async (stream = 'contacts') => (await world.rows(connectionId, stream)).filter(found => found.payload !== null).map(found => found.id);
   const row = (stream = 'contacts') => world.syncRow(connectionId, stream);
   const status = async () => (await worker.status(connectionId, owner))[0];
   const told = () => events.map(event => event.type);
@@ -346,7 +348,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await drain();
     expect(afterFirstPage).toMatchObject({ page: '2' });
     expect(await row()).toMatchObject({ bookmark: afterFirstPage, pass: 'full', state: 'failing', reason: 'destination_failed', attempts: 1, claimed_by: null });
-    expect(await ids()).toEqual(['1', '2']);
+    expect(await saved()).toEqual(['1', '2']);
     await again();
     expect(await row()).toMatchObject({ state: 'failing', attempts: 2 });
     await between(10, 60);
@@ -449,7 +451,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await sync('contacts');
     expect(taken).toMatchObject({ claimed_by: 'other', bookmark: { page: '2' } });
     expect(await row()).toEqual(taken);
-    expect(await ids()).toEqual(['1', '2']);
+    expect(await saved()).toEqual(['1', '2']);
     expect(world.crm.requests).toHaveLength(2);
     expect(events).toEqual([]);
   });
@@ -936,7 +938,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(errors).toEqual([[error, { connectionId, stream: 'contacts' }]]);
   });
 
-  test.each([['a page', 'with moved as', 'full', []], ['the end of a pass', 'set pass = null, fresh_as_of', 'sweep', ['1', '2', '3']]])('a database that refuses %s once costs one retry', async (_, text, pass, saved) => {
+  test.each([['a page', 'with moved as', 'full', []], ['the end of a pass', 'set pass = null, fresh_as_of', 'sweep', ['1', '2', '3']]])('a database that refuses %s once costs one retry', async (_, text, pass, before) => {
     put('notes', 1, 2, 3);
     world.crm.pageSize = 3;
     worker = watching({ query: refusing(text) });
@@ -944,7 +946,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       await sync('notes');
       expect(await row('notes')).toMatchObject({ pass, reason: 'internal_error', attempts: 1, claimed_by: null });
       await between(5, 30);
-      expect(await ids('notes')).toEqual(saved);
+      expect(await saved('notes')).toEqual(before);
       await again();
     } finally { world.crm.pageSize = 2; }
     expect(await row('notes')).toMatchObject({ state: 'idle', reason: null, generation: '1' });
@@ -1450,7 +1452,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   });
 
   // An app that is slow with its first delivery: it applies what it is given only once it may go on. `log` has each hand-over and each end of one.
-  const slowApp = (first: (change: SyncChange) => boolean) => {
+  const slowApp = (first: (change: SyncChange) => boolean, config: Config = {}) => {
     const slow = pause(), log: string[] = [], app = new Map<string, unknown>();
     let waited = false;
     worker = watching({ onChanges: async change => {
@@ -1460,7 +1462,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       for (const { id, raw } of change.records) app.set(id, (raw as { name?: string }).name);
       for (const id of change.deleted) app.delete(id);
       log.push(`applied ${what}`);
-    } });
+    }, ...config });
     return { ...slow, log, app };
   };
 
@@ -1519,8 +1521,137 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([await ids(), await row()]).toMatchObject([['1'], { state: 'idle', claimed_by: null }]);
   });
 
+  // The live records, as id and name: a handed-over record that was never saved has none.
+  const table = async () => (await world.rows(connectionId, 'contacts')).filter(found => !found.deleted).map(found => [found.id, (found.payload as { name?: string } | null)?.name]);
+  // One time for every version, so a record that goes back to its old content is the old record.
+  const version = (id: number, name: string) => { world.crm.put('contacts', { id, name, update_time: '2026-01-01T00:00:00Z' }); };
+  const settled = async (app: ReadonlyMap<string, unknown>) => {
+    await runs(1);
+    // Without a bookmark the next pass is a full one, and a pass that goes on where it was is over by now.
+    await full();
+    return { app: [...app].sort(), table: await table(), state: (await row()).state };
+  };
+
+  test('a page of the old arguments that arrives after enable with others is not handed over', async () => {
+    world.crm.put('contacts', { id: 10, name: 'old', org_id: 1 });
+    world.crm.put('contacts', { id: 11, name: 'new', org_id: 9 });
+    const { log, app } = slowApp(() => false), answering = pause();
+    world.crm.hold = answering.wait;
+    const first = sync('contacts');
+    await answering.reached;
+    world.crm.hold = undefined;
+    await worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { org_id: 9 } } });
+    answering.go();
+    await first;
+    expect(await settled(app)).toEqual({ app: [['11', 'new']], table: [['11', 'new']], state: 'idle' });
+    expect(log).toEqual(['given 11 new', 'applied 11 new']);
+  });
+
+  test.each<[string, () => Promise<unknown>]>([
+    ['restart', () => worker.restart(connectionId, owner, 'contacts')],
+    ['disable and enable', async () => {
+      await worker.disable(connectionId, owner);
+      await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    }],
+    ['enable with other arguments', () => worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { limit: 5 } } })],
+  ])('%s while the app applies a page that is then never saved: a new record that goes, one that goes back and a deleted one that came back and goes are all put right', async (_, act) => {
+    world.crm.pageSize = 5;
+    for (const id of [1, 2, 4]) version(id, 'first');
+    const { reached, go, app } = slowApp(change => change.records.some(record => record.kind === 'changed'));
+    await sync('contacts');
+    drop('contacts', 4);
+    await full();
+    expect([await deleted(), [...app.keys()]]).toEqual([['4'], ['1', '2']]);
+    version(1, 'second');
+    for (const id of [3, 4]) version(id, 'first');
+    const handing = full();
+    await reached;
+    await act();
+    drop('contacts', 3, 4);
+    version(1, 'first');
+    go();
+    await handing;
+    const both = [['1', 'first'], ['2', 'first']];
+    expect(await settled(app)).toEqual({ app: both, table: both, state: 'idle' });
+  });
+
+  test('a page the app was given and the database refused, whose new record is gone before the retry, leaves nothing in the app', async () => {
+    world.crm.pageSize = 3;
+    put('contacts', 1, 2, 3);
+    const { app } = slowApp(() => false, { query: refusing('with moved as') });
+    await sync('contacts');
+    expect([[...app.keys()], await row()]).toMatchObject([['1', '2', '3'], { pass: 'full', bookmark: null, reason: 'internal_error' }]);
+    drop('contacts', 3);
+    const both = [['1', 'n1'], ['2', 'n2']];
+    expect(await settled(app)).toEqual({ app: both, table: both, state: 'idle' });
+  });
+
+  test('a page that arrives after the claim ran out and another turn delivered a later version is not handed over', async () => {
+    version(1, 'a');
+    const { log, app } = slowApp(() => false), answering = pause();
+    await sync('contacts');
+    version(1, 'b');
+    world.crm.hold = answering.wait;
+    const stale = full();
+    await answering.reached;
+    world.crm.hold = undefined;
+    version(1, 'c');
+    await world.sql`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    await drain();
+    answering.go();
+    await stale;
+    expect(await settled(app)).toEqual({ app: [['1', 'c']], table: [['1', 'c']], state: 'idle' });
+    expect(log).toEqual(['given 1 a', 'applied 1 a', 'given 1 c', 'applied 1 c']);
+  });
+
+  test('a turn whose claim was taken just before it hands a page over delivers nothing, and leaves no trace', async () => {
+    put('contacts', 1, 2);
+    const query = queryOf(world.sql);
+    worker = watching({ query: async (text, params) => {
+      const answer = await query(text, params);
+      if (text.includes('select id, hash')) await world.sql`update integrations.syncs set claimed_by = 'other', claimed_until = now() + interval '1 hour', revision = revision + 1`;
+      return answer;
+    } });
+    await sync('contacts');
+    expect([changes, events, await ids()]).toEqual([[], [], []]);
+    expect(await row()).toMatchObject({ claimed_by: 'other', bookmark: null });
+  });
+
+  test('only a page with something to hand over costs a statement more, and none does without onChanges', async () => {
+    put('contacts', 1, 2, 3);
+    const query = queryOf(world.sql);
+    const statements = async (config: Config) => {
+      let asked = 0;
+      await world.sql`truncate integrations.syncs, integrations.records`;
+      worker = world.worker({ query: (text, params) => { asked++; return query(text, params); }, ...config });
+      await sync('contacts');
+      const first = asked;
+      await full();
+      return [first, asked - first];
+    };
+    const [first = 0, unchanged = 0] = await statements({});
+    expect(await statements({ onChanges: () => Promise.resolve() })).toEqual([first + 2, unchanged]);
+  });
+
+  test('a turn evicted just before it erases a connection that is gone lets the stream go, and the next one erases it', async () => {
+    put('contacts', 1);
+    await sync('contacts');
+    await world.app.disconnect(connectionId, owner);
+    const query = queryOf(world.sql), left: Record<string, unknown>[] = [];
+    worker = watching({ query: async (text, params) => {
+      const erasing = text.includes('with mine as');
+      if (erasing && left.length === 0) await worker.restart(connectionId, owner, 'contacts');
+      const answer = await query(text, params);
+      if (erasing && left.length === 0) left.push(await row());
+      return answer;
+    } });
+    expect(await full()).toEqual({ turns: 2 });
+    expect(left).toMatchObject([{ claimed_by: expect.any(String) as string }]);
+    expect([await worker.status(connectionId, owner), await ids()]).toEqual([[], []]);
+  });
+
   // Each fenced statement of a turn, by a text only it has. With no time for a second page or batch, every turn yields too.
-  test.each(['pass_started_at = now()', 'with moved as', 'set pass = \'sweep\'', 'missing_since = s.generation', 'order by r.id', 'deleted_at = now()',
+  test.each(['pass_started_at = now()', 'handed as', 'with moved as', 'set pass = \'sweep\'', 'missing_since = s.generation', 'order by r.id', 'deleted_at = now()',
     'set pass = null, fresh_as_of', 'set next_run_at = now(), claimed_by', 'set reason = '])('a turn evicted just before its statement with "%s" lets the stream go, and the next one ends as if nothing had happened', async text => {
     put('notes', 1, 2, 3, 4);
     await sync('notes');

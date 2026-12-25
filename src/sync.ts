@@ -216,7 +216,10 @@ export function syncWorker(config: {
           // Before onChanges, which may write on the record it is given.
           changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
         }
-        if (records.length > 0) await deliver({ ...at, ownerId, records, deleted: [] });
+        if (onChanges && records.length > 0) {
+          if (!await store.handOver(claim, changed.map(({ id }) => id))) return;
+          await deliver({ ...at, ownerId, records, deleted: [] });
+        }
 
         const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
         if (!saved) return;

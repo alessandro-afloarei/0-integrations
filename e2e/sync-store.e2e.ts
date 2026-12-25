@@ -422,6 +422,36 @@ describe('the sync statements on a real Postgres', () => {
     expect(await hashes()).toEqual(['hash-1', 'hash-2']);
   });
 
+  test('records about to be handed over lose their hash, one with no row gets an empty one, a deleted one is live again, and a stale claim writes nothing', async () => {
+    await add();
+    await fullPass(['1', '2', '3'], 0);
+    let claim = held(await store.startPass(await due(), 'full'));
+    await store.markDeleted(claim, ['3']);
+    const before = await records();
+    for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.handOver({ ...claim, ...stale }, ['1', '3', '4'])).toBeNull();
+    expect(await records()).toEqual(before);
+    expect(await store.handOver(claim, ['1', '3', '4'])).toMatchObject({ revision: claim.revision });
+    expect(await records()).toEqual([{ id: '1', hash: '', payload: { id: '1' }, generation: 1, missing: null, deleted: false }, before[1],
+      { id: '3', hash: '', payload: null, generation: 1, missing: null, deleted: false }, { id: '4', hash: '', payload: null, generation: 2, missing: null, deleted: false }]);
+    expect(await store.hashes(claim.connectionId, 'contacts', ['4'])).toEqual(new Map([['4', { hash: '', deleted: false }]]));
+    expect(await store.sweepCounts(claim, true)).toEqual({ live: 4, gone: 3 });
+    // The next full pass does not find them, so each is one to delete.
+    claim = held(await store.startPass(claim, 'full'));
+    expect(await store.takeGone(claim, true, '', 10)).toEqual(['1', '2', '3', '4']);
+  });
+
+  test('a hand-over waiting on another worker\'s claim writes nothing, and no claim passes on before one is written', async () => {
+    const claim = await secondUnseen();
+    await race.pool`update integrations.syncs set claimed_until = now() - interval '1 second'`;
+    await race.holder.begin(async tx => {
+      expect(await syncStore(queryOf(tx)).handOver(claim, ['1'])).not.toBeNull();
+      expect(await store.claim('b', MINUTE)).toBeNull();
+    });
+    const before = await records();
+    expect(await race.behind(query => syncStore(query).claim('b', MINUTE), query => syncStore(query).handOver(claim, ['1', '2', 'new']))).toEqual([null, null]);
+    expect(await records()).toEqual(before);
+  });
+
   const kept = { state: 'held', held_deletions: 30 };
   test.each<[string, object, (claim: SyncRow & Claim) => Promise<unknown>]>([
     ['restart', kept, claim => store.restart(claim.connectionId, owner, 'contacts')],
@@ -697,6 +727,8 @@ describe('the sync statements on a real Postgres', () => {
     await evict(store, claim);
     expect(await row()).toMatchObject({ claimed_by: 'a', claimed_until: before?.claimed_until as Date, revision: String(claim.revision + 1) });
     expect([await store.startPass(claim, 'full'), await page(queryOf(race.pool), claim, 'late'), await store.fail(claim, { reason: 'provider_error', retryMs: 0, counted: true })]).toEqual([null, null, null]);
+    await store.removeGone(claim);
+    expect(await row()).toBeDefined();
     await race.pool`update integrations.syncs set state = 'idle' where state = 'disabled'`;
     expect(await store.claim('b', MINUTE)).toBeNull();
     await store.release(claim);
@@ -753,6 +785,26 @@ describe('the sync statements on a real Postgres', () => {
     await page(queryOf(race.pool), claim, '1');
     await store.disable(claim.connectionId, owner);
     await race.behind(query => act(syncStore(query), claim), erase(claim.connectionId));
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  test('enable with other arguments leaves the revision of a disabled stream alone, and raises that of any other', async () => {
+    const claim = await claimed();
+    await store.disable(claim.connectionId, owner);
+    const { revision } = await row() ?? {};
+    await store.enable({ ...claim, args: { org_id: 9 } });
+    expect(await row()).toMatchObject({ state: 'idle', args: { org_id: 9 }, revision: revision as string });
+    await store.enable(claim);
+    expect(await row()).toMatchObject({ revision: String(Number(revision) + 1) });
+  });
+
+  test('a remove whose delete waits on enable with other arguments of a disabled stream leaves it enabled, and a second remove erases it', async () => {
+    const claim = await claimed();
+    await page(queryOf(race.pool), claim, '1');
+    await store.disable(claim.connectionId, owner);
+    await race.behind(query => syncStore(query).enable({ ...claim, args: { org_id: 9 } }), erase(claim.connectionId));
+    expect([(await records()).map(record => record.id as string), await row()]).toMatchObject([['1'], { state: 'idle', args: { org_id: 9 } }]);
+    await store.remove(claim.connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
 

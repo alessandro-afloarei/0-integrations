@@ -107,7 +107,7 @@ export function syncStore(query: Query) {
           held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
           reason = case when s.state = 'disabled' and s.restarts >= 2 and s.args = excluded.args then 'provider_error' else s.reason end,
           restarts = case when s.args = excluded.args then s.restarts else 0 end,
-          revision = s.revision + case when s.args = excluded.args then 0 else 1 end,
+          revision = s.revision + case when s.args = excluded.args or s.state = 'disabled' then 0 else 1 end,
           next_run_at = case when s.args <> excluded.args then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
@@ -169,6 +169,13 @@ export function syncStore(query: Query) {
         where connection_id = $1 and stream = $2 and id in (select jsonb_array_elements_text($3::text::jsonb))`, [connectionId, stream, JSON.stringify(ids)]);
       return new Map((rows as { id: string; hash: string; deleted: boolean }[]).map(({ id, hash, deleted }) => [id, { hash, deleted }]));
     },
+    // Before these records go to the app: if the page is never saved, a record that is read again counts as changed, whatever it holds, and one that is not
+    // is a live record the next complete full pass misses. That goes for one marked deleted too: a sweep would never look at it again.
+    handOver: (claim: Claim, ids: readonly string[]) => one(`with s as (select * from integrations.syncs where ${FENCED} for update),
+      handed as (insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation)
+        select $1, $2, r.id, s.tenant_id, '', s.generation from s, jsonb_array_elements_text($5::text::jsonb) as r(id)
+        on conflict (connection_id, stream, id) do update set hash = '', deleted_at = null)
+      select * from s`, [...fence(claim), JSON.stringify(ids)]),
     // The caller always sends the unchanged ids in `seen`, on a full pass and on a changes pass: a record a changes pass has read is at the provider,
     // and with its old generation a confirmed hold would delete it. One that is at this generation already is not written.
     // A payload is JSON text already, so it is placed as it is.
