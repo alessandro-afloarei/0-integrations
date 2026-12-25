@@ -132,7 +132,7 @@ export function postgresKeys(query: Query): Required<Keys> {
             then p.next_at
             else greatest(p.next_at, clock_timestamp()) + $2::integer * interval '1 millisecond' end
         returning greatest(0, ceil(extract(epoch from (coalesce(prev_at, clock_timestamp()) - clock_timestamp())) * 1000))::bigint as wait,
-          (prev_at is not null and next_at = prev_at) as refused`, [key, intervalMs, ask?.maxWaitMs ?? null]);
+          (next_at = prev_at) as refused`, [key, intervalMs, ask?.maxWaitMs ?? null]);
       const wait = Number(row?.wait ?? 0);
       // The clock moves on between the refusal and the answer, so the wait can read a hair under the longest one allowed.
       return row?.refused === true ? Math.max(wait, (ask?.maxWaitMs ?? 0) + 1) : wait;

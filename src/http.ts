@@ -68,7 +68,7 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve =>
 // Once the call is aborted the store's answer no longer matters: this ends with 0, and the caller checks its signal.
 const unlessAborted = (answer: Promise<number>, signal?: AbortSignal) => new Promise<number>((resolve, reject) => {
   const stop = () => { resolve(0); };
-  signal?.addEventListener('abort', stop, { once: true });
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   void answer.then(resolve, reject).finally(() => { signal?.removeEventListener('abort', stop); });
 });
 const NETWORK_ERRORS = new Set([

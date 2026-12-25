@@ -620,7 +620,8 @@ describe('handler, stores & testing contracts', () => {
     await paced.pace('past', 1);
     await paced.pace('ahead', 1, { holdMs: 60_000 });
     await new Promise(resolve => { setTimeout(resolve, 10); });
-    expect([await paced.prune(), await paced.pace('ahead', 1, { maxWaitMs: 1 })]).toEqual([1, expect.any(Number)]);
+    expect(await paced.prune()).toBe(1);
+    expect(await paced.pace('ahead', 1, { maxWaitMs: 1 })).toBeGreaterThan(1);
 
     const kv = new Map<string, string>();
     const run: Command = ([cmd, ...args]) => {

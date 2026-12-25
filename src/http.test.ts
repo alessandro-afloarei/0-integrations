@@ -383,6 +383,14 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  test('a call aborted inside the store call itself does not wait for its answer', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const ac = new AbortController();
+    const http = createClient(baseEntry, { token: 'k', pace: () => { ac.abort(); return new Promise(() => undefined); }, fetch });
+    await expect(http.json('/a', { signal: ac.signal })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test('a call aborted while the store takes its hold still reports the rate limit', async () => {
     const ac = new AbortController();
     const http = createClient(baseEntry, { token: 'k', fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '7' } })),
