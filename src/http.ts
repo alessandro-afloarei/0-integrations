@@ -410,7 +410,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const hold = async (ms: number) => { if (ms > 0) await input.pace?.(Math.min(Math.ceil(ms), 86_400_000)); };
   const holdLimit = async (response: ProviderResponse) => {
     const error = input.pace && classify(entry, response);
-    if (error instanceof ProviderHttpError && error.code === 'rate_limited') await hold(error.retryAfterMs ?? retry.defaultWaitMs);
+    if (error instanceof ProviderHttpError && error.code === 'rate_limited') await hold(error.retryAfterMs || retry.defaultWaitMs);
   };
 
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
