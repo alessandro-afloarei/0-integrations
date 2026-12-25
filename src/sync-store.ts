@@ -10,7 +10,9 @@ export type SyncRow = { connectionId: string; stream: string; tenantId: string; 
   generation: number; revision: number; passStartedAt: string | null; lastFullAt: string | null; incomplete: boolean;
   state: SyncState; reason: SyncReason | null; attempts: number; confirmedGeneration: number | null };
 export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason | null; pass: Pass | null;
-  freshAsOf: string | null; nextRunAt: string; lastFullAt: string | null; live: number; deleted: number; heldDeletions: number };
+  freshAsOf: string | null; nextRunAt: string; lastFullAt: string | null; live: number; deleted: number; heldDeletions: number;
+  /** The last pass read a record with no usable id. After a full pass this means that no deletion was looked for. */
+  incomplete: boolean };
 export type Claim = Pick<SyncRow, 'connectionId' | 'stream' | 'revision'> & { worker: string };
 type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'>;
 type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly { id: string; hash: string; payload: string | null }[]; seen: readonly string[] };
@@ -32,7 +34,7 @@ const rowOf = (row: Row): SyncRow => ({ connectionId: row.connection_id, stream:
   confirmedGeneration: row.confirmed_generation === null ? null : Number(row.confirmed_generation) });
 const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => ({ stream: row.stream, state: row.state, reason: row.reason, pass: row.pass,
   freshAsOf: row.fresh_as_of && iso(row.fresh_as_of), nextRunAt: iso(row.next_run_at), lastFullAt: row.last_full_at && iso(row.last_full_at),
-  live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions });
+  live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions, incomplete: row.incomplete });
 
 const OWNED = 'connection_id = $1 and tenant_id = $2 and owner_id = $3';
 const NAMED = '($4::text is null or stream in (select jsonb_array_elements_text($4::text::jsonb)))';
@@ -140,6 +142,8 @@ export function syncStore(query: Query) {
         where connection_id = $1 and stream = $2 and id in (select jsonb_array_elements_text($3::text::jsonb))`, [connectionId, stream, JSON.stringify(ids)]);
       return new Map((rows as { id: string; hash: string; deleted: boolean }[]).map(({ id, hash, deleted }) => [id, { hash, deleted }]));
     },
+    // The caller always sends the unchanged ids in `seen`, on a full pass and on a changes pass: a record a changes pass has read is at the provider,
+    // and with its old generation a confirmed hold would delete it. One that is at this generation already is not written.
     // A payload is JSON text already, so it is placed as it is.
     savePage: (claim: Claim, { bookmark, incomplete, changed, seen }: Page, claimMs: number) => one(`with moved as (
         update integrations.syncs set bookmark = $5::text::jsonb, revision = revision + 1, incomplete = incomplete or $6::text::boolean,
@@ -156,6 +160,7 @@ export function syncStore(query: Query) {
       ), seen as (
         update integrations.records r set generation = moved.generation, missing_since = null
         from moved where r.connection_id = $1 and r.stream = $2 and r.id in (select jsonb_array_elements_text($8::text::jsonb))
+          and r.generation < moved.generation
       )
       select * from moved`, [...fence(claim), bookmark && JSON.stringify(bookmark), String(incomplete),
       `[${changed.map(({ id, hash, payload }) => `{"id":${JSON.stringify(id)},"hash":${JSON.stringify(hash)},"payload":${payload ?? 'null'}}`).join()}]`,
@@ -175,9 +180,10 @@ export function syncStore(query: Query) {
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
+    // An incomplete full pass counts as one, or a stream with one item that never has an id would read everything on every run.
     // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
     finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
-      last_full_at = case when ${UNSURE} or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0, reason = null,
+      last_full_at = case when pass = 'changes' or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0, reason = null,
       held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
       state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,

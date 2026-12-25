@@ -211,12 +211,15 @@ describe('the sync statements on a real Postgres', () => {
     records: (await records()).map(record => record.id as string) });
 
   test('a worker whose connection is gone erases its own stream and the disabled ones, and nothing with a stale claim', async () => {
-    const claim = await goneConnection(), all = ['contacts', 'deals', 'notes'];
+    const claim = await goneConnection(), other = await add('notes');
+    await race.pool`insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation) values (${other}, 'notes', 'other', 'tenant', 'h', 1)`;
+    await store.disable(other, owner);
     expect(claim.stream).toBe('contacts');
     for (const stale of [{ ...claim, worker: 'b' }, { ...claim, revision: claim.revision - 1 }]) await store.removeGone(stale);
-    expect(await left()).toEqual({ syncs: all, records: all });
+    expect(await left()).toEqual({ syncs: ['contacts', 'deals', 'notes', 'notes'], records: ['contacts', 'deals', 'notes', 'other'] });
     await store.removeGone(claim);
-    expect(await left()).toEqual({ syncs: ['deals'], records: ['deals'] });
+    expect(await left()).toEqual({ syncs: ['deals', 'notes'], records: ['deals', 'other'] });
+    expect(await store.status(other, owner)).toMatchObject([{ stream: 'notes', live: 1 }]);
   });
 
   test('a worker erasing a connection that is gone spares a stream being enabled, and writes nothing after its own page moved on', async () => {
@@ -296,6 +299,27 @@ describe('the sync statements on a real Postgres', () => {
     expect(await sweep()).toBe(30);
   });
 
+  test('a held record that a changes pass reads unchanged is not deleted when the hold is confirmed', async () => {
+    const connectionId = await holdThirty();
+    const claim = held(await store.startPass(await due(), 'changes'));
+    const saved = held(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['5'] }, MINUTE));
+    expect((await records()).find(record => record.id === '5')).toMatchObject({ generation: 2 });
+    expect(await store.goneIds(saved, true, 1000)).not.toContain('5');
+    await store.finishPass(saved, 0);
+    expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(true);
+    expect(await sweep()).toBe(29);
+    expect((await records()).find(record => record.id === '5')).toMatchObject({ deleted: false });
+  });
+
+  test('a changes pass writes no record that is unchanged and current', async () => {
+    await add();
+    await fullPass(['1', '2', '3'], 0);
+    const versions = async () => [...await race.pool`select id, xmin::text from integrations.records order by id`], before = await versions();
+    const claim = held(await store.startPass(await due(), 'changes'));
+    expect(await store.savePage(claim, { bookmark: null, incomplete: false, changed: [], seen: ['1', '2', '3'] }, MINUTE)).not.toBeNull();
+    expect(await versions()).toEqual(before);
+  });
+
   test('a hold is confirmed only with the count it has now, not with the one a person was shown before another pass', async () => {
     const connectionId = await holdThirty();
     await fullPass(ids(41, 100), 40);
@@ -331,12 +355,12 @@ describe('the sync statements on a real Postgres', () => {
     expect(await sweep()).toBe(30);
   });
 
-  test('a full pass that is incomplete leaves a hold and the time of the last full pass as they were', async () => {
+  test('a full pass that is incomplete leaves a hold as it was, and sets the time of the last full pass', async () => {
     const connectionId = await holdThirty();
-    const [before] = await race.pool`update integrations.syncs set last_full_at = now() - interval '20 hours' returning last_full_at`;
+    await race.pool`update integrations.syncs set last_full_at = now() - interval '20 hours'`;
     const claim = held(await store.startPass(await due(), 'full'));
     await store.finishPass(held(await store.savePage(claim, { bookmark: null, incomplete: true, changed: [], seen: ['100'] }, MINUTE)), 0);
-    expect(await row()).toMatchObject({ state: 'held', held_deletions: 30, held_generation: '2', generation: '3', last_full_at: before?.last_full_at as Date });
+    expect(await row()).toMatchObject({ state: 'held', held_deletions: 30, held_generation: '2', generation: '3', last_full_at: new Date(claim.passStartedAt ?? '') });
     expect(await store.confirm(connectionId, owner, 'contacts', 30)).toBe(false);
   });
 
@@ -406,7 +430,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await store.claim('a', MINUTE)).not.toBeNull();
   });
 
-  test('a shorter schedule and syncNow cut no wait of a provider or a failure short, and syncNow retries a blocked stream', async () => {
+  test('a shorter schedule and syncNow cut no wait of a provider or a failure short, and syncNow retries only a stream that waits for a person', async () => {
     const connectionId = await add(), wait = { reason: 'rate_limited', retryMs: 60 * MINUTE, counted: false } as const;
     await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, everySeconds: 120, fullEverySeconds: 120 });
     await store.fail(await due(), wait);
@@ -415,7 +439,12 @@ describe('the sync statements on a real Postgres', () => {
     expect(await race.pool`select from integrations.syncs where every_seconds = 60 and next_run_at > now() + interval '50 minutes'`).toHaveLength(1);
     await store.fail(await due(), { ...wait, state: 'blocked', reason: 'reconnect_needed' });
     expect(await store.syncNow(connectionId, owner)).toBe(1);
-    expect(await store.claim('a', MINUTE)).toMatchObject({ state: 'blocked' });
+    const blocked = held(await store.claim('a', MINUTE));
+    expect(blocked).toMatchObject({ state: 'blocked' });
+    expect(await store.fail(blocked, wait)).toMatchObject({ state: 'blocked', reason: 'rate_limited' });
+    expect(await store.syncNow(connectionId, owner)).toBe(0);
+    await store.fail(await due(), { ...wait, state: 'blocked', reason: 'stream_unknown' });
+    expect(await store.syncNow(connectionId, owner)).toBe(1);
   });
 
   test('the table takes every reason of the worker, and no other', async () => {

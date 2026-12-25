@@ -121,10 +121,10 @@ describe('the sync worker on a real Postgres', () => {
 
   test('status has one entry per stream, with its counts and its times as ISO strings', async () => {
     const time = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u) as string;
-    await world.sql`update integrations.syncs set fresh_as_of = now(), last_full_at = now(), reason = 'provider_error' where connection_id = ${connectionId} and stream = 'contacts'`;
+    await world.sql`update integrations.syncs set fresh_as_of = now(), last_full_at = now(), reason = 'provider_error', incomplete = true where connection_id = ${connectionId} and stream = 'contacts'`;
     expect(await worker.status(connectionId, owner)).toEqual([
-      { stream: 'contacts', state: 'held', reason: 'provider_error', pass: null, freshAsOf: time, nextRunAt: time, lastFullAt: time, live: 1, deleted: 1, heldDeletions: 30 },
-      { stream: 'notes', state: 'idle', reason: null, pass: null, freshAsOf: null, nextRunAt: time, lastFullAt: null, live: 0, deleted: 0, heldDeletions: 0 }]);
+      { stream: 'contacts', state: 'held', reason: 'provider_error', pass: null, freshAsOf: time, nextRunAt: time, lastFullAt: time, live: 1, deleted: 1, heldDeletions: 30, incomplete: true },
+      { stream: 'notes', state: 'idle', reason: null, pass: null, freshAsOf: null, nextRunAt: time, lastFullAt: null, live: 0, deleted: 0, heldDeletions: 0, incomplete: false }]);
   });
 
   test('confirmDeletions sweeps a held stream between passes, and never a full pass that is part way', async () => {
@@ -172,12 +172,13 @@ describe('the sync worker on a real Postgres', () => {
     expect(changed).toEqual([1, 0]);
   });
 
-  test('remove erases the syncs and the records', async () => {
+  test('remove erases the syncs and the records, and none of another connection', async () => {
     const other = await world.connect();
     await worker.enable(other.connectionId, owner);
+    await world.sql`insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation) values (${other.connectionId}, 'contacts', '1', ${owner.tenantId}, 'h', 1)`;
     await worker.remove(connectionId, owner);
     expect(await worker.status(connectionId, owner)).toEqual([]);
     expect(await world.rows(connectionId, 'contacts')).toEqual([]);
-    expect(await worker.status(other.connectionId, owner)).toHaveLength(2);
+    expect(await worker.status(other.connectionId, owner)).toMatchObject([{ stream: 'contacts', live: 1 }, { stream: 'notes', live: 0 }]);
   });
 });
