@@ -380,6 +380,7 @@ export type HttpOptions = {
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined;
   minIntervalMs?: number | undefined; timeoutMs?: number | undefined;
   foreignFetch?: typeof fetch | undefined; beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
+  pace?: ((holdMs?: number) => Promise<number>) | undefined;
 };
 
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
@@ -400,10 +401,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
   async function pace(signal?: AbortSignal): Promise<void> {
+    if (input.pace) { const shared = await input.pace(); if (shared > 0) await sleep(shared, signal); return; }
     const gap = Math.max(0, nextSend - Date.now());
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
+  // The store takes whole milliseconds from 1 to a day.
+  const hold = async (ms: number) => { if (ms > 0) await input.pace?.(Math.min(Math.ceil(ms), 86_400_000)); };
+  const holdLimit = async (response: ProviderResponse) => {
+    const error = input.pace && classify(entry, response);
+    if (error instanceof ProviderHttpError && error.code === 'rate_limited') await hold(error.retryAfterMs ?? retry.defaultWaitMs);
+  };
 
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
@@ -479,8 +487,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
                 const own = Math.ceil(declared?.own ?? 0);
                 if ((stated === undefined ? !onlyStated : stated <= retry.maxWaitMs) && own <= retry.maxWaitMs) {
                   const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
+                  const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
                   release();
-                  await sleep(Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs));
+                  if (limited) await hold(waitMs);
+                  await sleep(waitMs);
                   continue;
                 }
               }
@@ -546,6 +556,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, {}, away(), input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
+      if (!left) await holdLimit(response);
       const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined
         ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,

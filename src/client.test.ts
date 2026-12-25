@@ -248,6 +248,16 @@ describe('client operations, paging & sync', () => {
     expect(fake.calls).toHaveLength(2);
   });
 
+  test('a walk waits on the shared pace before every page', async () => {
+    const asked: (number | undefined)[] = [];
+    const fake = fakeFetch([{ url: /cursor/u, respond: sequence(
+      () => Response.json({ items: [{ id: 'a' }], meta: { next: 'b' } }), () => Response.json({ items: [{ id: 'b' }], meta: {} }),
+    ) }]);
+    const api = client(acme, { token: 'k', fetch: fake.fetch, pace: holdMs => { asked.push(holdMs); return Promise.resolve(0); } });
+    expect(await collect(api.walk('items.cursor'))).toHaveLength(2);
+    expect(asked).toEqual([undefined, undefined]);
+  });
+
   test.each([['modifiedSince', true], ['modified_since', true], ['modifiedSince', false], ['modified_since', false]] as const)(
     '%s checkpoints survive restart with manual seed = %s', async (param, seeded) => {
       const date = '2025-01-01T00:00:00Z';

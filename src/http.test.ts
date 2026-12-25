@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { ProviderHttpError, GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
@@ -255,5 +255,67 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect((dl.data as Response).statusText).toBe('Partial Content');
     dl.headers.set('x-mutated', 'yes');
     expect(dl.headers.get('x-mutated')).toBe('yes');
+  });
+
+  test('a client with a pace waits for it before each send and does not use its local clock', async () => {
+    const waits = [0, 120];
+    const asked: (number | undefined)[] = [];
+    const sent: number[] = [];
+    const http = createClient(baseEntry, { token: 'k', minIntervalMs: 5000,
+      pace: holdMs => { asked.push(holdMs); return Promise.resolve(waits.shift() ?? 0); },
+      fetch: () => { sent.push(Date.now()); return Promise.resolve(Response.json({})); } });
+    await http.json('/a');
+    await http.json('/b');
+    expect(asked).toEqual([undefined, undefined]);
+    expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeGreaterThanOrEqual(110);
+    expect((sent[1] ?? 0) - (sent[0] ?? 0)).toBeLessThan(1000);
+  });
+
+  test('a rate limit that is retried pushes the shared pace by the stated wait', async () => {
+    const asked: (number | undefined)[] = [];
+    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1 } } });
+    const respond = sequence(() => new Response(null, { status: 429, headers: { 'retry-after': '1' } }), () => Response.json({ ok: true }));
+    const http = createClient(retryEntry, { token: 'k', pace: holdMs => { asked.push(holdMs); return Promise.resolve(0); },
+      fetch: () => Promise.resolve(respond()) });
+    vi.useFakeTimers();
+    try {
+      const call = http.json('/a');
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(call).resolves.toEqual({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(asked).toEqual([undefined, 1000, undefined]);
+  });
+
+  test('a rate limit that is not retried pushes the shared pace too', async () => {
+    const asked: (number | undefined)[] = [];
+    const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 30 } } });
+    const respond = sequence(() => new Response(null, { status: 429, headers: { 'retry-after': '2' } }), () => new Response(null, { status: 429 }));
+    const http = createClient(retryEntry, { token: 'k', pace: holdMs => { asked.push(holdMs); return Promise.resolve(0); },
+      fetch: () => Promise.resolve(respond()) });
+    const call = http.json('/a', { method: 'POST', json: {} });
+    await expect(call).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(asked.at(-1)).toBe(2000);
+    expect(asked).toHaveLength(2);
+    await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: null });
+    expect(asked.at(-1)).toBe(30);
+  });
+
+  test('a pace that fails fails the call, and nothing is sent', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const http = createClient(baseEntry, { token: 'k', pace: () => Promise.reject(new Error('store down')), fetch });
+    await expect(http.json('/a')).rejects.toThrow('store down');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('an aborted call stops waiting on the pace and does not send', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const http = createClient(baseEntry, { token: 'k', pace: () => Promise.resolve(5000), fetch });
+    const ac = new AbortController();
+    const call = http.json('/a', { signal: ac.signal });
+    setTimeout(() => { ac.abort(); }, 20);
+    await expect(call).rejects.toMatchObject({ code: 'unavailable' });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
