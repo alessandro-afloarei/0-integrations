@@ -16,9 +16,8 @@ test.skipIf(refusal !== undefined)('a walk page keeps the fields the emulator an
   const api = client(one, { token: 'sk_test_kit', values: kitValues(one), fetch: world.fetch });
   const { value: page } = await api.walk('customers.list', { limit: 1 }).next();
   if (page === undefined) throw new Error('the walk gave no page');
-  const [raw, record] = [page.raw[0] as Record<string, unknown>, page.records[0] as Record<string, unknown>];
   expect(page.raw).toHaveLength(page.records.length + page.skipped.length);
-  expect(raw).toHaveProperty('object', 'customer');
-  expect(record).not.toHaveProperty('object');
-  expect(Object.keys(record).filter(key => !(key in raw))).toEqual([]);
+  expect(page.raw[0]).toHaveProperty('object', 'customer');
+  expect(page.records[0]).not.toHaveProperty('object');
+  expect(page.raw[0]).toMatchObject(page.records[0] ?? {});
 });

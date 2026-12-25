@@ -166,7 +166,7 @@ describe('client operations, paging & sync', () => {
     } });
     const answering = (body: unknown) => client(raws, { token: 'k', fetch: () => Promise.resolve(Response.json(body)) });
 
-    test('a walk page carries every item as the provider sent it', async () => {
+    test('keeps undeclared fields and the items that fail their shape', async () => {
       const api = answering({ items: [{ id: 'a', custom: { tier: 'gold' } }, { id: 7 }, { id: 'c' }], meta: { next: null } });
       const { value: page } = await api.walk('items.list').next();
       expect(page?.records).toEqual([{ id: 'a' }, { id: 'c' }]);
@@ -196,9 +196,8 @@ describe('client operations, paging & sync', () => {
       const body = '<Result><Item><id>a</id><count>42</count></Item><Item><id>b</id><count>7</count></Item></Result>';
       const api = client(xml, { token: 'k', fetch: () => Promise.resolve(new Response(body, { headers: { 'content-type': 'application/xml' } })) });
       const { value: page } = await api.walk('counts.list').next();
-      expect(page?.raw).toHaveLength((page?.records.length ?? 0) + (page?.skipped.length ?? 0));
-      expect(JSON.stringify(page?.raw)).toContain('"42"');
-      expect(JSON.stringify(page?.records)).toContain('42');
+      expect(page?.raw).toEqual([{ id: 'a', count: '42' }, { id: 'b', count: '7' }]);
+      expect(page?.records).toEqual([{ id: 'a', count: 42 }, { id: 'b', count: 7 }]);
     });
   });
 

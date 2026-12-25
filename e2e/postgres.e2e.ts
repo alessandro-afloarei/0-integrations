@@ -125,15 +125,13 @@ describe('the Postgres adapter on a real server', () => {
       });
       const api = await app.jobs.open(linear, id, app.owner);
       if (!api) throw new Error('missing connection');
-      const typed: unknown[] = [];
       await expect(sync({ client: api, operation: 'issues.list', args: { teamId: 'team' }, from: null, key: id, lock: lockFrom(keys),
         until: Date.now() + 30_000, onPage: async page => {
-          typed.push(...page.records);
           expect(page.skipped).toEqual(['bad']);
+          expect(page.records).toHaveLength(1);
+          expect(page.records[0]).not.toHaveProperty('customFields');
           for (const item of page.raw as { id: string }[]) await pool.unsafe(`insert into ${table} (id, data) values ($1, $2::text::jsonb)`, [item.id, JSON.stringify(item)]);
         } })).resolves.toEqual({ done: true, next: null });
-      expect(typed).toHaveLength(1);
-      expect(typed[0]).not.toHaveProperty('customFields');
       expect([...await pool.unsafe(`select id, data from ${table} order by id`)]).toEqual([{ id: '1', data: kept }, { id: 'bad', data: { id: 'bad', undeclared: true } }]);
       await pool.unsafe(`drop table ${table}`);
     } finally { await Promise.all([app.close(), world.close()]); }
