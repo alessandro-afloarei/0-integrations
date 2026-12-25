@@ -1,5 +1,7 @@
 # `sync`
 
+`0-integrations/sync` has two ways to keep a copy of a provider's records. [`syncWorker`](#syncworker) schedules, stores and retries for you, on your own Postgres. `sync` reads one list, and your job runner and your tables do the rest.
+
 `sync(input)` runs a resumable, lease-guarded paged read of one operation inside your own job runner (cron, queue worker, or serverless function). It wraps [`client.walk`](client.md#a-walk-that-resumes), hands each page to `onPage`, and finishes any page in flight at `until`.
 
 ```ts
@@ -60,3 +62,222 @@ queue.process('sync', async job => {
 
 - **Cron script:** Loop over connections and break on `run === 'busy' || run.done`.
 - **Serverless:** Set `until` to at least 4 minutes before the function timeout so the last page, DB write, lease release, and re-invocation finish cleanly.
+
+## `syncWorker`
+
+`syncWorker(config)` copies a connection's records into `integrations.records` in your own Postgres, keeps them fresh and marks the ones that were deleted. It runs inside your app: any number of processes can run it on the same database, and one stream is read by one of them at a time. A stream is one list of one connection, such as its contacts.
+
+Apply [`postgres-005.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
+
+```ts
+import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { catalogueSource, syncWorker } from '0-integrations/sync';
+
+const crm = catalogueSource(pipedrive, {
+  contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
+});
+
+const worker = syncWorker({ app, store, query, sources: [crm] }); // your handler, its connection store and your Query
+await worker.enable(connectionId, owner);                         // once per connection, after it is connected
+await worker.run(signal);                                         // in a long-running process, until the signal aborts
+```
+
+- **`app`, `store`, `query`:** the [`handler`](handler.md) that has the provider in its `entries`, the `ConnectionStore` it uses, and the [`Query`](postgres.md#setup) for the database with the two tables.
+- **`sources`:** one source per provider. `catalogueSource(entry, streams, { minIntervalMs? })` builds one from paged operations of a [catalogue entry](catalogue.md). A stream takes `args`, which win over the ones given to `enable`, and `stable: true` (see [Deletions](#deletions)). An operation that is not paged throws `stream_unpaged`. [`hubspotCrm()`](hubspot.md#sync) is a ready source, and `Source` is the type for one of your own.
+- **`run(signal)`:** on abort it claims nothing more, saves the page each running turn is on, and resolves.
+- **Record ids:** the provider's item must have its id in `id`: a whole number, or text of 1 to 512 characters.
+
+### Read the records
+
+| Table | One row per | What you read there |
+|---|---|---|
+| `integrations.records` | record | `connection_id`, `stream`, `id`, `tenant_id`, `payload`, `first_seen_at`, `changed_at`, `deleted_at` |
+| `integrations.syncs` | connection and stream | Nothing directly: use [`status`](#states-and-reasons). |
+
+`payload` is the provider's JSON as it came, minus what `jsonb` cannot hold (NUL characters and broken surrogates). `changed_at` moves when a record is new, has changed, was deleted or came back. A deleted record keeps its row, with `deleted_at` set and `payload` null.
+
+```sql
+select id, payload, deleted_at, changed_at from integrations.records
+where connection_id = $1 and stream = $2 and changed_at >= $3
+  and (hash <> '' or deleted_at is not null) -- leaves out a record that is still being handed to onChanges
+order by changed_at;
+```
+
+`changed_at` is the time the write began, so a row can become visible just after one with a later time. Start `$3` a little before the last `changed_at` you read, and expect some rows twice.
+
+### Get each change in your code
+
+Pass `onChanges` to be handed every change before it is saved:
+
+```ts
+const worker = syncWorker({ app, store, query, sources: [crm],
+  onChanges: async ({ connectionId, stream, records, deleted }) => {
+    await db.upsert(connectionId, stream, records); // [{ id, raw, kind: 'new' | 'changed' }]
+    await db.remove(connectionId, stream, deleted); // ids, at most 1,000 per call
+  },
+  onEvent: event => { log.info(event); },
+  onError: (error, at) => { report(error, at); },  // at: { connectionId, stream }, absent before a stream is claimed
+});
+```
+
+The page is saved after `onChanges` returns. If it throws, the bookmark stays where it was and the page comes again. With `keep: false` the worker stores ids and hashes with no payload. It then needs `onChanges` (`on_changes_required`).
+
+### Defaults
+
+| What | Default | Change it with |
+|---|---|---|
+| Read changes, where the stream can | Every 5 minutes | `enable`: `every`, in seconds |
+| Read the full list, where the stream cannot read changes | Every hour | `enable`: `every`, in seconds |
+| Full pass of a stream that reads changes | Every 24 hours | `enable`: `fullEvery`, in seconds |
+| Shortest schedule | 1 minute | Fixed |
+| Turn, after which a long read lets other streams go first | 1 minute | `turnMs` |
+| Claim, after which another worker takes over from one that died | 5 minutes | `claimMs` |
+| Lookback of a changes pass, for a provider that shows a change late | 5 minutes | `lookbackMs` |
+| Streams at once in one `run` | 4 | `concurrency`, at least 1 (`concurrency_invalid`) |
+| Wait when nothing is due | 1 second | `pollMs` |
+| Share of a stream's live records that may be deleted without asking | 20% | `holdShare` |
+
+A catalogue stream reads changes when its operation declares [`since`](client.md#a-list-that-reads-only-what-changed), as Pipedrive's three lists do. The next run is counted from the end of the last one. `fullEvery` may not be shorter than `every`, and other values than whole seconds from 60 up throw `every_invalid`: for a schedule longer than a day, pass both.
+
+### Run a stream now: `syncNow`
+
+`syncNow(connectionId, owner, streams?)` makes waiting streams due at once and returns how many it moved. Call it from [`onDelivery`](handler.md#ondelivery) to follow a provider's webhooks:
+
+```ts
+webhooks: {
+  secrets: { pipedrive: env.PIPEDRIVE_WEBHOOK_SECRET },
+  onDelivery: async ({ entry, request }) => {
+    // connectionsFor is yours: it finds the connections that this delivery is about.
+    for (const { id, owner } of await connectionsFor(entry.id, request.rawBody)) await worker.syncNow(id, owner);
+  },
+},
+```
+
+A hundred calls make one run. A stream that is being read at that moment is left alone, so a change that comes too late for that pass is read on the next scheduled one. Keep the schedule: a webhook can get lost.
+
+### Cron and serverless: `tick`
+
+Where no process stays up, call `tick` every minute instead of `run`:
+
+```ts
+export async function GET() {
+  return Response.json(await worker.tick({ until: Date.now() + 40_000 })); // { turns }
+}
+```
+
+`tick` runs due streams one after another and returns when none is left or `until` has passed. A page in flight at `until` is still finished, `onChanges` included, so leave room before the function's own time limit. Calls may overlap. If one is cut off, its stream goes on from the last saved page once the claim has run out.
+
+### Deletions
+
+Only a complete full pass can show that a record is gone. A changes pass never does.
+
+- **Two passes:** a record is marked deleted when two complete full passes in a row miss it. With the defaults that takes up to about two days on a stream that reads changes, and two hours on one that does not.
+- **One pass:** state `stable: true` on a `catalogueSource` stream only if the provider's paging keeps its order while records come and go. Then one complete full pass is enough.
+- **Held:** a deletion of more than 20 records that is also more than 20% of the stream's live ones waits for a person. The stream is `held`, the event is `sync.deletions_held`, and new and changed records keep coming in.
+
+To let a held deletion through, show a person the count and pass that same count back:
+
+```ts
+const [deals] = (await worker.status(connectionId, owner)).filter(({ stream }) => stream === 'deals');
+if (deals?.state === 'held') await worker.confirmDeletions(connectionId, owner, 'deals', deals.heldDeletions);
+```
+
+`confirmDeletions` returns `false` when the count is another one now, and while a pass is under way: read `status` and try again. If more records turn out to be gone than were confirmed, nothing is deleted and the new count is held. A held deletion also goes through by itself when a later full pass finds it back under the limit.
+
+### States and reasons
+
+`status(connectionId, owner)` returns one entry per stream: `stream`, `state`, `reason`, `pass`, `freshAsOf`, `nextRunAt`, `lastFullAt`, `live`, `deleted`, `heldDeletions` and `incomplete`. `freshAsOf` is when the last finished pass began, and `null` before the first one ends.
+
+| State | Meaning |
+|---|---|
+| `idle` | Waiting for its next run. |
+| `syncing` | A pass is under way. It can wait between turns, with a `reason`. |
+| `failing` | It keeps failing and is still retried. |
+| `blocked` | It waits for a person. |
+| `held` | A deletion waits for `confirmDeletions`. Reading goes on. |
+| `disabled` | Stopped with `disable`. |
+
+| Event (`onEvent`) | When |
+|---|---|
+| `sync.pass_completed` | A pass ended, with `pass` (`full` or `changes`) and the counts `changed` and `deleted`. |
+| `sync.failing`, `sync.blocked` | The stream entered that state, with its `reason`. |
+| `sync.recovered` | The trouble is over. |
+| `sync.deletions_held` | A deletion is held, with its `count`. |
+
+### When something goes wrong
+
+A failed turn keeps the pages it saved, and a later turn goes on from there. "Growing wait" starts at 15 to 30 seconds and doubles with each failure in a row, up to 30 to 60 minutes.
+
+| Reason | What happened | What the worker does |
+|---|---|---|
+| `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. |
+| `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. |
+| `provider_error` | The provider refused the request, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`) is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
+| `reconnect_needed` | The connection is `needs_reauth`, or its grant was revoked. | `blocked`. Looks again every 15 minutes and asks the provider nothing until the person has reconnected. |
+| `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. |
+| `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. |
+| `destination_failed` | `onChanges` threw. | `failing` at once. Growing wait, then the same page again. |
+| `internal_error` | Anything else, such as a refused database statement. | Growing wait. `failing` after 5 failures in a row. |
+
+After a reconnect, call `syncNow` to resume at once. When a connection is gone, each of its streams is erased with its records when it is next due, and `onChanges` is not told. To erase them all right away, call `remove`.
+
+### The worker's functions
+
+Every function but `run` and `tick` takes `connectionId` and `owner` first, and does nothing to another owner's streams.
+
+| Function | What it does | Returns |
+|---|---|---|
+| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown`. |
+| `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
+| `remove(connectionId, owner)` | Stops every stream and erases the connection's syncs and records. | Nothing |
+| `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
+| `restart(connectionId, owner, stream)` | Starts a full pass from the first page, whatever the stream was waiting for. Unchanged records are not handed over again. | `false` if there is no such stream |
+| `confirmDeletions(connectionId, owner, stream, count)` | Lets a held deletion through. | `false` if it did not |
+| `status(connectionId, owner)` | Reads the health of each stream. | One entry per stream |
+| `tick({ until })` | Runs due streams, one at a time. | `{ turns }` |
+| `run(signal)` | Runs due streams until the abort. | Nothing |
+
+`enable` sets the whole schedule each time. An option you leave out goes back to its default, and leaving out `args` that the stream had counts as [other arguments](#operating-it).
+
+### What it costs
+
+- **Provider requests:** a quiet Pipedrive stream costs one request every 5 minutes and one read of the full list a day. A stream that cannot read changes reads its full list every hour.
+- **Pace:** when the entry or the source has a request interval and your `keys` have `pace`, each provider request costs one round trip to that store. All streams of one connection share the interval.
+- **Your database:** a changes pass normally writes nothing for a record that did not change. A full pass writes a small update for every record it finds.
+
+### Limits to know
+
+#### Delivery to `onChanges`
+
+- **At least once:** the same records can arrive again. Insert or update on both `new` and `changed`: a record can arrive as `changed` that your app never saw as `new`.
+- **Unknown deletions:** a deletion can arrive for an id your app was never given. Treat it as nothing to do.
+- **Keep it short and safe to repeat:** the worker renews its claim while `onChanges` runs. If the process is blocked, or cut off from the database, for longer than the claim time, another worker can take the stream, and your app can end with an older version of a record.
+- **Two writes:** with `onChanges` set, each new or changed record is written twice per page. A live row whose `hash` is empty is being handed to your app, or was and its page is not saved yet. Its `payload`, if any, is the last version saved. A deleted row can keep an empty `hash`.
+- **Calls that never return:** an `onChanges` or a database call that never returns keeps its stream, and keeps `run` from resolving. Give both a timeout.
+- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. Events carry ids, counts and reasons only.
+
+#### Deletions that wait or are missed
+
+- **Partial passes:** a pass that did not reach the end deletes nothing. A deletion above both limits waits until `confirmDeletions` is called with the count shown.
+- **A hold belongs to its full pass:** after a later full pass starts, or the stream's arguments change, the old count no longer works. Confirm again with the new one.
+- **Restored records:** a sweep or a hold acts on what the last complete full pass saw. A record restored at the provider in between, and not read since, is deleted. It comes back as `new` with the next pass that reads it.
+- **Not stated stable:** every catalogue stream without `stable: true`, and HubSpot's three, need two full passes in a row to mark a record.
+- **`incomplete: true`:** since the last full pass started, an item had no usable id. A full pass that reads such an item checks no deletions. No event is sent for it, so watch it in `status()`.
+- **A hold with such an item:** the stream stays `held`, and cannot be confirmed after a later full pass, until a full pass finds a usable id on every item.
+
+#### Health
+
+- **Alert on `freshAsOf`, not only on the state:** a provider that answers "slow down" forever keeps the stream `syncing` with the reason `rate_limited`.
+- **A pass that keeps starting over:** the stream turns `failing` with `provider_error`. On a once-a-day schedule it can show `sync.failing` and `sync.recovered` about once a day while the cause persists.
+- **Failures while `failing`:** a new failure on a stream that is already `failing` sends no event. `status()` shows its reason.
+- **Do not poll `status()`:** it counts every record of the connection, which can take about half a second on a million of them.
+
+#### Operating it
+
+- **`syncNow` respects waits:** it does not cut short a wait that a provider or a failure asked for. It does move a stream that waits for a person (`reconnect_needed`, `stream_unknown`).
+- **Changes wait for the running turn:** `restart`, `disable`, `confirmDeletions` and `enable` with other arguments take effect when that turn lets go, or when its claim runs out, which after a worker died can take the whole claim time. `disable` can return and your app still receives the page that was in flight.
+- **Other arguments:** `enable` with other `args` starts the stream over and rewrites every live record that is behind, which can be most of a large stream.
+- **`remove`, then `enable`:** let running turns end before you enable the connection again. If `remove` fails with a deadlock error, call it again.
+- **All streams disabled:** if every stream of a connection is disabled and the connection is disconnected, in either order, no worker can find its records. Call `remove`.
+- **Changing `keep`:** from `false` to `true` does not fill the payloads of unchanged records. Call `remove` and `enable` the connection again.
+- **Shared pace:** each provider request on a paced connection costs one round trip to the store, and the source's interval sets the speed of a first sync.
