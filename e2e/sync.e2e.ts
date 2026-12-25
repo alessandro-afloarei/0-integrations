@@ -759,6 +759,22 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await ids()).toEqual(['1', '2', '3', '4', '5']);
   });
 
+  test('a list whose cursors loop starts over each time, and is failing from the second restart on', async () => {
+    put('contacts', ...range(6));
+    world.crm.next = query => (query.get('cursor') === '4' ? '2' : undefined);
+    await sync('contacts');
+    expect(world.crm.requests.map(request => request.query.get('cursor'))).toEqual([null, '2', '4']);
+    expect(await row()).toMatchObject({ state: 'syncing', pass: null, bookmark: null, reason: 'provider_error', restarts: 1 });
+    await between(5, 30);
+    await again();
+    expect(await row()).toMatchObject({ state: 'failing', pass: null, bookmark: null, reason: 'provider_error', restarts: 2 });
+    await runs(2);
+    expect(await row()).toMatchObject({ state: 'failing', reason: 'provider_error', restarts: 4 });
+    expect(events).toEqual([failingEvent()]);
+    // Once in each of the four runs.
+    expect(world.crm.requests.filter(request => !request.query.has('cursor'))).toHaveLength(4);
+  });
+
   test('a changes pass whose first request is refused three times ends in a full pass', async () => {
     put('contacts', 1, 2, 3);
     await sync('contacts');

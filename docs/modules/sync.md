@@ -241,7 +241,7 @@ A failed turn keeps the pages it saved, and a later turn goes on from there. "Gr
 |---|---|---|
 | `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. |
 | `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. |
-| `provider_error` | The provider refused the request, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`) is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
+| `provider_error` | The provider refused the request, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
 | `reconnect_needed` | The connection is `needs_reauth`, or its grant was revoked. | `blocked`. Looks again every 15 minutes and asks the provider nothing until the person has reconnected. |
 | `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. |
 | `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. |
@@ -298,6 +298,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 
 - **Alert on `freshAsOf`, not only on the state:** a provider that answers "slow down" forever keeps the stream `syncing` with the reason `rate_limited`. Check `status()` every few minutes, not on each request: it counts every record of the connection, which can take about half a second on a million of them.
 - **A pass that keeps starting over:** the stream turns `failing` with `provider_error`. On a once-a-day schedule it can show `sync.failing` and `sync.recovered` about once a day while the cause persists.
+- **A list that loops:** a provider whose list loops over more pages than one turn reads is not detected. `freshAsOf` stops moving.
 - **Failures while `failing`:** a new failure on a stream that is already `failing` sends no event. `status()` shows its reason.
 
 #### Operating it

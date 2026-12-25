@@ -39,6 +39,8 @@ function fakeCrm() {
   const crm = { pageSize: 2, requests,
     // The status every matching request is answered with, for as long as it is set.
     refuse: undefined as ((query: URLSearchParams) => number | undefined) | undefined,
+    // The cursor a page of contacts ends with, instead of its own.
+    next: undefined as ((query: URLSearchParams) => string | undefined) | undefined,
     // Awaited before an answer is sent, which holds what the provider had when it was asked.
     hold: undefined as ((query: URLSearchParams) => Promise<unknown>) | undefined,
     put(stream: string, record: Item) {
@@ -47,7 +49,7 @@ function fakeCrm() {
     },
     all: (stream: string) => [...streams.get(stream)?.values() ?? []].sort(byId),
     drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
-    clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; crm.hold = undefined; crm.pageSize = 2; },
+    clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; crm.next = undefined; crm.hold = undefined; crm.pageSize = 2; },
     failNext(status: number, headers: Record<string, string> = {}) { scripted = Response.json({}, { status, headers }); },
     // The next request is answered with these items as they are, on a page that is the last one.
     answerNext(items: Item[]) { scripted = Response.json({ items }); } };
@@ -70,8 +72,8 @@ function fakeCrm() {
       && (query.get('org_id') ?? String(record.org_id)) === String(record.org_id)).sort(byId);
     // A cursor is the last id answered, so records that come and go never shift a page; a page number has no such care.
     const left = cursor === null ? found.slice((Number(query.get('page') ?? 1) - 1) * limit) : found.filter(record => byId(record, { id: cursor }) > 0);
-    const items = left.slice(0, limit), more = left.length > limit;
-    return Response.json({ items, ...(stream === 'notes' ? { more } : more && { next: String(items.at(-1)?.id) }) });
+    const items = left.slice(0, limit), more = left.length > limit, next = crm.next?.(query) ?? (more ? String(items.at(-1)?.id) : undefined);
+    return Response.json({ items, ...(stream === 'notes' ? { more } : { next }) });
   };
   return { crm, respond };
 }

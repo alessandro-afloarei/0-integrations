@@ -85,6 +85,7 @@ test.each([
 
 const first = { attempts: 0, restarts: 0, pass: 'full', bookmark: null } as const, later = { ...first, bookmark: { page: '2' } };
 const http = (code: ProviderHttpError['code'], retryAfterMs: number | null = null) => new ProviderHttpError(code, 400, null, { retryAfterMs });
+const repeated = new ProviderHttpError('invalid_response', null, 'cursor_repeated');
 const grows = [15_000, 30_000] as const, grown = [60_000, 120_000] as const, longest = [1_800_000, 3_600_000] as const;
 const startsOver = { reason: 'provider_error', counted: true, restart: true } as const;
 test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: number | readonly [number, number], Omit<ReturnType<typeof outcomeOf>, 'retryMs'>]>([
@@ -111,6 +112,9 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['a third one after two restarts', http('request_failed'), { ...later, attempts: 2, restarts: 2 }, grown, startsOver],
   ['a later one on a saved page, after an outage', http('not_found'), { ...later, attempts: 6 }, grows, startsOver],
   ['a third one on the first request of a changes pass', http('request_failed'), { pass: 'changes', bookmark: { page: null }, attempts: 2 }, grows, startsOver],
+  ['a cursor that repeats, the first time', repeated, later, grows, startsOver],
+  ['a cursor that repeats after two restarts', repeated, { ...later, restarts: 2 }, grown, startsOver],
+  ['a cursor that repeats where there is no bookmark', repeated, first, grows, { reason: 'provider_error', counted: true }],
   ['a third one on the first page of a full pass', http('rejected'), { attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
   ['a third one during a sweep, which is tried again', http('request_failed'), { ...later, pass: 'sweep', attempts: 2 }, grown, { reason: 'provider_error', counted: true }],
   ['a refused bookmark during a sweep', new TypeError('from_invalid'), { ...later, pass: 'sweep' }, grows, { reason: 'internal_error', counted: true }],
