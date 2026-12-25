@@ -241,7 +241,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   // A database that refuses the first statement with each of these texts, once.
   const refusing = (...texts: string[]): Query => (text, params) => {
     const at = texts.findIndex(part => text.includes(part));
-    if (at === -1) return queryOf(world.sql)(text, params);
+    if (at === -1) return world.query(text, params);
     texts.splice(at, 1);
     return Promise.reject(new Error('connection lost'));
   };
@@ -564,7 +564,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
 
   test('without a listener a pass is not counted', async () => {
     put('contacts', 1);
-    const query = queryOf(world.sql), asked: string[] = [];
+    const query = world.query, asked: string[] = [];
     worker = world.worker({ query: (text, params) => { asked.push(text); return query(text, params); } });
     await sync('contacts');
     expect(await row()).toMatchObject({ state: 'idle', pass: null, generation: '1' });
@@ -1343,7 +1343,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     changes.length = 0;
     events.length = 0;
     const marks = () => world.sql<{ id: string; changed_at: Date }[]>`select id, changed_at::text, deleted_at::text from integrations.records where deleted_at is not null order by id`;
-    const query = queryOf(world.sql), from: unknown[] = [];
+    const query = world.query, from: unknown[] = [];
     worker = watching({ query: (text, params) => { if (text.includes('order by r.id')) from.push(params[5]); return query(text, params); } },
       batch => (batch === 2 ? Promise.reject(new Error('destination down')) : Promise.resolve()));
     await drain();
@@ -1417,7 +1417,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     drop('notes', 1);
     await full('notes');
     drop('notes', 2);
-    const query = queryOf(world.sql);
+    const query = world.query;
     let interrupted = 0;
     worker = watching({ query: async (asked, params) => {
       if (interrupted > 0 || !asked.includes(text)) return query(asked, params);
@@ -1440,7 +1440,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     put('contacts', 1, 2, 3);
     await sync('contacts');
     changes.length = 0;
-    const query = queryOf(world.sql);
+    const query = world.query;
     let taken = false;
     worker = watching({ query: async (text, params) => {
       if (!taken && text.includes('order by r.id')) {
@@ -1696,7 +1696,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
 
   test('a turn whose claim was taken just before it hands a page over delivers nothing, and leaves no trace', async () => {
     put('contacts', 1, 2);
-    const query = queryOf(world.sql);
+    const query = world.query;
     worker = watching({ query: async (text, params) => {
       const answer = await query(text, params);
       if (text.includes('select id, hash')) await world.sql`update integrations.syncs set claimed_by = 'other', claimed_until = now() + interval '1 hour', revision = revision + 1`;
@@ -1713,7 +1713,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     changes.length = 0;
     world.crm.put('contacts', { id: 1, name: 'renamed' });
     drop('contacts', 3);
-    const query = queryOf(world.sql);
+    const query = world.query;
     let expired = false;
     worker = watching({ query: async (asked, params) => {
       const answer = await query(asked, params);
@@ -1743,7 +1743,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
 
   test('only a page with something to hand over costs a statement more, and none does without onChanges', async () => {
     put('contacts', 1, 2, 3);
-    const query = queryOf(world.sql);
+    const query = world.query;
     const statements = async (config: Config) => {
       let asked = 0;
       await world.sql`truncate integrations.syncs, integrations.records`;
@@ -1759,7 +1759,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
 
   test('a turn lets go of its claim with the statement that ends it, and only an evicted one needs one more', async () => {
     put('contacts', 1, 2, 3);
-    const query = queryOf(world.sql);
+    const query = world.query;
     let released = 0;
     const counted = (config: Config, before?: (page: number) => Promise<unknown>) => watching({ ...config, query: (text, params) => {
       if (text.includes('set claimed_by = null')) released++;
@@ -1782,7 +1782,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     put('contacts', ...range(count));
     await sync('contacts');
     drop('contacts', ...range(count));
-    const query = queryOf(world.sql);
+    const query = world.query;
     let asked = 0;
     worker = watching({ holdShare: 1, query: (text, params) => {
       if (text.includes('order by r.id')) asked++;
@@ -1793,7 +1793,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   });
 
   test('a page with no usable id asks for no hashes', async () => {
-    const query = queryOf(world.sql), asked: string[] = [];
+    const query = world.query, asked: string[] = [];
     worker = watching({ query: (text, params) => { asked.push(text); return query(text, params); } });
     await sync('contacts');
     world.crm.answerNext([{ name: 'no id' }]);
@@ -1807,7 +1807,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     put('contacts', 1);
     await sync('contacts');
     await world.app.disconnect(connectionId, owner);
-    const query = queryOf(world.sql), left: Record<string, unknown>[] = [];
+    const query = world.query, left: Record<string, unknown>[] = [];
     worker = watching({ query: async (text, params) => {
       const erasing = text.includes('with mine as');
       if (erasing && left.length === 0) await worker.restart(connectionId, owner, 'contacts');
@@ -1828,7 +1828,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     drop('notes', 1);
     await full('notes');
     put('notes', 5);
-    const query = queryOf(world.sql);
+    const query = world.query;
     let evicted = 0;
     worker = watching({ turnMs: 0, query: async (asked, params) => {
       if (evicted === 0 && asked.includes(text)) {

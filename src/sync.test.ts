@@ -4,7 +4,8 @@ import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
 import { catalogueSource, syncWorker, type Source } from './sync.js';
-import { outcomeOf, passOf, TurnStopped } from './sync-turn.js';
+import { recordHash, storedPayload } from './sync-records.js';
+import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import { memoryStore } from './testing.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
@@ -73,6 +74,22 @@ test.each([0, 0.2, 1])('a hold share of %d is accepted', holdShare => {
 
 test.each([NaN, Infinity, -Infinity])('a tick until %d is refused', async until => {
   await expect(syncWorker({ ...config, sources: [source] }).tick({ until })).rejects.toThrow(new TypeError('until_invalid'));
+});
+
+test('a page keeps the later of two items with one id, and is incomplete with an item that has no usable id', () => {
+  expect(pageItems([{ id: 7, text: 'number' }, { id: '7', text: 'string' }, { id: 8 }])).toEqual({ items: new Map([['7', { id: '7', text: 'string' }], ['8', { id: 8 }]]), incomplete: false });
+  expect(pageItems([{ id: 1 }, { name: 'no id' }, { id: '' }])).toEqual({ items: new Map([['1', { id: 1 }]]), incomplete: true });
+});
+
+test('a page\'s records are new, changed or unchanged against the stored hashes', () => {
+  const item = (id: number, text = 'a') => ({ id, text }), live = (hash: string) => ({ hash, deleted: false });
+  const items = new Map([['1', item(1)], ['2', item(2, 'b')], ['3', item(3)], ['4', item(4)], ['5', item(5)]]);
+  const stored = new Map([['2', live(recordHash(item(2)))], ['3', live(recordHash(item(3)))], ['4', { hash: recordHash(item(4)), deleted: true }], ['5', live('')]]);
+  const { records, changed, seen } = pageChanges(items, stored, true);
+  expect(records).toEqual([{ id: '1', raw: item(1), kind: 'new' }, { id: '2', raw: item(2, 'b'), kind: 'changed' }, { id: '4', raw: item(4), kind: 'new' }, { id: '5', raw: item(5), kind: 'changed' }]);
+  expect(changed).toEqual(['1', '2', '4', '5'].map(id => ({ id, hash: recordHash(items.get(id)), payload: storedPayload(items.get(id)) })));
+  expect(seen).toEqual(['3']);
+  expect(pageChanges(items, stored, false).changed.map(({ payload }) => payload)).toEqual([null, null, null, null]);
 });
 
 const now = Date.parse('2026-01-02T00:00:00Z'), read = { bookmark: { page: null }, lastFullAt: '2026-01-01T00:00:01Z', fullEverySeconds: 86_400 };

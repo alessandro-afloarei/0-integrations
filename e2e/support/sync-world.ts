@@ -83,13 +83,13 @@ export async function openSyncWorld(url: string) {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const world = await openWorld();
   const key = randomBytes(32), app = await openApp(world, [crmEntry], { databaseUrl, keySource: keySource({ 1: key }) });
-  const sql = postgres(databaseUrl, { max: 10 });
+  const sql = postgres(databaseUrl, { max: 10 }), query = queryOf(sql);
   const { crm, respond } = fakeCrm();
   // An API key is an account of its own, so connecting with the same key again is a reconnect.
   world.serve([{ url: /^https:\/\/api\.crm\.test\/me$/u, respond: request => Response.json({ id: request.headers.get('authorization')?.slice(-36) }) },
     { url: /^https:\/\/api\.crm\.test\//u, respond }]);
   const source: Source = catalogueSource(crmEntry, streams);
-  return { crm, source, entry: crmEntry, sql, app: app.jobs, store: app.store,
+  return { crm, source, entry: crmEntry, sql, query, app: app.jobs, store: app.store,
     // What sync-child.mjs needs to be another process of this same app.
     childEnv: { DATABASE_URL: databaseUrl, FAKE_ORIGIN: world.origin, APP_KEY: key.toString('hex'), ENTRY: JSON.stringify(crmEntry), STREAMS: JSON.stringify(streams) },
     async connect(apiKey: string = randomUUID(), owner = app.owner): Promise<{ connectionId: string; owner: Owner }> {
@@ -99,7 +99,7 @@ export async function openSyncWorld(url: string) {
       return { connectionId: connection, owner };
     },
     worker: (config: Partial<Parameters<typeof syncWorker>[0]> = {}) =>
-      syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [source], ...config }),
+      syncWorker({ app: app.jobs, store: app.store, query, sources: [source], ...config }),
     async rows(connectionId: string, stream: string): Promise<{ id: string; payload: unknown; deleted: boolean }[]> {
       const rows = await sql<{ id: string; payload: unknown; deleted: boolean }[]>`select id, payload, deleted_at is not null as deleted
         from integrations.records where connection_id = ${connectionId} and stream = ${stream}`;

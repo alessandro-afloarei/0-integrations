@@ -5,7 +5,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, t
 import type { Owner } from '0-integrations/handler';
 import type { Query } from '0-integrations/postgres';
 import { catalogueSource, type Source, type SyncChange, type SyncEvent } from '0-integrations/sync';
-import { queryOf } from './support/database.js';
 import { openSyncWorld, pause as openPause } from './support/sync-world.js';
 
 const url = inject('databaseUrl');
@@ -92,7 +91,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     expect(await world.rows(connectionId, 'contacts')).toHaveLength(20);
     world.crm.hold = undefined;
 
-    const query = queryOf(world.sql), claims: Record<string, unknown>[] = [];
+    const query = world.query, claims: Record<string, unknown>[] = [];
     const next = running({ query: async (text, params) => {
       const rows = await query(text, params);
       if (isClaim(text)) claims.push(...rows);
@@ -190,7 +189,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
   test('a stream claimed just as the signal aborts is let go with nothing asked of the provider', async () => {
     put('contacts', 1);
     await enable('contacts');
-    const query = queryOf(world.sql);
+    const query = world.query;
     const worker = running({ query: async (text, params) => {
       const rows = await query(text, params);
       if (isClaim(text) && rows.length > 0) worker.abort.abort();
@@ -203,7 +202,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
 
   test('a worker with nothing due stops waiting at once on abort, and one whose signal is aborted already claims nothing', async () => {
     let polls = 0;
-    const query: Query = (text, params) => { polls++; return queryOf(world.sql)(text, params); };
+    const query: Query = (text, params) => { polls++; return world.query(text, params); };
     // An hour: only the abort can end it within the time this test has.
     const worker = running({ pollMs: 3_600_000, query });
     await vi.waitFor(() => { expect(polls).toBe(1); }, LONG);
@@ -228,7 +227,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     await watching({ sources }).enable(connectionId, owner);
     let claims = 0, now = 0, most = 0;
     world.crm.hold = async () => { most = Math.max(most, ++now); await first.wait(); now--; };
-    running({ sources, concurrency: 4, query: (text, params) => { if (isClaim(text)) claims++; return queryOf(world.sql)(text, params); } });
+    running({ sources, concurrency: 4, query: (text, params) => { if (isClaim(text)) claims++; return world.query(text, params); } });
     await vi.waitFor(() => { expect(world.crm.requests).toHaveLength(4); }, LONG);
     expect(claims).toBe(4);
     expect(await world.sql`select count(distinct claimed_by)::integer as claims, max(revision)::integer as most from integrations.syncs where claimed_by is not null`).toEqual([{ claims: 4, most: 1 }]);
@@ -257,7 +256,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     const down = new Error('connection lost');
     let refused = false;
     running({ query: (text, params) => {
-      if (refused || !isClaim(text)) return queryOf(world.sql)(text, params);
+      if (refused || !isClaim(text)) return world.query(text, params);
       refused = true;
       return Promise.reject(down);
     } });
@@ -303,7 +302,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       beat();
       await vi.waitFor(async () => { expect(await claimedFor()).toBeGreaterThan(200); }, LONG);
       let polls = 0;
-      running({ query: (text, params) => { if (isClaim(text)) polls++; return queryOf(world.sql)(text, params); } });
+      running({ query: (text, params) => { if (isClaim(text)) polls++; return world.query(text, params); } });
       await vi.waitFor(() => { expect(polls).toBeGreaterThan(3); }, LONG);
       expect(await row()).toMatchObject({ claimed_by });
       const requests = world.crm.requests.length;
@@ -354,7 +353,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     test('a turn that lost its claim still hands what onChanges threw to onError', async () => {
       put('contacts', 1);
       await enable('contacts');
-      const handing = pause(), thrown = new Error('the app\'s own'), query = queryOf(world.sql);
+      const handing = pause(), thrown = new Error('the app\'s own'), query = world.query;
       let answered = 0;
       const first = tick({ onChanges: async () => { await handing.wait(); throw thrown; },
         query: async (text, params) => { const rows = await query(text, params); if (isHeartbeat(text)) answered++; return rows; } });
@@ -374,7 +373,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       const page = pause(), down = new Error('connection lost');
       world.crm.hold = page.wait;
       let refused = 0;
-      const first = tick({ query: (text, params) => (isHeartbeat(text) && refused++ < 2 ? Promise.reject(down) : queryOf(world.sql)(text, params)) });
+      const first = tick({ query: (text, params) => (isHeartbeat(text) && refused++ < 2 ? Promise.reject(down) : world.query(text, params)) });
       await page.reached;
       for (let beats = 0; beats < 2; beats++) beat();
       await vi.waitFor(() => { expect(errors).toHaveLength(2); }, LONG);
@@ -390,7 +389,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       await enable('contacts');
       const handing = pause(), beating = pause();
       const worker = running({ onChanges: handing.wait, query: async (text, params) => {
-        if (!isHeartbeat(text)) return queryOf(world.sql)(text, params);
+        if (!isHeartbeat(text)) return world.query(text, params);
         await beating.wait();
         throw new Error('pool closed');
       } });
@@ -413,7 +412,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
       await enable('contacts');
       const page = pause();
       world.crm.hold = page.wait;
-      const first = tick({ query: (text, params) => (isHeartbeat(text) ? answer() : queryOf(world.sql)(text, params)) });
+      const first = tick({ query: (text, params) => (isHeartbeat(text) ? answer() : world.query(text, params)) });
       await page.reached;
       world.crm.hold = undefined;
       for (let beats = 0; beats < 3; beats++) beat();
@@ -445,7 +444,7 @@ describe('many sync workers on a real Postgres', { timeout: 60_000 }, () => {
     test('a claim left to run out, because the failure could not be written, is not kept alive', async () => {
       put('contacts', 1);
       await enable('contacts');
-      await tick({ query: (text, params) => (['with moved as', 'set reason = '].some(part => text.includes(part)) ? Promise.reject(new Error('connection lost')) : queryOf(world.sql)(text, params)) });
+      await tick({ query: (text, params) => (['with moved as', 'set reason = '].some(part => text.includes(part)) ? Promise.reject(new Error('connection lost')) : world.query(text, params)) });
       expect(errors).toHaveLength(2);
       expect(await row()).toMatchObject({ claimed_by: expect.any(String) as string });
       expect(vi.getTimerCount()).toBe(0);

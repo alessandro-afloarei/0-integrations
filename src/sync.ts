@@ -5,10 +5,9 @@ import type { Integrations, Owner } from './handler.js';
 import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
-import { recordHash, recordId, storedPayload } from './sync-records.js';
 import type { Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
-import { outcomeOf, passOf, TurnStopped } from './sync-turn.js';
+import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import type { ConnectionStore } from './vault.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
@@ -126,12 +125,12 @@ export function syncWorker(config: {
         (error: unknown) => { if (!ended) report(error); });
     }, claimMs / 3);
 
-    const deliver = async (change: SyncChange) => {
+    const deliver = async (records: SyncChange['records'], deleted: string[]) => {
       // Not left to the timer: after the process stood still, this can come first.
       checkClaim();
       lost.signal.throwIfAborted();
       // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
-      try { await onChanges?.(change); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
+      try { await onChanges?.({ ...at, ownerId, records, deleted }); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
     };
 
     // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
@@ -181,7 +180,7 @@ export function syncWorker(config: {
         const last = ids.at(-1);
         if (last === undefined) { await complete(0); return; }
         // A copy, because onChanges may empty the list it is given.
-        await deliver({ ...at, ownerId, records: [], deleted: [...ids] });
+        await deliver([], [...ids]);
         const marked = await store.markDeleted(claim, ids);
         if (!marked) return;
         proceed(marked);
@@ -211,28 +210,14 @@ export function syncWorker(config: {
       }
 
       for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: lost.signal })) {
-        const items = new Map<string, unknown>();
-        let incomplete = false;
-        for (const item of raw) {
-          const id = recordId(item);
-          if (id === null) incomplete = true;
-          else items.set(id, item);
-        }
+        const { items, incomplete } = pageItems(raw);
         // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
         if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new TurnStopped('id_missing');
 
-        const stored = await store.hashes(connectionId, name, [...items.keys()]);
-        const records: SyncChange['records'] = [], changed: { id: string; hash: string; payload: string | null }[] = [], seen: string[] = [];
-        for (const [id, item] of items) {
-          const known = stored.get(id), hash = recordHash(item);
-          if (known?.hash === hash && !known.deleted) { seen.push(id); continue; }
-          records.push({ id, raw: item, kind: known && !known.deleted ? 'changed' : 'new' });
-          // Before onChanges, which may write on the record it is given.
-          changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
-        }
+        const { records, changed, seen } = pageChanges(items, await store.hashes(connectionId, name, [...items.keys()]), keep !== false);
         if (onChanges && records.length > 0) {
           if (!await store.handOver(claim, changed.map(({ id }) => id), claimMs)) return;
-          await deliver({ ...at, ownerId, records, deleted: [] });
+          await deliver(records, []);
         }
 
         const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);

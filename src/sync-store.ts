@@ -15,7 +15,8 @@ export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason 
   incomplete: boolean };
 export type Claim = Pick<SyncRow, 'connectionId' | 'stream' | 'revision'> & { worker: string };
 type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'>;
-type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly { id: string; hash: string; payload: string | null }[]; seen: readonly string[] };
+export type ChangedRecord = { id: string; hash: string; payload: string | null };
+type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly ChangedRecord[]; seen: readonly string[] };
 export type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
 
 type Param = Parameters<Query>[1][number];
@@ -36,6 +37,8 @@ const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => (
   freshAsOf: row.fresh_as_of && iso(row.fresh_as_of), nextRunAt: iso(row.next_run_at), lastFullAt: row.last_full_at && iso(row.last_full_at),
   live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions, incomplete: row.incomplete });
 
+// A stream that has started over this often is stuck, and one that has failed this often in a row is failing.
+const STUCK_RESTARTS = 2, FAILING_ATTEMPTS = 5;
 const OWNED = 'connection_id = $1 and tenant_id = $2 and owner_id = $3';
 const NAMED = '($4::text is null or stream in (select jsonb_array_elements_text($4::text::jsonb)))';
 const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and claimed_by = $4';
@@ -56,14 +59,14 @@ const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)"
 // until a changes pass finishes, a full pass finishes with no bookmark to read changes from, or a full pass starts from the bookmark of a finished one.
 // Every restart is a provider refusing the pass, so that is the reason it goes back to once a page is saved or a pass ends.
 // A failure in between shows under its own reason while it lasts: a record with no id must not hide behind it.
-const STUCK = 'restarts >= 2';
+const STUCK = `restarts >= ${String(STUCK_RESTARTS)}`;
 const STUCK_REASON = `case when ${STUCK} then 'provider_error' end`;
 // A full pass that leaves a bookmark says nothing about the changes pass that may go on from it, and be refused each time. A confirmed sweep reads nothing at all.
 const UNPROVEN = `(pass <> 'changes' and bookmark is not null or ${CONFIRMED_SWEEP})`;
 // A failure that starts over drops the bookmark, so one that is still there means that the last pass finished and nothing was refused since.
 const PROVEN = "($5 = 'full' and bookmark is not null)";
 // Five failures in a row before this pass are a trouble of their own, which a saved page ends.
-const UNSTUCK = `(${PROVEN} and state = 'failing' and ${STUCK} and attempts < 5)`;
+const UNSTUCK = `(${PROVEN} and state = 'failing' and ${STUCK} and attempts < ${String(FAILING_ATTEMPTS)})`;
 // A delete that waits on a row takes the row's newest version, but only the records from before the wait. A claim or a saved page raises the
 // revision, so the row of a stream that a worker had meanwhile stays: deleting it would orphan the records written then. On a disabled stream
 // `enable` changes the state, and nothing else a person calls raises the revision.
@@ -103,9 +106,9 @@ export function syncStore(query: Query) {
         on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
           state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'
-            when s.restarts >= 2 then 'failing' when s.held_deletions > 0 then 'held' when s.pass is not null then 'syncing' else 'idle' end,
+            when s.restarts >= ${String(STUCK_RESTARTS)} then 'failing' when s.held_deletions > 0 then 'held' when s.pass is not null then 'syncing' else 'idle' end,
           held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
-          reason = case when s.state = 'disabled' and s.restarts >= 2 and s.args = excluded.args then 'provider_error' else s.reason end,
+          reason = case when s.state = 'disabled' and s.restarts >= ${String(STUCK_RESTARTS)} and s.args = excluded.args then 'provider_error' else s.reason end,
           restarts = case when s.args = excluded.args then s.restarts else 0 end,
           revision = s.revision + case when s.args = excluded.args or s.state = 'disabled' then 0 else 1 end,
           next_run_at = case when s.args <> excluded.args then now()
@@ -256,7 +259,7 @@ export function syncStore(query: Query) {
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5::text,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
-      state = coalesce($8::text, case when state = 'blocked' or ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2)
+      state = coalesce($8::text, case when state = 'blocked' or ($7::integer > 0 and attempts + $7::integer >= ${String(FAILING_ATTEMPTS)}) or ($9::integer > 0 and restarts + $9::integer >= ${String(STUCK_RESTARTS)})
         then 'failing' else state end),
       pass = case when $9::integer > 0 then null else pass end, bookmark = case when $9::integer > 0 then null else bookmark end, ${RELEASED}`,
     reason, retryMs, counted ? 1 : 0, state ?? null, restart ? 1 : 0),

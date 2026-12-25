@@ -1,8 +1,34 @@
 import { MAX_PACE_MS } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
-import type { Outcome, SyncRow } from './sync-store.js';
+import { recordHash, recordId, storedPayload } from './sync-records.js';
+import type { ChangedRecord, Outcome, SyncRow } from './sync-store.js';
 
 const FIRST_WAIT_MS = 30_000, LONGEST_WAIT_MS = 3_600_000, RATE_LIMIT_MS = 60_000, REFRESH_MS = 5000, PERSON_MS = 900_000;
+
+// The later of two items with one id wins. An item with no usable id makes the page incomplete.
+export function pageItems(raw: readonly unknown[]) {
+  const items = new Map<string, unknown>();
+  let incomplete = false;
+  for (const item of raw) {
+    const id = recordId(item);
+    if (id === null) incomplete = true;
+    else items.set(id, item);
+  }
+  return { items, incomplete };
+}
+
+// A record is unchanged only where a live one has its hash; one that is marked deleted comes back as new.
+export function pageChanges(items: ReadonlyMap<string, unknown>, stored: ReadonlyMap<string, { hash: string; deleted: boolean }>, keep: boolean) {
+  const records: { id: string; raw: unknown; kind: 'new' | 'changed' }[] = [], changed: ChangedRecord[] = [], seen: string[] = [];
+  for (const [id, item] of items) {
+    const known = stored.get(id), hash = recordHash(item);
+    if (known?.hash === hash && !known.deleted) { seen.push(id); continue; }
+    records.push({ id, raw: item, kind: known && !known.deleted ? 'changed' : 'new' });
+    // Before onChanges, which may write on the record it is given.
+    changed.push({ id, hash, payload: keep ? storedPayload(item) : null });
+  }
+  return { records, changed, seen };
+}
 
 export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow, 'bookmark' | 'lastFullAt' | 'fullEverySeconds'>, changes: boolean, now: number) =>
   (changes && bookmark !== null && lastFullAt !== null && now - Date.parse(lastFullAt) < fullEverySeconds * 1000 ? 'changes' : 'full');
