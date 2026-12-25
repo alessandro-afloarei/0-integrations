@@ -4,8 +4,9 @@ import { sha256 } from './sigv4.js';
 
 export function recordId(raw: unknown): string | null {
   const id = isRecord(raw) ? raw.id : undefined;
-  // An id Postgres cannot store as text is no id: the record is counted, and the pass is not complete.
-  if (typeof id === 'string') return id !== '' && !id.includes('\0') && id.isWellFormed() ? id : null;
+  // An id Postgres cannot keep in the records key is no id: the record is counted, and the pass is not complete.
+  // 512 characters stay under the size a btree index entry may have.
+  if (typeof id === 'string') return id !== '' && id.length <= 512 && !id.includes('\0') && id.isWellFormed() ? id : null;
   return Number.isSafeInteger(id) ? String(id) : null;
 }
 
