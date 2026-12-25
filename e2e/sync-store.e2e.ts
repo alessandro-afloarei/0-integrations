@@ -174,6 +174,29 @@ describe('the sync statements on a real Postgres', () => {
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
 
+  // A disabled stream that is enabled, claimed, saves a page and is disabled again, all in one transaction.
+  const comeAndGo = async (query: Query, schedule: Parameters<typeof store.enable>[0]) => {
+    const inside = syncStore(query);
+    await inside.enable(schedule);
+    expect(await page(query, held(await inside.claim('a', MINUTE)), 'new')).toMatchObject({ stream: schedule.stream });
+    await inside.disable(schedule.connectionId, owner, [schedule.stream]);
+  };
+
+  test('a remove whose delete waits on a stream that came and went keeps that stream, and a second remove erases it with its new records', async () => {
+    const claim = await claimed();
+    await page(queryOf(race.pool), claim, 'old');
+    await store.disable(claim.connectionId, owner);
+    // Only the delete runs here: a disable that waited too would give it a snapshot with the new record in it.
+    const erase = (query: Query) => {
+      let statements = 0;
+      return syncStore((text, params) => statements++ === 0 ? Promise.resolve([]) : query(text, params)).remove(claim.connectionId, owner);
+    };
+    await race.behind(query => comeAndGo(query, claim), erase);
+    expect([(await records()).map(record => record.id as string), await row()]).toMatchObject([['new', 'old'], { state: 'disabled' }]);
+    await store.remove(claim.connectionId, owner);
+    expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
   // Three streams of a connection that is gone: contacts is claimed, notes is disabled, deals is enabled. Each has one record.
   const goneConnection = async () => {
     const connectionId = await add('contacts');
@@ -202,6 +225,12 @@ describe('the sync statements on a real Postgres', () => {
     expect(await left()).toEqual({ syncs: ['contacts', 'deals', 'notes'], records: ['1', 'contacts', 'deals', 'notes'] });
     await race.behind(query => syncStore(query).enable({ ...claim, stream: 'notes' }), query => syncStore(query).removeGone({ ...claim, revision: 2 }));
     expect(await left()).toEqual({ syncs: ['deals', 'notes'], records: ['deals', 'notes'] });
+  });
+
+  test('a worker erasing a connection that is gone leaves no record without its stream when a disabled one came and went', async () => {
+    const claim = await goneConnection();
+    await race.behind(query => comeAndGo(query, { ...claim, stream: 'notes' }), query => syncStore(query).removeGone(claim));
+    expect(await left()).toEqual({ syncs: ['deals', 'notes'], records: ['deals', 'new', 'notes'] });
   });
 
   test('a record found again is live, with a new hash, and one seen unchanged only moves to this generation', async () => {

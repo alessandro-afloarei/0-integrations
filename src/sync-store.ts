@@ -44,7 +44,11 @@ const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 const UNSURE = "(pass = 'changes' or incomplete)";
 // A changes pass has the generation of the full pass before it, so a confirmed generation alone does not tell the sweep.
 const CONFIRMED_SWEEP = "(pass = 'sweep' and confirmed_generation = generation)";
-const ERASE_RECORDS = 'delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream';
+// A delete that waits on a row takes the row's newest version, but only the records from before the wait. A stream enabled and disabled
+// meanwhile has a new revision, so its row stays: deleting it would orphan the records that stream wrote.
+const ERASE_FOUND = `gone as (delete from integrations.syncs s using found f where s.connection_id = f.connection_id and s.stream = f.stream
+    and s.state = f.state and s.revision = f.revision returning s.connection_id, s.stream)
+  delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream`;
 
 export function syncStore(query: Query) {
   const one = async (text: string, params: Param[]) => {
@@ -83,17 +87,17 @@ export function syncStore(query: Query) {
             (select s.pass, s.bookmark, s.last_full_at, s.held_generation, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
       [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
     },
-    // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, a second remove finishes.
+    // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, or for a row that stayed, a second remove finishes.
     remove: async (connectionId: string, owner: Owner): Promise<void> => {
       await disable(connectionId, owner);
-      await query(`with gone as (delete from integrations.syncs where ${OWNED} and state = 'disabled' returning connection_id, stream) ${ERASE_RECORDS}`,
+      await query(`with found as materialized (select * from integrations.syncs where ${OWNED} and state = 'disabled'), ${ERASE_FOUND}`,
         [connectionId, owner.tenantId, owner.ownerId]);
     },
     // For a worker whose connection is gone. No claim ever reaches a disabled stream, so it goes too; an enabled one removes itself when it is due.
     removeGone: async (claim: Claim): Promise<void> => {
       await query(`with mine as (select connection_id from integrations.syncs where ${FENCED} for update),
-        gone as (delete from integrations.syncs s using mine where s.connection_id = mine.connection_id and (s.stream = $2 or s.state = 'disabled')
-          returning s.connection_id, s.stream) ${ERASE_RECORDS}`, fence(claim));
+        found as materialized (select s.* from integrations.syncs s join mine using (connection_id) where s.stream = $2 or s.state = 'disabled'),
+        ${ERASE_FOUND}`, fence(claim));
     },
     syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
       // A reason is a wait the provider or a failure asked for. Only these two wait for a person, who may just have acted.
