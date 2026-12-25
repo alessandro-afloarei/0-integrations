@@ -1233,7 +1233,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([await deleted(), handedDeleted()].map(found => found.includes('80'))).toEqual([false, false]);
   });
 
-  test('a confirmed sweep interrupted after its first batch goes on with the next turn, marks nothing twice, and ends no trouble', async () => {
+  test('a confirmed sweep interrupted after its first batch goes on with the next turn, marks nothing twice, and ends the trouble it had', async () => {
     world.crm.pageSize = 500;
     put('contacts', ...range(2500));
     await sync('contacts');
@@ -1261,10 +1261,26 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     // Each batch is read from where the one before it ended.
     const ends = changes.map(change => change.deleted.at(-1));
     expect(from).toEqual(['', ends[0], '', ends[2], ends[3]]);
-    expect(await row()).toMatchObject({ pass: null, state: 'failing', reason: 'destination_failed', held_deletions: 0 });
-    await again();
-    expect(await row()).toMatchObject({ state: 'idle', reason: null });
-    expect(told()).toEqual(['sync.failing', 'sync.pass_completed', 'sync.recovered', 'sync.pass_completed']);
+    expect(await row()).toMatchObject({ pass: null, state: 'idle', reason: null, held_deletions: 0 });
+    expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
+    expect(await worker.syncNow(connectionId, owner)).toBe(1);
+  });
+
+  test('a confirmed sweep that had to wait for a reconnect ends that trouble too', async () => {
+    const key = randomUUID();
+    ({ connectionId } = await world.connect(key));
+    await holdThirty();
+    expect(await confirm(30)).toBe(true);
+    await world.app.markNeedsReauth(connectionId, owner);
+    events.length = 0;
+    await drain();
+    expect(await row()).toMatchObject({ pass: 'sweep', state: 'blocked', reason: 'reconnect_needed' });
+    await world.connect(key);
+    expect(await worker.syncNow(connectionId, owner)).toBe(1);
+    await drain();
+    expect(await status()).toMatchObject({ pass: null, state: 'idle', reason: null, live: 70, deleted: 30 });
+    expect(told()).toEqual(['sync.blocked', 'sync.recovered', 'sync.pass_completed']);
+    expect(await worker.syncNow(connectionId, owner)).toBe(1);
   });
 
   test('a sweep stops after turnMs and the next turn goes on, and the event counts the whole pass', async () => {

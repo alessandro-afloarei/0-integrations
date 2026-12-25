@@ -557,12 +557,12 @@ describe('the sync statements on a real Postgres', () => {
     expect(await store.finishPass(claim, 0)).toMatchObject({ ...after, attempts: 0 });
   });
 
-  // A confirmed sweep reads nothing, so it proves nothing: it ends the hold, and no trouble.
+  // A confirmed sweep reads nothing, so it proves nothing about a stream that starts over. Any other trouble began after the hold, in the sweep's own turns, and is over.
   test.each<[Health, Health]>([
     [failing, failing],
     [{ ...failing, state: 'held' }, failing],
-    [{ state: 'failing', reason: 'destination_failed', restarts: 1 }, { state: 'failing', reason: 'destination_failed', restarts: 1 }],
-    [{ ...blocked, restarts: 0 }, { ...blocked, restarts: 0 }],
+    [{ state: 'failing', reason: 'destination_failed', restarts: 1 }, { ...well, restarts: 1 }],
+    [{ ...blocked, restarts: 0 }, well],
     [{ state: 'held', reason: null, restarts: 1 }, { ...well, restarts: 1 }],
     [{ state: 'held', reason: 'rate_limited', restarts: 0 }, well],
   ])('a confirmed sweep over %j leaves %j, with a bookmark or without one', async (before, after) => {

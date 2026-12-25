@@ -54,8 +54,6 @@ const STUCK = 'restarts >= 2';
 const STUCK_REASON = `case when ${STUCK} then 'provider_error' end`;
 // A full pass that leaves a bookmark says nothing about the changes pass that may go on from it, and be refused each time. A confirmed sweep reads nothing at all.
 const UNPROVEN = `(pass <> 'changes' and bookmark is not null or ${CONFIRMED_SWEEP})`;
-// So it ends no trouble either: the next saved page does.
-const STILL_TROUBLED = `(${CONFIRMED_SWEEP} and state in ('failing', 'blocked'))`;
 // A failure that starts over drops the bookmark, so one that is still there means that the last pass finished and nothing was refused since.
 const PROVEN = "($5 = 'full' and bookmark is not null)";
 // Five failures in a row before this pass are a trouble of their own, which a saved page ends.
@@ -215,13 +213,14 @@ export function syncStore(query: Query) {
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
     // An incomplete full pass counts as one, or a stream with one item that never has an id would read everything on every run.
     // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
+    // Only a held stream is confirmed, so any other trouble it has came from the sweep's own turns, and is over once the sweep is.
     // A stuck stream stays failing over a hold: it is held, and can be confirmed, once a pass proves that it is not stuck any more.
     finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
       last_full_at = case when pass = 'changes' or ${CONFIRMED_SWEEP} then last_full_at else pass_started_at end, attempts = 0,
-      restarts = case when ${UNPROVEN} then restarts else 0 end, reason = case when ${STILL_TROUBLED} then reason when ${UNPROVEN} then ${STUCK_REASON} end,
+      restarts = case when ${UNPROVEN} then restarts else 0 end, reason = case when ${UNPROVEN} then ${STUCK_REASON} end,
       held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
-      state = case when ${STILL_TROUBLED} then state when ${UNPROVEN} and ${STUCK} then 'failing'
+      state = case when ${UNPROVEN} and ${STUCK} then 'failing'
         when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
