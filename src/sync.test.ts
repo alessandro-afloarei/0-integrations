@@ -79,6 +79,8 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['a rate limit with a stated wait', http('rate_limited', 120_000), {}, 120_000, { reason: 'rate_limited', counted: false }],
   ['a rate limit with none', http('rate_limited'), { attempts: 9 }, 60_000, { reason: 'rate_limited', counted: false }],
   ['a rate limit that states no wait at all', http('rate_limited', 0), {}, 60_000, { reason: 'rate_limited', counted: false }],
+  ['a rate limit that states a time instead of a wait', http('rate_limited', 4_102_444_800_000), {}, 86_400_000, { reason: 'rate_limited', counted: false }],
+  ['a rate limit with the longest wait a header can state', http('rate_limited', Number.MAX_SAFE_INTEGER), {}, 86_400_000, { reason: 'rate_limited', counted: false }],
   ['a refused pace ask', new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: 90_000 }), {}, 90_000, { reason: 'rate_limited', counted: false }],
   ['a provider that is down', http('unavailable'), {}, grows, { reason: 'provider_unavailable', counted: true }],
   ['a provider that is down for the third time on a saved page', http('unavailable'), { ...later, attempts: 2 }, grown, { reason: 'provider_unavailable', counted: true }],

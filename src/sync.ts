@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { WithLock } from './credentials.js';
+import { MAX_PACE_MS, type WithLock } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
 import type { Integrations, Owner } from './handler.js';
 import type { Checkpoint } from './paging.js';
@@ -62,7 +62,7 @@ export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow,
 
 /** @internal What ends a turn that is no error of the provider or of the client. */
 export class TurnStopped extends Error {
-  constructor(readonly reason: 'reconnect_needed' | 'stream_unknown' | 'id_missing' | 'destination_failed') { super(reason); }
+  constructor(readonly reason: 'reconnect_needed' | 'stream_unknown' | 'id_missing' | 'destination_failed', options?: ErrorOptions) { super(reason, options); }
 }
 
 /** @internal */
@@ -72,8 +72,8 @@ export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }
   // Otherwise the next request is the first of a full pass already, and a restart would change nothing.
   const canRestart = pass === 'changes' || bookmark !== null;
   if (error instanceof ProviderHttpError) {
-    // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so.
-    if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: error.retryAfterMs || RATE_LIMIT_MS, counted: false };
+    // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so. One of years is a time sent as a wait.
+    if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: Math.min(error.retryAfterMs || RATE_LIMIT_MS, MAX_PACE_MS), counted: false };
     if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: again, counted: true };
     // The bookmark may be what the provider refuses, as an expired cursor is.
     return attempts >= 2 && canRestart ? { ...startOver, counted: true } : { reason: 'provider_error', retryMs: again, counted: true };
@@ -91,7 +91,8 @@ export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }
 export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
-  /** An error the engine did not expect, which it has recorded as `internal_error`, or one that kept it from recording a failure. */
+  /** An error the engine did not expect, which it has recorded as `internal_error`, one that kept it from recording a failure or from counting a pass,
+   * or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
   onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
@@ -109,9 +110,9 @@ export function syncWorker(config: {
   };
   const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
 
-  // What the app throws may look like an error of the provider, so it is marked as the app's here.
+  // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
   const deliver = async (change: SyncChange) => {
-    try { await onChanges?.(change); } catch { throw new TurnStopped('destination_failed'); }
+    try { await onChanges?.(change); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
   };
 
   // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the claim is lost: nothing more is written.
@@ -119,6 +120,7 @@ export function syncWorker(config: {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
     let claim = { ...row, worker };
+    const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
     // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
     const proceed = (left: SyncRow) => {
       const { state, reason } = left, before = claim.state;
@@ -128,11 +130,14 @@ export function syncWorker(config: {
       else if (before === 'failing' || before === 'blocked') emit({ type: 'sync.recovered', ...at });
     };
     const complete = async (changesNext: boolean) => {
-      const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = onEvent ? await store.changedCount(claim) : 0;
+      const pass = claim.pass === 'changes' ? 'changes' : 'full';
       const finished = await store.finishPass(claim, 0, changesNext);
       if (!finished) return;
       proceed(finished);
-      emit({ type: 'sync.pass_completed', ...at, pass, changed, deleted: 0 });
+      if (!onEvent) return;
+      // Only now, and on its own: a stream whose bookmark is null would read its whole list again for a count that failed.
+      const changed = await store.changedCount(claim).catch((uncounted: unknown) => { report(uncounted); return null; });
+      if (changed !== null) emit({ type: 'sync.pass_completed', ...at, pass, changed, deleted: 0 });
     };
 
     try {
@@ -186,8 +191,7 @@ export function syncWorker(config: {
       throw new Error(`pages_ended_early: ${name}`);
     } catch (error) {
       const outcome = outcomeOf(error, claim);
-      const report = (unexpected: unknown) => { observe(() => onError?.(unexpected, { connectionId, stream: name })); };
-      if (outcome.reason === 'internal_error') report(error);
+      if (outcome.reason === 'internal_error' || outcome.reason === 'destination_failed') report(error instanceof TurnStopped ? error.cause : error);
       // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark.
       const failed = await store.fail(claim, outcome).catch((unwritten: unknown) => { report(unwritten); return null; });
       if (failed) proceed(failed);

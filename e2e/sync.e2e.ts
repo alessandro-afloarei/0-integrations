@@ -619,6 +619,13 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await row()).toMatchObject({ state: 'idle', reason: null });
   });
 
+  test('a rate limit that states an absurd wait runs again within a day, and status still answers', async () => {
+    world.crm.failNext(429, { 'retry-after': '4102444800' });
+    await sync('contacts');
+    expect(await status()).toMatchObject({ state: 'syncing', reason: 'rate_limited' });
+    await between(86_300, 86_400);
+  });
+
   test('five failures in a row make the stream failing, and it is still retried', async () => {
     put('contacts', 1);
     world.crm.refuse = () => 500;
@@ -855,6 +862,27 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     } finally { world.crm.pageSize = 2; }
     expect(await row('notes')).toMatchObject({ state: 'idle', reason: null, generation: '1' });
     expect(await ids('notes')).toEqual(['1', '2', '3']);
+  });
+
+  test('a pass whose count fails is finished all the same, and the error is handed to onError', async () => {
+    put('notes', 1, 2, 3);
+    const errors: unknown[] = [];
+    worker = watching({ query: refusing('as changed'), onError: (...given) => { errors.push(given); } });
+    await sync('notes');
+    expect(await row('notes')).toMatchObject({ state: 'idle', pass: null, reason: null, attempts: 0, last_full_at: expect.any(Date) as Date });
+    expect(world.crm.requests.map(request => request.query.get('page'))).toEqual([null, '2']);
+    expect(errors).toEqual([[new Error('connection lost'), { connectionId, stream: 'notes' }]]);
+    expect(events).toEqual([]);
+  });
+
+  test('what onChanges throws reaches onError as it is', async () => {
+    put('contacts', 1);
+    const thrown = new Error('the app\'s own'), errors: unknown[][] = [];
+    worker = watching({ onError: (...given) => { errors.push(given); } }, () => Promise.reject(thrown));
+    await sync('contacts');
+    expect(await row()).toMatchObject({ state: 'failing', reason: 'destination_failed' });
+    expect(errors).toEqual([[thrown, { connectionId, stream: 'contacts' }]]);
+    expect(errors[0]?.[0]).toBe(thrown);
   });
 
   test('a failure that cannot be written down is handed to onError too, and the stream runs again once the claim is over', async () => {
