@@ -11,6 +11,7 @@
   app's role the same rights on `integrations.paces` as on the other tables. Without the table, `pruneKeys()` fails
   for everyone, and every call through `open()` fails for an entry that declares `http.minIntervalMs`, as 16
   catalogue entries do. Sign-in, locks, webhooks and calls for entries with no interval keep working without it.
+  The table is unlogged: a crash or a failover empties it, which only lets each connection's next request leave at once.
 - **Calls for those entries can be slower.** With `keys` that have `pace`, clients from separate `open()` calls now
   share one connection's interval, in any process that shares the keys. Before, each `open()` started its own clock,
   so the declared interval did not hold across them.
