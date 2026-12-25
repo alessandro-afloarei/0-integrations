@@ -162,6 +162,7 @@ describe('client operations, paging & sync', () => {
     const raws = defineProvider({ ...acme, operations: {
       'items.list': acme.operations['items.cursor'],
       'things.list': { path: '/things', paging: 'cursor', result: { id: 'string' } },
+      'maybe.list': { path: '/maybe', paging: 'cursor', records: 'items', result: { 'items?': [{ id: 'string' }], meta: { 'next?': 'string' } } },
     } });
     const answering = (body: unknown) => client(raws, { token: 'k', fetch: () => Promise.resolve(Response.json(body)) });
 
@@ -181,6 +182,11 @@ describe('client operations, paging & sync', () => {
     test('an operation with no records path puts each answer in raw', async () => {
       const { value: page } = await answering({ id: 'a', extra: 1 }).walk('things.list').next();
       expect(page?.raw).toEqual([{ id: 'a', extra: 1 }]);
+    });
+
+    test('an optional list that is absent adds nothing to raw', async () => {
+      const { value: page } = await answering({ meta: {} }).walk('maybe.list').next();
+      expect(page).toMatchObject({ records: [], raw: [], done: true });
     });
 
     test('an XML walk keeps the items as the XML reader produced them', async () => {
