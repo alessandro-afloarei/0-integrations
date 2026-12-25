@@ -36,7 +36,7 @@ const gmail = client(google, {
 | `clientId` / `appKey` | Required when entry headers or token requests reference `{clientId}` or `{appKey}` (`appKey` is redacted from errors and stripped on cross-origin download hops). |
 | `timeoutMs` | Per-attempt timeout in ms (`1` to `2,147,483,647`, default 30s). Invalid values throw `timeout_invalid`. |
 | `minIntervalMs` | Overrides per-client request pacing. |
-| `pace` | `(holdMs?: number) => Promise<number>` shared by every process calling the provider for one connection: the client calls it with no argument before every attempt and waits the milliseconds it answers, instead of using its own `minIntervalMs` clock. When the provider answers with a rate limit, retried or not, the client calls it once with that wait (the stated wait, or `retry.defaultWaitMs`), and a rejection from `pace` fails the call; nothing is sent after it. |
+| `pace` | `(holdMs?: number) => Promise<number>` shared by every process calling the provider for one connection: the client calls it with no argument before every attempt and waits the milliseconds it answers, instead of using its own `minIntervalMs` clock. When the provider answers with a rate limit, retried or not, the client calls it once with that wait (the stated wait, or `retry.defaultWaitMs`), never more than `retry.maxWaitMs` (60 seconds when the entry declares none), and a rejection from `pace` fails the call; nothing is sent after it. |
 | `headers` | Extra headers merged over entry defaults (under operation headers and credentials). |
 | `beforeRequest` | Hook `(url) => void` called once per logical call before sending (never includes query credentials). |
 

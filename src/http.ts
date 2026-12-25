@@ -406,8 +406,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
-  // The store takes whole milliseconds from 1 to a day.
-  const hold = async (ms: number) => { if (ms > 0) await input.pace?.(Math.min(Math.ceil(ms), 86_400_000)); };
+  // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
+  const hold = async (ms: number) => { if (ms > 0) await input.pace?.(Math.min(Math.ceil(ms), retry.maxWaitMs || 60_000)); };
   const holdLimit = async (response: ProviderResponse) => {
     const error = input.pace && classify(entry, response);
     if (error instanceof ProviderHttpError && error.code === 'rate_limited') await hold(error.retryAfterMs || retry.defaultWaitMs);

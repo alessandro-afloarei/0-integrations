@@ -302,6 +302,18 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect(asked.at(-1)).toBe(30);
   });
 
+  test('a hold is never longer than a client may wait, so a provider cannot park the other callers for a day', async () => {
+    const held = async (retry?: { limit: number; maxWaitMs?: number }) => {
+      const asked: (number | undefined)[] = [];
+      const http = createClient(defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', ...retry && { retry } } }), { token: 'k',
+        pace: holdMs => { asked.push(holdMs); return Promise.resolve(0); },
+        fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '86400' } })) });
+      await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: 86_400_000 });
+      return asked.at(-1);
+    };
+    expect([await held(), await held({ limit: 1 }), await held({ limit: 1, maxWaitMs: 5000 })]).toEqual([60_000, 60_000, 5000]);
+  });
+
   test('a rate limit that states no wait holds the shared pace for the default wait', async () => {
     const asked: (number | undefined)[] = [];
     const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 30 } } });
