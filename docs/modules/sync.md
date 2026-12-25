@@ -270,7 +270,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 
 | Function | What it does | Returns |
 |---|---|---|
-| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` or `args` that the source does not have. |
+| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` that is not among the streams it starts. |
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
 | `remove(connectionId, owner)` | Stops every stream and erases the connection's syncs and records. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
@@ -297,7 +297,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 - **Keep it short and safe to repeat:** the worker renews its claim while `onChanges` runs. If the process is blocked, or cut off from the database, for longer than the claim time, another worker can take the stream, and your app can end with an older version of a record.
 - **Two writes:** with `onChanges` set, each new or changed record is written twice per page. A live row whose `hash` is empty is being handed to your app, as a change or as a deletion, or that hand-over failed. Its `payload`, if any, is the last version saved. A deleted row can keep an empty `hash`.
 - **Calls that never return:** an `onChanges` or a database call that never returns keeps its stream, and keeps `run` from resolving. Give both a timeout.
-- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. Such an error can quote part of a record, as a database error can, so send it only where record data may go. Events carry ids, counts and reasons only.
+- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. So does a `401` behind `reconnect_needed`, whose `status` and `detail` can show that the refusal is not about the key, as for an endpoint the account has turned off. Such an error can quote part of a record, as a database error can, so send it only where record data may go. Events carry ids, counts and reasons only.
 
 #### Deletions that wait or are missed
 

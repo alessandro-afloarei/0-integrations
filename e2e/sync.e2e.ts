@@ -79,6 +79,12 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     expect(await world.syncRow(connectionId, 'contacts')).toEqual(before);
   });
 
+  test('enable refuses arguments for a stream it is not enabling, and changes nothing', async () => {
+    const both = async () => [await world.syncRow(connectionId, 'contacts'), await world.syncRow(connectionId, 'notes')], before = await both();
+    await expect(worker.enable(connectionId, owner, { streams: ['notes'], args: { contacts: { org_id: 7 } }, every: 90 })).rejects.toThrow('stream_unknown: contacts');
+    expect(await both()).toEqual(before);
+  });
+
   test('enable again changes the schedule and keeps the bookmark; after disable it resumes', async () => {
     await world.sql`update integrations.syncs set bookmark = '{"page":"x"}', generation = 3, claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${connectionId}`;
     await worker.disable(connectionId, owner, ['contacts']);
@@ -752,6 +758,16 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await row()).toMatchObject({ reason: 'provider_error' });
     expect(errors).toEqual([expect.any(ProviderHttpError)]);
     expect(errors).toMatchObject([{ status: 403 }]);
+  });
+
+  test('a key the provider refuses reaches onError as it was thrown, with its stream', async () => {
+    const refused = new ProviderHttpError('rejected', 401, 'endpoint_disabled'), errors: unknown[][] = [];
+    worker = watching({ sources: [{ ...world.source, streams: { ...world.source.streams, contacts: { changes: true, stable: true, pages: () => { throw refused; } } } }],
+      onError: (...given) => { errors.push(given); } });
+    await sync('contacts');
+    expect(await row()).toMatchObject({ state: 'blocked', reason: 'reconnect_needed' });
+    expect(errors).toEqual([[refused, { connectionId, stream: 'contacts' }]]);
+    expect(errors[0]?.[0]).toBe(refused);
   });
 
   test('a refused bookmark leads to a full pass without a person', async () => {
