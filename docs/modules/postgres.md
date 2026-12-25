@@ -31,7 +31,7 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 1. [`0-integrations/postgres.sql`](../../src/postgres.sql) — creates schema `integrations` and base tables.
 2. [`0-integrations/postgres-002.sql`](../../src/postgres-002.sql) — adds connection health columns.
 3. [`0-integrations/postgres-003.sql`](../../src/postgres-003.sql) — adds `authorized_at`, `unverified`, and a partial index on `(provider, account_id)` for deauthorization (on large tables, build the index `CONCURRENTLY` outside a transaction first).
-4. [`0-integrations/postgres-004.sql`](../../src/postgres-004.sql) — adds `integrations.paces`, one row per paced connection holding when its next request may leave, so every process shares one request interval. The cost is one round trip per provider request on a paced connection. `prune()` also deletes pace rows whose time has passed.
+4. [`0-integrations/postgres-004.sql`](../../src/postgres-004.sql) — adds `integrations.paces`, which `postgresKeys().pace` needs: one row per paced connection holding when its next request may leave, so every process shares one request interval. The cost is one round trip per provider request on a paced connection. `prune()` also deletes pace rows whose time has passed.
 
 ## Operations & security
 

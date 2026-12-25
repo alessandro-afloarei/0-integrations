@@ -64,7 +64,7 @@ test.skipIf(url === '')('ten clients from open() keep one connection\'s declared
   const world = await openWorld();
   world.serve([{ url: 'https://api.paced.test/ping', respond: () => Response.json({}) }]);
   const sent: number[] = [];
-  const app = await openApp({ ...world, fetch: (input, init) => { sent.push(performance.now()); return world.fetch(input, init); } }, [entry]);
+  const app = await openApp({ ...world, fetch: (input, init) => { sent.push(performance.now()); return world.fetch(input, init); } }, [entry], { paced: true });
   const sql = postgres(url, { max: 1 });
   try {
     const { connection: id } = await keyConnect(app, entry, { apiKey: GOOD_KEY });

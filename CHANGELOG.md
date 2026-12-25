@@ -5,10 +5,20 @@
 
 ## Unreleased
 
-- `Keys` has an optional `pace`. With it, every client `open()` returns for one connection shares that connection's
-  request interval across processes. Postgres needs `postgres-004.sql`. `open()` takes a fourth argument,
-  `{ minIntervalMs }`. A hold after a rate limit is never longer than the entry's `retry.maxWaitMs`, or 60 seconds
-  when it declares none.
+### Upgrade
+
+- **`postgresKeys` users** must apply [postgres-004.sql](src/postgres-004.sql) before deploying. Without its table,
+  every call through `open()` fails for an entry that declares `http.minIntervalMs`, as 16 catalogue entries do.
+- **Calls for those entries can be slower.** With `keys` that have `pace`, clients from separate `open()` calls now
+  share one connection's interval, in any process that shares the keys. Before, each `open()` started its own clock,
+  so the declared interval did not hold across them.
+- **`redisKeys` users** need Redis 5 or later for its `pace`.
+
+### Fixes and additions
+
+- `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
+  and `open()` takes a fourth argument, `{ minIntervalMs }`. A hold after a rate limit is never longer than the
+  entry's `retry.maxWaitMs`, or 60 seconds when it declares none.
 - A walk page has `raw`, the provider's items before they are trimmed to the declared shape.
 - `open()` throws `SecretUnavailable` when a stored key or token field is missing or blank. The vault refuses
   a sealed secret whose format it does not know.
