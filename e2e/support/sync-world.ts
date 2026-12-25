@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { defineProvider } from '0-integrations/catalogue';
 import type { Owner } from '0-integrations/handler';
 import { catalogueSource, syncWorker, type Source } from '0-integrations/sync';
+import { keySource } from '0-integrations/vault';
 import { queryOf, testDatabase } from './database.js';
-import { keyConnect, openApp } from './derive.js';
+import { KIT_USER, keyConnect, openApp } from './derive.js';
 import { openWorld } from './world.js';
 
 type Item = Record<string, unknown>;
@@ -20,7 +21,16 @@ const crmEntry = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiK
     'notes.list': { path: '/notes', paging: 'page', records: 'items', result: { items: [{ id: 'integer' }], more: 'boolean' } },
   } });
 
+const streams = { contacts: { operation: 'contacts.list', stable: true }, notes: { operation: 'notes.list' } } as const;
+
 const byId = (a: Item, b: Item) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true });
+
+// A place to wait: `reached` settles once something waits there, and `go` lets it go on.
+export const pause = () => {
+  let go: () => void = () => undefined, arrive = go;
+  const going = new Promise<void>(resolve => { go = resolve; }), reached = new Promise<void>(resolve => { arrive = resolve; });
+  return { reached, go, wait: () => { arrive(); return going; } };
+};
 
 function fakeCrm() {
   const streams = new Map<string, Map<string, Item>>();
@@ -35,6 +45,7 @@ function fakeCrm() {
       const records = streams.get(stream) ?? new Map<string, Item>();
       streams.set(stream, records.set(String(record.id), { update_time: new Date().toISOString(), ...record }));
     },
+    all: (stream: string) => [...streams.get(stream)?.values() ?? []].sort(byId),
     drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
     clear() { streams.clear(); requests.length = 0; crm.refuse = undefined; crm.hold = undefined; crm.pageSize = 2; },
     failNext(status: number, headers: Record<string, string> = {}) { scripted = Response.json({}, { status, headers }); },
@@ -43,7 +54,7 @@ function fakeCrm() {
   const respond = async (request: Request) => {
     const { pathname, searchParams: query } = new URL(request.url);
     const stream = pathname.slice(1);
-    requests.push({ at: Date.now(), stream, query });
+    requests.push({ at: performance.now(), stream, query });
     const answer = answerTo(stream, query);
     await crm.hold?.(query);
     return answer;
@@ -69,18 +80,21 @@ function fakeCrm() {
 export async function openSyncWorld(url: string) {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const world = await openWorld();
-  const app = await openApp(world, [crmEntry], { databaseUrl });
+  const key = randomBytes(32), app = await openApp(world, [crmEntry], { databaseUrl, keySource: keySource({ 1: key }) });
   const sql = postgres(databaseUrl, { max: 10 });
   const { crm, respond } = fakeCrm();
   // An API key is an account of its own, so connecting with the same key again is a reconnect.
   world.serve([{ url: /^https:\/\/api\.crm\.test\/me$/u, respond: request => Response.json({ id: request.headers.get('authorization')?.slice(-36) }) },
     { url: /^https:\/\/api\.crm\.test\//u, respond }]);
-  const source: Source = catalogueSource(crmEntry, { contacts: { operation: 'contacts.list', stable: true }, notes: { operation: 'notes.list' } });
-  return { crm, source, sql, app: app.jobs, store: app.store,
-    async connect(apiKey: string = randomUUID()): Promise<{ connectionId: string; owner: Owner }> {
-      const { connection } = await keyConnect(app, crmEntry, { apiKey });
+  const source: Source = catalogueSource(crmEntry, streams);
+  return { crm, source, entry: crmEntry, sql, app: app.jobs, store: app.store,
+    // What sync-child.mjs needs to be another process of this same app.
+    childEnv: { DATABASE_URL: databaseUrl, FAKE_ORIGIN: world.origin, APP_KEY: key.toString('hex'), ENTRY: JSON.stringify(crmEntry), STREAMS: JSON.stringify(streams) },
+    async connect(apiKey: string = randomUUID(), owner = app.owner): Promise<{ connectionId: string; owner: Owner }> {
+      const page: typeof app.page = (input, init) => app.fetch(input, { ...init, headers: [...new Headers(init?.headers), ['origin', app.url], [KIT_USER, `${owner.tenantId}:${owner.ownerId}`]] });
+      const { connection } = await keyConnect({ ...app, page }, crmEntry, { apiKey });
       if (!connection) throw new Error('key connect failed');
-      return { connectionId: connection, owner: app.owner };
+      return { connectionId: connection, owner };
     },
     worker: (config: Partial<Parameters<typeof syncWorker>[0]> = {}) =>
       syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [source], ...config }),

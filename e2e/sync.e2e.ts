@@ -5,7 +5,7 @@ import type { Owner } from '0-integrations/handler';
 import type { Query } from '0-integrations/postgres';
 import type { Checkpoint, Source, SyncChange, SyncEvent } from '0-integrations/sync';
 import { queryOf } from './support/database.js';
-import { openSyncWorld } from './support/sync-world.js';
+import { openSyncWorld, pause } from './support/sync-world.js';
 
 const url = inject('databaseUrl');
 
@@ -1370,13 +1370,6 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([await deleted(), events]).toEqual([[], []]);
     expect(await row()).toMatchObject({ claimed_by: 'other', pass: 'sweep' });
   });
-
-  // A place for onChanges to wait: `reached` settles once it does, and `go` lets it go on.
-  const pause = () => {
-    let go: () => void = () => undefined, arrive = go;
-    const going = new Promise<void>(resolve => { go = resolve; }), reached = new Promise<void>(resolve => { arrive = resolve; });
-    return { reached, go, wait: () => { arrive(); return going; } };
-  };
 
   test('a turn from before a remove does nothing to the stream that was enabled again, though the same worker has it at the same revision', async () => {
     world.crm.pageSize = 6;

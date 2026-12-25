@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MAX_PACE_MS, type WithLock } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
 import type { Integrations, Owner } from './handler.js';
+import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { recordHash, recordId, storedPayload } from './sync-records.js';
@@ -51,11 +52,10 @@ export type SyncEvent = { connectionId: string; tenantId: string; provider: stri
   | { type: 'sync.deletions_held'; count: number });
 
 const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
-const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000;
+const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000, POLL_MS = 1000, CONCURRENCY = 4;
 const FIRST_WAIT_MS = 30_000, LONGEST_WAIT_MS = 3_600_000, RATE_LIMIT_MS = 60_000, REFRESH_MS = 5000, PERSON_MS = 900_000;
 // A deletion of more records than this waits for a person when it is also more than `holdShare` of the live ones.
 const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
-const notBuilt = () => Promise.reject(new Error('not_built'));
 
 const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
 /** @internal */
@@ -97,12 +97,16 @@ export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
   /** An error recorded as `internal_error`, one recorded as `provider_error`, with the provider's status and detail, one that kept the engine from
-   * recording a failure, from counting a pass or from letting a stream go, or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
-  onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
+   * claiming a stream, from keeping or letting go of a claim, from recording a failure or from counting a pass, or what `onChanges` threw, as it was thrown.
+   * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may. */
+  onError?: (error: unknown, at?: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE } = config;
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
+    pollMs = POLL_MS, concurrency = CONCURRENCY } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
+  // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
@@ -115,17 +119,41 @@ export function syncWorker(config: {
   };
   const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
 
-  // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
-  const deliver = async (change: SyncChange) => {
-    try { await onChanges?.(change); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
+  const claimNext = async () => {
+    // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
+    // The time is from before the claim was asked for, so the claim lasts at least claimMs from it.
+    const worker = randomUUID(), heldAt = performance.now(), row = await store.claim(worker, claimMs);
+    return row && { row, worker, heldAt };
   };
 
   // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the turn was evicted or lost its claim: nothing more is written.
-  const turn = async (row: SyncRow, worker: string, until: number): Promise<void> => {
+  const turn = async ({ row, worker, heldAt }: { row: SyncRow; worker: string; heldAt: number }, until: number, stop?: AbortSignal): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
     let claim = { ...row, worker }, letGo = true;
     const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
+    const over = () => Date.now() >= until || stop?.aborted === true;
+
+    // Aborted once the claim is gone: another turn may have the stream.
+    const lost = new AbortController();
+    const checkClaim = () => { if (performance.now() - heldAt >= claimMs) lost.abort(); };
+    // By itself, and until the turn is over: a page, onChanges or a batch of a sweep can each take longer than the claim.
+    const heartbeat = setInterval(() => {
+      checkClaim();
+      if (lost.signal.aborted) return;
+      const askedAt = performance.now();
+      // An error does not say whether the claim is still there, so the turn goes on for as long as the last one that was granted lasts.
+      store.heartbeat(claim, claimMs).then(held => { if (held) heldAt = askedAt; else lost.abort(); }, report);
+    }, claimMs / 3);
+
+    const deliver = async (change: SyncChange) => {
+      // Not left to the timer: after the process stood still, this can come first.
+      checkClaim();
+      lost.signal.throwIfAborted();
+      // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
+      try { await onChanges?.(change); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
+    };
+
     // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
     const proceed = (left: SyncRow) => {
       const { state, reason } = left, before = claim.state;
@@ -175,7 +203,7 @@ export function syncWorker(config: {
         const marked = await store.markDeleted(claim, ids);
         if (!marked) return;
         proceed(marked);
-        if (Date.now() >= until) { await store.yieldTurn(claim); return; }
+        if (over()) { await store.yieldTurn(claim); return; }
         after = last;
       }
     };
@@ -189,6 +217,8 @@ export function syncWorker(config: {
       const { entry, minIntervalMs } = source;
       const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
       if (!client) { await store.removeGone(claim); return; }
+      // Nothing is in flight yet, so there is nothing to finish.
+      if (stop?.aborted) return;
       if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
       if (claim.pass === null) {
         const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
@@ -196,7 +226,7 @@ export function syncWorker(config: {
         proceed(started);
       }
 
-      for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: new AbortController().signal })) {
+      for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: lost.signal })) {
         const items = new Map<string, unknown>();
         let incomplete = false;
         for (const item of raw) {
@@ -225,11 +255,13 @@ export function syncWorker(config: {
         if (!saved) return;
         proceed(saved);
         if (done) { await (claim.pass === 'changes' ? complete(0) : sweep(stream.stable)); return; }
-        if (Date.now() >= until) { await store.yieldTurn(claim); return; }
+        if (over()) { await store.yieldTurn(claim); return; }
       }
       throw new Error(`pages_ended_early: ${name}`);
     } catch (error) {
       const outcome = outcomeOf(error, claim);
+      // The abort of a lost claim ends a request as a failure would, and says nothing about the stream. What the app threw is still the app's.
+      if (lost.signal.aborted && outcome.reason !== 'destination_failed') return;
       if (['internal_error', 'provider_error', 'destination_failed'].includes(outcome.reason)) report(error instanceof TurnStopped ? error.cause : error);
       try {
         const failed = await store.fail(claim, outcome);
@@ -240,6 +272,8 @@ export function syncWorker(config: {
         letGo = false;
       }
     } finally {
+      // Also where the claim is left to run out, which it never would while this goes on.
+      clearInterval(heartbeat);
       // Every way out leads here, with onChanges returned. An evicted turn still has the stream; after a finish, a yield or a failure this finds no row.
       if (letGo) await store.release(claim).catch(report);
     }
@@ -268,14 +302,24 @@ export function syncWorker(config: {
       if (!Number.isFinite(until)) throw new TypeError('until_invalid');
       let turns = 0;
       while (Date.now() < until) {
-        // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
-        const worker = randomUUID(), row = await store.claim(worker, claimMs);
-        if (!row) break;
-        await turn(row, worker, Math.min(Date.now() + turnMs, until));
+        const claimed = await claimNext();
+        if (!claimed) break;
+        await turn(claimed, Math.min(Date.now() + turnMs, until));
         turns++;
       }
       return { turns };
     },
-    run: notBuilt as (signal: AbortSignal) => Promise<void>,
+    /** Runs due streams until the signal aborts, then lets each running turn save the page it is on, and resolves. */
+    async run(signal: AbortSignal): Promise<void> {
+      const running = new Set<Promise<void>>();
+      while (!signal.aborted) {
+        if (running.size >= concurrency) { await Promise.race(running); continue; }
+        const claimed = await claimNext().catch((error: unknown) => { observe(() => onError?.(error)); return null; });
+        if (!claimed) { await sleep(pollMs, signal); continue; }
+        const going = turn(claimed, Date.now() + turnMs, signal).finally(() => { running.delete(going); });
+        running.add(going);
+      }
+      await Promise.all(running);
+    },
   };
 }

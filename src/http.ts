@@ -59,7 +59,7 @@ const REFUSED_PORTS = new Set(('443 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43
 const keeps = new WeakMap<ReadableStream, unknown>();
 const bodiless = (method: string) => method === 'GET' || method === 'HEAD';
 const slashed = (url: URL) => /%2f/iu.test(url.pathname);
-const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
+export const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
   if (signal?.aborted) { resolve(); return; }
   const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
   const timer = setTimeout(done, ms);
