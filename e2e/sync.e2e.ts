@@ -105,7 +105,7 @@ describe('the sync worker on a real Postgres', () => {
     await world.sql`insert into integrations.records (connection_id, stream, id, tenant_id, hash, payload, generation, deleted_at) values
       (${connectionId}, 'contacts', '1', ${owner.tenantId}, 'h', '{}', 1, null), (${connectionId}, 'contacts', '2', ${owner.tenantId}, 'h', null, 1, now())`;
     await inAnHour();
-    await world.sql`update integrations.syncs set state = 'held', held_deletions = 30 where connection_id = ${connectionId} and stream = 'contacts'`;
+    await world.sql`update integrations.syncs set state = 'held', held_deletions = 30, held_generation = generation where connection_id = ${connectionId} and stream = 'contacts'`;
     const all = () => world.sql`select s.*, (select count(*) from integrations.records) as records from integrations.syncs s order by stream`;
     const before = [...await all()];
     for (const other of [{ ...owner, tenantId: 'other' }, { ...owner, ownerId: 'someone-else' }]) {

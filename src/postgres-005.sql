@@ -23,6 +23,7 @@ create table if not exists integrations.syncs (
   fresh_as_of          timestamptz,
   last_full_at         timestamptz,
   held_deletions       integer not null default 0,
+  held_generation      bigint,
   confirmed_generation bigint,
   primary key (connection_id, stream)
 );

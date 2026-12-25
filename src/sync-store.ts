@@ -92,10 +92,11 @@ export function syncStore(query: Query) {
       return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, next_run_at = now(), ${RELEASED}
         where ${OWNED} and ${NAMED} returning *`, owned(owner, connectionId, [stream])) !== null;
     },
-    // Only between passes: a full pass under way has raised the generation, and a sweep now would delete all it has not reached.
+    // Only for the generation that was held, and between passes: a later full pass, under way or dropped, has raised the generation,
+    // and a sweep now would delete all it has not reached. Only a complete pass holds, whatever a changes pass has found since.
     confirm: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
-      return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', next_run_at = now(), ${RELEASED}
-        where ${OWNED} and ${NAMED} and state = 'held' and pass is null returning *`, owned(owner, connectionId, [stream])) !== null;
+      return await one(`update integrations.syncs set confirmed_generation = generation, pass = 'sweep', incomplete = false, next_run_at = now(), ${RELEASED}
+        where ${OWNED} and ${NAMED} and state = 'held' and held_generation = generation and pass is null returning *`, owned(owner, connectionId, [stream])) !== null;
     },
     status: async (connectionId: string, owner: Owner): Promise<SyncStatus[]> => {
       const rows = await query(`select s.*, c.live, c.deleted from integrations.syncs s cross join lateral (
@@ -157,6 +158,7 @@ export function syncStore(query: Query) {
     finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = pass_started_at,
       last_full_at = case when pass = 'changes' then last_full_at else pass_started_at end, attempts = 0, reason = null,
       held_deletions = case when pass = 'changes' then held_deletions else $5::integer end,
+      held_generation = case when pass = 'changes' then held_generation when $5::integer > 0 then generation end,
       state = case when (case when pass = 'changes' then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
