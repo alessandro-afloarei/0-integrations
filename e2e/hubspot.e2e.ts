@@ -10,7 +10,7 @@ import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
 
-test.skipIf(url === '')('the worker copies HubSpot contacts with their custom properties, reads only what changed, and marks a deleted one after one full pass', { timeout: 60_000 }, async () => {
+test.skipIf(url === '')('the worker copies HubSpot contacts with their custom properties, reads only what changed, and marks a deleted one after two full passes in a row', { timeout: 60_000 }, async () => {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const world = await openWorld(), app = await openApp(world, [hubspot], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
@@ -26,12 +26,17 @@ test.skipIf(url === '')('the worker copies HubSpot contacts with their custom pr
     const before = world.seen.length;
     expect(await worker.tick({ until: Date.now() + 30_000 })).toEqual({ turns: 1 });
     expect(errors).toEqual([]);
-    return world.seen.slice(before).filter(call => call.url.endsWith('/search')).map(call => call.body);
+    const sent = (path: string) => world.seen.slice(before).filter(call => call.url.endsWith(path)).map(call => JSON.parse(call.body) as { properties: string[]; inputs?: unknown[] });
+    // The fake answers every property, whatever is asked for, so what is asked for is looked at here.
+    const searches = sent('/contacts/search'), reads = sent('/contacts/batch/read');
+    expect(searches.flatMap(({ properties }) => properties)).toEqual([]);
+    for (const { properties } of reads) expect(properties).toEqual(['email', 'my_tier', 'phone']);
+    return { filtered: searches.map(body => JSON.stringify(body).includes('lastmodifieddate')), read: reads.map(({ inputs }) => inputs?.length) };
   };
   const stored = () => sql<{ id: string; properties: unknown; deleted: boolean }[]>`select id, payload->'properties' as properties, deleted_at is not null as deleted from integrations.records order by id::integer`;
 
   expect(await worker.enable(connection, app.owner, { streams: ['contacts'] })).toBe(true);
-  expect((await tick()).map(body => body.includes('lastmodifieddate'))).toEqual([false, false]);
+  expect(await tick()).toEqual({ filtered: [false, false], read: [100, 100, 50] });
   expect([...await stored()]).toEqual(contacts.map(({ id, properties: { email } }) => ({ id, properties: { email, my_tier: 'gold' }, deleted: false })));
   expect(changes).toHaveLength(250);
 
@@ -39,13 +44,15 @@ test.skipIf(url === '')('the worker copies HubSpot contacts with their custom pr
   const justBefore = new Date(Date.now() - 120_000).toISOString();
   contacts = contacts.map(contact => (contact.id === '7' ? { ...contact, properties: { ...contact.properties, my_tier: 'silver' }, updatedAt: justBefore } : contact));
   await worker.syncNow(connection, app.owner);
-  expect((await tick()).map(body => body.includes('lastmodifieddate'))).toEqual([true]);
+  expect(await tick()).toEqual({ filtered: [true], read: [1] });
   expect(changes).toEqual(['7 changed']);
   expect((await stored())[6]?.properties).toMatchObject({ my_tier: 'silver' });
 
   contacts = contacts.filter(({ id }) => id !== '9');
-  await worker.restart(connection, app.owner, 'contacts');
-  await tick();
-  expect(changes).toEqual(['9 deleted']);
+  for (const marked of [[], ['9 deleted']]) {
+    await worker.restart(connection, app.owner, 'contacts');
+    await tick();
+    expect(changes).toEqual(marked);
+  }
   expect((await stored()).filter(({ deleted }) => deleted).map(({ id }) => id)).toEqual(['9']);
 });

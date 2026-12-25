@@ -29,10 +29,12 @@ const worker = syncWorker({ app, store, query, sources: [hubspotCrm()], onChange
 await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 ```
 
-- **Properties:** By default each turn reads the account's property list and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. To store less, name the ones you want: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps all of its properties.
+- **Properties:** By default each turn reads the account's property list and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. The default also leaves out `hs_v2_time_in_current_stage`, described as the time spent in a stage so far; `hs_v2_date_entered_current_stage` says the same and stays. To store less, name the ones you want, and you get exactly those: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps the default. Naming fewer does not make fewer records count as changed: each record keeps its `updatedAt`, which moves with every edit.
 - **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
-- **Changes:** Each stream reads only what changed, and a record deleted in HubSpot is found by the next full pass.
-- **Pace:** One request every 200 ms per connection, HubSpot's limit of five searches a second. A search body holds 3,000 characters, so an account with many properties takes several searches for each page of 200 records.
+- **Changes:** Between full passes, each stream reads only what changed.
+- **Deletions:** A record is marked deleted when two full passes in a row do not find it, so with the default schedule that takes up to about two days. HubSpot says that a new or updated record may take a few moments to appear in its search, so missing from one pass does not prove that a record is gone.
+- **Requests:** A page is up to 200 records: one search finds their ids, and a batch read for each 100 of them has their properties. A record deleted between the two is left out. If HubSpot leaves one out without saying that it was not found, the page fails and is read again later.
+- **Pace:** One request every 200 ms per connection, HubSpot's limit of five searches a second. A first sync takes three requests per 200 records, so about 5 minutes per 100,000 records at best. When HubSpot refuses or fails a request, the turn ends, and a later one goes on from the last saved page.
 - **Scopes:** The default ones are enough, for the property list too.
 
 ## Fake (`0-integrations/hubspot/fake`)

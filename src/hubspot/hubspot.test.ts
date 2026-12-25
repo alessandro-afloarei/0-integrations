@@ -336,6 +336,7 @@ describe('HubSpot email headers', () => {
 });
 
 describe('the HubSpot source', () => {
+  type BatchRead = { inputs: { id: string }[]; properties: string[] };
   type Search = { filterGroups?: { filters: { propertyName: string; operator: string; value: string }[] }[]; sorts: unknown[]; properties: string[]; limit: number };
   const record = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z'): HubSpotRecord => ({ id: String(id), properties, updatedAt });
   const records = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => record(from + at));
@@ -344,31 +345,54 @@ describe('the HubSpot source', () => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: fake.fetch });
     for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
-    const searches = fake.calls.filter(call => call.url.endsWith('/search')).map(call => JSON.parse(call.body) as Search);
-    return { pages, searches, raw: pages.flatMap(page => page.raw) as HubSpotRecord[], paths: fake.calls.map(call => `${call.method} ${new URL(call.url).pathname}`) };
+    const sent = (path: string) => fake.calls.filter(call => call.url.endsWith(path)).map(call => JSON.parse(call.body) as unknown);
+    return { pages, searches: sent('/search') as Search[], reads: sent('/batch/read') as BatchRead[], raw: pages.flatMap(page => page.raw) as HubSpotRecord[], paths: fake.calls.map(call => `${call.method} ${new URL(call.url).pathname}`) };
   };
   const filtersOf = (searches: readonly Search[]) => searches.map(search => search.filterGroups?.flatMap(group => group.filters));
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has three streams that read changes and page in a stable order, at five searches a second', () => {
+  test('it has three streams that read changes and are not stated stable, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
-    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, true], ['companies', true, true], ['deals', true, true]]);
+    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
   });
 
   test('a full pass pages by ascending id and ends with a bookmark that a changes pass can start from', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
     try {
-      const { pages, searches } = await read(fakeHubSpot({ ...data, contacts: records(1, 450) }));
+      const { pages, searches, reads, raw } = await read(fakeHubSpot({ ...data, contacts: records(1, 450) }));
       const started = '2026-01-02T00:00:00Z';
       expect(pages.map(page => page.raw.length)).toEqual([200, 200, 50]);
       expect(pages.map(({ next, done }) => ({ next, done }))).toEqual([{ next: { page: '200', started }, done: false },
         { next: { page: '400', started }, done: false }, { next: { page: null, since: started }, done: true }]);
       expect(filtersOf(searches)).toEqual([undefined, [after('200')], [after('400')]]);
-      expect(searches.map(({ sorts, limit }) => ({ sorts, limit }))).toEqual(Array(3).fill({ sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }], limit: 200 }));
+      expect(searches.map(({ sorts, limit, properties }) => ({ sorts, limit, properties }))).toEqual(Array(3).fill({ sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }], limit: 200, properties: [] }));
+      expect(reads.map(({ inputs }) => inputs.length)).toEqual([100, 100, 100, 100, 50]);
+      expect([reads.flatMap(({ inputs }) => inputs.map(({ id }) => id)), raw.map(({ id }) => id)]).toEqual(Array(2).fill(records(1, 450).map(({ id }) => id)));
     } finally { clock.mockRestore(); }
   });
+
+  test('an empty stream gives one empty page that ends the pass, and reads no record', async () => {
+    const { pages, paths } = await read(fakeHubSpot({ ...data, contacts: [] }));
+    expect(pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.stringMatching(/Z$/u) as string } }]);
+    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search']);
+  });
+
+  test.each([['ahead of', '2026-01-02T00:00:00.000Z', '2026-01-01T23:59:59Z'], ['behind', '2026-01-02T00:20:00.000Z', '2026-01-02T00:09:59Z']])(
+    'a pass read by a worker whose clock is %s that of HubSpot begins at the earlier of the two times', async (_, providers, started) => {
+      const clocks = [vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:10:00.000Z')), vi.spyOn(performance, 'now').mockReturnValue(1000)];
+      // Each later answer has a later date, and the first one counts.
+      let answers = 0;
+      const dated = fakeHubSpot({ ...data, contacts: records(1, 201) }).map((route): Route => ({ ...route, respond: async request => {
+        const { status, body } = await route.respond(request);
+        return new Response(body, { status, headers: { 'content-type': 'application/json', date: new Date(Date.parse(providers) + answers++ * 60_000).toUTCString() } });
+      } }));
+      try {
+        const { pages } = await read(dated);
+        expect(pages.map(({ next }) => next)).toEqual([{ page: '200', started }, { page: null, since: started }]);
+      } finally { for (const clock of clocks) clock.mockRestore(); }
+    });
 
   test.each([['contacts', 'lastmodifieddate'], ['companies', 'hs_lastmodifieddate'], ['deals', 'hs_lastmodifieddate']] as const)('a changes pass over %s filters %s from the saved time minus the lookback', async (object, property) => {
     const rows = [record(1, {}, '2026-01-01T09:54:59.000Z'), record(2)];
@@ -386,18 +410,25 @@ describe('the HubSpot source', () => {
 
   test('every property of the account is asked for, custom ones too, and empty values are left out of a record that is otherwise as HubSpot sent it', async () => {
     const sent = { ...record(1, { email: '', firstname: null, my_custom: 'x' }), createdAt: '2026-01-01T00:00:00.000Z', archived: false };
-    const { raw, searches, paths } = await read(fakeHubSpot({ ...data, contacts: [sent], properties: { contacts: ['email', 'firstname', 'my_custom'] } }));
-    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search']);
-    expect(searches[0]?.properties).toEqual(['email', 'firstname', 'my_custom']);
+    const { raw, reads, paths } = await read(fakeHubSpot({ ...data, contacts: [sent], properties: { contacts: ['email', 'firstname', 'my_custom'] } }));
+    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search', 'POST /crm/objects/2026-09/contacts/batch/read']);
+    expect(reads).toEqual([{ inputs: [{ id: '1' }], properties: ['email', 'firstname', 'my_custom'] }]);
     expect(raw).toEqual([{ ...sent, properties: { my_custom: 'x' } }]);
   });
 
   test('a list from the app is used as given, with no property request, and only for its own stream', async () => {
     const properties = { contacts: ['email'] };
-    const { searches, paths } = await read(fakeHubSpot({ ...data, contacts: records(1, 201) }), { properties });
-    expect(paths).toEqual(Array(2).fill('POST /crm/objects/2026-09/contacts/search'));
-    expect(searches.map(search => search.properties)).toEqual([['email'], ['email']]);
+    const { reads, paths } = await read(fakeHubSpot({ ...data, contacts: records(1, 201) }), { properties });
+    const search = 'POST /crm/objects/2026-09/contacts/search', batchRead = 'POST /crm/objects/2026-09/contacts/batch/read';
+    expect(paths).toEqual([search, batchRead, batchRead, search, batchRead]);
+    expect(reads.map(sent => sent.properties)).toEqual([['email'], ['email'], ['email']]);
     expect((await read(fakeHubSpot(data), { properties, object: 'deals' })).paths[0]).toBe('GET /crm/properties/2026-09/deals');
+  });
+
+  test('the time spent in the current stage is asked for only by a list from the app that names it', async () => {
+    const names = ['dealname', 'hs_v2_time_in_current_stage', 'hs_v2_date_entered_current_stage'], routes = fakeHubSpot({ ...data, properties: { deals: names } });
+    expect((await read(routes, { object: 'deals' })).reads[0]?.properties).toEqual(['dealname', 'hs_v2_date_entered_current_stage']);
+    expect((await read(routes, { object: 'deals', properties: { deals: names } })).reads[0]?.properties).toEqual(names);
   });
 
   test('a new empty property changes no hash', async () => {
@@ -407,51 +438,72 @@ describe('the HubSpot source', () => {
     expect(await hashed({ email: 'ada@example.com', added: 'x' })).not.toEqual(before);
   });
 
-  // As HubSpot does, and the module's fake does not: a search has only the properties it asked for, and a body of more than 3,000 characters is refused.
-  const NAMES = Array.from({ length: 200 }, (_, at) => `custom_property_with_a_long_name_${String(at)}`);
-  const strict = (rows: () => readonly HubSpotRecord[]): Route[] => [
-    { url: 'https://api.hubapi.com/crm/properties/2026-09/contacts', respond: () => Response.json({ results: NAMES.map(name => ({ name })) }) },
-    { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/search', respond: async request => {
-      const body = await request.text(), search = JSON.parse(body) as Search;
-      if (body.length > 3000) return Response.json({ category: 'VALIDATION_ERROR' }, { status: 400 });
-      const last = Number(filtersOf([search])[0]?.find(filter => filter.propertyName === 'hs_object_id')?.value ?? 0);
-      const found = rows().filter(({ id }) => Number(id) > last), results = found.slice(0, search.limit);
-      return Response.json({ total: found.length, results: results.map(row => ({ ...row, properties: Object.fromEntries(search.properties.map(name => [name, row.properties[name] ?? null])) })),
-        ...results.length < found.length && { paging: { next: { after: String(search.limit) } } } });
-    } }];
-  const full = (id: number, value = String(id)) => record(id, Object.fromEntries(NAMES.map(name => [name, value])));
+  // As HubSpot does, and the module's fake does not: a record has only the properties asked for, a search body of more than 3,000 characters and a batch read
+  // of more than 100 ids are refused, and records are read in no order. `answer` is what a batch read says of those it found.
+  const NAMES = Array.from({ length: 300 }, (_, at) => `custom_property_number_${String(at).padStart(7, '0')}`);
+  const batchAnswer = (results: readonly unknown[], ...errors: unknown[]) => Response.json({ status: 'COMPLETE', results, ...errors.length && { errors, numErrors: errors.length } }, { status: errors.length ? 207 : 200 });
+  const failed = (category: string, ...ids: string[]) => ({ status: 'error', category, message: 'Could not get some CONTACT objects', context: { ids } });
+  const strict = (rows: readonly HubSpotRecord[], answer: (found: HubSpotRecord[]) => Response = batchAnswer): Route[] => {
+    const only = (row: HubSpotRecord, names: readonly string[]) => ({ ...row, properties: Object.fromEntries(names.map(name => [name, row.properties[name] ?? null])) });
+    const refused = () => Response.json({ category: 'VALIDATION_ERROR' }, { status: 400 });
+    return [
+      { url: 'https://api.hubapi.com/crm/properties/2026-09/contacts', respond: () => Response.json({ results: NAMES.map(name => ({ name })) }) },
+      { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/search', respond: async request => {
+        const body = await request.text(), search = JSON.parse(body) as Search;
+        if (body.length > 3000) return refused();
+        const last = Number(filtersOf([search])[0]?.find(filter => filter.propertyName === 'hs_object_id')?.value ?? 0);
+        const found = rows.filter(({ id }) => Number(id) > last), results = found.slice(0, search.limit);
+        return Response.json({ total: found.length, results: results.map(row => only(row, search.properties)), ...results.length < found.length && { paging: { next: { after: String(search.limit) } } } });
+      } },
+      { url: 'https://api.hubapi.com/crm/objects/2026-09/contacts/batch/read', respond: async request => {
+        const { inputs, properties } = await request.json() as BatchRead, asked = new Set(inputs.map(({ id }) => id));
+        return inputs.length > 100 ? refused() : answer(rows.filter(({ id }) => asked.has(id)).map(row => only(row, properties)).reverse());
+      } }];
+  };
+  const full = (id: number) => record(id, Object.fromEntries(NAMES.map(name => [name, String(id)])));
 
-  test('more property names than one search can hold are asked for in several, whose answers are put together by id', async () => {
+  test('300 property names of 30 characters are asked for in one batch read, and the records come in the order of the search', async () => {
     const rows = Array.from({ length: 201 }, (_, at) => full(at + 1));
-    const { pages, raw, searches } = await read(strict(() => rows), { from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    const { pages, raw, searches, reads } = await read(strict(rows), { from: { page: null, since: '2026-01-01T10:00:00Z' } });
     expect(raw).toEqual(rows);
     expect(pages.map(page => page.raw.length)).toEqual([200, 1]);
-    const parts = searches.length / 2;
-    expect(parts).toBeGreaterThan(1);
-    expect(searches.slice(0, parts).flatMap(search => search.properties)).toEqual(NAMES);
-    expect(filtersOf(searches)).toEqual([...Array<unknown>(parts).fill([changedFrom('2026-01-01T09:55:00Z')]), ...Array<unknown>(parts).fill([changedFrom('2026-01-01T09:55:00Z'), after('200')])]);
+    expect(filtersOf(searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z')], [changedFrom('2026-01-01T09:55:00Z'), after('200')]]);
+    expect(reads.map(({ inputs, properties }) => [inputs.length, properties])).toEqual([[100, NAMES], [100, NAMES], [1, NAMES]]);
   });
 
-  // Ids 11 to 410, and what becomes of them between the first search of a page and the second.
-  const start = Array.from({ length: 400 }, (_, at) => full(at + 11));
-  const without12 = start.filter(({ id }) => id !== '12');
-  test.each<[string, HubSpotRecord[], HubSpotRecord[]]>([
-    // It is read by the next changes pass, which starts from before this one.
-    ['one that comes pushes the last one off the page', [full(5), ...start], start],
-    ['one that goes lets another one in', without12, without12],
-  ])('no record is skipped or read in part where, between two searches of one page, %s', async (_, later, expected) => {
-    let asked = 0;
-    const { pages, raw } = await read(strict(() => (++asked === 1 ? start : later)));
-    expect(raw).toEqual(expected);
-    expect(pages.at(-1)).toMatchObject({ done: true });
+  const three = [full(1), full(2), full(3)], but2 = ({ id }: HubSpotRecord) => id !== '2';
+  test.each<[string, (found: HubSpotRecord[]) => Response]>([
+    ['is gone', found => batchAnswer(found.filter(but2), failed('OBJECT_NOT_FOUND', '2'))],
+    ['is gone, with an error for each such id,', found => batchAnswer(found.filter(but2), failed('OBJECT_NOT_FOUND', '9'), failed('OBJECT_NOT_FOUND', '2'))],
+    ['is answered under another id and named as not found', found => batchAnswer([...found.filter(but2), full(9)], failed('OBJECT_NOT_FOUND', '2'))],
+  ])('a record that %s when its page is read is left out, and the others and the bookmark stay', async (_, answer) => {
+    const { pages, raw } = await read(strict(three, answer));
+    expect(raw).toEqual(three.filter(but2));
+    expect(pages.at(-1)).toMatchObject({ done: true, next: { page: null } });
   });
 
-  test('a record that changes between two searches of one page keeps the earlier time, so the next pass sees it changed', async () => {
-    let asked = 0;
-    const later = { ...full(1, 'later'), updatedAt: '2026-01-01T12:00:00.000Z' };
-    const { raw } = await read(strict(() => [++asked === 1 ? full(1, 'earlier') : later]));
-    expect(raw[0]?.updatedAt).toBe(full(1).updatedAt);
-    expect((await read(strict(() => [later]))).raw.map(recordHash)).not.toEqual(raw.map(recordHash));
+  test('a page whose records are all gone does not end the pass', async () => {
+    const rows = Array.from({ length: 201 }, (_, at) => full(at + 1));
+    const { pages } = await read(strict(rows, found => (found.length === 1 ? batchAnswer(found) : batchAnswer([], failed('OBJECT_NOT_FOUND', ...found.map(({ id }) => id))))));
+    expect(pages.map(({ raw, next, done }) => [raw.length, next?.page, done])).toEqual([[0, '200', false], [1, null, true]]);
+  });
+
+  test.each<[string, (found: HubSpotRecord[]) => Response]>([
+    ['has another error', found => batchAnswer(found.filter(but2), failed('VALIDATION_ERROR', '2'))],
+    ['has another error beside one for an id that is gone', found => batchAnswer(found.filter(but2), failed('OBJECT_NOT_FOUND', '2'), failed('INTERNAL_ERROR'))],
+    ['has another error, though every record is there', found => batchAnswer(found, failed('INTERNAL_ERROR'))],
+    ['names no id as not found', found => batchAnswer(found.filter(but2), { status: 'error', category: 'OBJECT_NOT_FOUND', message: 'Could not get some CONTACT objects' })],
+    ['leaves an id out and does not say so', found => batchAnswer(found.filter(but2))],
+    ['leaves an id out and names another one', found => batchAnswer(found.filter(but2), failed('OBJECT_NOT_FOUND', '9'))],
+    ['has a record under an id that was not asked for, as for a merged one, in the place of one that was', found => batchAnswer([...found.filter(but2), full(9)])],
+  ])('a batch read that %s gives no page', async (_, answer) => {
+    const fake = fakeFetch(strict(three, answer)), pages: StreamPage[] = [];
+    const walked = async () => {
+      const api = client(hubspot, { token: 'token', fetch: fake.fetch });
+      for await (const page of hubspotCrm().streams.contacts?.pages(api, { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+    };
+    await expect(walked()).rejects.toMatchObject({ code: 'invalid_response' });
+    expect(pages).toEqual([]);
   });
 
   test('an answer that says there is more and has no record to go on from does not end the pass', async () => {
@@ -463,7 +515,7 @@ describe('the HubSpot source', () => {
     expect(asked).toBe(1);
   });
 
-  test.each(['/crm/properties/2026-09/contacts', '/crm/objects/2026-09/contacts/search'])('the signal ends a request to %s that is in flight', async path => {
+  test.each(['/crm/properties/2026-09/contacts', '/crm/objects/2026-09/contacts/search', '/crm/objects/2026-09/contacts/batch/read'])('the signal ends a request to %s that is in flight', async path => {
     const abort = new AbortController(), held = `https://api.hubapi.com${path}`;
     const routes = fakeHubSpot(data).filter(route => route.url !== held);
     // Answers only the abort that reaches this very request, as fetch does.
