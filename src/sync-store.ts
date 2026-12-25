@@ -170,6 +170,12 @@ export function syncStore(query: Query) {
       select * from moved`, [...fence(claim), bookmark && JSON.stringify(bookmark), String(incomplete),
       `[${changed.map(({ id, hash, payload }) => `{"id":${JSON.stringify(id)},"hash":${JSON.stringify(hash)},"payload":${payload ?? 'null'}}`).join()}]`,
       JSON.stringify(seen), claimMs]),
+    // Both times are the database's own. A pass can take many turns on many workers, so none of them can count it alone.
+    changedCount: async ({ connectionId, stream }: Claim): Promise<number> => {
+      const [row] = await query(`select count(*)::integer as changed from integrations.syncs s join integrations.records r on ${JOINED}
+        where s.connection_id = $1 and s.stream = $2 and r.deleted_at is null and r.changed_at >= s.pass_started_at`, [connectionId, stream]);
+      return (row as { changed: number }).changed;
+    },
     heartbeat: (claim: Claim, claimMs: number) => fenced(claim, `claimed_until = now() + $5::integer * interval '1 millisecond'`, claimMs),
     yieldTurn: (claim: Claim) => fenced(claim, `next_run_at = now(), ${RELEASED}`),
     toSweep: (claim: Claim) => fenced(claim, `pass = 'sweep'`),

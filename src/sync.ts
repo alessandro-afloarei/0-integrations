@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { WithLock } from './credentials.js';
 import type { Integrations, Owner } from './handler.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
+import { recordHash, recordId, storedPayload } from './sync-records.js';
 import type { Source } from './sync-source.js';
-import { syncStore, type SyncReason, type SyncStatus } from './sync-store.js';
+import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import type { ConnectionStore } from './vault.js';
 
 export type { Checkpoint, SyncStatus };
@@ -48,21 +50,85 @@ export type SyncEvent = { connectionId: string; tenantId: string; provider: stri
   | { type: 'sync.deletions_held'; count: number });
 
 const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
+const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000;
 const notBuilt = () => Promise.reject(new Error('not_built'));
+
+const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
+/** @internal */
+export const passOf = ({ bookmark, lastFullAt, fullEverySeconds }: Pick<SyncRow, 'bookmark' | 'lastFullAt' | 'fullEverySeconds'>, changes: boolean, now: number) =>
+  (changes && bookmark !== null && lastFullAt !== null && now - Date.parse(lastFullAt) < fullEverySeconds * 1000 ? 'changes' : 'full');
 
 export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { store: { connections }, query, sources, keep, onChanges } = config;
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
     byProvider.set(source.entry.id, source);
   }
-  const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = syncStore(query);
+  const store = syncStore(query), worker = randomUUID();
+  const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = store;
+  const emit = (event: SyncEvent) => {
+    if (!onEvent) return;
+    try { void Promise.resolve(onEvent(event)).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
+  };
+
+  // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the claim is lost: nothing more is written.
+  const turn = async (row: SyncRow, until: number): Promise<void> => {
+    const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
+    let claim = { ...row, worker };
+    const complete = async () => {
+      const pass = claim.pass === 'changes' ? 'changes' : 'full', changed = await store.changedCount(claim);
+      if (await store.finishPass(claim, 0)) emit({ type: 'sync.pass_completed', connectionId, tenantId, provider, stream: name, pass, changed, deleted: 0 });
+    };
+
+    if (!await connections.get(connectionId)) return store.removeGone(claim);
+    const source = byProvider.get(provider), stream = streamOf(source, name);
+    if (!source || !stream) throw new TypeError(`stream_unknown: ${name}`);
+    const { entry, minIntervalMs } = source;
+    const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
+    if (!client) return store.removeGone(claim);
+    if (claim.pass === 'sweep') return complete();
+    if (claim.pass === null) {
+      const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
+      if (!started) return;
+      claim = { ...started, worker };
+    }
+
+    for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: new AbortController().signal })) {
+      const items = new Map<string, unknown>();
+      let incomplete = false;
+      for (const item of raw) {
+        const id = recordId(item);
+        if (id === null) incomplete = true;
+        else items.set(id, item);
+      }
+      if (incomplete && items.size === 0) throw new Error('id_missing');
+
+      const stored = await store.hashes(connectionId, name, [...items.keys()]);
+      const records: SyncChange['records'] = [], changed: { id: string; hash: string; payload: string | null }[] = [], seen: string[] = [];
+      for (const [id, item] of items) {
+        const known = stored.get(id), hash = recordHash(item);
+        if (known?.hash === hash && !known.deleted) { seen.push(id); continue; }
+        records.push({ id, raw: item, kind: known && !known.deleted ? 'changed' : 'new' });
+        // Before onChanges, which may write on the record it is given.
+        changed.push({ id, hash, payload: keep === false ? null : storedPayload(item) });
+      }
+      if (onChanges && records.length > 0) await onChanges({ connectionId, tenantId, ownerId, provider, stream: name, records, deleted: [] });
+
+      const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
+      if (!saved) return;
+      claim = { ...saved, worker };
+      if (done) return complete();
+      if (Date.now() >= until) { await store.yieldTurn(claim); return; }
+    }
+    throw new Error(`pages_ended_early: ${name}`);
+  };
+
   return {
     async enable(connectionId: string, owner: Owner, { streams, args = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly string[];
       args?: Readonly<Record<string, Readonly<Record<string, unknown>>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
@@ -72,7 +138,7 @@ export function syncWorker(config: {
       const source = byProvider.get(provider);
       if (!source) return false;
       const rows = (streams ?? Object.keys(source.streams)).map(stream => {
-        const declared = Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined;
+        const declared = streamOf(source, stream);
         if (!declared) throw new TypeError(`stream_unknown: ${stream}`);
         const everySeconds = every ?? (declared.changes ? CHANGES_SECONDS : FULL_SECONDS);
         if (![everySeconds, fullEvery].every(Number.isSafeInteger) || everySeconds < MIN_EVERY_SECONDS || fullEvery < everySeconds) throw new TypeError('every_invalid');
@@ -82,7 +148,16 @@ export function syncWorker(config: {
       return true;
     },
     disable, remove, syncNow, restart, confirmDeletions, status,
-    tick: notBuilt as (input: { until: number }) => Promise<{ turns: number }>,
+    async tick({ until }: { until: number }): Promise<{ turns: number }> {
+      let turns = 0;
+      while (Date.now() < until) {
+        const row = await store.claim(worker, claimMs);
+        if (!row) break;
+        await turn(row, Math.min(Date.now() + turnMs, until));
+        turns++;
+      }
+      return { turns };
+    },
     run: notBuilt as (signal: AbortSignal) => Promise<void>,
   };
 }

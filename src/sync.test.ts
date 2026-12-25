@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
-import { catalogueSource, syncWorker, type Source } from './sync.js';
+import { catalogueSource, passOf, syncWorker, type Source } from './sync.js';
 import { memoryStore } from './testing.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
@@ -56,3 +56,12 @@ test('a worker that keeps no payload needs somewhere to send the records', () =>
 test('two sources of one provider are refused', () => {
   expect(() => syncWorker({ ...config, sources: [source, catalogueSource(linear, {}), source] })).toThrow(new TypeError('source_duplicate: crm'));
 });
+
+const now = Date.parse('2026-01-02T00:00:00Z'), read = { bookmark: { page: null }, lastFullAt: '2026-01-01T00:00:01Z', fullEverySeconds: 86_400 };
+test.each([
+  ['changes', 'all four hold', true, {}],
+  ['full', 'the stream cannot read changes', false, {}],
+  ['full', 'there is no bookmark', true, { bookmark: null }],
+  ['full', 'no full pass has completed', true, { lastFullAt: null }],
+  ['full', 'a full pass is due', true, { lastFullAt: '2026-01-01T00:00:00Z' }],
+] as const)('a new pass is %s when %s', (pass, _, changes, row) => { expect(passOf({ ...read, ...row }, changes, now)).toBe(pass); });

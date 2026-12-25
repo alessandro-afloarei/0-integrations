@@ -23,21 +23,24 @@ const byId = (a: Item, b: Item) => String(a.id).localeCompare(String(b.id), 'en'
 function fakeCrm() {
   const streams = new Map<string, Map<string, Item>>();
   const requests: { at: number; stream: string; query: URLSearchParams }[] = [];
-  let failure: Response | undefined;
+  let scripted: Response | undefined;
   const crm = { pageSize: 2, requests,
     put(stream: string, record: Item) {
       const records = streams.get(stream) ?? new Map<string, Item>();
       streams.set(stream, records.set(String(record.id), { update_time: new Date().toISOString(), ...record }));
     },
     drop(stream: string, id: string | number) { streams.get(stream)?.delete(String(id)); },
-    failNext(status: number, headers: Record<string, string> = {}) { failure = Response.json({}, { status, headers }); } };
+    clear() { streams.clear(); requests.length = 0; },
+    failNext(status: number, headers: Record<string, string> = {}) { scripted = Response.json({}, { status, headers }); },
+    // The next request is answered with these items as they are, on a page that is the last one.
+    answerNext(items: Item[]) { scripted = Response.json({ items }); } };
   const respond = (request: Request) => {
     const { pathname, searchParams: query } = new URL(request.url);
     const stream = pathname.slice(1);
     requests.push({ at: Date.now(), stream, query });
-    const failed = failure;
-    failure = undefined;
-    if (failed) return failed;
+    const answer = scripted;
+    scripted = undefined;
+    if (answer) return answer;
     const since = Date.parse(query.get('updated_since') ?? '') || 0, cursor = query.get('cursor'), limit = Number(query.get('limit') ?? crm.pageSize);
     const found = [...streams.get(stream)?.values() ?? []].filter(record => Date.parse(String(record.update_time)) >= since).sort(byId);
     // A cursor is the last id answered, so records that come and go never shift a page; a page number has no such care.
