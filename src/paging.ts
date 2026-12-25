@@ -129,7 +129,8 @@ const declared = frozenMemo((op: Operation) => {
 });
 
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
-  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
+  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation], lookbackMs = 0): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
+  if (!(Number.isSafeInteger(lookbackMs) && lookbackMs >= 0 && lookbackMs <= 86_400_000)) throw new TypeError('lookback_invalid');
   const since = call?.[2].since;
   const resume = restored(shape, from, call !== undefined, since !== undefined);
   const http = client.once();
@@ -165,7 +166,7 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     }
     completed = bind(stable);
   }
-  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, resume.since);
+  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, instant(Date.parse(resume.since) - lookbackMs));
   const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };

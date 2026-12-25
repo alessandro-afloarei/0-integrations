@@ -16,7 +16,7 @@ type Args<O> = O extends { params: infer Ps }
     & { -readonly [K in keyof Ps as Ps[K] extends { required: true } ? never : K]?: ArgOf<Ps[K]> }
   : Record<string, never>;
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
-type Resume = { from?: Checkpoint | null };
+type Resume = { from?: Checkpoint | null; lookbackMs?: number };
 type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
 type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
@@ -256,9 +256,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const { shape, holder, item, counted, firstNames } = paged;
-    const walked = async function* (args: Given = {}, { signal, from }: { signal?: AbortSignal | undefined } & Resume = {}) {
+    const walked = async function* (args: Given = {}, { signal, from, lookbackMs }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
-      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op])) {
+      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], next, done };
         for (const answer of items) {
           if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
