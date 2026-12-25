@@ -81,9 +81,7 @@ export function syncWorker(config: {
       for (const row of rows) await enable(row);
       return true;
     },
-    disable, syncNow, restart, confirmDeletions, status,
-    // To the store, no owner means any owner: one left out here throws instead.
-    remove: (connectionId: string, { tenantId, ownerId }: Owner): Promise<void> => remove(connectionId, { tenantId, ownerId }),
+    disable, remove, syncNow, restart, confirmDeletions, status,
     tick: notBuilt as (input: { until: number }) => Promise<{ turns: number }>,
     run: notBuilt as (signal: AbortSignal) => Promise<void>,
   };

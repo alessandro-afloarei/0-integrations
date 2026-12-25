@@ -40,6 +40,7 @@ const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and
 const RELEASED = 'claimed_by = null, claimed_until = null';
 const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text::boolean or r.missing_since < s.generation)';
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
+const ERASE_RECORDS = 'delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream';
 
 export function syncStore(query: Query) {
   const one = async (text: string, params: Param[]) => {
@@ -56,7 +57,11 @@ export function syncStore(query: Query) {
     one(`with s as (select * from integrations.syncs where ${FENCED} for update),
       written as (update integrations.records r set ${set} from s where ${JOINED} and r.deleted_at is null and ${where})
       select * from s`, [...fence(claim), ...params]);
+  const disable = async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
+    await query(`update integrations.syncs set state = 'disabled', ${RELEASED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
+  };
   return {
+    disable,
     enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
       // With other arguments the sub-select finds no row, which sets all five to null: a worker still walking the old ones loses its claim.
       await query(`insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
@@ -71,15 +76,17 @@ export function syncStore(query: Query) {
             (select s.pass, s.bookmark, s.last_full_at, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
       [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
     },
-    disable: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
-      await query(`update integrations.syncs set state = 'disabled', ${RELEASED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
+    // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, a second remove finishes.
+    remove: async (connectionId: string, owner: Owner): Promise<void> => {
+      await disable(connectionId, owner);
+      await query(`with gone as (delete from integrations.syncs where ${OWNED} and state = 'disabled' returning connection_id, stream) ${ERASE_RECORDS}`,
+        [connectionId, owner.tenantId, owner.ownerId]);
     },
-    // Two statements in this order: a page being saved holds the syncs row, so the second one sees the records it wrote.
-    remove: async (connectionId: string, owner?: Owner): Promise<void> => {
-      await query(`delete from integrations.syncs where ${owner ? OWNED : 'connection_id = $1'}`, owner ? [connectionId, owner.tenantId, owner.ownerId] : [connectionId]);
-      // A record names no owner. A syncs row that is still there belongs to someone else, and so do its records.
-      await query(`delete from integrations.records where connection_id = $1 ${owner ? 'and tenant_id = $2' : ''}
-        and not exists (select from integrations.syncs where connection_id = $1)`, owner ? [connectionId, owner.tenantId] : [connectionId]);
+    // For a worker whose connection is gone. No claim ever reaches a disabled stream, so it goes too; an enabled one removes itself when it is due.
+    removeGone: async (claim: Claim): Promise<void> => {
+      await query(`with mine as (select connection_id from integrations.syncs where ${FENCED} for update),
+        gone as (delete from integrations.syncs s using mine where s.connection_id = mine.connection_id and (s.stream = $2 or s.state = 'disabled')
+          returning s.connection_id, s.stream) ${ERASE_RECORDS}`, fence(claim));
     },
     syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
       // Not now(): a call that waited for another one on this row would compare with a time before the one just written.

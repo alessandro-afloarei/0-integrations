@@ -153,13 +153,54 @@ describe('the sync statements on a real Postgres', () => {
     expect([await records(), await row()]).toEqual([[], undefined]);
   });
 
-  test('a remove for no owner erases a connection, and one for its tenant spares the records of another owner', async () => {
-    const claim = await claimed();
-    await page(queryOf(race.pool), claim, '1');
-    await store.remove(claim.connectionId, { ...owner, ownerId: 'someone-else' });
-    expect(await records()).toHaveLength(1);
-    await store.remove(claim.connectionId);
+  test.each<[string, (connectionId: string) => Promise<unknown>]>([
+    ['died, and the stream was enabled again', () => Promise.reject(new Error('killed'))],
+    ['an enable overtook', connectionId => add('contacts', connectionId)],
+  ])('a remove that %s between its statements leaves a stream that still finds its deletions, and a second one erases it', async (_, between) => {
+    const connectionId = await add();
+    await fullPass(['1', '2'], 0);
+    let statements = 0;
+    const interrupted = syncStore(async (text, params) => {
+      if (statements++ === 1) await between(connectionId);
+      return queryOf(race.pool)(text, params);
+    });
+    await interrupted.remove(connectionId, owner).catch((error: unknown) => { expect(error).toEqual(new Error('killed')); });
+    await add('contacts', connectionId);
+    await fullPass(['1'], 0);
+    const claim = await due();
+    expect(await store.goneIds(claim, true, 10)).toEqual(['2']);
+    await store.remove(connectionId, owner);
     expect([await records(), await row()]).toEqual([[], undefined]);
+  });
+
+  // Three streams of a connection that is gone: contacts is claimed, notes is disabled, deals is enabled. Each has one record.
+  const goneConnection = async () => {
+    const connectionId = await add('contacts');
+    for (const stream of ['notes', 'deals']) await add(stream, connectionId);
+    await race.pool`insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation)
+      select connection_id, stream, stream, tenant_id, 'h', 1 from integrations.syncs`;
+    await store.disable(connectionId, owner, ['notes']);
+    await race.pool`update integrations.syncs set next_run_at = now() + interval '1 hour' where stream = 'deals'`;
+    return held(await store.claim('a', MINUTE));
+  };
+  const left = async () => ({ syncs: (await race.pool`select stream from integrations.syncs order by stream`).map(sync => sync.stream as string),
+    records: (await records()).map(record => record.id as string) });
+
+  test('a worker whose connection is gone erases its own stream and the disabled ones, and nothing with a stale claim', async () => {
+    const claim = await goneConnection(), all = ['contacts', 'deals', 'notes'];
+    expect(claim.stream).toBe('contacts');
+    for (const stale of [{ ...claim, worker: 'b' }, { ...claim, revision: claim.revision - 1 }]) await store.removeGone(stale);
+    expect(await left()).toEqual({ syncs: all, records: all });
+    await store.removeGone(claim);
+    expect(await left()).toEqual({ syncs: ['deals'], records: ['deals'] });
+  });
+
+  test('a worker erasing a connection that is gone spares a stream being enabled, and writes nothing after its own page moved on', async () => {
+    const claim = await goneConnection();
+    await race.behind(query => page(query, claim, '1'), query => syncStore(query).removeGone(claim));
+    expect(await left()).toEqual({ syncs: ['contacts', 'deals', 'notes'], records: ['1', 'contacts', 'deals', 'notes'] });
+    await race.behind(query => syncStore(query).enable({ ...claim, stream: 'notes' }), query => syncStore(query).removeGone({ ...claim, revision: 2 }));
+    expect(await left()).toEqual({ syncs: ['deals', 'notes'], records: ['deals', 'notes'] });
   });
 
   test('a record found again is live, with a new hash, and one seen unchanged only moves to this generation', async () => {
