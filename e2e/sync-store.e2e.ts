@@ -440,7 +440,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await hashes()).toEqual(['hash-1', 'hash-2']);
   });
 
-  test('records about to be handed over lose their hash and are not missing any more, one with no row gets an empty one, a deleted one is live again, and a stale claim writes nothing', async () => {
+  test('records about to be handed over lose their hash and are of this generation and not missing any more, one with no row gets an empty one, a deleted one is live again, and a stale claim writes nothing', async () => {
     await add();
     await fullPass(['1', '2', '3'], 0);
     let claim = held(await store.startPass(await due(), 'full'));
@@ -450,10 +450,10 @@ describe('the sync statements on a real Postgres', () => {
     for (const stale of [{ worker: 'b' }, { revision: claim.revision - 1 }, { revision: claim.revision + 1 }]) expect(await store.handOver({ ...claim, ...stale }, ['1', '3', '4'], MINUTE)).toBeNull();
     expect(await records()).toEqual(before);
     expect(await store.handOver(claim, ['1', '3', '4'], MINUTE)).toMatchObject({ revision: claim.revision });
-    expect(await records()).toEqual([{ id: '1', hash: '', payload: { id: '1' }, generation: 1, missing: null, deleted: false }, before[1],
-      { id: '3', hash: '', payload: null, generation: 1, missing: null, deleted: false }, { id: '4', hash: '', payload: null, generation: 2, missing: null, deleted: false }]);
+    expect(await records()).toEqual([{ id: '1', hash: '', payload: { id: '1' }, generation: 2, missing: null, deleted: false }, before[1],
+      { id: '3', hash: '', payload: null, generation: 2, missing: null, deleted: false }, { id: '4', hash: '', payload: null, generation: 2, missing: null, deleted: false }]);
     expect(await store.hashes(claim.connectionId, 'contacts', ['4'])).toEqual(new Map([['4', { hash: '', deleted: false }]]));
-    expect(await store.sweepCounts(claim, true)).toEqual({ live: 4, gone: 3 });
+    expect(await store.sweepCounts(claim, true)).toEqual({ live: 4, gone: 1 });
     // The next full pass does not find them, so each is one to delete.
     claim = held(await store.startPass(claim, 'full'));
     expect(await store.takeGone(claim, true, '', 10, MINUTE)).toEqual(['1', '2', '3', '4']);

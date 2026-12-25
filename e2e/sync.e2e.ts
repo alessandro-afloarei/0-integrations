@@ -1095,7 +1095,9 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await full('notes');
     expect(delivered()).toEqual([['2', kind]]);
     drop('notes', 2);
+    // The rest of the pass that read it is no miss.
     await again();
+    await full('notes');
     expect([await deleted('notes'), handedDeleted(), await row('notes')]).toMatchObject([[], [], { state: 'idle', pass: null }]);
     await full('notes');
     expect([await deleted('notes'), handedDeleted()]).toEqual([['2'], ['2']]);
@@ -1251,6 +1253,27 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await drain();
     expect(await status()).toMatchObject({ state: 'idle', live: 71, deleted: 29 });
     expect([await deleted(), handedDeleted()].map(found => found.includes('80'))).toEqual([false, false]);
+  });
+
+  test('a held record that a changes pass handed over in a page that was never saved is not deleted when the hold is confirmed, and is by the next full pass that misses it', async () => {
+    await holdThirty();
+    put('contacts', 80);
+    worker = watching({ query: refusing('with moved as') });
+    await changesPass();
+    expect(delivered()).toEqual([['80', 'changed']]);
+    // The third refusal of the pass drops it, and only between passes can a hold be confirmed.
+    world.crm.refuse = query => (query.has('updated_since') ? 400 : undefined);
+    await runs(2);
+    expect(await status()).toMatchObject({ state: 'held', pass: null, reason: 'provider_error', heldDeletions: 30 });
+    changes.length = 0;
+    expect(await confirm(30)).toBe(true);
+    await drain();
+    expect(await status()).toMatchObject({ state: 'idle', live: 71, deleted: 29 });
+    expect([await deleted(), handedDeleted()].map(found => found.includes('80'))).toEqual([false, false]);
+    world.crm.refuse = undefined;
+    drop('contacts', 80);
+    await full();
+    expect([(await deleted()).includes('80'), handedDeleted().filter(id => id === '80')]).toEqual([true, ['80']]);
   });
 
   test('a confirmed sweep interrupted after its first batch goes on with the next turn, marks nothing twice, and ends the trouble it had', async () => {

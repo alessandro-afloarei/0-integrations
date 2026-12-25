@@ -171,13 +171,13 @@ export function syncStore(query: Query) {
     },
     // Before these records go to the app: if the page is never saved, a record that is read again counts as changed, whatever it holds, and one that is not
     // is a live record the next complete full pass misses. That goes for one marked deleted too: a sweep would never look at it again.
-    // It was just read, so whatever passes missed it before count no more. Not under a claim that has run out, though nobody has taken it: another worker may
-    // at any moment, and would deliver beside this one.
+    // It was just read, so whatever passes missed it before count no more, and with its old generation a confirmed hold would delete it.
+    // Not under a claim that has run out, though nobody has taken it: another worker may at any moment, and would deliver beside this one.
     handOver: (claim: Claim, ids: readonly string[], claimMs: number) => one(`with s as (
         update integrations.syncs set claimed_until = now() + $6::integer * interval '1 millisecond' where ${FENCED} and claimed_until > now() returning *),
       handed as (insert into integrations.records (connection_id, stream, id, tenant_id, hash, generation)
         select $1, $2, r.id, s.tenant_id, '', s.generation from s, jsonb_array_elements_text($5::text::jsonb) as r(id)
-        on conflict (connection_id, stream, id) do update set hash = '', deleted_at = null, missing_since = null)
+        on conflict (connection_id, stream, id) do update set hash = '', generation = excluded.generation, deleted_at = null, missing_since = null)
       select * from s`, [...fence(claim), JSON.stringify(ids), claimMs]),
     // The caller always sends the unchanged ids in `seen`, on a full pass and on a changes pass: a record a changes pass has read is at the provider,
     // and with its old generation a confirmed hold would delete it. One that is at this generation already is not written.
