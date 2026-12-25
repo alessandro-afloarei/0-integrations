@@ -19,7 +19,7 @@ describe('the sync worker on a real Postgres', () => {
     ({ connectionId, owner } = await world.connect());
   }, 30_000);
   afterAll(() => world.close());
-  const inAnHour = () => world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour' where connection_id = ${connectionId}`;
+  const inAnHour = () => world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = null where connection_id = ${connectionId}`;
 
   test('the fake CRM is walked through its source: cursors, page numbers, changes, a failure', async () => {
     const api = await world.app.open(world.source.entry, connectionId, owner);

@@ -3,7 +3,7 @@ import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 
 type SyncState = 'idle' | 'syncing' | 'failing' | 'blocked' | 'held' | 'disabled';
-export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown';
+export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
 type Pass = 'full' | 'changes' | 'sweep';
 export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>;
   everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;
@@ -40,6 +40,8 @@ const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and
 const RELEASED = 'claimed_by = null, claimed_until = null';
 const GONE = 'r.deleted_at is null and r.generation < s.generation and ($3::text::boolean or r.missing_since < s.generation)';
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
+// A changes pass learns nothing about deletions, and an incomplete one nothing sure: both leave a held one held.
+const UNSURE = "(pass = 'changes' or incomplete)";
 const ERASE_RECORDS = 'delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream';
 
 export function syncStore(query: Query) {
@@ -66,11 +68,12 @@ export function syncStore(query: Query) {
       // With other arguments the sub-select finds no row, which sets all five to null: a worker still walking the old ones loses its claim.
       await query(`insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
         values ($1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer)
-        on conflict (connection_id, stream) do update set args = excluded.args,
+        on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
-          state = case when s.state = 'disabled' then 'idle' else s.state end,
+          state = case when s.state <> 'disabled' then s.state when s.held_deletions > 0 then 'held'
+            when s.pass is not null and s.args = excluded.args then 'syncing' else 'idle' end,
           next_run_at = case when s.args <> excluded.args then now()
-            when excluded.every_seconds < s.every_seconds then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
+            when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
           (pass, bookmark, last_full_at, claimed_by, claimed_until) =
             (select s.pass, s.bookmark, s.last_full_at, s.claimed_by, s.claimed_until where s.args = excluded.args)`,
@@ -89,8 +92,9 @@ export function syncStore(query: Query) {
           returning s.connection_id, s.stream) ${ERASE_RECORDS}`, fence(claim));
     },
     syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
+      // A reason is a wait the provider or a failure asked for. Only a blocked stream waits for a person, who may just have acted.
       // Not now(): a call that waited for another one on this row would compare with a time before the one just written.
-      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled'
+      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled' and (reason is null or state = 'blocked')
         and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() returning stream`,
       owned(owner, connectionId, streams))).length;
     },
@@ -161,16 +165,16 @@ export function syncStore(query: Query) {
     },
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
-    // A changes pass learns nothing about deletions, so it leaves a held one held.
+    // A confirmed sweep ends no full pass: the one that held it has set the time already.
     finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = pass_started_at,
-      last_full_at = case when pass = 'changes' then last_full_at else pass_started_at end, attempts = 0, reason = null,
-      held_deletions = case when pass = 'changes' then held_deletions else $5::integer end,
-      held_generation = case when pass = 'changes' then held_generation when $5::integer > 0 then generation end,
-      state = case when (case when pass = 'changes' then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
+      last_full_at = case when ${UNSURE} or confirmed_generation = generation then last_full_at else pass_started_at end, attempts = 0, reason = null,
+      held_deletions = case when ${UNSURE} then held_deletions else $5::integer end,
+      held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
+      state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer,
-      state = coalesce($8::text, case when attempts + $7::integer >= 5 then 'failing' else state end),
+      state = coalesce($8::text, case when $7::integer > 0 and attempts + $7::integer >= 5 then 'failing' else state end),
       pass = case when $9::text::boolean then null else pass end, bookmark = case when $9::text::boolean then null else bookmark end, ${RELEASED}`,
     reason, retryMs, counted ? 1 : 0, state ?? null, String(restart === true)),
   };
