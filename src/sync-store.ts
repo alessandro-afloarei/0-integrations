@@ -210,9 +210,11 @@ export function syncStore(query: Query) {
       state = case when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held'
         when ${UNPROVEN} and ${STUCK} then 'failing' else 'idle' end,
       next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held, String(changesNext)),
+    // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
-      state = coalesce($8::text, case when ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2) then 'failing' else state end),
+      state = coalesce($8::text, case when state = 'blocked' or ($7::integer > 0 and attempts + $7::integer >= 5) or ($9::integer > 0 and restarts + $9::integer >= 2)
+        then 'failing' else state end),
       pass = case when $9::integer > 0 then null else pass end, bookmark = case when $9::integer > 0 then null else bookmark end, ${RELEASED}`,
     reason, retryMs, counted ? 1 : 0, state ?? null, restart ? 1 : 0),
   };

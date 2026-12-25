@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { defineProvider } from './catalogue.js';
 import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
@@ -107,9 +107,13 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['any other error', new TypeError('x is not a function'), { ...later, attempts: 2 }, grown, { reason: 'internal_error', counted: true }],
   ['a thrown value that is no error', undefined, {}, grows, { reason: 'internal_error', counted: true }],
 ])('the outcome of %s', (_, error, row, wait, expected) => {
-  const { retryMs, ...outcome } = outcomeOf(error, { ...first, ...row });
-  expect(outcome).toEqual(expected);
-  const [from, to] = typeof wait === 'number' ? [wait, wait] : wait;
-  expect(retryMs).toBeGreaterThanOrEqual(from);
-  expect(retryMs).toBeLessThanOrEqual(to);
+  const [from, to] = typeof wait === 'number' ? [wait, wait] : wait, random = vi.spyOn(Math, 'random');
+  try {
+    for (const [drawn, end] of [[0, from], [1 - Number.EPSILON, to]] as const) {
+      random.mockReturnValue(drawn);
+      const { retryMs, ...outcome } = outcomeOf(error, { ...first, ...row });
+      expect(outcome).toEqual(expected);
+      expect(retryMs).toBeCloseTo(end, 3);
+    }
+  } finally { random.mockRestore(); }
 });

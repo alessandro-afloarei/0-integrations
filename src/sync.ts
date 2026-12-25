@@ -91,8 +91,8 @@ export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }
 export function syncWorker(config: {
   app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
   keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
-  /** An error the engine did not expect, which it has recorded as `internal_error`, one that kept it from recording a failure or from counting a pass,
-   * or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
+  /** An error recorded as `internal_error`, one recorded as `provider_error`, with the provider's status and detail, one that kept the engine from
+   * recording a failure or from counting a pass, or what `onChanges` threw, as it was thrown. Events never carry record contents; this is the app's own error, and may. */
   onError?: (error: unknown, at: { connectionId: string; stream: string }) => void;
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
@@ -191,7 +191,7 @@ export function syncWorker(config: {
       throw new Error(`pages_ended_early: ${name}`);
     } catch (error) {
       const outcome = outcomeOf(error, claim);
-      if (outcome.reason === 'internal_error' || outcome.reason === 'destination_failed') report(error instanceof TurnStopped ? error.cause : error);
+      if (['internal_error', 'provider_error', 'destination_failed'].includes(outcome.reason)) report(error instanceof TurnStopped ? error.cause : error);
       // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark.
       const failed = await store.fail(claim, outcome).catch((unwritten: unknown) => { report(unwritten); return null; });
       if (failed) proceed(failed);

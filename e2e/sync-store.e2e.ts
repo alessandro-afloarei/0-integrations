@@ -478,7 +478,7 @@ describe('the sync statements on a real Postgres', () => {
     expect(await store.syncNow(connectionId, owner)).toBe(1);
     const blocked = held(await store.claim('a', MINUTE));
     expect(blocked).toMatchObject({ state: 'blocked' });
-    expect(await store.fail(blocked, wait)).toMatchObject({ state: 'blocked', reason: 'rate_limited' });
+    expect(await store.fail(blocked, wait)).toMatchObject({ state: 'failing', reason: 'rate_limited' });
     expect(await store.syncNow(connectionId, owner)).toBe(0);
     await store.fail(await due(), { ...wait, state: 'blocked', reason: 'stream_unknown' });
     expect(await store.syncNow(connectionId, owner)).toBe(1);
@@ -503,7 +503,7 @@ describe('the sync statements on a real Postgres', () => {
     for (const attempts of [1, 2, 3, 4]) expect(await fail({})).toMatchObject({ state: 'idle', attempts });
     expect(await fail({})).toMatchObject({ state: 'failing', attempts: 5 });
     expect(await fail({ state: 'blocked' })).toMatchObject({ state: 'blocked', attempts: 6 });
-    expect(await fail({ counted: false, reason: 'rate_limited' })).toMatchObject({ state: 'blocked', attempts: 6 });
+    expect(await fail({ counted: false, reason: 'rate_limited' })).toMatchObject({ state: 'failing', reason: 'rate_limited', attempts: 6 });
     await race.pool`update integrations.syncs set next_run_at = now(), pass = 'full'`;
     const recovered = await page(queryOf(race.pool), held(await store.claim('a', MINUTE)), '1');
     expect(recovered).toMatchObject({ state: 'syncing', attempts: 0, reason: null, pass: 'full', bookmark: { page: '1' } });

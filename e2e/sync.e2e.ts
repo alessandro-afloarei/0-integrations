@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest';
-import { ProviderHttpError } from '0-integrations/errors';
+import { GrantRevoked, ProviderHttpError, RefreshBusy } from '0-integrations/errors';
 import type { Owner } from '0-integrations/handler';
 import type { Query } from '0-integrations/postgres';
 import type { Checkpoint, Source, SyncChange, SyncEvent } from '0-integrations/sync';
@@ -20,7 +20,7 @@ describe('the sync worker on a real Postgres', () => {
     worker = world.worker();
     ({ connectionId, owner } = await world.connect());
   }, 30_000);
-  afterAll(() => world.close());
+  afterAll(() => world.close(), 30_000);
   const inAnHour = () => world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = null where connection_id = ${connectionId}`;
 
   test('the fake CRM is walked through its source: cursors, page numbers, changes, a failure', async () => {
@@ -193,7 +193,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   let world: Awaited<ReturnType<typeof openSyncWorld>>, worker: ReturnType<typeof world.worker>, connectionId: string, owner: Owner;
   let changes: SyncChange[], events: SyncEvent[];
   beforeAll(async () => { world = await openSyncWorld(url); }, 30_000);
-  afterAll(() => world.close());
+  afterAll(() => world.close(), 30_000);
   beforeEach(async () => {
     await world.sql`truncate integrations.syncs, integrations.records`;
     world.crm.clear();
@@ -201,7 +201,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     changes = [];
     events = [];
     worker = watching();
-  });
+  }, 30_000);
 
   type Config = NonNullable<Parameters<typeof world.worker>[0]>;
   // A worker that records what it hands over. `before` runs first, with the number of the page that has something to hand over.
@@ -454,6 +454,20 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(events).toEqual([]);
   });
 
+  test('a turn that fails after its claim was taken writes nothing and says nothing', async () => {
+    put('contacts', 1);
+    let taken: Record<string, unknown> | undefined;
+    worker = watching({}, async () => {
+      await world.sql`update integrations.syncs set claimed_by = 'other', claimed_until = now() + interval '1 hour', revision = revision + 1`;
+      taken = await row();
+      throw new Error('too late');
+    });
+    await sync('contacts');
+    expect(taken).toMatchObject({ claimed_by: 'other', state: 'syncing', reason: null });
+    expect(await row()).toEqual(taken);
+    expect(events).toEqual([]);
+  });
+
   test('an item with no id leaves the others saved, and the stream incomplete until a full pass without one', async () => {
     world.crm.answerNext([{ id: 1 }, { name: 'no id' }]);
     await sync('contacts');
@@ -665,16 +679,63 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(told()).toEqual(['sync.pass_completed', 'sync.blocked', 'sync.recovered', 'sync.pass_completed']);
   });
 
-  test.each(['failing', 'blocked'])('a %s stream stays so, and says nothing, through a new pass that saves no page', async state => {
+  test('a failing stream stays so, and says nothing, through a new pass that saves no page', async () => {
     put('contacts', 1);
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
-    await world.sql`update integrations.syncs set state = ${state}, attempts = 5`;
+    await world.sql`update integrations.syncs set state = 'failing', attempts = 5`;
     world.crm.failNext(429);
     await drain();
-    expect(await row()).toMatchObject({ state, pass: 'full', reason: 'rate_limited', attempts: 5 });
+    expect(await row()).toMatchObject({ state: 'failing', pass: 'full', reason: 'rate_limited', attempts: 5 });
     expect(events).toEqual([]);
     await again();
     expect(told()).toEqual(['sync.recovered', 'sync.pass_completed']);
+  });
+
+  test('a stream that is rate limited after a reconnect no longer asks for one, and has not recovered before it saves a page', async () => {
+    const key = randomUUID();
+    ({ connectionId } = await world.connect(key));
+    put('contacts', 1);
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await world.app.markNeedsReauth(connectionId, owner);
+    await drain();
+    await world.connect(key);
+    world.crm.failNext(429);
+    await again();
+    expect(await status()).toMatchObject({ state: 'failing', reason: 'rate_limited' });
+    expect(events).toMatchObject([{ type: 'sync.blocked', reason: 'reconnect_needed' }, { type: 'sync.failing', reason: 'rate_limited' }]);
+    await again();
+    expect(await status()).toMatchObject({ state: 'idle', reason: null });
+    expect(told().slice(2)).toEqual(['sync.recovered', 'sync.pass_completed']);
+  });
+
+  test.each([
+    ['a token another process refreshes', new RefreshBusy(), { state: 'idle', reason: 'provider_unavailable', attempts: 0 }, [-10, 5], ['sync.pass_completed']],
+    ['a sign-in that was revoked', new GrantRevoked(), { state: 'blocked', reason: 'reconnect_needed', attempts: 0 }, [850, 900], ['sync.blocked', 'sync.recovered', 'sync.pass_completed']],
+  ] as const)('%s is a wait that is not counted', async (_, error, expected, [from, to], heard) => {
+    put('contacts', 1);
+    const open = vi.spyOn(world.app, 'open').mockRejectedValueOnce(error);
+    try {
+      await sync('contacts');
+      expect(await row()).toMatchObject({ ...expected, claimed_by: null });
+      await between(from, to);
+      expect(world.crm.requests).toEqual([]);
+      await again();
+    } finally { open.mockRestore(); }
+    expect(await row()).toMatchObject({ state: 'idle', reason: null });
+    expect(told()).toEqual(heard);
+  });
+
+  test('a provider error reaches onError with its status, and a provider that is only down or busy does not', async () => {
+    const errors: unknown[] = [];
+    worker = watching({ onError: error => { errors.push(error); } });
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    for (const code of [429, 503, 401]) {
+      world.crm.failNext(code);
+      await again();
+    }
+    expect(await row()).toMatchObject({ reason: 'provider_error' });
+    expect(errors).toEqual([expect.any(ProviderHttpError)]);
+    expect(errors).toMatchObject([{ status: 401 }]);
   });
 
   test('a refused bookmark leads to a full pass without a person', async () => {
