@@ -330,6 +330,23 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect(asked.at(-1)).toEqual({ holdMs: 30 });
   });
 
+  test('a retried rate limit that states no wait holds the shared pace for the default the entry declares for its limits', async () => {
+    const asked: PaceAsk[] = [];
+    const limitEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1 }, rateLimit: { defaultWaitMs: 5000, when: [{ status: 429 }] } } });
+    const respond = sequence(() => new Response(null, { status: 429 }), () => Response.json({ ok: true }));
+    const http = createClient(limitEntry, { token: 'k', pace: ask => { asked.push(ask); return Promise.resolve(0); },
+      fetch: () => Promise.resolve(respond()) });
+    vi.useFakeTimers();
+    try {
+      const call = http.json('/a');
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(call).resolves.toEqual({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(asked).toEqual([{ maxWaitMs: 60_000 }, { holdMs: 5000 }, { maxWaitMs: 60_000 }]);
+  });
+
   test('a rate limit that is retried and then answered with another holds the shared pace once per answer', async () => {
     const asked: PaceAsk[] = [];
     const retryEntry = defineProvider({ ...baseEntry, http: { baseUrl: 'https://api.acme.test/v1', retry: { limit: 1, defaultWaitMs: 5 } } });

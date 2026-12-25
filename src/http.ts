@@ -421,14 +421,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
-  const hold = async (ms: number, signal?: AbortSignal) => {
-    const holdMs = Math.min(paceMs(ms), holdCap);
+  const hold = async (error: ProviderHttpError, signal?: AbortSignal) => {
+    const holdMs = Math.min(paceMs(error.retryAfterMs || retry.defaultWaitMs), holdCap);
     if (input.pace && holdMs > 0) await unlessAborted(input.pace({ holdMs }), signal);
   };
   const holdLimit = async (response: ProviderResponse, signal?: AbortSignal) => {
     const error = classify(entry, response);
     if (!(error instanceof ProviderHttpError) || error.code !== 'rate_limited') return;
-    try { await hold(error.retryAfterMs || retry.defaultWaitMs, signal); } catch (cause) { error.cause = cause; throw error; }
+    try { await hold(error, signal); } catch (cause) { error.cause = cause; throw error; }
   };
 
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
@@ -498,7 +498,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
           if (text !== null) {
             const parsed = parse(text);
             if (!stops({ status, headers: respHeaders, body: parsed })) {
-              const declared = mayLimit ? declaredLimit(classify(entry, { status, headers: respHeaders, data: parsed }, now)) : undefined;
+              const error = status === 429 || mayLimit ? classify(entry, { status, headers: respHeaders, data: parsed }, now) : null;
+              const declared = declaredLimit(error);
               const limited = status === 429 || declared !== undefined;
               if (limited || RETRIED.includes(status)) {
                 const stated = retryAfterMs(respHeaders, now, declaredWait(wait, { status: limited ? 429 : status, headers: respHeaders, body: parsed }, now)) || undefined;
@@ -507,7 +508,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
                   const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
                   const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
                   release();
-                  if (limited) await hold(waitMs);
+                  if (limited && error instanceof ProviderHttpError) await hold(error);
                   await sleep(waitMs);
                   continue;
                 }
