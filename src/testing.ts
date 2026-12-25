@@ -759,9 +759,10 @@ export async function checkKeys(keys: Keys): Promise<void> {
     ok(owed(await pace(key('refuse'), 100), 5100, since), 'an allowed wait did not reserve its slot');
     ok(await pace(key('fresh'), 5000, { maxWaitMs: 1000 }) === 0, 'the first send on a new key was refused');
     since = performance.now();
-    await pace(key('burst'), 100, { holdMs: 5000 });
-    const refused = await Promise.all(Array.from({ length: 30 }, () => pace(key('burst'), 100, { maxWaitMs: 500 })));
-    ok(refused.every(wait => wait > 500) && owed(await pace(key('burst'), 100, { maxWaitMs: 10_000 }), 5000, since), 'sends at once slipped past a refusal');
+    await pace(key('rush'), 100);
+    const rush = await Promise.all(Array.from({ length: 30 }, () => pace(key('rush'), 100, { maxWaitMs: 500 })));
+    // Every send told to go must have reserved its slot: a refusal answered from stale data lets extra sends through.
+    ok(owed(await pace(key('rush'), 100), (rush.filter(wait => wait <= 500).length + 1) * 100, since), 'more sends were allowed than slots reserved');
     for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
       ok(await pace(key('bad'), bad).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid interval was accepted');
       ok(await pace(key('bad'), 100, { holdMs: bad }).then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid'), 'an invalid hold was accepted');
