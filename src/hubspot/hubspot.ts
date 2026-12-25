@@ -264,12 +264,14 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Hu
       };
       const call = caller({ request }, signal), since = from?.since;
       const changedFrom = since === undefined ? null : instant(Date.parse(since) - lookbackMs);
-      // Any one of the read scopes the entry asks for is enough: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-25.
-      const names = properties[object] ?? (await call(`/crm/properties/2026-09/${object}`, propertiesSchema)).results.map(({ name }) => name).filter(name => name !== MOVING_PROPERTY);
+      // Asked for by the first page that has records, so an idle changes pass is one request.
+      let names = properties[object];
 
       // At most 100 ids. A limit on the properties or the length of the body is not stated, on the page of the batch read or on
       // https://developers.hubspot.com/docs/api-reference/latest/crm/using-object-apis#limits, read 2026-12-25.
       const read = async (ids: readonly string[]) => {
+        // Any one of the read scopes the entry asks for is enough: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-25.
+        names ??= (await call(`/crm/properties/2026-09/${object}`, propertiesSchema)).results.map(({ name }) => name).filter(name => name !== MOVING_PROPERTY);
         const response = await request(`/crm/objects/2026-09/${object}/batch/read`, { method: 'POST', json: { inputs: ids.map(id => ({ id })), properties: names }, idempotent: true, signal });
         const { results, errors } = parseAnswer(syncReadSchema, responseJson(hubspot, response));
         const found = new Map(results.map(record => [record.id, record])), gone = new Set(errors.flatMap(({ context }) => context.ids));

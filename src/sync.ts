@@ -146,6 +146,7 @@ export function syncWorker(config: {
       const pass = claim.pass === 'changes' ? 'changes' : 'full', readNothing = isConfirmedSweep(claim);
       const finished = await store.finishPass(claim, held);
       if (!finished) return;
+      letGo = false;
       proceed(finished);
       if (held > 0) emit({ type: 'sync.deletions_held', ...at, count: held });
       if (!onEvent) return;
@@ -184,7 +185,9 @@ export function syncWorker(config: {
         const marked = await store.markDeleted(claim, ids);
         if (!marked) return;
         proceed(marked);
-        if (over()) { await store.yieldTurn(claim); return; }
+        // A short batch was the last one: no gone record is left after it.
+        if (ids.length < SWEEP_BATCH) { await complete(0); return; }
+        if (over()) { letGo = !await store.yieldTurn(claim); return; }
         after = last;
       }
     };
@@ -236,7 +239,7 @@ export function syncWorker(config: {
         if (!saved) return;
         proceed(saved);
         if (done) { await (claim.pass === 'changes' ? complete(0) : sweep(stream.stable)); return; }
-        if (over()) { await store.yieldTurn(claim); return; }
+        if (over()) { letGo = !await store.yieldTurn(claim); return; }
       }
       throw new Error(`pages_ended_early: ${name}`);
     } catch (error) {
@@ -250,6 +253,7 @@ export function syncWorker(config: {
       try {
         const failed = await store.fail(claim, outcome);
         if (failed) proceed(failed);
+        letGo = !failed;
       } catch (unwritten) {
         report(unwritten);
         // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark. Let go now, the stream would run again at once.
@@ -259,7 +263,7 @@ export function syncWorker(config: {
       // Also where the claim is left to run out, which it never would while this goes on.
       clearInterval(heartbeat);
       ended = true;
-      // Every way out leads here, with onChanges returned. An evicted turn still has the stream; after a finish, a yield or a failure this finds no row.
+      // Every way out leads here, with onChanges returned. A finish, a yield or a recorded failure has let go already; an evicted turn still has the stream.
       if (letGo) await store.release(claim).catch(report);
     }
   };

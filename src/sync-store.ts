@@ -165,6 +165,7 @@ export function syncStore(query: Query) {
       reason = case when not ${UNSTUCK} then reason end, restarts = case when ${PROVEN} then 0 else restarts end,
       generation = case when $5 = 'full' then generation + 1 else generation end, bookmark = case when $5 = 'full' then null else bookmark end`, pass),
     hashes: async (connectionId: string, stream: string, ids: readonly string[]): Promise<Map<string, { hash: string; deleted: boolean }>> => {
+      if (ids.length === 0) return new Map();
       const rows = await query(`select id, hash, deleted_at is not null as deleted from integrations.records
         where connection_id = $1 and stream = $2 and id in (select jsonb_array_elements_text($3::text::jsonb))`, [connectionId, stream, JSON.stringify(ids)]);
       return new Map((rows as { id: string; hash: string; deleted: boolean }[]).map(({ id, hash, deleted }) => [id, { hash, deleted }]));

@@ -1359,7 +1359,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(new Set(handedDeleted()).size).toBe(2500);
     // Each batch is read from where the one before it ended.
     const ends = changes.map(change => change.deleted.at(-1));
-    expect(from).toEqual(['', ends[0], '', ends[2], ends[3]]);
+    expect(from).toEqual(['', ends[0], '', ends[2]]);
     expect(await row()).toMatchObject({ pass: null, state: 'idle', reason: null, held_deletions: 0 });
     expect(told()).toEqual(['sync.failing', 'sync.recovered', 'sync.pass_completed']);
     expect(await worker.syncNow(connectionId, owner)).toBe(1);
@@ -1389,7 +1389,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     drop('contacts', ...range(1100));
     worker = watching({ turnMs: 1, holdShare: 1 }, () => new Promise(resolve => { setTimeout(resolve, 5); }));
     events.length = 0;
-    expect((await full()).turns).toBeGreaterThan(2);
+    expect(await full()).toEqual({ turns: 2 });
     expect(await status()).toMatchObject({ state: 'idle', live: 100, deleted: 1100 });
     expect(handedDeleted()).toHaveLength(1100);
     expect(events).toMatchObject([{ type: 'sync.pass_completed', pass: 'full', changed: 0, deleted: 1100 }]);
@@ -1755,6 +1755,52 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     };
     const [first = 0, unchanged = 0] = await statements({});
     expect(await statements({ onChanges: () => Promise.resolve() })).toEqual([first + 2, unchanged]);
+  });
+
+  test('a turn lets go of its claim with the statement that ends it, and only an evicted one needs one more', async () => {
+    put('contacts', 1, 2, 3);
+    const query = queryOf(world.sql);
+    let released = 0;
+    const counted = (config: Config, before?: (page: number) => Promise<unknown>) => watching({ ...config, query: (text, params) => {
+      if (text.includes('set claimed_by = null')) released++;
+      return query(text, params);
+    } }, before);
+    // A turn that yields, one that finishes, and one whose failure is recorded.
+    worker = counted({ turnMs: 0 });
+    expect(await sync('contacts')).toEqual({ turns: 2 });
+    world.crm.failNext(503);
+    await again();
+    expect([released, await row()]).toMatchObject([0, { reason: 'provider_unavailable', claimed_by: null }]);
+    world.crm.put('contacts', { id: 1, name: 'renamed' });
+    worker = counted({}, page => (page === 1 ? worker.restart(connectionId, owner, 'contacts') : Promise.resolve()));
+    expect(await again()).toEqual({ turns: 2 });
+    expect([released, await row()]).toMatchObject([1, { state: 'idle', claimed_by: null }]);
+  });
+
+  test.each([[30, 1], [1000, 2]])('a sweep of %i gone records asks for them %i times', async (count, times) => {
+    world.crm.pageSize = 1000;
+    put('contacts', ...range(count));
+    await sync('contacts');
+    drop('contacts', ...range(count));
+    const query = queryOf(world.sql);
+    let asked = 0;
+    worker = watching({ holdShare: 1, query: (text, params) => {
+      if (text.includes('order by r.id')) asked++;
+      return query(text, params);
+    } });
+    await full();
+    expect([asked, await status()]).toMatchObject([times, { state: 'idle', live: 0, deleted: count }]);
+  });
+
+  test('a page with no usable id asks for no hashes', async () => {
+    const query = queryOf(world.sql), asked: string[] = [];
+    worker = watching({ query: (text, params) => { asked.push(text); return query(text, params); } });
+    await sync('contacts');
+    world.crm.answerNext([{ name: 'no id' }]);
+    await again();
+    put('contacts', 1);
+    await again();
+    expect([asked.filter(text => text.includes('select id, hash')).length, await ids()]).toEqual([1, ['1']]);
   });
 
   test('a turn evicted just before it erases a connection that is gone lets the stream go, and the next one erases it', async () => {

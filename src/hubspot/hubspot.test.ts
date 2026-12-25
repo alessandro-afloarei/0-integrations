@@ -383,7 +383,13 @@ describe('the HubSpot source', () => {
   test('an empty stream gives one empty page that ends the pass, and reads no record', async () => {
     const { pages, paths } = await read(fakeHubSpot({ ...data, contacts: [] }));
     expect(pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.stringMatching(/Z$/u) as string } }]);
-    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search']);
+    expect(paths).toEqual(['POST /crm/objects/2026-09/contacts/search']);
+  });
+
+  test('an idle changes pass asks only the search, and a pass of many pages asks for the property list once', async () => {
+    expect((await read(fakeHubSpot({ ...data, contacts: [] }), { from: { page: null, since: '2026-01-01T10:00:00Z' } })).paths).toEqual(['POST /crm/objects/2026-09/contacts/search']);
+    const { pages, paths } = await read(fakeHubSpot({ ...data, contacts: records(1, 450) }));
+    expect([pages.length, paths.filter(path => path.startsWith('GET /crm/properties/'))]).toEqual([3, ['GET /crm/properties/2026-09/contacts']]);
   });
 
   test.each([['ahead of', '2026-01-02T00:00:00.000Z', '2026-01-01T23:59:59Z'], ['behind', '2026-01-02T00:20:00.000Z', '2026-01-02T00:09:59Z']])(
@@ -418,7 +424,7 @@ describe('the HubSpot source', () => {
   test('every property of the account is asked for, custom ones too, and empty values are left out of a record that is otherwise as HubSpot sent it', async () => {
     const sent = { ...record(1, { email: '', firstname: null, my_custom: 'x' }), createdAt: '2026-01-01T00:00:00.000Z', archived: false };
     const { raw, reads, paths } = await read(fakeHubSpot({ ...data, contacts: [sent], properties: { contacts: ['email', 'firstname', 'my_custom'] } }));
-    expect(paths).toEqual(['GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/search', 'POST /crm/objects/2026-09/contacts/batch/read']);
+    expect(paths).toEqual(['POST /crm/objects/2026-09/contacts/search', 'GET /crm/properties/2026-09/contacts', 'POST /crm/objects/2026-09/contacts/batch/read']);
     expect(reads).toEqual([{ inputs: [{ id: '1' }], properties: ['email', 'firstname', 'my_custom'] }]);
     expect(raw).toEqual([{ ...sent, properties: { my_custom: 'x' } }]);
   });
@@ -429,7 +435,7 @@ describe('the HubSpot source', () => {
     const search = 'POST /crm/objects/2026-09/contacts/search', batchRead = 'POST /crm/objects/2026-09/contacts/batch/read';
     expect(paths).toEqual([search, batchRead, batchRead, search, batchRead]);
     expect(reads.map(sent => sent.properties)).toEqual([['email'], ['email'], ['email']]);
-    expect((await read(fakeHubSpot(data), { properties, object: 'deals' })).paths[0]).toBe('GET /crm/properties/2026-09/deals');
+    expect((await read(fakeHubSpot(data), { properties, object: 'deals' })).paths).toContain('GET /crm/properties/2026-09/deals');
   });
 
   test('the time spent in the current stage is asked for only by a list from the app that names it', async () => {
