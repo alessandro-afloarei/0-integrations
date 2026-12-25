@@ -80,6 +80,8 @@ export function outcomeOf(error: unknown, { attempts, restarts, pass, bookmark }
     // A stated wait of 0 is none: the provider would be asked again at once, for as long as it says so. One of years is a time sent as a wait.
     if (error.code === 'rate_limited') return { reason: 'rate_limited', retryMs: Math.min(error.retryAfterMs || RATE_LIMIT_MS, MAX_PACE_MS), counted: false };
     if (error.code === 'unavailable') return { reason: 'provider_unavailable', retryMs: again, counted: true };
+    // A 403 has this code too, and a new key may not change it. `open` flags no connection for a plain key, so the refusal is all that tells.
+    if (error.code === 'rejected' && error.status === 401) return { state: 'blocked', reason: 'reconnect_needed', retryMs: PERSON_MS, counted: false };
     // The bookmark may be what the provider refuses, as an expired cursor is. One inside a loop of cursors never leads out of it, and the pages saved there reset the attempts.
     return canRestart && (attempts >= 2 || error.detail === 'cursor_repeated') ? { ...startOver, counted: true } : { reason: 'provider_error', retryMs: again, counted: true };
   }

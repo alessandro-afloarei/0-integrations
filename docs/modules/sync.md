@@ -222,7 +222,7 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 | `idle` | Waiting for its next run. It has a `reason` when a turn failed before a pass started. |
 | `syncing` | A pass is under way. It can wait between turns, with a `reason`. |
 | `failing` | It keeps failing and is still retried. |
-| `blocked` | It waits for a person. |
+| `blocked` | It waits for a person, and looks again every 15 minutes. |
 | `held` | A deletion waits for `confirmDeletions`. Reading goes on. |
 | `disabled` | Stopped with `disable`. |
 
@@ -241,8 +241,8 @@ A failed turn keeps the pages it saved, and a later turn goes on from there. "Gr
 |---|---|---|
 | `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. |
 | `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. |
-| `provider_error` | The provider refused the request, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
-| `reconnect_needed` | The connection is `needs_reauth`, or its grant was revoked. | `blocked`. Looks again every 15 minutes and asks the provider nothing until the person has reconnected. |
+| `provider_error` | The provider refused the request, as with a `403`, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. |
+| `reconnect_needed` | The connection is `needs_reauth`, its grant was revoked, or the provider refused its key or token (a `401`). | `blocked`, with the bookmark kept. A refused key or token is tried again every 15 minutes. While the connection is `needs_reauth`, the provider is asked nothing. |
 | `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. |
 | `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. |
 | `destination_failed` | `onChanges` threw. | `failing` at once. Growing wait, then the same page again. |

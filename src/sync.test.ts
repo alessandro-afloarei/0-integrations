@@ -100,6 +100,8 @@ test.each<[string, unknown, Partial<Parameters<typeof outcomeOf>[1]>, wait: numb
   ['a provider that has been down for long', http('unavailable'), { attempts: 2000 }, longest, { reason: 'provider_unavailable', counted: true }],
   ['a token another process refreshes', new RefreshBusy(), {}, 5000, { reason: 'provider_unavailable', counted: false }],
   ['a revoked sign-in', new GrantRevoked(), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
+  ['a refused key, however often on a saved page', new ProviderHttpError('rejected', 401), { ...later, attempts: 6, restarts: 1 }, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
+  ['a request the key has no right to, for the third time on a saved page', new ProviderHttpError('rejected', 403), { ...later, attempts: 2 }, grows, startsOver],
   ['a connection that needs a new sign-in', new TurnStopped('reconnect_needed'), {}, 900_000, { state: 'blocked', reason: 'reconnect_needed', counted: false }],
   ['a stream that is in no source', new TurnStopped('stream_unknown'), {}, 900_000, { state: 'blocked', reason: 'stream_unknown', counted: false }],
   ['a refused bookmark', new TypeError('from_invalid'), later, grows, { ...startsOver, counted: false }],

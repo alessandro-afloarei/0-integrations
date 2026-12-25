@@ -671,6 +671,24 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(told()).toEqual(['sync.pass_completed', 'sync.blocked', 'sync.recovered', 'sync.pass_completed']);
   });
 
+  test('a refused API key blocks the stream and keeps its bookmark, and syncNow goes on from there once the key is accepted again', async () => {
+    put('contacts', ...range(5));
+    world.crm.refuse = query => (query.get('cursor') === '2' ? 401 : undefined);
+    await sync('contacts');
+    await runs(5);
+    expect(await row()).toMatchObject({ state: 'blocked', pass: 'full', bookmark: { page: '2' }, reason: 'reconnect_needed', attempts: 0, restarts: 0 });
+    await between(850, 900);
+    expect(events).toMatchObject([{ type: 'sync.blocked', reason: 'reconnect_needed' }]);
+    world.crm.refuse = undefined;
+    world.crm.requests.length = 0;
+    expect(await worker.syncNow(connectionId, owner)).toBe(1);
+    await drain();
+    expect(world.crm.requests.map(request => request.query.get('cursor'))).toEqual(['2', '4']);
+    expect(await ids()).toEqual(['1', '2', '3', '4', '5']);
+    expect(await row()).toMatchObject({ state: 'idle', reason: null, generation: '1' });
+    expect(told()).toEqual(['sync.blocked', 'sync.recovered', 'sync.pass_completed']);
+  });
+
   test('a failing stream stays so, and says nothing, through a new pass that saves no page', async () => {
     put('contacts', 1);
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
@@ -721,13 +739,13 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     const errors: unknown[] = [];
     worker = watching({ onError: error => { errors.push(error); } });
     await worker.enable(connectionId, owner, { streams: ['contacts'] });
-    for (const code of [429, 503, 401]) {
+    for (const code of [429, 503, 403]) {
       world.crm.failNext(code);
       await again();
     }
     expect(await row()).toMatchObject({ reason: 'provider_error' });
     expect(errors).toEqual([expect.any(ProviderHttpError)]);
-    expect(errors).toMatchObject([{ status: 401 }]);
+    expect(errors).toMatchObject([{ status: 403 }]);
   });
 
   test('a refused bookmark leads to a full pass without a person', async () => {
