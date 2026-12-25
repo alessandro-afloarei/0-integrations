@@ -16,3 +16,8 @@ test('the stored form drops NUL characters and the hash still sees them', () => 
   expect(storedPayload({ 'k\u0000ey': [{ deep: '\u0000' }, '\\u0000'] })).toBe('{"key":[{"deep":""},"\\\\u0000"]}');
   expect(recordHash({ id: 1, note: 'a\u0000b' })).not.toBe(recordHash({ id: 1, note: 'ab' }));
 });
+
+test('the stored form replaces a surrogate with no pair, which jsonb refuses, and keeps a whole pair', () => {
+  expect(storedPayload({ id: 1, note: 'a\ud83db', 'k\udc00': '\ud83d\ude00' })).toBe('{"id":1,"note":"a\ufffdb","k\ufffd":"\ud83d\ude00"}');
+  expect(recordHash({ id: 1, note: 'a\ud83db' })).not.toBe(recordHash({ id: 1, note: 'a\ufffdb' }));
+});

@@ -10,8 +10,8 @@ export function recordId(raw: unknown): string | null {
 
 export const recordHash = (raw: unknown): string => sha256(JSON.stringify(raw, sorted));
 
-// `jsonb` refuses \u0000, in a key as much as in a value.
-const bare = (text: string) => text.replaceAll('\0', '');
+// `jsonb` refuses \u0000 and a surrogate with no pair, in a key as much as in a value.
+const bare = (text: string) => text.replaceAll('\0', '').toWellFormed();
 const stripped = (_key: string, value: unknown) => (typeof value === 'string' ? bare(value)
   : isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [bare(key), inner])) : value);
 
