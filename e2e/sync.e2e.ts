@@ -1353,6 +1353,45 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await row()).toMatchObject({ claimed_by: 'other', pass: 'sweep' });
   });
 
+  // A place for onChanges to wait: `reached` settles once it does, and `go` lets it go on.
+  const pause = () => {
+    let go: () => void = () => undefined, arrive = go;
+    const going = new Promise<void>(resolve => { go = resolve; }), reached = new Promise<void>(resolve => { arrive = resolve; });
+    return { reached, go, wait: () => { arrive(); return going; } };
+  };
+
+  test('a turn from before a remove does nothing to the stream that was enabled again, though the same worker has it at the same revision', async () => {
+    world.crm.pageSize = 6;
+    put('contacts', ...range(6));
+    await sync('contacts');
+    drop('contacts', 1);
+    changes.length = 0;
+    const handing = pause(), secondPage = pause();
+    worker = watching({ onChanges: async change => {
+      changes.push(change);
+      if (change.deleted.length > 0) await handing.wait();
+      if (change.records[0]?.kind === 'changed') await secondPage.wait();
+    } });
+    const stale = full();
+    await handing.reached;
+    const { revision } = await row();
+    await worker.remove(connectionId, owner);
+    put('contacts', 1);
+    await sync('contacts');
+    world.crm.pageSize = 2;
+    world.crm.put('contacts', { id: 3, name: 'renamed' });
+    const later = full();
+    await secondPage.reached;
+    const before = await row();
+    expect(before).toMatchObject({ revision, pass: 'full', bookmark: { page: '2' } });
+    handing.go();
+    await stale;
+    expect([await deleted(), handedDeleted(), await row()]).toEqual([[], ['1'], before]);
+    secondPage.go();
+    await later;
+    expect([await deleted(), handedDeleted(), await status()]).toMatchObject([[], ['1'], { state: 'idle', live: 6, deleted: 0 }]);
+  });
+
   test('the records marked are the ones handed over, whatever onChanges does with the list', async () => {
     put('contacts', 1, 2, 3);
     await sync('contacts');

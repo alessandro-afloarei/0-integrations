@@ -108,7 +108,7 @@ export function syncWorker(config: {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
     byProvider.set(source.entry.id, source);
   }
-  const store = syncStore(query), worker = randomUUID();
+  const store = syncStore(query);
   const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = store;
   const observe = (call: () => unknown) => {
     try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
@@ -121,7 +121,7 @@ export function syncWorker(config: {
   };
 
   // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the claim is lost: nothing more is written.
-  const turn = async (row: SyncRow, until: number): Promise<void> => {
+  const turn = async (row: SyncRow, worker: string, until: number): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
     const at = { connectionId, tenantId, provider, stream: name };
     let claim = { ...row, worker };
@@ -257,9 +257,10 @@ export function syncWorker(config: {
       if (!Number.isFinite(until)) throw new TypeError('until_invalid');
       let turns = 0;
       while (Date.now() < until) {
-        const row = await store.claim(worker, claimMs);
+        // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
+        const worker = randomUUID(), row = await store.claim(worker, claimMs);
         if (!row) break;
-        await turn(row, Math.min(Date.now() + turnMs, until));
+        await turn(row, worker, Math.min(Date.now() + turnMs, until));
         turns++;
       }
       return { turns };
