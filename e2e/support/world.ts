@@ -22,7 +22,7 @@ export function loopbackFetch(input: string | URL | Request, init?: RequestInit)
 
 const HOP = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'x-world-origin']);
 
-export async function openWorld(): Promise<World> {
+export async function openWorld(): Promise<World & { origin: string }> {
   let routes: readonly Route[] = [];
   const seen: RecordedCall[] = [];
   const scripts: [match: (call: RecordedCall) => boolean, answers: Raw[]][] = [];
@@ -51,6 +51,7 @@ export async function openWorld(): Promise<World> {
   await once(server, 'listening');
   const at = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
   return {
+    origin: at,
     seen,
     serve(given) { routes = given; },
     script(match, ...answers) { scripts.push([match, answers]); },

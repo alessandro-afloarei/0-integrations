@@ -1,6 +1,9 @@
 import { bodyInt, bodyReq, bodyStr, defineProvider, pathInt, queryBool, queryInt } from '../catalogue-helpers.js';
 const person = { id: 'integer', 'name?': 'string', 'emails?': [{ 'value?': 'string', 'primary?': 'boolean' }], 'org_id?': 'integer', 'owner_id?': 'integer', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
+// The page of each of the three lists has it beside `cursor`, and does not say in words that the two combine:
+// https://developers.pipedrive.com/docs/api/v1/Persons#getPersons, /Organizations#getOrganizations and /Deals#getDeals, read 2026-12-25.
+const updatedSince = { updated_since: { in: 'query', type: 'string', description: 'RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z.' } } as const;
 const id = { id: pathInt } as const;
 const written = { emails: { in: 'body', type: [{ 'value?': 'string', 'primary?': 'boolean', 'label?': 'string' }] }, org_id: bodyInt, owner_id: bodyInt } as const;
 const ref = 'https://developers.pipedrive.com/docs/api/v1';
@@ -16,12 +19,12 @@ export const pipedrive = defineProvider({
   paging: { cursor: { kind: 'cursor', next: 'additional_data.next_cursor', send: { query: 'cursor' } } },
   webhook: { kind: 'basic', deliveryId: { body: ['meta.version', 'meta.id'] } },
   operations: {
-    'persons.list': { docs: `${ref}/Persons#getPersons`, path: '/v2/persons', paging: 'cursor', records: 'data', params: { org_id: queryInt, ...limit }, result: { data: [person] } },
+    'persons.list': { docs: `${ref}/Persons#getPersons`, path: '/v2/persons', paging: 'cursor', records: 'data', params: { org_id: queryInt, ...limit, ...updatedSince }, since: { param: 'updated_since' }, result: { data: [person] } },
     'persons.search': { docs: `${ref}/Persons#searchPersons`, path: '/v2/persons/search', paging: 'cursor', records: 'data.items', params: { term: { in: 'query', type: 'string', required: true, description: 'At least 2 characters (or 1 with exact_match).' }, fields: { in: 'query', type: 'string', description: 'Comma-separated fields to search, such as email; all of them by default.' }, exact_match: queryBool, organization_id: queryInt, limit: { in: 'query', type: 'integer', description: '100 by default, at most 100.' } }, result: { data: { items: [{ 'result_score?': 'number', item: { id: 'integer', 'name?': 'string', 'emails?': ['string'], 'organization?': { 'id?': 'integer', 'name?': 'string' }, 'owner?': { 'id?': 'integer' } } }] } } },
     'persons.get': { docs: `${ref}/Persons#getPerson`, path: '/v2/persons/{id}', notFound: 'null', params: id, result: { data: person } },
     'persons.create': { docs: `${ref}/Persons#addPerson`, method: 'POST', path: '/v2/persons', params: { name: bodyReq, ...written }, result: { data: person } },
     'persons.update': { docs: `${ref}/Persons#updatePerson`, method: 'PATCH', path: '/v2/persons/{id}', params: { ...id, name: bodyStr, ...written }, result: { data: person } },
-    'organizations.list': { docs: `${ref}/Organizations#getOrganizations`, path: '/v2/organizations', paging: 'cursor', records: 'data', params: limit, result: { data: [{ id: 'integer', 'name?': 'string', 'owner_id?': 'integer', 'website?': 'string', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' }] } },
-    'deals.list': { docs: `${ref}/Deals#getDeals`, path: '/v2/deals', paging: 'cursor', records: 'data', params: { org_id: queryInt, ...limit }, result: { data: [{ id: 'integer', 'title?': 'string', 'status?': 'string', 'person_id?': 'integer', 'org_id?': 'integer', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' }] } },
+    'organizations.list': { docs: `${ref}/Organizations#getOrganizations`, path: '/v2/organizations', paging: 'cursor', records: 'data', params: { ...limit, ...updatedSince }, since: { param: 'updated_since' }, result: { data: [{ id: 'integer', 'name?': 'string', 'owner_id?': 'integer', 'website?': 'string', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' }] } },
+    'deals.list': { docs: `${ref}/Deals#getDeals`, path: '/v2/deals', paging: 'cursor', records: 'data', params: { org_id: queryInt, ...limit, ...updatedSince }, since: { param: 'updated_since' }, result: { data: [{ id: 'integer', 'title?': 'string', 'status?': 'string', 'person_id?': 'integer', 'org_id?': 'integer', 'add_time?': 'string', 'update_time?': 'string', 'custom_fields?': 'unknown' }] } },
   },
 });

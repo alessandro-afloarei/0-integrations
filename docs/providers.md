@@ -251,7 +251,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, 
 | [People Data Labs](providers/peopledatalabs.md) | sales | key | people.search, people.get, companies.search, companies.get | — |
 | [Personio](providers/personio.md) | hr | token | persons.list, persons.get, orgUnits.list, workplaces.list, absencePeriods.list, absencePeriods.get, absenceTypes.list | hmac |
 | [Pinpoint](providers/pinpoint.md) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, applications.list, hiringWorkflows.list, users.list | hmac |
-| [Pipedrive](providers/pipedrive.md) | crm | OAuth 2, key | persons.list, persons.search, persons.get, persons.create, persons.update, organizations.list, deals.list | basic |
+| [Pipedrive](providers/pipedrive.md) | crm | OAuth 2, key | persons.list (since), persons.search, persons.get, persons.create, persons.update, organizations.list (since), deals.list (since) | basic |
 | [Plain](providers/plain.md) | support | key | threads.list, threads.search, threads.get, timelineEntries.list, customers.list | hmac |
 | [Pleo](providers/pleo.md) | finance | OAuth 2 | accounts.list, transactions.list, transactions.get, users.list, vendors.list, vendors.get | — |
 | [Polar](providers/polar.md) | finance | OAuth 2, key | customers.list, customers.get, customers.create, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list | standard |

@@ -33,8 +33,7 @@ export const KIT_USER = 'x-kit-user';
 export const NOT_RUN: Readonly<Record<string, string>> = {};
 export const OAUTH_CLIENT = { clientId: 'kit-client', clientSecret: 'kit-secret' };
 
-function storage() {
-  const url = inject('databaseUrl');
+function storage(url = inject('databaseUrl')) {
   if (url === '') return { store: memoryStore(), keys: memoryKeys(), end: () => Promise.resolve() };
   const sql = postgres(url, { max: 2 });
   const query = (text: string, params: (string | number | null)[]) => sql.unsafe(text, params);
@@ -42,14 +41,14 @@ function storage() {
 }
 
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string | readonly string[]>>;
-  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource } = {}) {
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource; databaseUrl?: string } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
   const appKeys = Object.fromEntries(entries.filter(entry => [...Object.values(entry.http.headers ?? {}),
     ...entry.auth.flatMap(auth => (auth.kind === 'token' ? Object.values(auth.request.body)
       : auth.kind === 'oauth2' ? Object.values(auth.headers ?? {}) : []))].some(template => template.includes('{appKey}'))).map(entry => [entry.id, appKey]));
-  const { store, keys: own, end: endOwn } = storage();
+  const { store, keys: own, end: endOwn } = storage(options.databaseUrl);
   const redis = keysOnRedis && REDIS_URL !== '' ? openRedis(REDIS_URL) : undefined;
   const keys = redis ? redisKeys(redis.command) : own;
   const end = async () => { await Promise.all([endOwn(), redis?.close()]); };

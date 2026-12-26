@@ -12,7 +12,7 @@
 
 ## Not planned
 
-- Hosted service, dashboard, managed scheduler, or record store.
+- Hosted service or dashboard.
 - Running user-written integration scripts or unified CRM data models that hide provider fields.
 - MCP servers or agent tool hosting.
 - Non-Node runtimes (`catalogue.json` is exported for other tools).

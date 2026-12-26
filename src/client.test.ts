@@ -317,6 +317,46 @@ describe('client operations, paging & sync', () => {
     expect(JSON.parse(fake.calls[1]?.body ?? '')).toEqual({ docs: 'a', updated: from?.since });
   });
 
+  const looking = defineProvider({ ...acme, operations: {
+    'items.list': { ...acme.operations['items.cursor'], since: { param: 'updated_since' }, params: { updated_since: { in: 'query', type: 'string' } } },
+  } });
+
+  // A completed checkpoint takes its `call` from a real walk; `since` is then pinned so the shifted time is exact.
+  const lookingBack = async () => {
+    const fake = fakeFetch([{ url: /cursor/u, respond: sequence(
+      () => Response.json({ items: [], meta: {} }, { headers: { date: 'Thu, 01 Jan 2026 09:00:00 GMT' } }),
+      () => Response.json({ items: [], meta: { next: 'b' } }), () => Response.json({ items: [], meta: {} }), () => Response.json({ items: [], meta: {} }),
+    ) }]);
+    const api = client(looking, { token: 'k', fetch: fake.fetch });
+    const sent = () => fake.calls.slice(1).map(call => new URL(call.url).searchParams.get('updated_since'));
+    const completed = await api.walk('items.list').next();
+    const from = { page: null, ...completed.value?.next, since: '2026-01-01T10:00:00Z' };
+    return { api, sent, from, pages: api.walk('items.list', {}, { from, lookbackMs: 300_000 }) };
+  };
+
+  test('a changes walk with a lookback asks from that much earlier and saves the unshifted time', async () => {
+    const { sent, from, pages } = await lookingBack();
+    const [first, last] = await collect(pages);
+    expect(sent()).toEqual(['2026-01-01T09:55:00Z', '2026-01-01T09:55:00Z']);
+    expect(first?.next).toMatchObject({ page: 'b', since: '2026-01-01T10:00:00Z' });
+    // No Date header on this pass, so the completed checkpoint keeps the previous bound, unshifted.
+    expect(last?.next).toEqual(from);
+  });
+
+  test('resuming mid-pass with the same lookback sends the same time', async () => {
+    const { api, sent, pages } = await lookingBack();
+    const first = await pages.next();
+    await api.walk('items.list', {}, { from: first.value?.next ?? null, lookbackMs: 300_000 }).next();
+    expect(sent()).toEqual(['2026-01-01T09:55:00Z', '2026-01-01T09:55:00Z']);
+  });
+
+  test.each([-1, 1.5, 86_400_001, Number.NaN])('a lookback of %s is refused', async lookbackMs => {
+    const fake = fakeFetch([]);
+    await expect(client(looking, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: null, lookbackMs }).next()).rejects.toThrow('lookback_invalid');
+    await expect(client(acme, { token: 'k', fetch: fake.fetch }).walk('items.page', {}, { lookbackMs }).next()).rejects.toThrow('lookback_invalid');
+    expect(fake.calls).toHaveLength(0);
+  });
+
   test('paginate yields pages until cursor is null and rejects loops', async () => {
     const pages = await collect(paginate(c => Promise.resolve(c === undefined ? { items: [1], skipped: [], cursor: 'n' } : { items: [2], skipped: [], cursor: null })));
     expect(pages.map(p => p.items)).toEqual([[1], [2]]);

@@ -20,9 +20,23 @@
   wait longer than that on the shared pace fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
 - **`redisKeys` users** need Redis 5 or later. On an older server, calls through `open()` fail for those same
   entries.
+- **`syncWorker` users** must apply [postgres-005.sql](src/postgres-005.sql) after `postgres-004.sql` and before starting a
+  worker, on PostgreSQL 12 or later, and grant the app's role the same rights on `integrations.syncs` and `integrations.records` as on the other tables.
+- **Pipedrive's `persons.list`, `organizations.list` and `deals.list` now read only what changed.** This concerns you if
+  you store their checkpoints for `sync()` or `walk`:
+  - A checkpoint saved in the middle of one of these lists is refused once with `from_invalid`. Reset it to `null`.
+  - A finished pass now returns a `next` that is not `null`, and a run from it returns only changed records. If you
+    delete or replace whatever a finished pass did not return, pass `from: null` for that run, or you will delete
+    records that still exist.
+  - A run that reads only changes does not reveal deletions. To find them, pass `from: null` regularly.
 
 ### Fixes and additions
 
+- `0-integrations/sync` has [`syncWorker`](docs/modules/sync.md#syncworker): it keeps a connection's records in
+  `integrations.records`, marks deletions, hands each change to your `onChanges`, and reports why a stream is stale.
+- `catalogueSource` builds a source for it from the paged operations of any catalogue entry. `hubspotCrm`, from
+  `0-integrations/hubspot`, is one for HubSpot's contacts, companies and deals.
+- `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.
 - A walk page has `raw`, the provider's items before they are trimmed to the declared shape.

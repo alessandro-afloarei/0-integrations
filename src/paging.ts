@@ -16,7 +16,7 @@ export type Checkpoint = { page: string | null; read?: number; seen?: string; fi
 
 const END = { items: [], skipped: [], cursor: null };
 const digest = (text: string) => sha256(text).slice(0, 16);
-const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
+export const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
 
 export function nextCursor(shape: Cursor, answer: unknown, record: unknown = answer): string | null {
   const value = readPath(record, shape.next);
@@ -121,7 +121,7 @@ function restored(shape: Paging, from: Checkpoint | null | undefined, bound: boo
   return { page, read, seen, first, call, since, started };
 }
 
-const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+export const sorted = (_key: string, value: unknown) => (isRecord(value) && !isRawJSON(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
 
 const declared = frozenMemo((op: Operation) => {
   const params = op.params && Object.fromEntries(Object.entries(op.params).map(([name, param]) => [name, { ...param, description: undefined }]));
@@ -129,7 +129,8 @@ const declared = frozenMemo((op: Operation) => {
 });
 
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
-  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation]): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
+  firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation], lookbackMs = 0): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
+  if (!(Number.isSafeInteger(lookbackMs) && lookbackMs >= 0 && lookbackMs <= 86_400_000)) throw new TypeError('lookback_invalid');
   const since = call?.[2].since;
   const resume = restored(shape, from, call !== undefined, since !== undefined);
   const http = client.once();
@@ -165,7 +166,7 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     }
     completed = bind(stable);
   }
-  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, resume.since);
+  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, instant(Date.parse(resume.since) - lookbackMs));
   const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };

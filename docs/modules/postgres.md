@@ -32,10 +32,11 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 2. [`0-integrations/postgres-002.sql`](../../src/postgres-002.sql) — adds connection health columns.
 3. [`0-integrations/postgres-003.sql`](../../src/postgres-003.sql) — adds `authorized_at`, `unverified`, and a partial index on `(provider, account_id)` for deauthorization (on large tables, build the index `CONCURRENTLY` outside a transaction first).
 4. [`0-integrations/postgres-004.sql`](../../src/postgres-004.sql) — adds `integrations.paces`, which `postgresKeys().pace` needs: one row per paced connection holding when its next request may leave, so every process shares one request interval. The cost is one round trip per provider request on a paced connection. The table is unlogged, so a crash or a failover empties it, which only lets each connection's next request leave at once. `prune()` needs it too and deletes rows whose time has passed.
+5. [`0-integrations/postgres-005.sql`](../../src/postgres-005.sql) — adds the two tables of [`syncWorker`](sync.md#syncworker), which needs PostgreSQL 12 or later. Skip it if you do not use the worker. `integrations.syncs` has one row per connection and stream: its schedule, bookmark, claim and health. `integrations.records` has one row per synced record: its id, a hash, the provider's JSON in `payload`, and when it changed or was deleted ([how to read them](sync.md#read-the-records)). Neither has a foreign key to `connections`, which may live in another store.
 
 ## Operations & security
 
 - **Locks:** Refresh locks use lease rows in `integrations.keys` (not advisory locks), so they work across poolers.
 - **Expired keys:** Ignored automatically via `clock_timestamp()`. Reclaim rows periodically with `await app.pruneKeys()` (or `delete from integrations.keys where expires_at <= now()` and `delete from integrations.paces where next_at <= now()`).
-- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its four tables (`connections`, `tenant_keys`, `keys`, `paces`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
+- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its six tables (`connections`, `tenant_keys`, `keys`, `paces`, `syncs`, `records`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
 - **Testing & Redis:** Verify with `checkConnectionStore` and `checkKeys` ([`testing`](testing.md)), or pair `postgresStore` with [`redisKeys`](redis.md).

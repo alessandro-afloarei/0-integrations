@@ -1,7 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type { WithLock } from './credentials.js';
+import { ProviderHttpError } from './errors.js';
+import type { Integrations, Owner } from './handler.js';
+import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
+import type { Query } from './postgres.js';
+import type { Source } from './sync-source.js';
+import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
+import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
+import type { ConnectionStore } from './vault.js';
 
-export type { Checkpoint };
+export type { Checkpoint, SyncReason, SyncStatus };
+export { catalogueSource, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
@@ -31,4 +41,262 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
     }
     return { next, done: true };
   });
+}
+
+export type SyncChange = { connectionId: string; tenantId: string; ownerId: string; provider: string; stream: string;
+  records: { id: string; raw: unknown; kind: 'new' | 'changed' }[]; deleted: string[] };
+export type SyncEvent = { connectionId: string; tenantId: string; provider: string; stream: string } & (
+  | { type: 'sync.pass_completed'; pass: 'full' | 'changes'; changed: number; deleted: number }
+  | { type: 'sync.failing' | 'sync.blocked'; reason: SyncReason }
+  | { type: 'sync.recovered' }
+  | { type: 'sync.deletions_held'; count: number });
+
+const CHANGES_SECONDS = 300, FULL_SECONDS = 3600, FULL_EVERY_SECONDS = 86_400, MIN_EVERY_SECONDS = 60;
+const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000, POLL_MS = 1000, CONCURRENCY = 4;
+// A deletion of more records than this waits for a person when it is also more than `holdShare` of the live ones.
+const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
+
+const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
+
+// The generation of a confirmed hold is that of the changes passes after it too, so it does not tell the sweep on its own.
+const isConfirmedSweep = ({ pass, generation, confirmedGeneration }: SyncRow) => pass === 'sweep' && confirmedGeneration === generation;
+
+export function syncWorker(config: {
+  app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
+  keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
+  /**
+   * Called with:
+   * - an error recorded as `internal_error`
+   * - one recorded as `provider_error`, with the provider's status and detail
+   * - a provider's refusal of the key or token, recorded as `reconnect_needed`, with its status and detail
+   * - one that kept the engine from claiming a stream, from keeping or letting go of a claim, from recording a failure or from counting a pass
+   * - what `onChanges` threw, as it was thrown
+   *
+   * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may.
+   */
+  onError?: (error: unknown, at?: { connectionId: string; stream: string }) => void;
+  concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
+}) {
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
+    pollMs = POLL_MS, concurrency = CONCURRENCY } = config;
+  if (keep === false && !onChanges) throw new TypeError('on_changes_required');
+  // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
+  // A percentage such as 20 would let every deletion through.
+  if (!(holdShare >= 0 && holdShare <= 1)) throw new TypeError('hold_share_invalid');
+  const byProvider = new Map<string, Source>();
+  for (const source of sources) {
+    if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
+    byProvider.set(source.entry.id, source);
+  }
+  const store = syncStore(query);
+  const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = store;
+  const observe = (call: () => unknown) => {
+    try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
+  };
+  const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
+
+  const claimNext = async () => {
+    // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
+    // The time is from before the claim was asked for, so the claim lasts at least claimMs from it.
+    const worker = randomUUID(), heldAt = performance.now(), row = await store.claim(worker, claimMs);
+    return row && { row, worker, heldAt };
+  };
+
+  // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the turn was evicted or lost its claim: nothing more is written.
+  const turn = async ({ row, worker, heldAt }: { row: SyncRow; worker: string; heldAt: number }, until: number, stop?: AbortSignal): Promise<void> => {
+    const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
+    const at = { connectionId, tenantId, provider, stream: name };
+    let claim = { ...row, worker }, letGo = true, ended = false;
+    const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
+    const over = () => Date.now() >= until || stop?.aborted === true;
+
+    // Aborted once the claim is gone: another turn may have the stream.
+    const lost = new AbortController();
+    const checkClaim = () => { if (performance.now() - heldAt >= claimMs) lost.abort(); };
+    // By itself, and until the turn is over: a page, onChanges or a batch of a sweep can each take longer than the claim.
+    const heartbeat = setInterval(() => {
+      checkClaim();
+      if (lost.signal.aborted) return;
+      const askedAt = performance.now();
+      // An error does not say whether the claim is still there, so the turn goes on for as long as the last one that was granted lasts.
+      store.heartbeat(claim, claimMs).then(held => { if (held) heldAt = askedAt; else lost.abort(); },
+        // Once run has resolved, the app may have closed its database.
+        (error: unknown) => { if (!ended) report(error); });
+    }, claimMs / 3);
+
+    const deliver = async (records: SyncChange['records'], deleted: string[]) => {
+      // Not left to the timer: after the process stood still, this can come first.
+      checkClaim();
+      lost.signal.throwIfAborted();
+      // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
+      try { await onChanges?.({ ...at, ownerId, records, deleted }); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
+    };
+
+    // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.
+    const proceed = (left: SyncRow) => {
+      const { state, reason } = left, before = claim.state;
+      claim = { ...left, worker };
+      if (state === before) return;
+      if ((state === 'failing' || state === 'blocked') && reason) emit({ type: `sync.${state}`, ...at, reason });
+      else if (before === 'failing' || before === 'blocked') emit({ type: 'sync.recovered', ...at });
+    };
+    const complete = async (held: number) => {
+      const pass = claim.pass === 'changes' ? 'changes' : 'full', readNothing = isConfirmedSweep(claim);
+      const finished = await store.finishPass(claim, held);
+      if (!finished) return;
+      letGo = false;
+      proceed(finished);
+      if (held > 0) emit({ type: 'sync.deletions_held', ...at, count: held });
+      if (!onEvent) return;
+      // Only now, and on its own: a stream whose bookmark is null would read its whole list again for a count that failed.
+      const counts = await store.passCounts(claim).catch((uncounted: unknown) => { report(uncounted); return null; });
+      // What changed before a confirmed sweep was counted with the pass that read it.
+      if (counts) emit({ type: 'sync.pass_completed', ...at, pass, changed: readNothing ? 0 : counts.changed, deleted: counts.deleted });
+    };
+
+    // Marks the records that the last full pass did not find. A turn can end between any two of these statements: the next one begins here again,
+    // and finds only what is not marked yet.
+    const sweep = async (stable: boolean) => {
+      // A record with no usable id may be any of those that seem to be missing.
+      if (claim.incomplete) { await complete(0); return; }
+      const swept = await store.toSweep(claim);
+      if (!swept) return;
+      proceed(swept);
+      if (!stable) {
+        const flagged = await store.flagMissing(claim);
+        if (!flagged) return;
+        proceed(flagged);
+      }
+
+      const { live, gone } = await store.sweepCounts(claim, stable);
+      const allowed = isConfirmedSweep(claim) ? gone <= claim.heldDeletions : gone <= HOLD_ABOVE || gone <= live * holdShare;
+      if (!allowed) { await complete(gone); return; }
+
+      let after = '';
+      for (;;) {
+        const ids = await store.takeGone(claim, stable, after, SWEEP_BATCH, claimMs);
+        if (!ids) return;
+        const last = ids.at(-1);
+        if (last === undefined) { await complete(0); return; }
+        // A copy, because onChanges may empty the list it is given.
+        await deliver([], [...ids]);
+        const marked = await store.markDeleted(claim, ids);
+        if (!marked) return;
+        proceed(marked);
+        // A short batch was the last one: no gone record is left after it.
+        if (ids.length < SWEEP_BATCH) { await complete(0); return; }
+        if (over()) { letGo = !await store.yieldTurn(claim); return; }
+        after = last;
+      }
+    };
+
+    try {
+      const connection = await connections.get(connectionId);
+      if (!connection) { await store.removeGone(claim); return; }
+      if (connection.status === 'needs_reauth') throw new TurnStopped('reconnect_needed');
+      const source = byProvider.get(provider), stream = streamOf(source, name);
+      if (!source || !stream) throw new TurnStopped('stream_unknown');
+      const { entry, minIntervalMs } = source;
+      const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
+      if (!client) { await store.removeGone(claim); return; }
+      // Nothing is in flight yet, so there is nothing to finish.
+      if (stop?.aborted) return;
+      if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
+      if (claim.pass === null) {
+        const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
+        if (!started) return;
+        proceed(started);
+      }
+
+      for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: lost.signal })) {
+        const { items, incomplete } = pageItems(raw);
+        // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
+        if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new TurnStopped('id_missing');
+
+        const { records, changed, seen } = pageChanges(items, await store.hashes(connectionId, name, [...items.keys()]), keep !== false);
+        if (onChanges && records.length > 0) {
+          if (!await store.handOver(claim, changed.map(({ id }) => id), claimMs)) return;
+          await deliver(records, []);
+        }
+
+        const saved = await store.savePage(claim, { bookmark: next, incomplete, changed, seen }, claimMs);
+        if (!saved) return;
+        proceed(saved);
+        if (done) { await (claim.pass === 'changes' ? complete(0) : sweep(stream.stable)); return; }
+        if (over()) { letGo = !await store.yieldTurn(claim); return; }
+      }
+      throw new Error(`pages_ended_early: ${name}`);
+    } catch (error) {
+      const outcome = outcomeOf(error, claim);
+      // The abort of a lost claim ends a request as a failure would, and says nothing about the stream. What the app threw is still the app's.
+      if (lost.signal.aborted && outcome.reason !== 'destination_failed') return;
+      // A 401 may be about other than the key, such as an endpoint the account has turned off: only the provider's own status and detail tell.
+      if (['internal_error', 'provider_error', 'destination_failed'].includes(outcome.reason) || (error instanceof ProviderHttpError && outcome.reason === 'reconnect_needed')) {
+        report(error instanceof TurnStopped ? error.cause : error);
+      }
+      try {
+        const failed = await store.fail(claim, outcome);
+        if (failed) proceed(failed);
+        letGo = !failed;
+      } catch (unwritten) {
+        report(unwritten);
+        // Where not even this can be written, the claim runs out and another turn goes on from the same bookmark. Let go now, the stream would run again at once.
+        letGo = false;
+      }
+    } finally {
+      // Also where the claim is left to run out, which it never would while this goes on.
+      clearInterval(heartbeat);
+      ended = true;
+      // Every way out leads here, with onChanges returned. A finish, a yield or a recorded failure has let go already; an evicted turn still has the stream.
+      if (letGo) await store.release(claim).catch(report);
+    }
+  };
+
+  return {
+    async enable(connectionId: string, owner: Owner, { streams, args = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly string[];
+      args?: Readonly<Record<string, Readonly<Record<string, unknown>>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
+      const connection = await connections.get(connectionId);
+      if (connection?.tenantId !== owner.tenantId || connection.ownerId !== owner.ownerId) return false;
+      const { provider } = connection;
+      const source = byProvider.get(provider);
+      if (!source) return false;
+      const names = streams ?? Object.keys(source.streams);
+      // Left out in silence, a filter with a misspelt name, or for a stream not enabled here, would copy the records it was meant to keep out.
+      for (const stream of Object.keys(args)) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
+      const rows = names.map(stream => {
+        const declared = streamOf(source, stream);
+        if (!declared) throw new TypeError(`stream_unknown: ${stream}`);
+        const everySeconds = every ?? (declared.changes ? CHANGES_SECONDS : FULL_SECONDS);
+        if (![everySeconds, fullEvery].every(Number.isSafeInteger) || everySeconds < MIN_EVERY_SECONDS || fullEvery < everySeconds) throw new TypeError('every_invalid');
+        return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: args[stream] ?? {}, everySeconds, fullEverySeconds: fullEvery };
+      });
+      for (const row of rows) await enable(row);
+      return true;
+    },
+    disable, remove, syncNow, restart, confirmDeletions, status,
+    async tick({ until }: { until: number }): Promise<{ turns: number }> {
+      if (!Number.isFinite(until)) throw new TypeError('until_invalid');
+      let turns = 0;
+      while (Date.now() < until) {
+        const claimed = await claimNext();
+        if (!claimed) break;
+        await turn(claimed, Math.min(Date.now() + turnMs, until));
+        turns++;
+      }
+      return { turns };
+    },
+    /** Runs due streams until the signal aborts, then lets each running turn save the page it is on, and resolves. */
+    async run(signal: AbortSignal): Promise<void> {
+      const running = new Set<Promise<void>>();
+      while (!signal.aborted) {
+        if (running.size >= concurrency) { await Promise.race(running); continue; }
+        const claimed = await claimNext().catch((error: unknown) => { observe(() => onError?.(error)); return null; });
+        if (!claimed) { await sleep(pollMs, signal); continue; }
+        const going = turn(claimed, Date.now() + turnMs, signal).finally(() => { running.delete(going); });
+        running.add(going);
+      }
+      await Promise.all(running);
+    },
+  };
 }

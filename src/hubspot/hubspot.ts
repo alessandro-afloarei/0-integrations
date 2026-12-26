@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import { createClient } from '../http.js';
+import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
-import { walk } from '../paging.js';
+import { instant, walk } from '../paging.js';
+import { httpDate } from '../retry-after.js';
 import { isRecord, parseJson } from '../rules.js';
 import { datetime } from '../shapes.js';
+import type { Source } from '../sync-source.js';
 
 export type HubSpotObject = 'companies' | 'contacts' | 'deals';
 export type HubSpotRecord = { id: string; properties: Record<string, string | null>; updatedAt: string };
@@ -28,7 +30,14 @@ const PAGE_SIZE = 200, ASSOCIATION_BATCH = 1_000, READ_BATCH = 100, HISTORY_BATC
 
 const hubspotRecordSchema = z.object({ id: z.string(), properties: z.record(z.string(), z.string().nullable()), updatedAt: z.string() });
 const searchSchema = z.object({ total: z.number(), results: z.array(hubspotRecordSchema), paging: z.object({ next: z.object({ after: z.string() }).optional() }).optional() });
+const propertiesSchema = z.object({ results: z.array(z.object({ name: z.string() })) });
 const batchReadSchema = z.object({ results: z.array(hubspotRecordSchema) });
+// A sync keeps what HubSpot sent, so here a record's other keys stay. The only error it accepts is that of ids that are gone. The reference states a 207 whose
+// errors have a category and lists of strings as context: https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/batch/get-contacts.
+// It does not name this category or `ids`. Answers posted on HubSpot's forum have both: https://community.hubspot.com/t/method-for-batch-retrieval-of-deals-is-vague/35446.
+// Both read 2026-12-25.
+const syncReadSchema = z.object({ results: z.array(hubspotRecordSchema.loose()),
+  errors: z.array(z.object({ category: z.literal('OBJECT_NOT_FOUND'), context: z.object({ ids: z.array(z.string()) }) })).default([]) });
 const stageHistorySchema = z.object({ results: z.array(z.object({ id: z.string(),
   propertiesWithHistory: z.object({ dealstage: z.array(z.object({ value: z.string(), timestamp: datetime, sourceType: z.string().optional() })).nullish() }).nullish() })) });
 const completeBatch = z.object({ status: z.literal('COMPLETE'), errors: z.array(z.unknown()).max(0).optional(), numErrors: z.literal(0).optional() });
@@ -82,23 +91,27 @@ export function parseEmailHeaders(value: string | null | undefined): HubSpotEmai
   return { from, sender, to, cc, bccCount: bcc?.length ?? null, complete };
 }
 
-export function hubspotClient(input: { token: (rejected?: string) => Promise<string>; fetch: typeof fetch; minIntervalMs?: number }) {
-  const http = createClient(hubspot, { token: input.token, fetch: input.fetch, minIntervalMs: input.minIntervalMs });
-  const call = async <T>(path: string, schema: z.ZodType<T>, body?: unknown, query: Record<string, string> = {}): Promise<T> => {
-    const response = await http.request(path, { query, ...(body === undefined ? {} : { method: 'POST', json: body, idempotent: true }) });
+const caller = (http: Pick<HttpClient, 'request'>, signal?: AbortSignal) =>
+  async <T>(path: string, schema: z.ZodType<T>, body?: unknown, query: Record<string, string> = {}): Promise<T> => {
+    const response = await http.request(path, { query, ...(body === undefined ? {} : { method: 'POST', json: body, idempotent: true }), ...(signal ? { signal } : {}) });
     if (response.status === 207) throw new ProviderHttpError('invalid_response', response.status);
     return parseAnswer(schema, responseJson(hubspot, response));
   };
 
-  const search = (object: HubSpotObject, since: string | null, properties: readonly string[], limit: number, afterId?: string) => {
-    const filters = [
-      ...(since === null ? [] : [{ propertyName: DATE_PROPERTY[object], operator: 'GTE', value: String(Date.parse(since)) }]),
-      ...(afterId === undefined ? [] : [{ propertyName: 'hs_object_id', operator: 'GT', value: afterId }]),
-    ];
-    return call(`/crm/objects/2026-09/${object}/search`, searchSchema, {
-      ...(filters.length ? { filterGroups: [{ filters }] } : {}),
-      sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }], properties: [...properties], limit });
-  };
+function searchBody(object: HubSpotObject, since: string | null, properties: readonly string[], limit: number, afterId?: string) {
+  const filters = [
+    ...(since === null ? [] : [{ propertyName: DATE_PROPERTY[object], operator: 'GTE', value: String(Date.parse(since)) }]),
+    ...(afterId === undefined ? [] : [{ propertyName: 'hs_object_id', operator: 'GT', value: afterId }]),
+  ];
+  return { ...(filters.length ? { filterGroups: [{ filters }] } : {}),
+    sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }], properties: [...properties], limit };
+}
+
+export function hubspotClient(input: { token: (rejected?: string) => Promise<string>; fetch: typeof fetch; minIntervalMs?: number }) {
+  const http = createClient(hubspot, { token: input.token, fetch: input.fetch, minIntervalMs: input.minIntervalMs });
+  const call = caller(http);
+  const search = (object: HubSpotObject, ...asked: [since: string | null, properties: readonly string[], limit: number, afterId?: string]) =>
+    call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, ...asked));
 
   async function batched<T>(ids: readonly string[], size: number, path: string, schema: z.ZodType<{ results: T[] }>, extra: Record<string, unknown>): Promise<T[]> {
     const out: T[] = [];
@@ -226,4 +239,66 @@ export function changedRecords(client: HubSpotClient, query: { object: HubSpotOb
     const page = await client.search(query.object, { since: query.since, properties: query.properties, ...(afterId === undefined ? {} : { afterId }) });
     return { items: page.records, skipped: [], cursor: page.more ? page.records.at(-1)?.id ?? null : null };
   });
+}
+
+// The search endpoints answer five requests a second per account: https://developers.hubspot.com/docs/api-reference/latest/crm/search-the-crm#limits, read 2026-12-25.
+const SEARCH_INTERVAL_MS = 200;
+// Described as the time spent in the stage so far, which would make every record a changed one on every read. `hs_v2_date_entered_current_stage`, its formula, stays:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
+const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
+
+/** Contacts, companies and deals for `syncWorker`, with every property of the account, or only the ones named here. */
+export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<HubSpotObject, readonly string[]>> } = {}): Source<typeof hubspot> {
+  // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
+  const stream = (object: HubSpotObject): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
+    async *pages(client, { args, from, lookbackMs, signal }) {
+      // Ignored, a filter would copy the records it was meant to keep out.
+      if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${object}`);
+      let started = from?.started ?? '';
+      // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
+      const request: HttpClient['request'] = async (path, options) => {
+        const before = Date.now(), sending = performance.now(), response = await client.request(path, options);
+        const date = (httpDate(response.headers.get('date') ?? '', before) ?? Infinity) - (performance.now() - sending);
+        started ||= instant(Math.min(before, date) - 1000);
+        return response;
+      };
+      const call = caller({ request }, signal), since = from?.since;
+      const changedFrom = since === undefined ? null : instant(Date.parse(since) - lookbackMs);
+      // Asked for by the first page that has records, so an idle changes pass is one request.
+      let names = properties[object];
+
+      // At most 100 ids. A limit on the properties or the length of the body is not stated, on the page of the batch read or on
+      // https://developers.hubspot.com/docs/api-reference/latest/crm/using-object-apis#limits, read 2026-12-25.
+      const read = async (ids: readonly string[]) => {
+        // Any one of the read scopes the entry asks for is enough: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-25.
+        names ??= (await call(`/crm/properties/2026-09/${object}`, propertiesSchema)).results.map(({ name }) => name).filter(name => name !== MOVING_PROPERTY);
+        const response = await request(`/crm/objects/2026-09/${object}/batch/read`, { method: 'POST', json: { inputs: ids.map(id => ({ id })), properties: names }, idempotent: true, signal });
+        const { results, errors } = parseAnswer(syncReadSchema, responseJson(hubspot, response));
+        const found = new Map(results.map(record => [record.id, record])), gone = new Set(errors.flatMap(({ context }) => context.ids));
+        // Left out in silence, a live record would be deleted. A merged one is answered under the id of the record that remains, which counts as left out.
+        if (ids.some(id => !found.has(id) && !gone.has(id))) throw new ProviderHttpError('invalid_response', response.status);
+        return ids.flatMap(id => found.get(id) ?? []);
+      };
+
+      // A search body of more than 3,000 characters is refused (the page of SEARCH_INTERVAL_MS), and the names of an account's properties can be more than that:
+      // so a search finds the ids, and a batch read has the records.
+      const load = async (afterId?: string) => {
+        const { total, results, paging } = await call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, changedFrom, [], PAGE_SIZE, afterId));
+        const ids = results.map(({ id }) => id), cursor = paging?.next ? ids.at(-1) : null;
+        // More to come after no record, an end with records still to come, or ids that do not rise: going on would delete the records not read.
+        if (cursor === undefined || (cursor === null && total > ids.length) || ids.some((id, at) => at > 0 && !(Number(id) > Number(ids[at - 1])))) {
+          throw new ProviderHttpError('invalid_response', null);
+        }
+        const items = [];
+        for (let start = 0; start < ids.length; start += READ_BATCH) items.push(...await read(ids.slice(start, start + READ_BATCH)));
+        return { items, skipped: [], cursor };
+      };
+
+      for await (const { items, cursor } of paginate(load, from?.page ?? undefined)) {
+        // A property the account adds is empty at first, and must not make every record a changed one.
+        const raw = items.map(record => ({ ...record, properties: Object.fromEntries(Object.entries(record.properties).filter(([, value]) => value !== null && value !== '')) }));
+        yield { raw, done: cursor === null, next: cursor === null ? { page: null, since: started } : { page: cursor, started, ...(since === undefined ? {} : { since }) } };
+      }
+    } });
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
 }

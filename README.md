@@ -154,7 +154,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`credentials`](docs/modules/credentials.md) | Secret reading and locked OAuth token refresh (`lockFrom`) |
 | [`vault`](docs/modules/vault.md) | Envelope encryption of JSON secrets with per-tenant data keys |
 | [`webhooks`](docs/modules/webhooks.md) | Signature verification (HMAC, Ed25519, RSA, JWT, Standard Webhooks, Basic, token), dedupe IDs, challenges |
-| [`sync`](docs/modules/sync.md) | Resumable, lease-guarded paged sync for background jobs ([Linear example](examples/linear-sync/store.ts)) |
+| [`sync`](docs/modules/sync.md) | `syncWorker`, which keeps a copy of a connection's records in your Postgres, and `sync`, a resumable, lease-guarded paged read for background jobs ([Linear example](examples/linear-sync/store.ts)) |
 | [`paginate`](docs/modules/paginate.md) | Page walker with cursor-repeat protection |
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, `withScopes`, and entry types |
 | [`screen`](docs/modules/screen.md) | Zero-dependency connect UI client and localized messages |

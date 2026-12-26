@@ -48,10 +48,11 @@ Optional keys (`?`) are omitted when absent or null.
 |---|---|---|---|---|
 | `org_id` | query | `integer` | no |  |
 | `limit` | query | `integer` | no | 100 by default, at most 500. |
+| `updated_since` | query | `string` | no | RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z. |
 
 Yields `{ id: integer; name?: string; emails?: { value?: string; primary?: boolean }[]; org_id?: integer; owner_id?: integer; add_time?: string; update_time?: string; custom_fields?: unknown }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_since`.
 
 ### `api.persons.search(…)`
 
@@ -113,10 +114,11 @@ Returns `{ data: { id: integer; name?: string; emails?: { value?: string; primar
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 100 by default, at most 500. |
+| `updated_since` | query | `string` | no | RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z. |
 
 Yields `{ id: integer; name?: string; owner_id?: integer; website?: string; add_time?: string; update_time?: string; custom_fields?: unknown }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_since`.
 
 ### `api.deals.list(…)`
 
@@ -126,10 +128,11 @@ Paged (`cursor`), read with `for await`.
 |---|---|---|---|---|
 | `org_id` | query | `integer` | no |  |
 | `limit` | query | `integer` | no | 100 by default, at most 500. |
+| `updated_since` | query | `string` | no | RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z. |
 
 Yields `{ id: integer; title?: string; status?: string; person_id?: integer; org_id?: integer; add_time?: string; update_time?: string; custom_fields?: unknown }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_since`.
 
 ## Webhook
 

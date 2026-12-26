@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
-import postgres from 'postgres';
 import { afterAll, describe, expect, inject, test } from 'vitest';
 import { linear } from '0-integrations/catalogue/linear';
 import { lockFrom } from '0-integrations/credentials';
-import { postgresKeys, postgresStore, type Query } from '0-integrations/postgres';
+import { postgresKeys, postgresStore } from '0-integrations/postgres';
 import { sync } from '0-integrations/sync';
 import { checkConnectionStore, checkKeys, fakeProvider } from '0-integrations/testing';
 import type { NewConnection, Sealed } from '0-integrations/vault';
 import { issuesDb } from '../examples/linear-sync/store.js';
 import { queryOf } from './support/database.js';
 import { connectOAuth, GOOD_KEY, openApp, outcome } from './support/derive.js';
+import { openRace } from './support/race.js';
 import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
@@ -27,33 +27,10 @@ describe('the Postgres adapter on a real server', () => {
     test.skip('is not run: INTEGRATIONS_TEST_DATABASE_URL is not set, so the run has no database');
     return;
   }
-  const pool = postgres(url, { max: 2 });
-  const holder = postgres(url, { max: 1 });
-  const racers = [postgres(url, { max: 1 }), postgres(url, { max: 1 })] as const;
-  afterAll(() => Promise.all([pool, holder, ...racers].map(sql => sql.end({ timeout: 5 }))));
+  const { pool, holder, racers, behind, close } = openRace(url);
+  afterAll(close);
   const store = postgresStore(queryOf(pool));
   const keys = postgresKeys(queryOf(pool));
-
-  async function behind<T>(hold: (query: Query) => Promise<unknown>, race: (query: Query, at: number) => Promise<T>,
-    lingerMs = 0): Promise<T[]> {
-    const pids = await Promise.all(racers.map(async sql => Number((await sql`select pg_backend_pid() as pid`)[0]?.pid)));
-    let results: Promise<T[]> = Promise.resolve([]);
-    await holder.begin(async tx => {
-      await hold(queryOf(tx));
-      results = Promise.all(racers.map((sql, at) => race(queryOf(sql), at)));
-      const ended: { done?: boolean; error?: unknown } = {};
-      results.then(() => { ended.done = true; }, (error: unknown) => { ended.done = true; ended.error = error; });
-      for (const started = Date.now(); ;) {
-        const [row] = await pool`select count(*)::int as waiting from pg_stat_activity where pid = any(${pids}) and wait_event_type = 'Lock'`;
-        if (row?.waiting === racers.length) break;
-        if (ended.done) throw new Error('the racers ended without waiting on the holder', { cause: ended.error });
-        if (Date.now() - started > 3_000) throw new Error(`after 3 s, ${String(row?.waiting)} of 2 racers wait on the holder`);
-        await sleep(10);
-      }
-      await sleep(lingerMs);
-    });
-    return results;
-  }
 
   test('the store keeps the connection contract', async () => {
     await checkConnectionStore(store);

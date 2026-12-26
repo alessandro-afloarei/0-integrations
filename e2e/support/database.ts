@@ -10,7 +10,7 @@ declare module 'vitest' {
 }
 
 const require = createRequire(import.meta.url);
-const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']
+const SCHEMA = ['postgres.sql', 'postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql', 'postgres-005.sql']
   .map(file => readFileSync(require.resolve(`0-integrations/${file}`), 'utf8')).join('\n');
 
 export const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
