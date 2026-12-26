@@ -84,9 +84,19 @@ export async function accessGrant(input: AccessInput, rejectedVersion?: number) 
     const saved = grant(value);
     return { tenantId, version, refreshToken: saved.refreshToken, access: access(saved, version) };
   };
+  const valid = (row: Awaited<ReturnType<typeof read>>) => usable(row.access, row.access.expiresAt);
   const winner = (row: Awaited<ReturnType<typeof read>>) => {
-    if (!usable(row.access, row.access.expiresAt)) throw new RefreshBusy();
+    if (!valid(row)) throw new RefreshBusy();
     return row.access;
+  };
+  // Another caller may be about to save the grant it got.
+  const rereadUntil = async (ready: (row: Awaited<ReturnType<typeof read>>) => boolean) => {
+    let row = await read();
+    for (let elapsed = 0; !ready(row) && elapsed < REFRESH_REREAD_WINDOW_MS; elapsed += REFRESH_REREAD_INTERVAL_MS) {
+      await new Promise<void>(resolve => { setTimeout(resolve, REFRESH_REREAD_INTERVAL_MS); });
+      row = await read();
+    }
+    return row;
   };
 
   const initial = await read();
@@ -108,11 +118,7 @@ export async function accessGrant(input: AccessInput, rejectedVersion?: number) 
         await input.onRefreshFailed?.({ tenantId: latest.tenantId, version: latest.version, error, revoked: false });
         throw error;
       }
-      let reread = await read();
-      for (let elapsed = 0; reread.version === latest.version && elapsed < REFRESH_REREAD_WINDOW_MS; elapsed += REFRESH_REREAD_INTERVAL_MS) {
-        await new Promise<void>(resolve => { setTimeout(resolve, REFRESH_REREAD_INTERVAL_MS); });
-        reread = await read();
-      }
+      const reread = await rereadUntil(row => row.version !== latest.version);
       if (reread.version === latest.version) {
         await input.onRefreshFailed?.({ tenantId: latest.tenantId, version: latest.version, error, revoked: true });
         throw error;
@@ -128,5 +134,5 @@ export async function accessGrant(input: AccessInput, rejectedVersion?: number) 
     }
     return winner(await read());
   });
-  return result === 'busy' ? winner(await read()) : result;
+  return result === 'busy' ? winner(await rereadUntil(valid)) : result;
 }

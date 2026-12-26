@@ -9,7 +9,7 @@
   - An older grant without `issuedAt`, or one without a refresh token, stays usable until expiry or explicit rejection. A rejected or expired grant with no refresh token raises `GrantRevoked`.
   - Lock lease defaults to `http.timeoutMs + 30s` (60s default) so concurrent callers don't double-spend single-use refresh tokens.
   - On a refused refresh, re-reads for up to 5 seconds (every 500 ms) in case another caller saved a newer token before throwing `GrantRevoked`.
-  - If the lock is busy and the current token is still valid, serves it; otherwise throws `RefreshBusy`.
+  - If the lock is busy and the current token is still valid, serves it. Otherwise it waits up to 5 seconds (re-reading every 500 ms) for the token the other caller saves, then throws `RefreshBusy`.
   - Never deletes the connection on `GrantRevoked`. For providers that repeat `redirect_uri` on refresh, keep passing the connection's original `redirectUri`.
 - **`lockFrom(keys)`** — Builds a `WithLock` lease from any `Keys` store (`postgresKeys`, `redisKeys`, or `memoryKeys`).
 

@@ -8,7 +8,7 @@ import { notion } from './catalogue/notion.js';
 import { client } from './client.js';
 import { finishConnect, startConnect } from './connect.js';
 import { accessToken, lockFrom } from './credentials.js';
-import { GrantRevoked, SecretUnavailable } from './errors.js';
+import { GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
 import { authorizeUrl, exchangeCode, refreshGrant, requestToken, revokeGrant, tokenSource } from './oauth.js';
 import { fakeFetch, fakeProvider, memoryKeys, memoryLock, memoryStore } from './testing.js';
 import { createVault, keySource } from './vault.js';
@@ -105,6 +105,40 @@ describe('vault & credentials', () => {
       .rejects.toBeInstanceOf(GrantRevoked);
     await expect(accessToken({ connectionId: 'missing', secrets: store.connections, vault, provider: acme, withLock, refresh: () => Promise.reject(new Error('x')) }))
       .rejects.toBeInstanceOf(SecretUnavailable);
+  });
+
+  describe('many callers on one expired grant', () => {
+    const expired = async () => {
+      const store = memoryStore(), vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: keyB64() }) }), withLock = lockFrom(memoryKeys());
+      await store.connections.insert({ id: 'c1', tenantId: 't1', ownerId: 'u1', provider: 'acme', kind: 'oauth2', account: null, values: {}, accountKey: null,
+        sealed: await vault.seal('t1', 'c1', { accessToken: 'old', refreshToken: 'r1', expiresAt: new Date(Date.now() - 1000).toISOString() }) });
+      return (refresh: Parameters<typeof accessToken>[0]['refresh']) => accessToken({ connectionId: 'c1', secrets: store.connections, vault, provider: acme, withLock, refresh });
+    };
+    const after = <T>(ms: number, value: T) => new Promise<T>(resolve => { setTimeout(resolve, ms, value); });
+
+    test('all of them get the token of the one that refreshes', async () => {
+      const read = await expired();
+      const refresh = vi.fn(() => after(200, { accessToken: 'new', refreshToken: 'r2', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }));
+      expect(await Promise.all(Array.from({ length: 20 }, () => read(refresh)))).toEqual(Array.from({ length: 20 }, () => 'new'));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    test('a refresh that takes longer than 5 seconds leaves the others with RefreshBusy', async () => {
+      const read = await expired();
+      vi.useFakeTimers();
+      try {
+        const never = vi.fn(() => new Promise<never>(() => undefined));
+        void read(never);
+        await vi.waitFor(() => { expect(never).toHaveBeenCalled(); });
+        const ended = vi.fn();
+        const second = read(never).catch((error: unknown) => { ended(); return error; });
+        await vi.advanceTimersByTimeAsync(4900);
+        expect(ended).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(await second).toBeInstanceOf(RefreshBusy);
+        expect(never).toHaveBeenCalledTimes(1);
+      } finally { vi.useRealTimers(); }
+    });
   });
 });
 
