@@ -40,7 +40,7 @@ try {
     "import assert from 'node:assert/strict';",
     "assert.throws(() => import.meta.resolve('react'), { code: 'ERR_MODULE_NOT_FOUND' });",
     ...modules.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`),
-    ...sql.map(path => `if (!/(?:create|alter) table/iu.test(readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8'))) throw new Error('${path} is empty');`)].join('\n'));
+    ...sql.map(path => `if (!/(?:create|alter) (?:unlogged )?table/iu.test(readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8'))) throw new Error('${path} is empty');`)].join('\n'));
   run('node', ['imports.mjs']);
   const named = modules.map((path, at) => (path.endsWith('.json') ? `import m${String(at)} from '0-integrations${path.slice(1)}' with { type: 'json' };`
     : `import type * as m${String(at)} from '0-integrations${path.slice(1)}';`)).join('\n');

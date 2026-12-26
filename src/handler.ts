@@ -5,7 +5,7 @@ import { signInWith, type Auth, type Category, type Entry, type Field, type Webh
 import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
-import { accessGrant, lockFrom, readSecret, release, type Keys } from './credentials.js';
+import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
@@ -56,7 +56,7 @@ export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'ac
 };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
-  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner) => Promise<Client<E> | null>;
+  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number }) => Promise<Client<E> | null>;
   disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
   pruneKeys: () => Promise<number>;
@@ -432,11 +432,16 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
-  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner): Promise<Client<E> | null> {
+  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number }): Promise<Client<E> | null> {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
     const provider: Entry = signInOf(configured, row.kind);
+    const minIntervalMs = opened?.minIntervalMs ?? provider.http.minIntervalMs;
+    const sharedPace = keys.pace?.bind(keys);
+    const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
+      ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
@@ -451,7 +456,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
           } }, rejectedVersion);
         return { ...access, revoked: () => tryFlagReauth(row, 'grant_revoked', access.version) };
       });
-      return client(provider, { token, values, clientId: app.clientId, ...options(entry.id) }) as unknown as Client<E>;
+      return client(provider, { token, values, clientId: app.clientId, ...clientOptions }) as unknown as Client<E>;
     }
     const { value, version } = await readSecret(stored);
     if (!isRecord(value)) throw new SecretUnavailable();
@@ -467,9 +472,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
       const token = kept?.version === version ? kept.token : exchangeSource(provider,
         { secret: Object.fromEntries(credentials), values, ...options(entry.id) }, () => tryFlagReauth(row, 'rejected', version));
       if (!kept || kept.version < version) sources.set(connectionId, { version, token });
-      return client(provider, { token, values, ...options(entry.id) }) as unknown as Client<E>;
+      return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
     }
-    return client(provider, { token: key, values, ...options(entry.id) }) as unknown as Client<E>;
+    return client(provider, { token: key, values, ...clientOptions }) as unknown as Client<E>;
   }
 
   async function disconnect(connectionId: string, owner: Owner): Promise<boolean | 'changed'> {

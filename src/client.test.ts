@@ -7,6 +7,7 @@ import { stripe } from './catalogue/stripe.js';
 import { zohocrm } from './catalogue/zohocrm.js';
 import { zoom } from './catalogue/zoom.js';
 import { client } from './client.js';
+import type { PaceAsk } from './credentials.js';
 import { paginate } from './paginate.js';
 import { type Checkpoint, sync } from './sync.js';
 import { fakeFetch, memoryLock, sequence } from './testing.js';
@@ -246,6 +247,16 @@ describe('client operations, paging & sync', () => {
     await expect(client(changed, options).walk(id, args, { from }).next()).rejects.toThrow('from_invalid');
     await expect(client(acme, options).walk(id, { init: 'other' }, { from: old }).next()).rejects.toThrow('from_invalid');
     expect(fake.calls).toHaveLength(2);
+  });
+
+  test('a walk waits on the shared pace before every page', async () => {
+    const asked: PaceAsk[] = [];
+    const fake = fakeFetch([{ url: /cursor/u, respond: sequence(
+      () => Response.json({ items: [{ id: 'a' }], meta: { next: 'b' } }), () => Response.json({ items: [{ id: 'b' }], meta: {} }),
+    ) }]);
+    const api = client(acme, { token: 'k', fetch: fake.fetch, pace: ask => { asked.push(ask); return Promise.resolve(0); } });
+    expect(await collect(api.walk('items.cursor'))).toHaveLength(2);
+    expect(asked).toEqual([{ maxWaitMs: 60_000 }, { maxWaitMs: 60_000 }]);
   });
 
   test.each([['modifiedSince', true], ['modified_since', true], ['modifiedSince', false], ['modified_since', false]] as const)(

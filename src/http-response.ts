@@ -64,9 +64,10 @@ const rateLimitOf = (http: Http, answer: Answer, now: number) => {
   return rule && { own: waitOf(rule.wait, answer, now) };
 };
 
+export const DEFAULT_MAX_WAIT_MS = 60_000;
 export const retryPolicy = (retry: Retry | undefined) => retry === undefined || retry.limit === 0
   ? { limit: 0, maxWaitMs: 0, defaultWaitMs: 0 }
-  : { limit: retry.limit ?? 1, maxWaitMs: retry.maxWaitMs ?? 60_000, defaultWaitMs: retry.defaultWaitMs ?? 1000 };
+  : { limit: retry.limit ?? 1, maxWaitMs: retry.maxWaitMs ?? DEFAULT_MAX_WAIT_MS, defaultWaitMs: retry.defaultWaitMs ?? 1000 };
 
 export const backoffMs = (maxWaitMs: number, n: number) => Math.random() * Math.min(maxWaitMs, 1000 * 2 ** n);
 

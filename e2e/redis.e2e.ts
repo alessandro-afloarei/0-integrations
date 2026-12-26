@@ -70,6 +70,14 @@ describe('the Redis adapter on a real server', () => {
     await checkKeys(a);
   });
 
+  test('a pace key expires on its own once its time has passed', async () => {
+    const key = `pace:${randomUUID()}`;
+    await a.pace(key, 50);
+    const during = await a.get(key);
+    await sleep(1_200);
+    expect([during === null, await a.get(key)]).toEqual([false, null]);
+  });
+
   test('of two adds of one key on two connections at once, exactly one is kept', async () => {
     const key = `race:${randomUUID()}`;
     const kept = await Promise.all([a.add(key, 'a', 60), b.add(key, 'b', 60)]);

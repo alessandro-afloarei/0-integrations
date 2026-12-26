@@ -2,7 +2,7 @@ import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyP
 import { isDeepStrictEqual } from 'node:util';
 import { lookupNames } from './account.js';
 import type { Entry, Operation, Shape, Value, Values, Webhook } from './catalogue.js';
-import { lockFrom, type Keys, type WithLock } from './credentials.js';
+import { lockFrom, paceError, type Keys, type WithLock } from './credentials.js';
 import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders } from './http.js';
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, secretFields, setOwn, textOf } from './rules.js';
@@ -631,6 +631,7 @@ export function sequence(...responses: readonly (() => Response)[]): () => Respo
 
 export function memoryKeys(): Required<Keys> {
   const kept = new Map<string, { value: string; until: number }>();
+  const paced = new Map<string, number>();
   const live = (key: string) => { const row = kept.get(key); if (row && row.until <= Date.now()) kept.delete(key); return kept.get(key); };
   return {
     add(key, value, ttlSeconds) {
@@ -652,7 +653,18 @@ export function memoryKeys(): Required<Keys> {
       for (const [key, row] of kept) {
         if (row.until <= now) { kept.delete(key); deleted += 1; }
       }
+      for (const [key, next] of paced) {
+        if (next <= now) { paced.delete(key); deleted += 1; }
+      }
       return Promise.resolve(deleted);
+    },
+    pace(key, intervalMs, ask) {
+      const invalid = paceError(intervalMs, ask);
+      if (invalid) return Promise.reject(invalid);
+      const now = Date.now(), next = Math.max(paced.get(key) ?? 0, now);
+      if (ask && 'holdMs' in ask) { paced.set(key, Math.max(next, now + ask.holdMs)); return Promise.resolve(0); }
+      if (!ask || next - now <= ask.maxWaitMs) paced.set(key, next + intervalMs);
+      return Promise.resolve(next - now);
     },
   };
 }
@@ -723,6 +735,41 @@ export async function checkKeys(keys: Keys): Promise<void> {
   } finally { open(); }
   ok(await second === 'second', 'the second holder did not run its work');
   await keys.take(key('old'));
+
+  if (keys.pace) {
+    const pace = keys.pace.bind(keys);
+    // Latency only shortens a wait: at most what was reserved, at least that minus the time since. The ninth send bounds the total reserved, exactly only when latency is small.
+    const owed = (wait: number, reserved: number, since: number) => wait <= reserved && wait >= reserved - (performance.now() - since) - 10;
+    let since = performance.now();
+    ok(await pace(key('pace'), 200) === 0, 'the first send on a new pace key had to wait');
+    ok(owed(await pace(key('pace'), 200), 200, since), 'the second send did not wait one interval');
+    ok(await pace(key('other'), 200) === 0, 'one pace key slowed another');
+    since = performance.now();
+    const waits = (await Promise.all(Array.from({ length: 8 }, () => pace(key('crowd'), 100)))).sort((a, b) => a - b);
+    ok(waits.every((wait, at) => owed(wait, at * 100, since)) && owed(await pace(key('crowd'), 100), 800, since), 'sends at once did not each get their own slot');
+    since = performance.now();
+    ok(await pace(key('hold'), 100, { holdMs: 1000 }) === 0, 'a hold made its own caller wait');
+    ok(owed(await pace(key('hold'), 100), 1000, since), 'a hold did not push the next send back');
+    await pace(key('hold'), 100, { holdMs: 50 });
+    ok(owed(await pace(key('hold'), 100), 1100, since), 'a shorter hold shortened the wait');
+    since = performance.now();
+    await pace(key('refuse'), 100, { holdMs: 5000 });
+    ok(owed(await pace(key('refuse'), 100, { maxWaitMs: 1000 }), 5000, since), 'a wait longer than the caller allows was not answered in full');
+    ok(owed(await pace(key('refuse'), 100, { maxWaitMs: 10_000 }), 5000, since), 'a refused send reserved a slot');
+    ok(owed(await pace(key('refuse'), 100), 5100, since), 'an allowed wait did not reserve its slot');
+    ok(await pace(key('fresh'), 5000, { maxWaitMs: 1000 }) === 0, 'the first send on a new key was refused');
+    since = performance.now();
+    await pace(key('rush'), 100);
+    const rush = await Promise.all(Array.from({ length: 30 }, () => pace(key('rush'), 100, { maxWaitMs: 500 })));
+    // Every send told to go must have reserved its slot: a refusal answered from stale data lets extra sends through.
+    ok(owed(await pace(key('rush'), 100), (rush.filter(wait => wait <= 500).length + 1) * 100, since), 'more sends were allowed than slots reserved');
+    const rejected = (answer: Promise<number>) => answer.then(() => false, (error: unknown) => error instanceof TypeError && error.message === 'pace_invalid');
+    for (const bad of [0, -1, 1.5, 86_400_001, Number.NaN]) {
+      ok(await rejected(pace(key('bad'), bad)), 'an invalid interval was accepted');
+      ok(await rejected(pace(key('bad'), 100, { holdMs: bad })), 'an invalid hold was accepted');
+      ok(await rejected(pace(key('bad'), 100, { maxWaitMs: bad })), 'an invalid longest wait was accepted');
+    }
+  }
 }
 
 export async function checkConnectionStore(store: ConnectionStore): Promise<void> {

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
+import { paceMs, type PaceAsk } from './credentials.js';
 import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
-import { backoffMs, classify, codeOf, declaredLimit, declaredWait, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
@@ -63,6 +64,12 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve =>
   const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
   const timer = setTimeout(done, ms);
   signal?.addEventListener('abort', done, { once: true });
+});
+// Once the call is aborted the store's answer no longer matters: this ends with 0, and the caller checks its signal.
+const unlessAborted = (answer: Promise<number>, signal?: AbortSignal) => new Promise<number>((resolve, reject) => {
+  const stop = () => { resolve(0); };
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  void answer.then(resolve, reject).finally(() => { signal?.removeEventListener('abort', stop); });
 });
 const NETWORK_ERRORS = new Set([
   'network error', 'Failed to fetch', 'NetworkError when attempting to fetch resource.',
@@ -380,6 +387,7 @@ export type HttpOptions = {
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined;
   minIntervalMs?: number | undefined; timeoutMs?: number | undefined;
   foreignFetch?: typeof fetch | undefined; beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
+  pace?: ((ask: PaceAsk) => Promise<number>) | undefined;
 };
 
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
@@ -399,11 +407,29 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
+  // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
+  const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
+  const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
   async function pace(signal?: AbortSignal): Promise<void> {
+    if (input.pace) {
+      const shared = await unlessAborted(input.pace({ maxWaitMs }), signal);
+      if (shared > maxWaitMs) throw new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: shared });
+      if (shared > 0) await sleep(shared, signal);
+      return;
+    }
     const gap = Math.max(0, nextSend - Date.now());
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
+  const hold = async (error: ProviderHttpError, signal?: AbortSignal) => {
+    const holdMs = Math.min(paceMs(error.retryAfterMs || retry.defaultWaitMs), holdCap);
+    if (input.pace && holdMs > 0) await unlessAborted(input.pace({ holdMs }), signal);
+  };
+  const holdLimit = async (response: ProviderResponse, signal?: AbortSignal) => {
+    const error = classify(entry, response);
+    if (!(error instanceof ProviderHttpError) || error.code !== 'rate_limited') return;
+    try { await hold(error, signal); } catch (cause) { error.cause = cause; throw error; }
+  };
 
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
@@ -472,15 +498,18 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
           if (text !== null) {
             const parsed = parse(text);
             if (!stops({ status, headers: respHeaders, body: parsed })) {
-              const declared = mayLimit ? declaredLimit(classify(entry, { status, headers: respHeaders, data: parsed }, now)) : undefined;
+              const error = status === 429 || mayLimit ? classify(entry, { status, headers: respHeaders, data: parsed }, now) : null;
+              const declared = declaredLimit(error);
               const limited = status === 429 || declared !== undefined;
               if (limited || RETRIED.includes(status)) {
                 const stated = retryAfterMs(respHeaders, now, declaredWait(wait, { status: limited ? 429 : status, headers: respHeaders, body: parsed }, now)) || undefined;
                 const own = Math.ceil(declared?.own ?? 0);
                 if ((stated === undefined ? !onlyStated : stated <= retry.maxWaitMs) && own <= retry.maxWaitMs) {
                   const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
+                  const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
                   release();
-                  await sleep(Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs));
+                  if (limited && error instanceof ProviderHttpError) await hold(error);
+                  await sleep(waitMs);
                   continue;
                 }
               }
@@ -546,6 +575,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, {}, away(), input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
+      if (!left && input.pace && (response.status < 200 || response.status > 299 || entry.errors?.failed !== undefined)) await holdLimit(sentWith(response, rendered()), prepared.signal);
       const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined
         ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,

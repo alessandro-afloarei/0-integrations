@@ -10,11 +10,11 @@ import { sync } from '0-integrations/sync';
 import { checkConnectionStore, checkKeys, fakeProvider } from '0-integrations/testing';
 import type { NewConnection, Sealed } from '0-integrations/vault';
 import { issuesDb } from '../examples/linear-sync/store.js';
+import { queryOf } from './support/database.js';
 import { connectOAuth, GOOD_KEY, openApp, outcome } from './support/derive.js';
 import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
-const queryOf = (sql: postgres.Sql | postgres.TransactionSql): Query => (text, params) => sql.unsafe(text, params);
 const sleep = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms); });
 const sealed = (text: string): Sealed => ({ ciphertext: Buffer.from(text).toString('base64'), iv: 'AQEBAQEBAQEBAQEB',
   authTag: 'AgICAgICAgICAgICAgICAg==', kekVersion: 1, dekVersion: 1, format: 2 });
@@ -287,5 +287,24 @@ describe('the Postgres adapter on a real server', () => {
       return tx`explain (format json) delete from integrations.keys where expires_at <= statement_timestamp()`;
     });
     expect(JSON.stringify(plan)).toContain('keys_expires');
+  });
+
+  test.each(['a row already there', 'no row yet'])('sends waiting behind an uncommitted hold are refused by it, with %s', async row => {
+    const key = `pace:${randomUUID()}`;
+    if (row !== 'no row yet') await keys.pace(key, 1);
+    const waits = await behind(query => postgresKeys(query).pace(key, 100, { holdMs: 60_000 }), query => postgresKeys(query).pace(key, 100, { maxWaitMs: 1000 }));
+    expect(waits.every(wait => wait > 1000)).toBe(true);
+    const left = await keys.pace(key, 100, { maxWaitMs: 1000 });
+    expect([left > 1000, left <= 60_000]).toEqual([true, true]);
+  });
+
+  test('prune removes a pace row whose time has passed and keeps one that has not', async () => {
+    const [past, ahead] = [`pace:${randomUUID()}`, `pace:${randomUUID()}`];
+    await keys.pace(past, 1);
+    await keys.pace(ahead, 1, { holdMs: 60_000 });
+    await sleep(20);
+    await keys.prune();
+    const rows = await pool`select key from integrations.paces where key in (${past}, ${ahead})`;
+    expect(rows.map(row => row.key as string)).toEqual([ahead]);
   });
 });

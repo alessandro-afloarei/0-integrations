@@ -130,7 +130,7 @@ function checkTypes() {
     refreshGrant(oauth, oauthClient, 'r'), revokeGrant(linear, { client: oauthClient, accessToken: 'a' }),
     tokenSource(s2s, { secret: { clientSecret: 's' }, values: { accountId: 'a', clientId: 'c' } }),
     accessToken({ vault: {} as Vault, secrets: postgresStore(query).connections, connectionId: 'c1', provider: linear, withLock, refresh: () => Promise.resolve(grant) }),
-    app.open(linear, 'c1', owner), app.disconnect('c1', owner),
+    app.open(linear, 'c1', owner), app.open(linear, 'c1', owner, { minIntervalMs: 100 }), app.disconnect('c1', owner),
     sync({ client: api, operation: 'issues.list', args: { teamId: '1' }, from: cp, lock: withLock, key: 'k', until: Date.now() + 1000, onPage: page => { expectTypeOf(page.raw).toEqualTypeOf<unknown[]>(); return Promise.resolve(); } }),
     expectTypeOf(api.walk('issues.list', { teamId: '1' })).toExtend<AsyncGenerator<{ raw: unknown[] }>>(),
     verifyWebhook, challengeAnswer, deliveryId, readCappedBody, fakeProvider, fakeFetch, fakeDelivery,

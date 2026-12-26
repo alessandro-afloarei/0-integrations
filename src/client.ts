@@ -222,14 +222,14 @@ const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}
 }));
 
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
-  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs } = options;
+  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs, pace } = options;
   if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
   const values = readValues(entry, given);
   const bases = checked(entry);
   const { clientId } = options;
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
-  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, pace,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     get token() { return options.token ?? ''; } });
   const xml = entry.http.xml === true;

@@ -69,6 +69,8 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const config: IntegrationsConfig = { entries, baseUrl: `${url}/integrations`, store, oauth, appKeys, returnTo: '/done',
     keys: { add: (key, value, ttl) => { added.push([key, value]); return keys.add(prefix + key, value, ttl); }, take: (key, value) => keys.take(prefix + key, value),
       get: key => keys.get(prefix + key),
+      // Unprefixed: a pace key holds a random connection id, so apps sharing a database cannot collide on it.
+      pace: keys.pace.bind(keys),
       ...keys.prune && { prune: () => keys.prune?.() ?? Promise.resolve(0) } },
     keySource: options.keySource ?? keySource({ 1: randomBytes(32) }),
     user: request => {

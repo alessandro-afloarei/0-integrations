@@ -5,6 +5,26 @@
 
 ## Unreleased
 
+### Upgrade
+
+- **`postgresKeys` users** must apply [postgres-004.sql](src/postgres-004.sql) before deploying, and grant the
+  app's role the same rights on `integrations.paces` as on the other tables. Without the table, `pruneKeys()` fails
+  for everyone, and every call through `open()` fails for an entry that declares `http.minIntervalMs`, as 16
+  catalogue entries do. Sign-in, locks, webhooks and calls for entries with no interval keep working without it.
+  The table is unlogged: a crash or a failover empties it, which only lets each connection's next request leave at once.
+- **Calls for those entries can be slower.** With `keys` that have `pace`, clients from separate `open()` calls now
+  share one connection's interval, in any process that shares the keys. Before, each `open()` started its own clock,
+  so the declared interval did not hold across them.
+- **A rate limit on one of those connections now pauses new calls from every client of that connection**, for the
+  wait the provider states, up to 60 seconds unless the entry's `retry.maxWaitMs` says otherwise. A call that would
+  wait longer than that on the shared pace fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
+- **`redisKeys` users** need Redis 5 or later. On an older server, calls through `open()` fail for those same
+  entries.
+
+### Fixes and additions
+
+- `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
+  and `open()` takes a fourth argument, `{ minIntervalMs }`.
 - A walk page has `raw`, the provider's items before they are trimmed to the declared shape.
 - `open()` throws `SecretUnavailable` when a stored key or token field is missing or blank. The vault refuses
   a sealed secret whose format it does not know.

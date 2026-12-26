@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
-import { defineProvider, signInWith, type Webhook } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Webhook } from './catalogue.js';
 import { exa } from './catalogue/exa.js';
 import { firecrawl } from './catalogue/firecrawl.js';
 import { granola } from './catalogue/granola.js';
@@ -12,6 +12,7 @@ import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
 import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
+import type { Keys, PaceAsk } from './credentials.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
@@ -165,6 +166,145 @@ describe('handler, stores & testing contracts', () => {
     if (expired) expect((await store.connections.read('row'))?.version).toBe(3);
     expect(await store.connections.get('row')).toMatchObject(failure === 'token_revoked' || expired
       ? { status: 'needs_reauth', lastError: 'grant_revoked' } : { status: 'active', lastError: null });
+  });
+
+  describe('open shares the connection pace', () => {
+    const owner = { tenantId: 'team', ownerId: 'user' };
+    const paced = (minIntervalMs?: number, auth: Entry['auth'][0] = { kind: 'key' }) => defineProvider({
+      id: 'paced', name: 'Paced', categories: ['tasks'], fields: [{ name: 'apiKey', title: 'API key', secret: true }],
+      auth: [auth], http: { baseUrl: 'https://api.paced.test', ...minIntervalMs === undefined ? {} : { minIntervalMs } },
+    });
+    const setup = async (entry: ReturnType<typeof paced>, keys: Keys = memoryKeys(), answer = () => Response.json({})) => {
+      const store = memoryStore();
+      const keySecret = keySource({ 1: keyB64() });
+      const { kind } = entry.auth[0];
+      const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: keySecret }).seal(owner.tenantId, 'row',
+        kind === 'oauth2' ? { accessToken: 'k', refreshToken: null, expiresAt: null } : { apiKey: 'k' });
+      await store.connections.insert({ id: 'row', ...owner, provider: 'paced', kind, account: null, accountKey: null, values: {}, sealed });
+      const sent: number[] = [];
+      const app = integrations({
+        entries: [entry], baseUrl: 'https://app.test/api', store, keys, keySource: keySecret,
+        user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+        ...kind === 'oauth2' && { oauth: { paced: { client: { clientId: 'id', clientSecret: 'secret' } } } },
+        fetch: () => { sent.push(Date.now()); return Promise.resolve(answer()); },
+      });
+      return { app, sent };
+    };
+    const key = 'pace:paced:row';
+    const asked = (pace: { mock: { calls: [key: string, intervalMs: number, ask?: PaceAsk | undefined][] } }) => pace.mock.calls.map(([k, intervalMs, ask]) => ({ key: k, intervalMs, ask }));
+    const call = (intervalMs: number, ask: PaceAsk = { maxWaitMs: 60_000 }) => ({ key, intervalMs, ask });
+    const recordedKeys = () => {
+      const keys = memoryKeys();
+      const answers: number[] = [];
+      const store = keys.pace.bind(keys);
+      const pace = vi.spyOn(keys, 'pace').mockImplementation(async (...args) => { const answer = await store(...args); answers.push(answer); return answer; });
+      return { keys, pace, answers };
+    };
+
+    test('two clients opened for one connection share its pace', async () => {
+      const entry = paced(150);
+      const { keys, pace, answers } = recordedKeys();
+      const { app } = await setup(entry, keys);
+      const [first, second] = await Promise.all([app.open(entry, 'row', owner), app.open(entry, 'row', owner)]);
+      await Promise.all([first?.json('/a'), second?.json('/b')]);
+      expect(asked(pace)).toEqual([call(150), call(150)]);
+      const [none, left] = answers.sort((a, b) => a - b);
+      expect(none).toBe(0);
+      expect(left).toBeGreaterThan(0);
+      expect(left).toBeLessThanOrEqual(150);
+    });
+
+    test('the fourth argument of open overrides the entry interval', async () => {
+      const { keys, pace } = recordedKeys();
+      const bare = paced();
+      await (await (await setup(bare, keys)).app.open(bare, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
+      expect(asked(pace)).toEqual([call(150)]);
+      pace.mockClear();
+      const slow = paced(500);
+      await (await (await setup(slow, keys)).app.open(slow, 'row', owner, { minIntervalMs: 150 }))?.json('/a');
+      expect(asked(pace)).toEqual([call(150)]);
+    });
+
+    test.each([[150.5, 151], [200_000_000, 86_400_000]])('an interval of %d reaches the store as %d', async (interval, stored) => {
+      const entry = paced(interval);
+      const { keys, pace } = recordedKeys();
+      const { app } = await setup(entry, keys);
+      await expect((await app.open(entry, 'row', owner))?.json('/a')).resolves.toEqual({});
+      expect(asked(pace)).toEqual([call(stored)]);
+    });
+
+    test.each([
+      { kind: 'oauth2', authorizeUrl: 'https://paced.test/auth', tokenUrl: 'https://paced.test/token' },
+      { kind: 'token', request: { url: 'https://paced.test/token', body: { key: '{apiKey}' } } },
+    ] as const)('a $kind connection shares the pace too', async auth => {
+      const entry = paced(150, auth);
+      const { keys, pace } = recordedKeys();
+      const { app } = await setup(entry, keys, () => Response.json({ access_token: 't', token_type: 'bearer', expires_in: 3600 }));
+      await (await app.open(entry, 'row', owner))?.json('/a');
+      expect(asked(pace)).toEqual([call(150)]);
+    });
+
+    test.each([
+      [undefined, { minIntervalMs: 0 }],
+      [150, { minIntervalMs: 0 }],
+      [undefined, undefined],
+    ])('a connection with no interval, or an option of 0, asks the store nothing (entry interval %s, options %j)', async (declared, options) => {
+      const entry = paced(declared);
+      const { keys, pace } = recordedKeys();
+      const { app, sent } = await setup(entry, keys);
+      await expect((await app.open(entry, 'row', owner, options))?.json('/a')).resolves.toEqual({});
+      expect(pace).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(1);
+    });
+
+    test.each([
+      ['the entry', 150, undefined],
+      ['the option', undefined, { minIntervalMs: 150 }],
+    ])('a store with no pace keeps the local clock on the interval of %s', async (_from, declared, options) => {
+      const entry = paced(declared);
+      const { add, get, take, prune } = memoryKeys();
+      const { app, sent } = await setup(entry, { add, get, take, prune });
+      const api = await app.open(entry, 'row', owner, options);
+      const started = Date.now();
+      await api?.json('/a');
+      await api?.json('/b');
+      expect((sent[1] ?? 0) - started).toBeGreaterThanOrEqual(140);
+    });
+
+    test('a rate limit on one client holds the pace for the others', async () => {
+      const entry = paced(50);
+      const { keys, pace, answers } = recordedKeys();
+      const { app } = await setup(entry, keys, () => new Response(null, { status: 429, headers: { 'retry-after': '2' } }));
+      const first = await app.open(entry, 'row', owner);
+      await expect(first?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
+      expect(asked(pace)).toEqual([call(50), call(50, { holdMs: 2000 })]);
+      const waiting = new AbortController();
+      const second = (await app.open(entry, 'row', owner))?.json('/b', { signal: waiting.signal });
+      await vi.waitFor(() => { expect(answers).toHaveLength(3); });
+      expect(answers[2]).toBeGreaterThan(1500);
+      waiting.abort();
+      await expect(second).rejects.toMatchObject({ code: 'unavailable' });
+    });
+
+    test('callers that give up under overload leave a queue no longer than the accepted wait', async () => {
+      const entry = defineProvider({ ...paced(), http: { baseUrl: 'https://api.paced.test', minIntervalMs: 50, retry: { limit: 0, maxWaitMs: 500 } } });
+      const { keys, answers } = recordedKeys();
+      const { app, sent } = await setup(entry, keys);
+      const api = await app.open(entry, 'row', owner);
+      const giveUp = new AbortController();
+      const calls = Promise.allSettled(Array.from({ length: 60 }, async () => api?.json('/a', { signal: giveUp.signal })));
+      await vi.waitFor(() => { expect(answers).toHaveLength(60); });
+      setTimeout(() => { giveUp.abort(); }, 100);
+      const ended = await calls;
+      const refused = ended.filter(call => call.status === 'rejected' && call.reason instanceof ProviderHttpError && call.reason.detail === 'paced');
+      expect(refused.length).toBeGreaterThanOrEqual(40);
+      expect(answers.filter(wait => wait > 500)).toHaveLength(refused.length);
+      expect(sent).toHaveLength(ended.filter(call => call.status === 'fulfilled').length);
+      // An accepted wait of 500 ms and one 50 ms slot make the queue at most 550 ms long. Sixty slots would be 3,000.
+      await new Promise(resolve => { setTimeout(resolve, 700); });
+      await expect(api?.json('/last')).resolves.toEqual({});
+      expect(answers.at(-1)).toBe(0);
+    });
   });
 
   test('integrations() OAuth 2 connect, open, webhooks & disconnect', async () => {
@@ -462,6 +602,13 @@ describe('handler, stores & testing contracts', () => {
     await Promise.all([checkKeys(shared), checkKeys(shared)]);
     await checkConnectionStore(memoryStore());
 
+    const paced = memoryKeys();
+    await paced.pace('past', 1);
+    await paced.pace('ahead', 1, { holdMs: 60_000 });
+    await new Promise(resolve => { setTimeout(resolve, 10); });
+    expect(await paced.prune()).toBe(1);
+    expect(await paced.pace('ahead', 1, { maxWaitMs: 1 })).toBeGreaterThan(1);
+
     const kv = new Map<string, string>();
     const run: Command = ([cmd, ...args]) => {
       if (cmd === 'SET') {
@@ -500,7 +647,7 @@ describe('handler, stores & testing contracts', () => {
       await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
       await db.exec(`insert into integrations.connections (id, tenant_id, owner_id, provider, kind, "values", sealed)
         values ('legacy', 'team', 'owner', 'exa', 'key', '{}', '{}')`);
-      for (const file of ['postgres-002.sql', 'postgres-003.sql']) {
+      for (const file of ['postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']) {
         const sql = readFileSync(new URL(file, import.meta.url), 'utf8');
         await db.exec(sql);
         await db.exec(sql);
