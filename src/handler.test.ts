@@ -590,6 +590,51 @@ describe('handler, stores & testing contracts', () => {
     }
   }, 15_000);
 
+  describe('an API key the provider refuses', () => {
+    const owner = { tenantId: 't1', ownerId: 'u1' };
+    const keyed = signInWith(acme, 'key');
+    const setup = async (entry: Entry, me: () => Response) => {
+      const store = memoryStore(), events: IntegrationEvent[] = [], asked: string[] = [];
+      let revoked = false;
+      const app = integrations({ entries: [entry], baseUrl: 'https://app.test/api', store, keys: memoryKeys(), keySource: keySource({ 1: keyB64() }),
+        user: () => Promise.resolve(owner), returnTo: '/', onRevokeFailed: () => undefined, onEvent: event => { events.push(event); },
+        fetch: (url, init) => {
+          const { pathname } = new URL(new Request(url, init).url);
+          if (revoked) asked.push(pathname);
+          return Promise.resolve(!revoked ? Response.json({ id: 'a1' }) : pathname === '/me' ? me() : new Response(null, { status: 401 }));
+        } });
+      const answer = await app.handler(new Request('https://app.test/api/connect/acme', { method: 'POST',
+        headers: { origin: 'https://app.test', 'content-type': 'application/json' }, body: JSON.stringify({ secret: { apiKey: 'key-1' } }) }));
+      const { connection } = await answer.json() as { connection: string };
+      revoked = true;
+      return { asked, open: async () => await app.open(entry, connection, owner), health: async () => {
+        const row = await store.connections.get(connection);
+        return [row?.status ?? 'active', row?.lastError ?? null, events.filter(event => event.type === 'connection.needs_reauth').length];
+      } };
+    };
+
+    test('needs_reauth is set once the sign-in check refuses it too, and is not checked again', async () => {
+      const { asked, open, health } = await setup(keyed, () => new Response(null, { status: 401 }));
+      const api = await open();
+      await expect(api?.json('/items')).rejects.toMatchObject({ code: 'rejected', status: 401 });
+      expect(await health()).toEqual(['needs_reauth', 'rejected', 1]);
+      await expect(api?.json('/items')).rejects.toMatchObject({ status: 401 });
+      await expect((await open())?.json('/items')).rejects.toMatchObject({ status: 401 });
+      expect(await health()).toEqual(['needs_reauth', 'rejected', 1]);
+      expect(asked).toEqual(['/items', '/me', '/items', '/items']);
+    });
+
+    test.each<[string, Entry, () => Response]>([
+      ['one endpoint refuses it, and the sign-in check accepts it', keyed, () => Response.json({ id: 'a1' })],
+      ['the sign-in check cannot tell', keyed, () => new Response(null, { status: 503 })],
+      ['the entry has no sign-in check', { ...keyed, identify: undefined } as unknown as Entry, () => new Response(null, { status: 401 })],
+    ])('the connection stays active when %s', async (_, entry, me) => {
+      const { open, health } = await setup(entry, me);
+      await expect((await open())?.json('/items')).rejects.toMatchObject({ code: 'rejected', status: 401 });
+      expect(await health()).toEqual(['active', null, 0]);
+    });
+  });
+
   test('checkConnectionStore catches an adapter that ignores the key check during reconnect', async () => {
     const store = memoryStore();
     const replace = store.connections.replace.bind(store.connections);

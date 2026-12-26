@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { identifyAccount } from './account.js';
 import { credentialCache } from './cache.js';
 import { signInWith, type Auth, type Category, type Entry, type Field, type Webhook } from './catalogue.js';
 import { deepFreeze } from './catalogue-helpers.js';
@@ -7,6 +8,7 @@ import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
+import { defaultFetch } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
@@ -210,6 +212,13 @@ export function integrations(config: IntegrationsConfig): Integrations {
   async function tryFlagReauth(row: Pick<Connection, 'id' | 'provider' | 'tenantId' | 'ownerId'>, reason: ReauthReason, expected: number): Promise<void> {
     try { await flagReauth(row, reason, expected); }
     catch (error) { emit({ type: 'connection.status_update_failed', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, errorCode: errorCodeOf(error) }); }
+  }
+
+  // A 401 may be about one endpoint only, so the sign-in check decides. When it cannot tell, the caller still gets its 401.
+  async function refusesKey(provider: Entry, key: string, values: Connection['values']): Promise<boolean> {
+    try { await identifyAccount(provider, { fetch: defaultFetch(provider), ...options(provider.id), token: key, values }); }
+    catch (error) { return error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.code === 'rejected'); }
+    return false;
   }
 
   async function save(owner: Owner, entry: Entry, done: Connected, reconnectId?: string, retry = true): Promise<string | { error: 'connection_unknown' | 'account_mismatch' }> {
@@ -474,7 +483,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
       if (!kept || kept.version < version) sources.set(connectionId, { version, token });
       return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
     }
-    return client(provider, { token: key, values, ...clientOptions }) as unknown as Client<E>;
+    let flagged = row.status === 'needs_reauth';
+    const token = managedToken(async rejected => {
+      if (rejected !== undefined && !flagged && await refusesKey(provider, key, values)) {
+        flagged = true;
+        await tryFlagReauth(row, 'rejected', version);
+      }
+      return { token: key };
+    });
+    return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
   }
 
   async function disconnect(connectionId: string, owner: Owner): Promise<boolean | 'changed'> {
