@@ -5,6 +5,7 @@
 
 ## Unreleased
 
+- A walk page has `raw`, the provider's items before they are trimmed to the declared shape.
 - `open()` throws `SecretUnavailable` when a stored key or token field is missing or blank. The vault refuses
   a sealed secret whose format it does not know.
 - OAuth calls read at most 10 MiB of any answer. A refused refresh is `GrantRevoked` even when the provider

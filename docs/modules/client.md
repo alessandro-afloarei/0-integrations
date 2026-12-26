@@ -104,7 +104,7 @@ Invalid entries (clashing method names like `json`/`request`/`paginate`/`walk`/`
 
 ## A walk that resumes
 
-`api.walk(id, args, { from })` yields `{ records, skipped, next, done }` one page at a time so you can pause and resume across jobs:
+`api.walk(id, args, { from })` yields `{ records, raw, skipped, next, done }` one page at a time so you can pause and resume across jobs:
 
 ```ts
 const api = client(tasks, { token });
@@ -117,6 +117,7 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 - **`next`** is an opaque JSON checkpoint bound to the entry, operation, args, and base/headers. Pass `from: null` to start from page 1.
 - **`from_invalid`** is thrown before sending if the call, paging rules, or operation schema changed (doc URLs and param descriptions may change safely). Reset to `null` and restart.
 - A repeated cursor stops the walk before delivering the offending page.
+- **`raw`** holds every item the provider returned for the page, before it is trimmed to the declared shape. An item that fails its shape is in `raw` and is reported in `skipped`.
 - Inside background jobs, prefer [`sync`](sync.md), which wraps `walk` with a deadline and a lease.
 
 ### A list that reads only what changed

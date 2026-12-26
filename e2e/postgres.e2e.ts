@@ -108,6 +108,35 @@ describe('the Postgres adapter on a real server', () => {
     } finally { await Promise.all([app.close(), world.close()]); }
   });
 
+  test('a synced page stores the fields the entry does not declare, and the items it skipped', async () => {
+    const world = await openWorld();
+    const app = await openApp(world, [linear]);
+    try {
+      world.serve(fakeProvider(linear, { key: GOOD_KEY }));
+      const { connection: id } = await outcome((await connectOAuth(app, world, linear)).done);
+      if (!id) throw new Error('Linear sign-in failed');
+      const table = `raw_issues_${randomUUID().replaceAll('-', '')}`;
+      await pool.unsafe(`create table ${table} (id text primary key, data jsonb not null)`);
+      const kept = { id: '1', title: 'kept', url: 'https://example.test/issue', team: { id: 'team' }, state: { id: 'new', name: 'New' },
+        createdAt: '2026-01-01', updatedAt: '2026-02-01', customFields: { tier: 'gold' } };
+      world.script(call => call.body.includes('query Issues'), (_request: unknown, response: ServerResponse) => {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: { issues: {
+          nodes: [kept, { id: 'bad', undeclared: true }], pageInfo: { hasNextPage: false, endCursor: null } } } }));
+      });
+      const api = await app.jobs.open(linear, id, app.owner);
+      if (!api) throw new Error('missing connection');
+      await expect(sync({ client: api, operation: 'issues.list', args: { teamId: 'team' }, from: null, key: id, lock: lockFrom(keys),
+        until: Date.now() + 30_000, onPage: async page => {
+          expect(page.skipped).toEqual(['bad']);
+          expect(page.records).toHaveLength(1);
+          expect(page.records[0]).not.toHaveProperty('customFields');
+          for (const item of page.raw as { id: string }[]) await pool.unsafe(`insert into ${table} (id, data) values ($1, $2::text::jsonb)`, [item.id, JSON.stringify(item)]);
+        } })).resolves.toEqual({ done: true, next: null });
+      expect([...await pool.unsafe(`select id, data from ${table} order by id`)]).toEqual([{ id: '1', data: kept }, { id: 'bad', data: { id: 'bad', undeclared: true } }]);
+      await pool.unsafe(`drop table ${table}`);
+    } finally { await Promise.all([app.close(), world.close()]); }
+  });
+
   test('two tenant-key inserts behind an uncommitted one both answer the committed key, its version untouched', async () => {
     const tenantId = randomUUID();
     const answers = await behind(query => postgresStore(query).tenantKeys.insert(tenantId, sealed('held')),

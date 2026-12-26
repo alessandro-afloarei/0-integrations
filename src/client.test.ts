@@ -158,6 +158,49 @@ describe('client operations, paging & sync', () => {
     await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
+  describe('a walk page carries raw', () => {
+    const raws = defineProvider({ ...acme, operations: {
+      'items.list': acme.operations['items.cursor'],
+      'things.list': { path: '/things', paging: 'cursor', result: { id: 'string' } },
+      'maybe.list': { path: '/maybe', paging: 'cursor', records: 'items', result: { 'items?': [{ id: 'string' }], meta: { 'next?': 'string' } } },
+    } });
+    const answering = (body: unknown) => client(raws, { token: 'k', fetch: () => Promise.resolve(Response.json(body)) });
+
+    test('keeps undeclared fields and the items that fail their shape', async () => {
+      const api = answering({ items: [{ id: 'a', custom: { tier: 'gold' } }, { id: 7 }, { id: 'c' }], meta: { next: null } });
+      const { value: page } = await api.walk('items.list').next();
+      expect(page?.records).toEqual([{ id: 'a' }, { id: 'c' }]);
+      expect(page?.skipped).toHaveLength(1);
+      expect(page?.raw).toEqual([{ id: 'a', custom: { tier: 'gold' } }, { id: 7 }, { id: 'c' }]);
+    });
+
+    test('an empty page has an empty raw list', async () => {
+      const { value: page } = await answering({ items: [], meta: { next: null } }).walk('items.list').next();
+      expect(page?.raw).toEqual([]);
+    });
+
+    test('an operation with no records path puts each answer in raw', async () => {
+      const { value: page } = await answering({ id: 'a', extra: 1 }).walk('things.list').next();
+      expect(page?.raw).toEqual([{ id: 'a', extra: 1 }]);
+    });
+
+    test('an optional list that is absent adds nothing to raw', async () => {
+      const { value: page } = await answering({ meta: {} }).walk('maybe.list').next();
+      expect(page).toMatchObject({ records: [], raw: [], done: true });
+    });
+
+    test('an XML walk keeps the items as the XML reader produced them', async () => {
+      const xml = defineProvider({ ...acme, http: { ...acme.http, xml: true }, operations: {
+        'counts.list': { path: '/cursor', paging: 'cursor', records: 'Result.Item', result: { Result: { Item: [{ id: 'string', count: 'integer' }], 'next?': 'string' } } },
+      } });
+      const body = '<Result><Item><id>a</id><count>42</count></Item><Item><id>b</id><count>7</count></Item></Result>';
+      const api = client(xml, { token: 'k', fetch: () => Promise.resolve(new Response(body, { headers: { 'content-type': 'application/xml' } })) });
+      const { value: page } = await api.walk('counts.list').next();
+      expect(page?.raw).toEqual([{ id: 'a', count: '42' }, { id: 'b', count: '7' }]);
+      expect(page?.records).toEqual([{ id: 'a', count: 42 }, { id: 'b', count: 7 }]);
+    });
+  });
+
   test('Zoho CRM uses the first page token, resumes across the 2,000-record boundary and keeps the filters', async () => {
     const sent: URLSearchParams[] = [];
     const open = () => client(zohocrm, {
