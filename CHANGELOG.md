@@ -29,9 +29,16 @@
     delete or replace whatever a finished pass did not return, pass `from: null` for that run, or you will delete
     records that still exist.
   - A run that reads only changes does not reveal deletions. To find them, pass `from: null` regularly.
+- **Calls with a `signal` are now retried** like calls without one, when the entry declares `http.retry` and the call is
+  idempotent. Such a call can take longer than before: up to `retry.maxWaitMs`, 60 seconds by default. An abort ends the wait.
+- **A revoked API key now marks its connection `needs_reauth`**, and a `syncWorker` stops asking the provider until the
+  person signs in again. After a `401`, `open()`'s client repeats the entry's `identify` request once, and flags the
+  connection only if that is refused too.
 
 ### Fixes and additions
 
+- Callers that meet an expired token while another one refreshes it wait up to 5 seconds for the new token. Before,
+  all but one failed at once with `RefreshBusy`.
 - `0-integrations/sync` has [`syncWorker`](docs/modules/sync.md#syncworker): it keeps a connection's records in
   `integrations.records`, marks deletions, hands each change to your `onChanges`, and reports why a stream is stale.
 - `catalogueSource` builds a source for it from the paged operations of any catalogue entry. `hubspotCrm`, from

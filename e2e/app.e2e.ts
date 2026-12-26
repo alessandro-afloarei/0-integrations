@@ -624,6 +624,27 @@ test("the call route answers the operation's own refusals alone: the store faili
   expect((await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get))).status).toBe(200);
 });
 
+test('twenty jobs at once on an expired grant, through two instances of the app, refresh it once and all get an answer', async () => {
+  world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 1 }));
+  const app = await open([linear]);
+  const { connection = '' } = await outcome((await connectOAuth(app, world, linear)).done);
+  await new Promise(resolve => { setTimeout(resolve, 1100); });
+  world.script(call => call.body.includes('grant_type=refresh_token'), (_request, response) => {
+    setTimeout(() => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ access_token: GOOD_KEY, token_type: 'bearer', refresh_token: 'kit-refresh', expires_in: 3600 }));
+    }, 700);
+  });
+  const get = linear.operations['issues.get'];
+  const job = async () => {
+    const answer = await app.send('POST', `/calls/linear/${connection}/issues.get`, sampleArgs(get));
+    return answer.status;
+  };
+  const inThisProcess = async () => { await (await app.jobs.open(linear, connection, app.owner))?.issues.get(sampleArgs(get) as { id: string }); return 200; };
+  expect(await Promise.all(Array.from({ length: 20 }, (_, at) => (at % 2 ? job() : inThisProcess())))).toEqual(Array.from({ length: 20 }, () => 200));
+  expect(asked('grant_type=refresh_token')).toBe(1);
+});
+
 test("a store failing during an OAuth 2 refresh inside the call is the app's 500, whatever its error's word; a person's bad argument is a clean 400", async () => {
   world.serve(fakeProvider(linear, { key: GOOD_KEY, expiresIn: 30 }));
   const app = await open([linear]);
@@ -827,6 +848,31 @@ test('a rejected token-kind exchange marks needs_reauth, and markNeedsReauth enf
   expect(await app.jobs.markNeedsReauth(connection, app.owner, 'reauth_required', { expectedVersion: currentVersion + 99 })).toBe(false);
   expect(await app.jobs.markNeedsReauth(connection, app.owner, 'reauth_required', { expectedVersion: currentVersion })).toBe(true);
   expect((await app.store.connections.get(connection))?.lastError).toBe('reauth_required');
+});
+
+test('a revoked API key marks its connection needs_reauth, one refused endpoint does not, and a new sign-in heals it', async () => {
+  world.serve(fakeProvider(linearKey, { key: GOOD_KEY }));
+  const app = await open([linearKey]);
+  const connect = async () => (await outcome(await app.send('POST', '/integrations/connect/linear', { secret: secretOf(linearKey, GOOD_KEY) }))).connection ?? '';
+  const connection = await connect();
+  const health = async () => {
+    const [row] = await (await app.send('GET', '/integrations/connections')).json() as { status: string; lastError: string | null }[];
+    return [row?.status, row?.lastError, app.events.filter(event => event.type === 'connection.needs_reauth').length];
+  };
+  const call = async () => { await (await app.jobs.open(linearKey, connection, app.owner))?.issues.get(sampleArgs(linear.operations['issues.get']) as { id: string }); };
+  const refuse = (_request: unknown, response: ServerResponse) => { response.writeHead(401, { 'content-type': 'application/json' }).end('{}'); };
+
+  world.script(sent => sent.url.endsWith('/graphql'), refuse);
+  await expect(call()).rejects.toMatchObject({ code: 'rejected', status: 401 });
+  expect(await health()).toEqual(['active', null, 0]);
+
+  world.script(sent => sent.url.endsWith('/graphql'), refuse, refuse);
+  await expect(call()).rejects.toMatchObject({ code: 'rejected', status: 401 });
+  expect(await health()).toEqual(['needs_reauth', 'rejected', 1]);
+
+  expect(await connect()).toBe(connection);
+  expect(await health()).toEqual(['active', null, 1]);
+  await call();
 });
 
 test('KEK rotation (rewrapTenantKey + rewrapAllTenantKeys) works end-to-end', async () => {

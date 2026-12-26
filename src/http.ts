@@ -508,8 +508,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
                   const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
                   const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
                   release();
-                  if (limited && error instanceof ProviderHttpError) await hold(error);
-                  await sleep(waitMs);
+                  if (limited && error instanceof ProviderHttpError) await hold(error, signal);
+                  await sleep(waitMs, signal);
                   continue;
                 }
               }
@@ -629,7 +629,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : ''));
     }
     if (named === undefined) base ??= home;
-    const read = (idempotent ?? bodiless(method)) && !signal && !(body instanceof Blob);
+    const read = (idempotent ?? bodiless(method)) && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);

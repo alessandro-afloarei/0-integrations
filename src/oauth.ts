@@ -333,7 +333,7 @@ export async function revokeGrant<const E extends Entry>(entry: E, input: { acce
     const http = createClient(entry, { token: () => (accessToken ??= Promise.resolve(input.accessToken).then(token => token ?? Promise.reject(UNSENT))),
       fetch: statusFirst(fetch ?? defaultFetch(entry)), values, get clientId() { return client && clientIdOf(entry, client.clientId); },
       get appKey() { return appKeyOf(entry, input); }, ...callBase(entry, revoke.request) });
-    const response = await http.request(...callRequest(revoke.request, signal === undefined ? {} : { signal }));
+    const response = await http.request(...callRequest(revoke.request, signal === undefined ? {} : { signal, idempotent: false }));
     const decided = unanswered(entry, response);
     if (decided) throw decided;
     if (emptyAnswers.has(response) && classify(entry, response) === null) return;

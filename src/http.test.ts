@@ -168,6 +168,25 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     expect([a, b, refreshes]).toEqual([{ ok: true }, { ok: true }, 1]);
   });
 
+  test.each<[string, () => Promise<Response>]>([
+    ['a 503', () => Promise.resolve(new Response(null, { status: 503 }))],
+    ['a rate limit', () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '0.01' } }))],
+    ['a network error', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('a call with a signal is retried after %s like one without', async (_, fail) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json({ ok: true }))).mockImplementationOnce(fail);
+    const http = createClient(retrying({ maxWaitMs: 50 }), { token: 'k', fetch });
+    await expect(http.json('/items', { signal: new AbortController().signal })).resolves.toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('an abort during the wait before a retry ends the call at once, and nothing more is sent', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '30' } })));
+    const started = Date.now();
+    await expect(createClient(retrying({}), { token: 'k', fetch }).json('/items', { signal: AbortSignal.timeout(50) })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   test('a same-value renewal can be retried on a later 401 and old requests use the latest credential', async () => {
     const renewals: string[] = [];
     let resume: () => void = () => { throw new Error('missing delayed request'); };
