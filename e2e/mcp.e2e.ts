@@ -22,7 +22,7 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
     if (request.headers.get('authorization') !== 'Bearer kit-user') return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer' } });
     const api = await app.jobs.open(pipedriveKey, connection, app.owner);
     if (!api) return new Response(null, { status: 403 });
-    return mcp(request, searchTools(agentTools(pipedriveKey, api, { cursorKey: `kit-secret-of-32-characters-or-more:${connection}` })));
+    return mcp(request, searchTools(agentTools(pipedriveKey, api, { cursorKey: { secret: 'kit-secret-of-32-characters-or-more', scope: connection } })));
   };
   const server = createServer((incoming, outgoing) => {
     void (async () => {
@@ -53,6 +53,7 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
   const client = await open('kit-user');
   expect(client.getProtocolEra()).toBe(mode === 'auto' ? 'modern' : 'legacy');
   expect((await client.listTools()).tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([['search_tools', true], ['run_tool', true]]);
+  expect(client.getServerCapabilities()).toEqual({ tools: { listChanged: false } });
   const call = async (name: string, args: Record<string, unknown>) => {
     const { content, isError } = await client.callTool({ name, arguments: args }) as { content: { text: string }[]; isError?: boolean };
     return { answer: isError ? content[0]?.text : JSON.parse(content[0]?.text ?? 'null') as unknown };

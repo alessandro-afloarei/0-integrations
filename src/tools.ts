@@ -39,8 +39,8 @@ type Loose = { walk(id: string, args: Readonly<Record<string, unknown>>, options
 
 // A checkpoint can name the next request's path, so a model must not be able to write one: a cursor is a checkpoint signed for its operation,
 // with a key that only these tools have.
-function cursors(key: string | Buffer, id: string) {
-  const sign = (checkpoint: string) => createHmac('sha256', key).update(`${id}\n${checkpoint}`).digest('base64url');
+function cursors(key: Buffer, operation: string) {
+  const sign = (checkpoint: string) => createHmac('sha256', key).update(`${operation}\n${checkpoint}`).digest('base64url');
   return { write: (next: Checkpoint) => `${sign(JSON.stringify(next))}.${JSON.stringify(next)}`,
     read(cursor: unknown): Checkpoint {
       const dot = typeof cursor === 'string' ? cursor.indexOf('.') : -1;
@@ -56,13 +56,17 @@ function cursors(key: string | Buffer, id: string) {
  * The operations of a catalogue entry as tools an agent can call on one connection, through the client `open` or `client` gave for it.
  * Only reads unless `allow` says more, and only `operations` when it is given. An operation that takes or returns a file is left out.
  * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tool that gave it,
- * unless `cursorKey` gives the tools of every call the same secret: at least 32 characters, and a different one for each connection.
+ * unless `cursorKey` gives the tools of every call the same key: a `secret` of at least 32 characters that you keep, and a `scope`, the connection's id,
+ * so that the cursor of one connection is no use on another.
  */
 export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
-  { allow = ['read'], operations, cursorKey }: { allow?: readonly ToolKind[]; operations?: readonly string[]; cursorKey?: string } = {}): AgentTool[] {
-  // A short secret could be guessed, and an empty one is what a missing environment variable gives.
-  if (cursorKey !== undefined && cursorKey.length < 32) throw new TypeError('cursor_key_short');
-  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {}, key = cursorKey ?? randomBytes(32);
+  { allow = ['read'], operations, cursorKey }: { allow?: readonly ToolKind[]; operations?: readonly string[]; cursorKey?: { secret: string; scope: string } } = {}): AgentTool[] {
+  // The two are checked apart: joined in one text, a missing secret would hide behind a long scope. A missing environment variable gives no secret.
+  if (cursorKey && (typeof cursorKey.secret !== 'string' || cursorKey.secret.length < 32)) throw new TypeError('cursor_key_short');
+  if (cursorKey && (typeof cursorKey.scope !== 'string' || cursorKey.scope === '')) throw new TypeError('cursor_scope_missing');
+  // The entry is in the key, so two entries that name an operation alike cannot read each other's cursors.
+  const key = cursorKey ? createHmac('sha256', cursorKey.secret).update(`${entry.id}\n${cursorKey.scope}`).digest() : randomBytes(32);
+  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {};
   // A misspelt name would only make a tool disappear.
   for (const id of operations ?? []) if (!Object.hasOwn(declared, id)) throw new TypeError(`operation_unknown: ${id}`);
   return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(kindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {

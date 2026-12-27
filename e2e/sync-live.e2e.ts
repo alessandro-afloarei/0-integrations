@@ -175,7 +175,7 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('an agent\'s 
   const endpoint = mcpHandler({ name: 'live', version: '1.0.0' });
   const mcp = new Client({ name: 'live-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
   await mcp.connect(new StreamableHTTPClientTransport(new URL('http://mcp.test/mcp'), { fetch: (input, init) => endpoint(new Request(input, init),
-    searchTools(agentTools(pipedriveKey, api, { cursorKey: `a-secret-of-32-characters-or-more:${connectionId}` }))) }));
+    searchTools(agentTools(pipedriveKey, api, { cursorKey: { secret: 'a-secret-of-32-characters-or-more', scope: connectionId } }))) }));
   const overMcp: string[] = [];
   for (let cursor: string | null | undefined; cursor !== null;) {
     const { content } = await mcp.callTool({ name: 'run_tool', arguments: { name: 'pipedrive_persons_list', args: { limit: 2, ...(cursor ? { cursor } : {}) } } }) as { content: { text: string }[] };

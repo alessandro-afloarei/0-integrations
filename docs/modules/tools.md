@@ -34,7 +34,7 @@ A tool for a paged operation returns one page, `{ records, cursor }`, and takes 
 
 A cursor is signed with a key that one `agentTools` call makes for its tools, because it can name the path of the next request, and a model must not write that. So a cursor works only with the tool that gave it: keep the same tools for one run of the agent. With tools built again, an old cursor throws `cursor_invalid`, and the agent has to call the tool without a cursor to read from the first page.
 
-An app that builds the tools for every request, as an [MCP endpoint](mcp.md) does, gives them a key of its own: `agentTools(entry, api, { cursorKey })`. It is a secret of at least 32 characters, the same on every call, with the connection's id in it so that one connection's cursor is no use on another. A shorter one throws `cursor_key_short`.
+An app that builds the tools for every request, as an [MCP endpoint](mcp.md) does, gives them a key of its own: `agentTools(entry, api, { cursorKey: { secret, scope } })`. `secret` is at least 32 characters that you keep, the same on every call, and `scope` is the connection's id, so that one connection's cursor is no use on another. A missing or shorter secret throws `cursor_key_short`, and a missing scope `cursor_scope_missing`.
 
 ## Give them to a model
 

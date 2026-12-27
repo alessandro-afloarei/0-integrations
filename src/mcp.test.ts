@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { pipedrive } from './catalogue/pipedrive.js';
 import { signInWith } from './catalogue.js';
 import { client } from './client.js';
+import { ProviderHttpError } from './errors.js';
 import { mcpHandler } from './mcp.js';
 import { fakePipedrive } from './pipedrive/fake.js';
 import { fakeFetch } from './testing.js';
@@ -37,7 +38,7 @@ test.each(['auto', 'legacy'] as const)('a client of the %s protocol lists the to
   expect((await mcp.listTools()).tools).toEqual([
     { name: 'acme_tickets_get', description: 'acme_tickets_get.', inputSchema: tools[0]?.inputSchema, annotations: { readOnlyHint: true, destructiveHint: false } },
     { name: 'acme_tickets_delete', description: 'acme_tickets_delete.', inputSchema: tools[0]?.inputSchema, annotations: { readOnlyHint: false, destructiveHint: true } },
-    { name: 'acme_tickets_create', description: 'acme_tickets_create.', inputSchema: tools[0]?.inputSchema, annotations: { readOnlyHint: false, destructiveHint: false } },
+    { name: 'acme_tickets_create', description: 'acme_tickets_create.', inputSchema: tools[0]?.inputSchema, annotations: { readOnlyHint: false, destructiveHint: true } },
     { name: 'acme_broken', description: 'acme_broken.', inputSchema: tools[0]?.inputSchema, annotations: { readOnlyHint: true, destructiveHint: false } }]);
 
   // A result is the JSON of what the tool resolved to, and a tool gets the signal of its request.
@@ -67,7 +68,10 @@ test('a request from a web page is refused unless its origin is named, and the e
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(origin === undefined ? {} : { origin }) },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) }), tools);
   const closed = mcpHandler({ name: 'acme', version: '1.0.0' }), open = mcpHandler({ name: 'acme', version: '1.0.0', origins: ['https://app.acme.test'] });
-  expect([(await post(closed, 'https://app.acme.test')).status, (await post(open, 'https://evil.test')).status, (await post(open, 'null')).status]).toEqual([403, 403, 403]);
+  for (const origin of ['https://evil.test', 'null', 'https://app.acme.test.evil.test', 'https://APP.acme.test', 'https://app.acme.test/', 'https://app.acme.test, https://evil.test']) {
+    expect([origin, (await post(open, origin)).status]).toEqual([origin, 403]);
+  }
+  expect((await post(closed, 'https://app.acme.test')).status).toBe(403);
   for (const answer of [await post(closed), await post(open, 'https://app.acme.test')]) {
     expect(answer.status).toBe(200);
     // A request that names no protocol version is one of the older revisions, which the SDK answers as an event stream of one message.
@@ -75,6 +79,36 @@ test('a request from a web page is refused unless its origin is named, and the e
   }
   expect((await closed(new Request('https://api.acme.test/mcp'), tools)).status).toBe(405);
   expect(calls).toEqual([]);
+});
+
+test('a client reads an error\'s message only when it is one of the library\'s codes, whatever the app\'s own callback does', async () => {
+  const seen: unknown[] = [];
+  const failing = (name: string, error: Error) => tool(name, 'read', () => Promise.reject(error));
+  const tools = [failing('limited', new ProviderHttpError('rate_limited', 429, 'the provider said: token sk_live_1 is over its limit')), failing('argument', new TypeError('param_invalid: id')),
+    // The shape of a code is not enough: these come from elsewhere, and say what a client must not read.
+    failing('database', new Error('error: connection to postgres://admin:hunter2@10.0.0.7:5432/app refused')), failing('token', new TypeError('unauthorized: Bearer sk_live_1 was rejected')),
+    failing('control', new TypeError('param_invalid: id\u001b[31m')), failing('long', new TypeError(`param_invalid: ${'x'.repeat(201)}`)), failing('text', 'param_invalid: id' as unknown as Error),
+    tool('nothing', 'read', () => Promise.resolve(() => 1)), tool('big', 'read', () => Promise.resolve({ n: 1n }))];
+  const { mcp } = await connect(mcpHandler({ name: 'acme', version: '1.0.0', onError: (error, name) => { seen.push(name); throw new Error('logger down: DSN=https://key@logs.internal/1'); } }),
+    () => tools, 'legacy');
+  const answers: unknown[] = [];
+  for (const { name } of tools) answers.push([name, ((await mcp.callTool({ name, arguments: {} })) as { content: { text: string }[] }).content[0]?.text]);
+  expect(answers).toEqual([['limited', 'rate_limited'], ['argument', 'param_invalid: id'], ['database', 'tool_failed'], ['token', 'tool_failed'], ['control', 'tool_failed'],
+    ['long', 'tool_failed'], ['text', 'tool_failed'], ['nothing', 'null'], ['big', 'tool_failed']]);
+  expect(seen).toEqual(['limited', 'argument', 'database', 'token', 'control', 'long', 'text', 'big']);
+});
+
+test('the endpoint keeps no stream open, and tells the app of a request it could not serve', async () => {
+  const seen: unknown[] = [];
+  const handle = mcpHandler({ name: 'acme', version: '1.0.0', onError: (error, name) => { seen.push([String(error), name]); } });
+  const { mcp } = await connect(handle, () => [], 'auto');
+  expect(mcp.getServerCapabilities()).toEqual({ tools: { listChanged: false } });
+  const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+  const listen = await handle(new Request('https://api.acme.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': '2026-07-28', 'mcp-method': 'subscriptions/listen' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'subscriptions/listen', params: { _meta: meta, notifications: { toolsListChanged: true } } }) }), []);
+  expect([listen.status, listen.headers.get('content-type'), await listen.json()]).toMatchObject([200, 'application/json', { error: { code: -32603 } }]);
+  expect(seen).toEqual([[expect.stringContaining('subscription limit reached') as string, undefined]]);
 });
 
 test('two requests answered at once each see their own tools', async () => {
