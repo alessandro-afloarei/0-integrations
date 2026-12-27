@@ -77,6 +77,10 @@
       "types": "./dist/mcp.d.ts",
       "default": "./dist/mcp.js"
     },
+    "./mcp-auth": {
+      "types": "./dist/mcp-auth.d.ts",
+      "default": "./dist/mcp-auth.js"
+    },
     "./tools": {
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"

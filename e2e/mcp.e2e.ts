@@ -1,6 +1,3 @@
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
@@ -9,6 +6,7 @@ import { mcpHandler } from '0-integrations/mcp';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
 import { agentTools, searchTools } from '0-integrations/tools';
 import { keyConnect, openApp } from './support/derive.js';
+import { serve } from './support/serve.js';
 import { loopbackFetch, openWorld } from './support/world.js';
 
 test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a user\'s Pipedrive connection through the app\'s endpoint, over HTTP', async mode => {
@@ -24,24 +22,12 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
     if (!api) return new Response(null, { status: 403 });
     return mcp(request, searchTools(agentTools(pipedriveKey, api, { cursorKey: { secret: 'kit-secret-of-32-characters-or-more', scope: connection } })));
   };
-  const server = createServer((incoming, outgoing) => {
-    void (async () => {
-      const chunks: Buffer[] = [];
-      for await (const chunk of incoming) chunks.push(chunk as Buffer);
-      const answer = await route(new Request(`http://127.0.0.1${incoming.url ?? '/'}`, { method: incoming.method ?? 'GET',
-        headers: Object.entries(incoming.headers).flatMap(([name, value]): [string, string][] => (typeof value === 'string' ? [[name, value]] : [])),
-        ...(chunks.length > 0 ? { body: Buffer.concat(chunks) } : {}) }));
-      outgoing.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
-    })();
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  const server = await serve(route);
   onTestFinished(async () => {
-    server.closeAllConnections();
-    await new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+    await server.close();
     await Promise.all([app.close(), world.close()]);
   });
-  const url = new URL(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`);
+  const url = new URL(`${server.url}/mcp`);
   const open = async (token: string) => {
     const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
     await client.connect(new StreamableHTTPClientTransport(url, { fetch: loopbackFetch, requestInit: { headers: { authorization: `Bearer ${token}` } } }));
