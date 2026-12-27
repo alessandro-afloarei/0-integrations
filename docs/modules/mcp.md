@@ -38,7 +38,7 @@ export async function POST(request: Request): Promise<Response> {
 
 ## Protocol
 
-- **Stateless.** It serves the 2026-07-28 revision, where every request stands alone: no session, no stream left open, nothing kept between requests, so it runs on serverless routes and behind any load balancer. A client that asks to listen for changes is told there are none to wait for.
+- **Stateless.** It serves the 2026-07-28 revision, where every request stands alone: no session, no stream left open, nothing kept between requests, so it runs on serverless routes and behind any load balancer. A request to listen for changes is refused without opening a stream.
 - **Older clients too.** A client of the 2025 revisions is served the same way, one request at a time. `GET` and `DELETE`, which those revisions used for sessions, answer `405`. One request of those revisions can hold up to 100 calls, so count calls in a tool's `execute`, not requests, if you meter or limit them.
 - **`POST` only**, on one path of your choice.
 
