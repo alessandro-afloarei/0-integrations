@@ -167,16 +167,20 @@ test('an assistant\'s document is read once for many at the same moment, kept wh
   // Fifty people connecting the same assistant at once are one read.
   for (const response of await Promise.all(Array.from({ length: 50 }, (_each, at) => ask(ASKED, `user-${String(at)}`)))) expect(response.status).toBe(200);
   for (let turn = 0; turn < 3; turn++) expect((await ask({ ...ASKED, client_id: missing })).status).toBe(400);
-  expect([count(missing), count(CLIENT)]).toEqual([1, 1]);
-  // What was not a document is asked for again after a minute, what was after five.
+  // An address that holds no document is given no place: it is asked each time. A document is not asked for again for five minutes.
+  expect([count(missing), count(CLIENT)]).toEqual([3, 1]);
   vi.setSystemTime(Date.now() + 61_000);
-  await ask({ ...ASKED, client_id: missing });
   await ask();
-  expect([count(missing), count(CLIENT)]).toEqual([2, 1]);
+  expect(count(CLIENT)).toBe(1);
   // While its address cannot be reached, a document that was good stays in use, and is asked for again a minute later.
   served = new Response(null, { status: 503 });
   vi.setSystemTime(Date.now() + 300_000);
   for (let turn = 0; turn < 3; turn++) expect((await ask()).status).toBe(200);
+  expect(count(CLIENT)).toBe(2);
+  // Someone out of reads gets it too: its address was found unreachable, and a read of theirs could find no more.
+  vi.setSystemTime(Date.now() + 61_000);
+  for (let each = 0; each < 10; each++) await ask({ ...ASKED, client_id: `https://nowhere.test/${String(each)}.json` }, 'user-spent');
+  expect((await ask(ASKED, 'user-spent')).status).toBe(200);
   expect(count(CLIENT)).toBe(2);
   served = { ...DOCUMENT, client_name: 'Renamed' };
   vi.setSystemTime(Date.now() + 61_000);
@@ -186,9 +190,11 @@ test('an assistant\'s document is read once for many at the same moment, kept wh
   served = new Response(null, { status: 429 });
   vi.setSystemTime(Date.now() + 300_000);
   expect((await ask()).status).toBe(200);
-  vi.setSystemTime(Date.now() + 3_000_000);
+  served = new Response(null, { status: 403 });
+  vi.setSystemTime(Date.now() + 3_270_000);
   expect((await ask()).status).toBe(200);
-  vi.setSystemTime(Date.now() + 400_000);
+  // The hour is over forty seconds later, before the address is due to be asked again.
+  vi.setSystemTime(Date.now() + 40_000);
   expect((await ask()).status).toBe(400);
   // And not when the address answers that the document is gone, or is no longer the assistant's: that is taken at its word, at once.
   for (const gone of [new Response(null, { status: 404 }), new Response(null, { status: 410 }), { ...DOCUMENT, client_id: 'https://other.test/c.json' }, { ...DOCUMENT, redirect_uris: undefined }]) {
@@ -208,6 +214,18 @@ test('an assistant\'s document is read once for many at the same moment, kept wh
   expect((await ask({ ...ASKED, redirect_uri: 'http://localhost:1/callback' })).status).toBe(400);
 });
 
+test('a document that stalls on its way is an address that cannot be reached, not a document that is gone', async () => {
+  vi.useFakeTimers();
+  let served: unknown = DOCUMENT;
+  const { ask, fetched } = app({}, { [CLIENT]: () => served });
+  expect((await ask()).status).toBe(200);
+  served = new Response(new ReadableStream());
+  vi.setSystemTime(Date.now() + 301_000);
+  const stalled = ask();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect([(await stalled).status, fetched]).toEqual([200, [CLIENT, CLIENT]]);
+});
+
 test('one person can make the server read only so often, and cannot keep an assistant from anyone else', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const { ask, fetched } = app();
@@ -219,6 +237,8 @@ test('one person can make the server read only so often, and cannot keep an assi
   expect((await ask(ASKED, 'user-2')).status).toBe(200);
   vi.setSystemTime(Date.now() + 301_000);
   for (let each = 0; each < 200; each++) await ask({ ...ASKED, client_id: `https://assistant.test/again-${String(each)}.json` }, 'attacker');
+  // Out of reads, they are not shown a document that is merely due to be read again.
+  expect((await ask(ASKED, 'attacker')).status).toBe(400);
   expect((await ask(ASKED, 'user-3')).status).toBe(200);
   expect(fetched.filter(url => url === CLIENT)).toHaveLength(2);
   // More assistants than are kept: the one read longest ago is read again, the rest are not.
@@ -254,8 +274,9 @@ test('a request that cannot be answered stays on the app\'s own page, and nobody
   // An assistant of the earlier revisions names no resource: there is only this one.
   expect((await told({ resource: undefined }))[0]).toBe(200);
   expect(fetched).toEqual([CLIENT, 'https://gone.test/client.json']);
-  // A state as long as an assistant may reasonably send comes back from the form.
-  const lengthy = app(), long = { ...ASKED, state: 's'.repeat(20_000) };
+  // The longest request that is answered comes back whole from the form of its page. A longer one is not shown a page whose form could not be sent.
+  const lengthy = app(), long = { ...ASKED, state: 's'.repeat(32_000) };
+  expect((await lengthy.ask({ ...ASKED, state: 's'.repeat(33_000) })).status).toBe(400);
   expect(lengthy.landed(await lengthy.answer(await lengthy.ask(long)))).toMatchObject({ state: long.state, code: expect.any(String) as string });
 });
 
@@ -266,6 +287,10 @@ test('consent is the answer of the person who was asked, to the question they we
   const html = await (await ask()).text();
   expect(html).toContain('<bdi>&#60;script&#62;alert(1)&#60;/script&#62; &#38; &#34;co&#34;</bdi>');
   expect(html).not.toMatch(/<script|[\u202e\u2066\u0007]/u);
+  // A long name is cut between characters, never through one, and a run of spaces is one space.
+  for (const [given, shown] of [[`${'x'.repeat(59)}\u{1f600}\u{1f600}`, `${'x'.repeat(59)}\u{1f600}`], [`Kit${'\u00a0'.repeat(57)}Bot`, 'Kit Bot']] as const) {
+    expect(await (await app({}, { [CLIENT]: { ...DOCUMENT, client_name: given } }).ask()).text()).toContain(`<bdi>${shown}</bdi>`);
+  }
   // Whatever the assistant sends along comes back from the form as it was, and is never part of the page.
   const odd = { ...ASKED, state: '"><script>alert(2)</script>&x=\'y\'' }, oddPage = await ask(odd), oddHtml = await oddPage.clone().text();
   expect(oddHtml).not.toContain('<script');

@@ -32,7 +32,7 @@ export type McpAuthServer = McpAuth & {
   handle(request: Request): Promise<Response | null> };
 
 const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_STALE_MS = 3_600_000,
-  CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536, MAX_CLIENTS = 64, READS_A_MINUTE = 10, MAX_READERS = 4096, MAX_FORM_BYTES = 65_536;
+  CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536, MAX_CLIENTS = 64, READS_A_MINUTE = 10, MAX_READERS = 4096, MAX_FORM_BYTES = 65_536, MAX_ASKED_BYTES = 32_768;
 // RFC 7636: what a client proves a code with, and the hash of it that it sent first.
 const VERIFIER = /^[\w.~-]{43,128}$/u, CHALLENGE = /^[\w-]{43}$/u;
 const ASKED = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
@@ -55,7 +55,7 @@ const portless = (address: string) => address.replace(/^(http:\/\/(?:localhost|1
 
 type Client = { name: string; redirects: readonly string[] };
 // `read` is when the document was last read whole, `tried` when it was last asked for, and `failed` says that try got no document.
-type Known = { client: Client | null; read: number; tried: number; failed: boolean };
+type Known = { client: Client; read: number; tried: number; failed: boolean };
 type Grant = { subject: string; client: string; scope: string; redirect?: string; challenge?: string; current?: string };
 
 /**
@@ -95,36 +95,44 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
   // The document must name the address as its own id, and its name is shown to a person, so it must have something to read and nothing that hides.
   async function documentAt(id: string): Promise<Client | null> {
     const answer = await send(id, { headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS) });
-    if (answer.status >= 500 || answer.status === 429) throw new TypeError('client_document_unavailable');
-    const document = answer.ok ? parseJson(await bodyText(answer, CLIENT_TIMEOUT_MS, MAX_CLIENT_BYTES) ?? '') : undefined;
+    const text = answer.ok ? await bodyText(answer, CLIENT_TIMEOUT_MS, MAX_CLIENT_BYTES) : undefined;
+    // Only "not here" is taken at its word. Any other refusal, or an answer that stalls on the way, may be the address having a bad moment.
+    if ((!answer.ok && answer.status !== 404 && answer.status !== 410) || text === null) throw new TypeError('client_document_unavailable');
+    const document = parseJson(text ?? '');
     if (!isRecord(document) || document.client_id !== id || typeof document.client_name !== 'string' || !Array.isArray(document.redirect_uris)
       || !document.redirect_uris.every(each => typeof each === 'string')) return null;
-    const shown = document.client_name.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, '').trim().slice(0, 60);
+    // Sixty characters of it, whole ones: half of one would be shown as a broken sign.
+    const shown = /^.{0,60}/su.exec(document.client_name.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\s+/gu, ' ').trim())?.[0] ?? '';
     return /[\p{L}\p{N}]/u.test(shown) ? { name: shown, redirects: document.redirect_uris.filter(each => typeof each === 'string') } : null;
   }
-  // The assistant behind a client id, for the person who is connecting it. Its document is kept for five minutes, and asked for again after one when it could not be read.
+  // The assistant behind a client id, for the person who is connecting it. Its document is kept for five minutes, and asked for again after one when its address could not be reached.
   function clientOf(id: string, subject: string): Promise<Client | null> {
     const url = URL.canParse(id) ? new URL(id) : undefined;
     if (!url || url.href !== id || url.protocol !== 'https:' || url.port !== '' || url.pathname === '/' || url.hash !== '' || url.username !== '' || url.password !== '' || id.length > 2048
       || (clients && !clients.includes(id))) return Promise.resolve(null);
     const found = known.get(id), now = Date.now();
     // While its address cannot be reached, a document read whole within the hour stays in use. One the address has taken back does not.
-    const lasting = found?.client && now - found.read < CLIENT_STALE_MS ? found.client : null;
+    const lasting = found && now - found.read < CLIENT_STALE_MS ? found.client : null;
     if (found && now - found.tried < (found.failed ? CLIENT_RETRY_MS : CLIENT_FRESH_MS)) return Promise.resolve(found.failed ? lasting : found.client);
     // People who connect the same assistant at the same moment share one read.
     const under = reading.get(id);
     if (under) return under;
-    // One person can make this server read only so often. The count is theirs alone, so nobody can use up another's.
+    // One person can make this server read only so often, and the count is theirs alone. Out of reads, they get a kept document only if its address was found unreachable:
+    // nobody is shown one that is merely due to be read again.
     const recent = (readers.get(subject) ?? []).filter(time => now - time < CLIENT_RETRY_MS);
-    if (recent.length >= READS_A_MINUTE) return Promise.resolve(lasting);
+    if (recent.length >= READS_A_MINUTE) return Promise.resolve(found?.failed ? lasting : null);
     readers.delete(subject);
     if (readers.size >= MAX_READERS) readers.delete(readers.keys().next().value ?? '');
     readers.set(subject, [...recent, now]);
-    const read = documentAt(id).then(client => ({ client, read: client ? Date.now() : 0, failed: client === null }), () => ({ client: lasting, read: found?.read ?? 0, failed: true }))
+    const read = documentAt(id).then(client => client && { client, read: Date.now(), failed: false }, () => lasting && { client: lasting, read: found?.read ?? 0, failed: true })
       .then(result => {
-        if (!known.has(id) && known.size >= MAX_CLIENTS) known.delete(known.keys().next().value ?? '');
-        known.set(id, { ...result, tried: Date.now() });
-        return result.client;
+        // Only a document takes one of the places: addresses that hold none cannot push an assistant out.
+        if (!result) known.delete(id);
+        else {
+          if (!known.has(id) && known.size >= MAX_CLIENTS) known.delete(known.keys().next().value ?? '');
+          known.set(id, { ...result, tried: Date.now() });
+        }
+        return result?.client ?? null;
       }).finally(() => { reading.delete(id); });
     reading.set(id, read);
     return read;
@@ -152,8 +160,9 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     // A form posted from another site's page is not this server's own consent page.
     if (posted && (request.headers.get('origin') ?? at.origin) !== at.origin) return page(403, 'This request was refused', '<p>It did not come from this page.</p>');
     const form = posted ? new URLSearchParams((await readCappedBody(request, MAX_FORM_BYTES))?.toString('utf8') ?? '') : new URL(request.url).searchParams;
-    if (repeated(form, [...ASKED, 'consent', 'decision'])) return unanswerable('invalid_request');
     const query = new URLSearchParams(ASKED.flatMap((each): [string, string][] => { const value = form.get(each); return value === null ? [] : [[each, value]]; }));
+    // What is asked comes back in the form of the page, so it is held to a size that form can carry.
+    if (repeated(form, [...ASKED, 'consent', 'decision']) || query.toString().length > MAX_ASKED_BYTES) return unanswerable('invalid_request');
     const subject = await user(request);
     // Nothing is read for someone who is not signed in, and they are sent to this server's own address afterwards, whatever address the request came to.
     if (typeof subject !== 'string' || subject === '') {
@@ -167,7 +176,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     if (query.get('response_type') !== 'code') return unanswerable('unsupported_response_type');
     if (query.get('code_challenge_method') !== 'S256' || !CHALLENGE.test(challenge)) return unanswerable('invalid_request');
     if ((query.get('resource') ?? resource) !== resource) return unanswerable('invalid_target');
-    const question = { subject, query: query.toString() };
+    const question = { subject, query: createHash('sha256').update(query.toString()).digest('base64url') };
     if (!posted) {
       return page(200, `Let an assistant use your ${name} account?`, `<p><strong><bdi>${escaped(client.name)}</bdi></strong> wants to act for you in ${escaped(name)}.</p>
 <p>It says who it is on <strong>${escaped(new URL(id).host)}</strong>, at ${escaped(id)}.</p>
