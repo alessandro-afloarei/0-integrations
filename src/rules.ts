@@ -79,7 +79,7 @@ export function shapeAt(shape: Shape | undefined, path: Path, last?: (keys: obje
 
 export const isLiteral = (shape: Shape) => typeof shape === 'boolean' || (typeof shape === 'string' && !['string', 'integer', 'number', 'boolean', 'unknown', 'bytes'].includes(shape));
 
-const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
+export const bytesIn = (shape: Shape): boolean => shape === 'bytes' || (typeof shape === 'object' && Object.values(shape).some(bytesIn));
 const paramsOf = (op: Operation) => Object.values(op.params ?? {});
 
 export const bytesPlaced = (op: Operation) => (op.result === 'bytes' ? isRead(op) && op.paging === undefined && op.records === undefined && !('graphql' in op)

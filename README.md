@@ -165,6 +165,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`errors`](docs/modules/errors.md) | Coded errors (`ProviderHttpError`, `GrantRevoked`) that never leak secrets |
 | [`testing`](docs/modules/testing.md) | Derived fakes (`fakeProvider`, `fakeDelivery`), memory stores, store contract tests |
 | [`mailbox`](docs/modules/mailbox.md) | Shared mail and calendar interface across Google, Microsoft, and Unipile |
+| [`tools`](docs/modules/tools.md) | `agentTools`, which gives an AI agent a connection's operations as tools, reads only unless you allow more, and `searchTools`, two tools in place of many |
 | [`crm`](docs/modules/crm.md) | One shape for a synced contact, company and deal across HubSpot and Pipedrive, with the provider's record beside it |
 
 Plug in your own storage via three small seams — `ConnectionStore`, `Keys`, and `KeySource` — and verify custom adapters with `checkConnectionStore` and `checkKeys` ([`testing`](docs/modules/testing.md)).
