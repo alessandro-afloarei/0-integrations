@@ -168,6 +168,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`tools`](docs/modules/tools.md) | `agentTools`, which gives an AI agent a connection's operations as tools, reads only unless you allow more, and `searchTools`, two tools in place of many |
 | [`mcp`](docs/modules/mcp.md) | `mcpHandler`, an MCP endpoint in your own app that serves those tools to MCP clients (optional peer dependency) |
 | [`mcp-auth`](docs/modules/mcp-auth.md) | `mcpAuth`, which lets assistants sign a person in to that endpoint with OAuth, against your own authorization server |
+| [`mcp-auth-server`](docs/modules/mcp-auth-server.md) | `mcpAuthServer`, a sign-in server for that endpoint inside your app, on the login your app already has |
 | [`crm`](docs/modules/crm.md) | One shape for a synced contact, company and deal across HubSpot and Pipedrive, with the provider's record beside it |
 
 Plug in your own storage via three small seams — `ConnectionStore`, `Keys`, and `KeySource` — and verify custom adapters with `checkConnectionStore` and `checkKeys` ([`testing`](docs/modules/testing.md)).

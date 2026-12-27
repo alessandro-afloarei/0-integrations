@@ -55,6 +55,9 @@
 - `0-integrations/mcp-auth` has [`mcpAuth`](docs/modules/mcp-auth.md): the endpoint's half of an OAuth sign-in, so that
   assistants such as Claude and ChatGPT can connect. It serves the protected resource metadata, answers a request
   with no good token with where to sign in, and checks the access tokens of an authorization server you bring.
+- `0-integrations/mcp-auth-server` has [`mcpAuthServer`](docs/modules/mcp-auth-server.md): that authorization server, inside
+  your app, for apps whose identity provider does not speak OAuth. A person signs in with your app's own login, is asked
+  whether to let the assistant in, and the assistant gets a token the endpoint accepts.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.

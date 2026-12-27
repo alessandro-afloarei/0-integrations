@@ -49,7 +49,7 @@ Over MCP each call is a request of its own, and a route like the one above build
 ## Limits to know
 
 - **Sign-in is yours.** The handler checks nothing about who calls. Check it in your route, and answer `401` yourself.
-- **Assistants that sign users in with OAuth**, such as Claude and ChatGPT, need the endpoint to be the OAuth resource they expect. [`mcpAuth`](mcp-auth.md) does that part, against an authorization server you bring.
+- **Assistants that sign users in with OAuth**, such as Claude and ChatGPT, need the endpoint to be the OAuth resource they expect. [`mcpAuth`](mcp-auth.md) does that part, against an authorization server you bring, and [`mcpAuthServer`](mcp-auth-server.md) is one inside your app if you have none.
 - **A request from a web page** carries an `Origin`. It is refused with `403` unless you name the origin in `origins`. A server calling the endpoint sends none and is not affected. Naming an origin only lets its requests through: a page on another origin also needs CORS headers, which your route adds.
 - **Results are the provider's data**, and text in a record can try to instruct the model that reads it. Give writes and deletions only where the client asks its user first.
 - **Tools only.** No resources, prompts or change notifications.
