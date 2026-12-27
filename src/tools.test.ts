@@ -75,8 +75,16 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
   const second = await run('desk_tickets_list', { status: 'open', cursor: first.cursor }) as typeof first;
   expect(second).toEqual({ records: [{ id: 3, subject: 'a' }, { id: 4 }], cursor: null });
   expect(await run('desk_tickets_list', { status: 'closed', cursor: null })).toEqual({ records: [], cursor: null });
-  for (const cursor of ['x', '[]', 7, {}]) await expect(run('desk_tickets_list', { cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
-  await expect(run('desk_tickets_list', { cursor: '{"page":7}' })).rejects.toThrow(new TypeError('from_invalid'));
+  // A cursor is signed: a model cannot write one, change one, or use one from another call of agentTools.
+  const [signature = '', checkpoint = ''] = (first.cursor ?? '').split(/\.(.*)/su);
+  expect(JSON.parse(checkpoint)).toMatchObject({ page: '2' });
+  for (const cursor of ['x', '[]', 7, {}, '{"page":"2"}', `.${checkpoint}`, `${signature}.${checkpoint.replace('"2"', '"3"')}`, `${signature}x.${checkpoint}`]) {
+    await expect(run('desk_tickets_list', { status: 'open', cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  }
+  const [again] = agentTools(desk, client(desk, { token: 'kit', fetch }), { operations: ['tickets.list'] });
+  await expect(again?.execute({ status: 'open', cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  // A signed cursor still has the client's own check: it reads the next page of the same call only.
+  await expect(run('desk_tickets_list', { status: 'closed', cursor: first.cursor })).rejects.toThrow(new TypeError('from_invalid'));
 });
 
 test('a call that is aborted sends nothing', async () => {

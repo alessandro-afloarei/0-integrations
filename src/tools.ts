@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Entry, Operation, Param, Shape } from './catalogue.js';
 import type { Client } from './client.js';
 import type { Checkpoint } from './paging.js';
@@ -36,26 +37,31 @@ const carriesBytes = (op: Operation) => bytesIn(op.result ?? {}) || Object.value
 type Loose = { walk(id: string, args: Readonly<Record<string, unknown>>, options: { from?: Checkpoint; signal?: AbortSignal }):
   AsyncIterable<{ records: unknown[]; next: Checkpoint | null; done: boolean }> };
 
-function checkpoint(cursor: unknown): Checkpoint {
-  try {
-    const parsed: unknown = typeof cursor === 'string' ? JSON.parse(cursor) : undefined;
-    if (isRecord(parsed)) return parsed as Checkpoint;
-  } catch { /* not JSON, refused below */ }
-  throw new TypeError('cursor_invalid');
+// A checkpoint can name the next request's path, so a model must not be able to write one: a cursor is a checkpoint signed for its operation,
+// with a key that only these tools have.
+function cursors(key: Buffer, id: string) {
+  const sign = (checkpoint: string) => createHmac('sha256', key).update(`${id}\n${checkpoint}`).digest();
+  return { write: (next: Checkpoint) => `${sign(JSON.stringify(next)).toString('base64url')}.${JSON.stringify(next)}`,
+    read(cursor: unknown): Checkpoint {
+      const [signature = '', checkpoint] = typeof cursor === 'string' ? [cursor.slice(0, cursor.indexOf('.')), cursor.slice(cursor.indexOf('.') + 1)] : [];
+      const given = Buffer.from(signature, 'base64url'), signed = sign(checkpoint ?? '');
+      if (checkpoint === undefined || given.length !== signed.length || !timingSafeEqual(given, signed)) throw new TypeError('cursor_invalid');
+      return JSON.parse(checkpoint) as Checkpoint;
+    } };
 }
 
 /**
  * The operations of a catalogue entry as tools an agent can call on one connection, through the client `open` or `client` gave for it.
  * Only reads unless `allow` says more, and only `operations` when it is given. An operation that takes or returns a file is left out.
- * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one.
+ * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tools of the call that made it.
  */
 export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
   { allow = ['read'], operations }: { allow?: readonly ToolKind[]; operations?: readonly string[] } = {}): AgentTool[] {
-  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {};
+  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {}, key = randomBytes(32);
   // A misspelt name would only make a tool disappear.
   for (const id of operations ?? []) if (!Object.hasOwn(declared, id)) throw new TypeError(`operation_unknown: ${id}`);
   return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(kindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {
-    const paged = op.paging !== undefined, params = Object.entries(op.params ?? {});
+    const paged = op.paging !== undefined, params = Object.entries(op.params ?? {}), cursor = cursors(key, id);
     const call = id.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], api) as (args: unknown, options: { signal?: AbortSignal }) => Promise<unknown>;
     return { name: `${entry.id}_${id.replaceAll('.', '_')}`, kind: kindOf(op),
       description: `${entry.name} ${id} (${'graphql' in op ? 'GraphQL' : `${op.method ?? 'GET'} ${op.path}`}).`
@@ -68,9 +74,9 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
         if (!isRecord(args)) throw new TypeError('args_invalid');
         const options = signal ? { signal } : {};
         if (!paged) return call(args, options);
-        const { cursor, ...rest } = args;
-        const pages = (api as unknown as Loose).walk(id, rest, { ...options, ...(cursor === undefined || cursor === null ? {} : { from: checkpoint(cursor) }) });
-        for await (const { records, next, done } of pages) return { records, cursor: done || next === null ? null : JSON.stringify(next) };
+        const { cursor: given, ...rest } = args;
+        const pages = (api as unknown as Loose).walk(id, rest, { ...options, ...(given === undefined || given === null ? {} : { from: cursor.read(given) }) });
+        for await (const { records, next, done } of pages) return { records, cursor: done || next === null ? null : cursor.write(next) };
         return { records: [], cursor: null };
       } };
   });
