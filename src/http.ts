@@ -91,7 +91,7 @@ const isErrorResponse = (answer: Response) => {
   catch { return false; }
 };
 
-async function bodyText(response: Response, timeoutMs: number, maxBytes: number): Promise<string | null | undefined> {
+export async function bodyText(response: Response, timeoutMs: number, maxBytes: number): Promise<string | null | undefined> {
   const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
   if (!reader) return '';
   let timer: ReturnType<typeof setTimeout> | undefined;

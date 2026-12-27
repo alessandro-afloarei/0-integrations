@@ -19,7 +19,8 @@ const pemPublicKey = (pem: string) => createPublicKey({
   key: Buffer.from(/^\s*-----BEGIN PUBLIC KEY-----([\w+/=\s]+)-----END PUBLIC KEY-----\s*$/u.exec(pem)?.[1] ?? '', 'base64'),
   format: 'der', type: 'spki',
 });
-function jwksPublicKey(jwks: string, kid: string, expectedAlg?: string) {
+/** @internal The one public signing key of a key set with this id, or none. */
+export function jwksPublicKey(jwks: string, kid: string, expectedAlg?: string) {
   const parsed: unknown = JSON.parse(jwks);
   if (!isRecord(parsed) || !Array.isArray(parsed.keys)) return undefined;
   const [jwk, ...more] = (parsed.keys as JsonWebKey[]).filter(one => isRecord(one) && one.kid === kid);
