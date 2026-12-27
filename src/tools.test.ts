@@ -14,6 +14,7 @@ const desk = defineProvider({ id: 'desk', name: 'Desk', auth: [{ kind: 'key' }],
     'tickets.list': { path: '/tickets', paging: 'cursor', records: 'items', params: { status: { in: 'query', type: 'string', enum: ['open', 'closed'], description: 'Only these.' } },
       result: { items: [{ id: 'integer', 'subject?': 'string' }], 'next?': 'string' } },
     'tickets.get': { path: '/tickets/{id}', notFound: 'null', params: { id: { in: 'path', type: 'integer', required: true } }, result: { id: 'integer', 'subject?': 'string' } },
+    'notes.list': { path: '/tickets', paging: 'cursor', records: 'items', result: { items: [{ id: 'integer' }], 'next?': 'string' } },
     'tickets.search': { method: 'POST', path: '/tickets/search', kind: 'read', anyOf: [['subject'], ['requester.email']],
       params: { subject: { in: 'body', type: 'string' }, requester: { in: 'body', type: { 'email?': 'string' } } }, result: { items: [{ id: 'integer' }] } },
     'tickets.create': { method: 'POST', path: '/tickets', params: { subject: { in: 'body', type: 'string', required: true }, assignee: { in: 'body', type: 'integer', nullable: true },
@@ -27,10 +28,10 @@ const named = (tools: readonly AgentTool[]) => Object.fromEntries(tools.map(tool
 
 test('an entry\'s operations become tools: reads only unless more is allowed, with the input each takes and no tool for a file', () => {
   const api = client(desk, { token: 'kit' });
-  expect(agentTools(desk, api).map(({ name, kind }) => [name, kind])).toEqual([['desk_tickets_list', 'read'], ['desk_tickets_get', 'read'], ['desk_tickets_search', 'read']]);
+  expect(agentTools(desk, api).map(({ name, kind }) => [name, kind])).toEqual([['desk_tickets_list', 'read'], ['desk_tickets_get', 'read'], ['desk_notes_list', 'read'], ['desk_tickets_search', 'read']]);
   const all = named(agentTools(desk, api, { allow: ['read', 'write', 'delete'] }));
   // A GraphQL call with no kind may change something, so it is a write.
-  expect(Object.values(all).map(({ name, kind }) => [name, kind]).slice(3)).toEqual([['desk_tickets_create', 'write'], ['desk_tickets_delete', 'delete'], ['desk_query_run', 'write']]);
+  expect(Object.values(all).map(({ name, kind }) => [name, kind]).slice(4)).toEqual([['desk_tickets_create', 'write'], ['desk_tickets_delete', 'delete'], ['desk_query_run', 'write']]);
   expect(all.desk_tickets_list).toMatchObject({ description: 'Desk tickets.list (GET /tickets). Returns one page as { records, cursor }. Pass cursor back for the next page, until it is null.',
     inputSchema: { type: 'object', required: [], additionalProperties: false, properties: { status: { type: 'string', enum: ['open', 'closed'], description: 'Only these.' },
       cursor: { type: 'string', description: 'The cursor of the page before, for the next one.' } } } });
@@ -52,7 +53,8 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
     sent.push(`${request.method} ${pathname}${request.method === 'GET' ? '' : ` ${await request.text()}`}`);
     if (pathname === '/tickets' && request.method === 'GET') {
       const after = Number(searchParams.get('after') ?? 0), open = searchParams.get('status') !== 'closed';
-      return Response.json(open && after < 4 ? { items: [{ id: after + 1, subject: 'a', secret: 'not declared' }, { id: after + 2 }], ...(after < 2 ? { next: String(after + 2) } : {}) } : { items: [] });
+      if (!open) return Response.json(searchParams.has('after') ? { items: [] } : { items: [{ id: 9 }], next: 'a\uFFFDb' });
+      return Response.json(after < 4 ? { items: [{ id: after + 1, subject: 'a', secret: 'not declared' }, { id: after + 2 }], ...(after < 2 ? { next: String(after + 2) } : {}) } : { items: [] });
     }
     if (pathname === '/tickets') return Response.json({ id: 9 });
     return pathname === '/tickets/7' ? Response.json({ id: 7, subject: 'Seven' }) : Response.json({}, { status: 404 });
@@ -74,15 +76,22 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
   expect(first.records).toEqual([{ id: 1, subject: 'a' }, { id: 2 }]);
   const second = await run('desk_tickets_list', { status: 'open', cursor: first.cursor }) as typeof first;
   expect(second).toEqual({ records: [{ id: 3, subject: 'a' }, { id: 4 }], cursor: null });
-  expect(await run('desk_tickets_list', { status: 'closed', cursor: null })).toEqual({ records: [], cursor: null });
   // A cursor is signed: a model cannot write one, change one, or use one from another call of agentTools.
   const [signature = '', checkpoint = ''] = (first.cursor ?? '').split(/\.(.*)/su);
   expect(JSON.parse(checkpoint)).toMatchObject({ page: '2' });
-  for (const cursor of ['x', '[]', 7, {}, '{"page":"2"}', `.${checkpoint}`, `${signature}.${checkpoint.replace('"2"', '"3"')}`, `${signature}x.${checkpoint}`]) {
+  for (const cursor of ['x', '[]', 7, {}, '{"page":"2"}', `.${checkpoint}`, `${signature}.${checkpoint.replace('"2"', '"3"')}`, `${signature}x.${checkpoint}`, `${signature}=.${checkpoint}`,
+    `${signature.slice(0, -1)}!.${checkpoint}`]) {
     await expect(run('desk_tickets_list', { status: 'open', cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
   }
   const [again] = agentTools(desk, client(desk, { token: 'kit', fetch }), { operations: ['tickets.list'] });
   await expect(again?.execute({ status: 'open', cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  // Nor one from another tool of the same call, though that list asks the same path.
+  await expect(run('desk_notes_list', { cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  // A provider's cursor may hold the character that stands in for a broken one. Half a surrogate pair in its place is not the same cursor.
+  const closed = await run('desk_tickets_list', { status: 'closed', cursor: null }) as typeof first;
+  expect(closed.records).toEqual([{ id: 9 }]);
+  await expect(run('desk_tickets_list', { status: 'closed', cursor: closed.cursor?.replace('\uFFFD', '\uD800') })).rejects.toThrow(new TypeError('cursor_invalid'));
+  expect(await run('desk_tickets_list', { status: 'closed', cursor: closed.cursor })).toEqual({ records: [], cursor: null });
   // A signed cursor still has the client's own check: it reads the next page of the same call only.
   await expect(run('desk_tickets_list', { status: 'closed', cursor: first.cursor })).rejects.toThrow(new TypeError('from_invalid'));
 });

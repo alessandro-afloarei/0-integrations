@@ -40,12 +40,14 @@ type Loose = { walk(id: string, args: Readonly<Record<string, unknown>>, options
 // A checkpoint can name the next request's path, so a model must not be able to write one: a cursor is a checkpoint signed for its operation,
 // with a key that only these tools have.
 function cursors(key: Buffer, id: string) {
-  const sign = (checkpoint: string) => createHmac('sha256', key).update(`${id}\n${checkpoint}`).digest();
-  return { write: (next: Checkpoint) => `${sign(JSON.stringify(next)).toString('base64url')}.${JSON.stringify(next)}`,
+  const sign = (checkpoint: string) => createHmac('sha256', key).update(`${id}\n${checkpoint}`).digest('base64url');
+  return { write: (next: Checkpoint) => `${sign(JSON.stringify(next))}.${JSON.stringify(next)}`,
     read(cursor: unknown): Checkpoint {
-      const [signature = '', checkpoint] = typeof cursor === 'string' ? [cursor.slice(0, cursor.indexOf('.')), cursor.slice(cursor.indexOf('.') + 1)] : [];
-      const given = Buffer.from(signature, 'base64url'), signed = sign(checkpoint ?? '');
-      if (checkpoint === undefined || given.length !== signed.length || !timingSafeEqual(given, signed)) throw new TypeError('cursor_invalid');
+      const dot = typeof cursor === 'string' ? cursor.indexOf('.') : -1;
+      if (typeof cursor !== 'string' || dot < 0) throw new TypeError('cursor_invalid');
+      const checkpoint = cursor.slice(dot + 1), given = Buffer.from(cursor.slice(0, dot)), signed = Buffer.from(sign(checkpoint));
+      // Well formed: half of a surrogate pair is signed as the character that stands in for it, so it would pass for that one.
+      if (given.length !== signed.length || !timingSafeEqual(given, signed) || !checkpoint.isWellFormed()) throw new TypeError('cursor_invalid');
       return JSON.parse(checkpoint) as Checkpoint;
     } };
 }
@@ -53,7 +55,7 @@ function cursors(key: Buffer, id: string) {
 /**
  * The operations of a catalogue entry as tools an agent can call on one connection, through the client `open` or `client` gave for it.
  * Only reads unless `allow` says more, and only `operations` when it is given. An operation that takes or returns a file is left out.
- * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tools of the call that made it.
+ * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tool that gave it.
  */
 export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
   { allow = ['read'], operations }: { allow?: readonly ToolKind[]; operations?: readonly string[] } = {}): AgentTool[] {
