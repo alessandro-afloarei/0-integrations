@@ -73,6 +73,10 @@
       "types": "./dist/sync.d.ts",
       "default": "./dist/sync.js"
     },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "default": "./dist/mcp.js"
+    },
     "./tools": {
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"
@@ -263,6 +267,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -281,9 +287,13 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "react": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
+    "@modelcontextprotocol/server": {
+      "optional": true
+    },
     "react": {
       "optional": true
     }

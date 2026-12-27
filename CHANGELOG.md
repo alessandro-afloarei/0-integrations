@@ -49,6 +49,9 @@
 - `0-integrations/tools` has [`agentTools`](docs/modules/tools.md): the operations of an entry as tools an AI agent can
   call on one connection, each with a name, a JSON Schema of its arguments and a `kind` of `read`, `write` or `delete`.
   Only reads unless you allow more. `searchTools` puts two tools, one to search and one to run, in place of many.
+- `0-integrations/mcp` has [`mcpHandler`](docs/modules/mcp.md): an MCP endpoint on a route of your app, which serves
+  the tools you give it for each request to MCP clients of the stateless 2026-07-28 revision and of the ones before.
+  It needs the optional peer `@modelcontextprotocol/server`.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.

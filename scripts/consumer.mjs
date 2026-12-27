@@ -35,10 +35,12 @@ try {
     ? readdirSync(join(installed, 'dist/catalogue')).filter(file => file.endsWith('.js')).map(file => `./catalogue/${file.slice(0, -3)}`)
     : [key]));
   const sql = subpaths.filter(path => path.endsWith('.sql'));
-  const modules = subpaths.filter(path => !path.endsWith('.sql') && path !== './react');
+  // Each of these two needs an optional peer, which is installed further down.
+  const modules = subpaths.filter(path => !path.endsWith('.sql') && path !== './react' && path !== './mcp');
   write('imports.mjs', ["import { readFileSync } from 'node:fs';", "import { fileURLToPath } from 'node:url';",
     "import assert from 'node:assert/strict';",
     "assert.throws(() => import.meta.resolve('react'), { code: 'ERR_MODULE_NOT_FOUND' });",
+    "assert.throws(() => import.meta.resolve('@modelcontextprotocol/server'), { code: 'ERR_MODULE_NOT_FOUND' });",
     ...modules.map(path => `await import('0-integrations${path.slice(1)}'${path.endsWith('.json') ? ", { with: { type: 'json' } }" : ''});`),
     ...sql.map(path => `if (!/(?:create|alter) (?:unlogged )?table/iu.test(readFileSync(fileURLToPath(import.meta.resolve('0-integrations${path.slice(1)}')), 'utf8'))) throw new Error('${path} is empty');`)].join('\n'));
   run('node', ['imports.mjs']);
@@ -72,7 +74,7 @@ export const page: Promise<{ markdown: string; truncated: boolean }> = client(no
 `);
   write('quickstart.ts', example('Quickstart', 'ts'));
   write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
-    target: 'es2023', types: ['node'], jsx: 'react-jsx', resolveJsonModule: true }, include: ['consumer.ts', 'quickstart.ts', 'screen.tsx'] }));
+    target: 'es2023', types: ['node'], jsx: 'react-jsx', resolveJsonModule: true }, include: ['consumer.ts', 'quickstart.ts', 'screen.tsx', 'mcp.ts'] }));
   const tsc = join(root, 'node_modules/.bin/tsc');
   run(tsc, ['-p', dir]);
   const form = example('Quickstart', 'html');
@@ -91,6 +93,15 @@ assert.equal(consent.searchParams.get('redirect_uri'), origin + '/api/integratio
 assert.ok(consent.searchParams.get('state'));
 `);
   run('node', ['start.mjs']);
+  add(`@modelcontextprotocol/server@${version('@modelcontextprotocol/server')}`);
+  write('mcp.ts', `import { mcpHandler } from '0-integrations/mcp';
+import type { AgentTool } from '0-integrations/tools';
+declare const tools: AgentTool[];
+export const answer: Promise<Response> = mcpHandler({ name: 'consumer', version: '1.0.0' })(new Request('https://app.test/mcp'), tools);
+`);
+  run('node', ['--input-type=module', '--eval', `import { mcpHandler } from '0-integrations/mcp';
+    const { status } = await mcpHandler({ name: 'consumer', version: '1.0.0' })(new Request('https://app.test/mcp'), []);
+    if (status !== 405) throw new Error('the MCP endpoint answered a GET with ' + status);`]);
   write('screen.tsx', example('Connect UI', 'tsx'));
   for (const peers of [['react@18.2.0', '@types/react@18.2.0', '@types/scheduler@0.16.8'],
     [`react@${version('react')}`, `@types/react@${version('@types/react')}`]]) {

@@ -1,0 +1,75 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { expect, onTestFinished, test } from 'vitest';
+import { signInWith } from '0-integrations/catalogue';
+import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { mcpHandler } from '0-integrations/mcp';
+import { fakePipedrive } from '0-integrations/pipedrive/fake';
+import { agentTools, searchTools } from '0-integrations/tools';
+import { keyConnect, openApp } from './support/derive.js';
+import { loopbackFetch, openWorld } from './support/world.js';
+
+test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a user\'s Pipedrive connection through the app\'s endpoint, over HTTP', async mode => {
+  const world = await openWorld(), pipedriveKey = signInWith(pipedrive, 'key'), app = await openApp(world, [pipedriveKey]);
+  world.serve(fakePipedrive({ companyDomain: 'kit', apiToken: 'kit-token', persons: [1, 2, 3].map(id => ({ id, name: `Person ${String(id)}` })) }));
+  const { connection = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
+
+  // The app's route, as an adopter writes it: who is calling, their tools, then the handler. The tools are built for each request.
+  const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' });
+  const route = async (request: Request) => {
+    if (request.headers.get('authorization') !== 'Bearer kit-user') return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+    const api = await app.jobs.open(pipedriveKey, connection, app.owner);
+    if (!api) return new Response(null, { status: 403 });
+    return mcp(request, searchTools(agentTools(pipedriveKey, api, { cursorKey: `kit-secret-of-32-characters-or-more:${connection}` })));
+  };
+  const server = createServer((incoming, outgoing) => {
+    void (async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of incoming) chunks.push(chunk as Buffer);
+      const answer = await route(new Request(`http://127.0.0.1${incoming.url ?? '/'}`, { method: incoming.method ?? 'GET',
+        headers: Object.entries(incoming.headers).flatMap(([name, value]): [string, string][] => (typeof value === 'string' ? [[name, value]] : [])),
+        ...(chunks.length > 0 ? { body: Buffer.concat(chunks) } : {}) }));
+      outgoing.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
+    })();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onTestFinished(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => { server.close(() => { resolve(); }); });
+    await Promise.all([app.close(), world.close()]);
+  });
+  const url = new URL(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`);
+  const open = async (token: string) => {
+    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
+    await client.connect(new StreamableHTTPClientTransport(url, { fetch: loopbackFetch, requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+    return client;
+  };
+
+  // A caller the app does not know gets the app's own answer, and never reaches a tool.
+  await expect(open('someone-else')).rejects.toThrow();
+  const client = await open('kit-user');
+  expect(client.getProtocolEra()).toBe(mode === 'auto' ? 'modern' : 'legacy');
+  expect((await client.listTools()).tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([['search_tools', true], ['run_tool', true]]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const { content, isError } = await client.callTool({ name, arguments: args }) as { content: { text: string }[]; isError?: boolean };
+    return { answer: isError ? content[0]?.text : JSON.parse(content[0]?.text ?? 'null') as unknown };
+  };
+  expect(((await call('search_tools', { query: 'pipedrive persons' })).answer as { name: string }[]).map(({ name }) => name)).toContain('pipedrive_persons_list');
+
+  // Each call is a request of its own, with tools built again, and a list still goes on from the cursor of the call before.
+  const names: string[] = [];
+  for (let cursor: string | null | undefined; cursor !== null;) {
+    const { answer } = await call('run_tool', { name: 'pipedrive_persons_list', args: { limit: 2, ...(cursor ? { cursor } : {}) } });
+    const page = answer as { records: { name: string }[]; cursor: string | null };
+    names.push(...page.records.map(({ name }) => name));
+    ({ cursor } = page);
+  }
+  expect(names).toEqual(['Person 1', 'Person 2', 'Person 3']);
+  // The app gave reads only, so a write is not there to run, and a made-up cursor is refused.
+  expect(await call('run_tool', { name: 'pipedrive_persons_create', args: { name: 'Blocked' } })).toEqual({ answer: 'tool_unknown: pipedrive_persons_create' });
+  expect(await call('run_tool', { name: 'pipedrive_persons_list', args: { cursor: 'x.{"page":"2"}' } })).toEqual({ answer: 'cursor_invalid' });
+  await client.close();
+});

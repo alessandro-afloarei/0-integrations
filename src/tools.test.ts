@@ -85,6 +85,12 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
   }
   const [again] = agentTools(desk, client(desk, { token: 'kit', fetch }), { operations: ['tickets.list'] });
   await expect(again?.execute({ status: 'open', cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  // Tools built again with the same secret read on from it, as an endpoint that builds its tools for each request needs. Another secret does not.
+  const keyed = (cursorKey: string) => agentTools(desk, client(desk, { token: 'kit', fetch }), { operations: ['tickets.list'], cursorKey })[0];
+  const page = await keyed('a'.repeat(32))?.execute({ status: 'open' }) as typeof first;
+  expect(await keyed('a'.repeat(32))?.execute({ status: 'open', cursor: page.cursor })).toEqual({ records: [{ id: 3, subject: 'a' }, { id: 4 }], cursor: null });
+  await expect(keyed('b'.repeat(32))?.execute({ status: 'open', cursor: page.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  for (const short of ['', 'a'.repeat(31)]) expect(() => keyed(short)).toThrow(new TypeError('cursor_key_short'));
   // Nor one from another tool of the same call, though that list asks the same path.
   await expect(run('desk_notes_list', { cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
   // A provider's cursor may hold the character that stands in for a broken one. Half a surrogate pair in its place is not the same cursor.

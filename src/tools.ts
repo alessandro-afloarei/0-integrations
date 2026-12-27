@@ -39,7 +39,7 @@ type Loose = { walk(id: string, args: Readonly<Record<string, unknown>>, options
 
 // A checkpoint can name the next request's path, so a model must not be able to write one: a cursor is a checkpoint signed for its operation,
 // with a key that only these tools have.
-function cursors(key: Buffer, id: string) {
+function cursors(key: string | Buffer, id: string) {
   const sign = (checkpoint: string) => createHmac('sha256', key).update(`${id}\n${checkpoint}`).digest('base64url');
   return { write: (next: Checkpoint) => `${sign(JSON.stringify(next))}.${JSON.stringify(next)}`,
     read(cursor: unknown): Checkpoint {
@@ -55,11 +55,14 @@ function cursors(key: Buffer, id: string) {
 /**
  * The operations of a catalogue entry as tools an agent can call on one connection, through the client `open` or `client` gave for it.
  * Only reads unless `allow` says more, and only `operations` when it is given. An operation that takes or returns a file is left out.
- * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tool that gave it.
+ * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tool that gave it,
+ * unless `cursorKey` gives the tools of every call the same secret: at least 32 characters, and a different one for each connection.
  */
 export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
-  { allow = ['read'], operations }: { allow?: readonly ToolKind[]; operations?: readonly string[] } = {}): AgentTool[] {
-  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {}, key = randomBytes(32);
+  { allow = ['read'], operations, cursorKey }: { allow?: readonly ToolKind[]; operations?: readonly string[]; cursorKey?: string } = {}): AgentTool[] {
+  // A short secret could be guessed, and an empty one is what a missing environment variable gives.
+  if (cursorKey !== undefined && cursorKey.length < 32) throw new TypeError('cursor_key_short');
+  const declared: Readonly<Record<string, Operation>> = entry.operations ?? {}, key = cursorKey ?? randomBytes(32);
   // A misspelt name would only make a tool disappear.
   for (const id of operations ?? []) if (!Object.hasOwn(declared, id)) throw new TypeError(`operation_unknown: ${id}`);
   return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(kindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {
