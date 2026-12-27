@@ -2,7 +2,7 @@
 
 `mcpAuth` (`0-integrations/mcp-auth`) lets assistants such as Claude and ChatGPT sign a person in to your [MCP endpoint](mcp.md) with OAuth. It is the endpoint's half of that sign-in: it tells the assistant where to sign in, and checks the token it comes back with.
 
-The other half is an authorization server, which you bring: the identity provider that already signs your users in, if it supports OAuth 2.1 for MCP. This module is not one.
+The other half is an authorization server, which you bring: the identity provider that already signs your users in, if it supports OAuth 2.1 for MCP. This module is not one. If you have none, [`mcpAuthServer`](mcp-auth-server.md) is one that runs inside your app, on the login it already has.
 
 ```ts
 import { mcpHandler } from '0-integrations/mcp';

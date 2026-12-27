@@ -35,18 +35,30 @@ const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]+$/u;
 const decoded = (part: string) => parseJson(Buffer.from(part, 'base64url').toString('utf8'));
 const words = (value: unknown) => (typeof value === 'string' ? value.split(' ').filter(Boolean) : Array.isArray(value) ? value.filter(each => typeof each === 'string') : []);
 
+/** @internal What an endpoint says of itself whoever signs people in for it: its metadata document, and its refusals, which point to that document. */
+export function protectedResource({ resource, issuer, scopes = [], metadataUrl }: Pick<McpAuthConfig, 'resource' | 'issuer' | 'scopes' | 'metadataUrl'>):
+  { pointer: string; metadataPath: string; metadata: () => Response; refuse: (status: 401 | 403, error?: 'invalid_token' | 'insufficient_scope') => Response } {
+  const { origin, pathname, search } = new URL(resource);
+  if (!scopes.every(scope => SCOPE.test(scope))) throw new TypeError('scope_invalid');
+  // RFC 9728: the well-known segment goes in front of the resource's own path and query.
+  const metadataPath = `/.well-known/oauth-protected-resource${pathname === '/' ? '' : pathname}`;
+  const pointer = metadataUrl === undefined ? `${origin}${metadataPath}${search}` : new URL(metadataUrl).href;
+  return { pointer, metadataPath,
+    metadata: () => Response.json({ resource, authorization_servers: [issuer], bearer_methods_supported: ['header'], ...(scopes.length > 0 ? { scopes_supported: scopes } : {}) },
+      { headers: { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' } }),
+    refuse: (status: 401 | 403, error?: 'invalid_token' | 'insufficient_scope') => new Response(null, { status, headers: { 'www-authenticate':
+      [`Bearer resource_metadata="${pointer}"`, ...(scopes.length > 0 ? [`scope="${scopes.join(' ')}"`] : []), ...(error ? [`error="${error}"`] : [])].join(', ') } }) };
+}
+/** @internal The token of a request, from the header only: one in an address ends up in logs. */
+export const bearerOf = (request: Request) => /^Bearer +([\w.~+/-]+=*)$/iu.exec(request.headers.get('authorization') ?? '')?.[1];
+
 /**
  * Makes your MCP endpoint a resource that assistants can sign in to with OAuth, against an authorization server you already have.
  * `metadata()` is the document they find that server through, and `authorize(request)` answers either with who the token is for, or with the refusal to return.
  * A token is a JWT signed by the issuer with RS256 or ES256, for this resource as its audience. Make one of these for the life of the process: it keeps the issuer's keys.
  */
 export function mcpAuth({ resource, issuer, scopes = [], metadataUrl, fetch: send = fetch }: McpAuthConfig): McpAuth {
-  const { origin, pathname, search } = new URL(resource), at = new URL(issuer);
-  if (!scopes.every(scope => SCOPE.test(scope))) throw new TypeError('scope_invalid');
-  // RFC 9728: the well-known segment goes in front of the resource's own path and query.
-  const pointer = metadataUrl === undefined ? `${origin}/.well-known/oauth-protected-resource${pathname === '/' ? '' : pathname}${search}` : new URL(metadataUrl).href;
-  const refuse = (status: 401 | 403, error?: 'invalid_token' | 'insufficient_scope') => new Response(null, { status, headers: { 'www-authenticate':
-    [`Bearer resource_metadata="${pointer}"`, ...(scopes.length > 0 ? [`scope="${scopes.join(' ')}"`] : []), ...(error ? [`error="${error}"`] : [])].join(', ') } });
+  const at = new URL(issuer), { pointer, metadata, refuse } = protectedResource({ resource, issuer, scopes, ...(metadataUrl === undefined ? {} : { metadataUrl }) });
 
   // One document of the issuer, or nothing when it is not there. Never a redirect followed, and never more than a megabyte or ten seconds, headers and body together.
   const json = async (url: string) => {
@@ -109,11 +121,9 @@ export function mcpAuth({ resource, issuer, scopes = [], metadataUrl, fetch: sen
 
   return {
     metadataUrl: pointer,
-    metadata: () => Response.json({ resource, authorization_servers: [issuer], bearer_methods_supported: ['header'], ...(scopes.length > 0 ? { scopes_supported: scopes } : {}) },
-      { headers: { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' } }),
+    metadata,
     async authorize(request: Request): Promise<McpToken | Response> {
-      // From the header only: a token in an address ends up in logs.
-      const [, token] = /^Bearer +([\w.~+/-]+=*)$/iu.exec(request.headers.get('authorization') ?? '') ?? [];
+      const token = bearerOf(request);
       if (token === undefined) return refuse(401);
       const claims = await verified(token);
       if (!claims) return refuse(401, 'invalid_token');
