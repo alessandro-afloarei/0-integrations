@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
+import { day, number, text, texts, time, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -303,3 +304,21 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Hu
     } });
   return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
 }
+
+// A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
+const crmFields = <S extends CrmStream>(map: (p: CrmRaw) => Omit<CrmRecords[S], 'id' | 'raw' | 'ownerId' | 'createdAt' | 'updatedAt'>) => (raw: CrmRaw) => {
+  const p = isRecord(raw.properties) ? raw.properties : {};
+  return { ...map(p), ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
+};
+
+/** @internal Read through `crmRecord`. The properties are those a real account listed on 2026-12-27. */
+export const hubspotCrmShape: CrmShape = {
+  contacts: crmFields<'contacts'>(p => ({ firstName: text(p.firstname), lastName: text(p.lastname),
+    emails: texts([p.email, ...(text(p.hs_additional_emails) ?? '').split(';')]), phones: texts([p.phone, p.mobilephone]), jobTitle: text(p.jobtitle),
+    companyId: text(p.associatedcompanyid) })),
+  companies: crmFields<'companies'>(p => ({ name: text(p.name), website: text(p.website) ?? text(p.domain), employees: number(p.numberofemployees) })),
+  // No contact: a deal's contacts are associations, not a property. Read with a property list that leaves out the two `hs_is_closed` ones, the status is not known.
+  deals: crmFields<'deals'>(p => ({ name: text(p.dealname), amount: number(p.amount), currency: text(p.deal_currency_code),
+    status: p.hs_is_closed_won === 'true' ? 'won' : p.hs_is_closed === 'true' ? 'lost' : p.hs_is_closed === 'false' ? 'open' : null,
+    stageId: text(p.dealstage), pipelineId: text(p.pipeline), closeDate: day(p.closedate), companyId: text(p.hs_primary_associated_company) })),
+};

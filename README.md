@@ -140,6 +140,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [Lusha](docs/modules/lusha.md) | Key | Person and company lookups, credits |
 | [Microsoft](docs/modules/microsoft.md) | OAuth | Outlook mail and calendar |
 | [Notion](docs/modules/notion.md) | Key | Shared pages, page text |
+| [Pipedrive](docs/modules/pipedrive.md) | OAuth, key | Sync source for persons, organizations and deals |
 | [Slack](docs/modules/slack.md) | OAuth | Channels, post message, webhooks |
 | [Unipile](docs/modules/unipile.md) | Key + hosted | Accounts, chats, LinkedIn activity, mail, calendars, signed account events |
 
@@ -164,6 +165,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`errors`](docs/modules/errors.md) | Coded errors (`ProviderHttpError`, `GrantRevoked`) that never leak secrets |
 | [`testing`](docs/modules/testing.md) | Derived fakes (`fakeProvider`, `fakeDelivery`), memory stores, store contract tests |
 | [`mailbox`](docs/modules/mailbox.md) | Shared mail and calendar interface across Google, Microsoft, and Unipile |
+| [`crm`](docs/modules/crm.md) | One shape for a synced contact, company and deal across HubSpot and Pipedrive, with the provider's record beside it |
 
 Plug in your own storage via three small seams — `ConnectionStore`, `Keys`, and `KeySource` — and verify custom adapters with `checkConnectionStore` and `checkKeys` ([`testing`](docs/modules/testing.md)).
 

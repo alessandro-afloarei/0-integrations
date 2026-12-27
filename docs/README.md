@@ -14,5 +14,5 @@
 ## Module guides
 
 - **App integration:** [`handler`](modules/handler.md), [`react`](modules/react.md), [`screen`](modules/screen.md), [`postgres`](modules/postgres.md), [`redis`](modules/redis.md)
-- **Core primitives:** [`client`](modules/client.md), [`connect`](modules/connect.md), [`oauth`](modules/oauth.md), [`credentials`](modules/credentials.md), [`vault`](modules/vault.md), [`webhooks`](modules/webhooks.md), [`sync`](modules/sync.md), [`paginate`](modules/paginate.md), [`catalogue`](modules/catalogue.md), [`errors`](modules/errors.md), [`testing`](modules/testing.md), [`mailbox`](modules/mailbox.md)
+- **Core primitives:** [`client`](modules/client.md), [`connect`](modules/connect.md), [`oauth`](modules/oauth.md), [`credentials`](modules/credentials.md), [`vault`](modules/vault.md), [`webhooks`](modules/webhooks.md), [`sync`](modules/sync.md), [`paginate`](modules/paginate.md), [`catalogue`](modules/catalogue.md), [`errors`](modules/errors.md), [`testing`](modules/testing.md), [`mailbox`](modules/mailbox.md), [`crm`](modules/crm.md)
 - **Deep provider modules:** See [README › Providers](../README.md#providers)

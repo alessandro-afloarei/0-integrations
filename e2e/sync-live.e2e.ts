@@ -3,8 +3,10 @@ import { expect, inject, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { crmRecord } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
-import { catalogueSource, syncWorker, type Source } from '0-integrations/sync';
+import { pipedriveCrm } from '0-integrations/pipedrive';
+import { syncWorker, type Source } from '0-integrations/sync';
 import { queryOf, testDatabase } from './support/database.js';
 import { keyConnect, openApp } from './support/derive.js';
 import { realFetch, type World } from './support/world.js';
@@ -15,9 +17,10 @@ const { INTEGRATIONS_LIVE_PIPEDRIVE_DOMAIN: companyDomain = '', INTEGRATIONS_LIV
   INTEGRATIONS_LIVE_HUBSPOT_TOKEN: accessToken = '' } = process.env;
 
 // Both entries sign in with OAuth 2 first; a test account connects with its key.
-// Pipedrive allows an API token 20 requests in 2 seconds. The worker and this file's own calls share the pace of the connection.
-const PACE = { minIntervalMs: 150 };
 const pipedriveKey = signInWith(pipedrive, 'key'), hubspotKey = signInWith(hubspot, 'key');
+// Pipedrive allows an API token 20 requests in 2 seconds. This file's own calls take the pace of the source, which they share through the connection.
+const PACE = { minIntervalMs: 150 };
+const INSTANT = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u) as string, DIGITS = expect.stringMatching(/^\d+$/u) as string;
 
 async function openLive(entry: typeof pipedriveKey | typeof hubspotKey, host: RegExp, source: Source, key: Readonly<Record<string, string>>) {
   const database = await testDatabase(url);
@@ -61,16 +64,15 @@ async function openLive(entry: typeof pipedriveKey | typeof hubspotKey, host: Re
       from integrations.records where connection_id = ${connectionId} and stream = ${stream} order by id::bigint` };
 }
 
-test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync worker keeps a copy of a real Pipedrive account', async () => {
-  const live = await openLive(pipedriveKey, /\.pipedrive\.com$/u, catalogueSource(pipedriveKey, { persons: { operation: 'persons.list' },
-    organizations: { operation: 'organizations.list' }, deals: { operation: 'deals.list' } }, PACE), { companyDomain, apiToken });
+test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync worker keeps a copy of a real Pipedrive account, read in the common shape', async () => {
+  const live = await openLive(pipedriveKey, /\.pipedrive\.com$/u, pipedriveCrm(), { companyDomain, apiToken });
   const { app, connectionId, worker } = live;
   const api = await app.jobs.open(pipedriveKey, connectionId, app.owner, PACE);
   if (!api) throw new Error('missing connection');
   // What this case adds to the account it takes away again. A raw request is not retried, so a refusal or a failed request leaves a person: each is tried, then the ones left are named.
   const made = new Set<string>();
-  const make = async (name: string) => {
-    const id = String((await api.persons.create({ name })).data.id);
+  const make = async (number: number) => {
+    const id = String((await api.persons.create({ name: `Sync live ${String(number)}`, emails: [{ value: `sync-live-${String(number)}@example.com`, primary: true }] })).data.id);
     made.add(id);
     return id;
   };
@@ -82,75 +84,88 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
     for (const id of [...made]) await drop(id).catch((error: unknown) => thrown.push(error));
     expect([[...made], thrown]).toEqual([[], []]);
   }, 30_000);
-  const lists = { persons: () => api.persons.list(), organizations: () => api.organizations.list(), deals: () => api.deals.list() };
-  const others = ['organizations', 'deals'] as const;
-  const listed = async (stream: keyof typeof lists = 'persons') => {
+  // The common streams, each with the list of Pipedrive behind it.
+  const lists = { contacts: () => api.persons.list(), companies: () => api.organizations.list(), deals: () => api.deals.list() };
+  const paths = { contacts: 'persons', companies: 'organizations', deals: 'deals' };
+  const others = ['companies', 'deals'] as const;
+  const listed = async (stream: keyof typeof lists = 'contacts') => {
     const ids: string[] = [];
     for await (const { id } of lists[stream]()) ids.push(String(id));
     return ids.sort((a, b) => Number(a) - Number(b));
   };
-  const stored = async (stream = 'persons') => (await live.rows(stream)).filter(row => !row.deleted).map(row => row.id);
+  const stored = async (stream = 'contacts') => (await live.rows(stream)).filter(row => !row.deleted).map(row => row.id);
+  const contact = async (id: string) => (await live.rows('contacts')).find(row => row.id === id);
   const nextFullPass = async () => {
-    expect(await worker.restart(connectionId, app.owner, 'persons')).toBe(true);
+    expect(await worker.restart(connectionId, app.owner, 'contacts')).toBe(true);
     await live.drain();
   };
-  const [first, second, third] = [await make('Sync live 1'), await make('Sync live 2'), await make('Sync live 3')];
+  const [first, second, third] = [await make(1), await make(2), await make(3)];
 
   // 1. The first pass copies every person, two to a page, with a field the entry does not declare, and every organization and deal.
-  expect(await worker.enable(connectionId, app.owner, { args: { persons: { limit: 2 } } })).toBe(true);
+  expect(await worker.enable(connectionId, app.owner, { args: { contacts: { limit: 2 } } })).toBe(true);
   await live.drain();
   const before = await listed();
   expect(before).toEqual(expect.arrayContaining([first, second, third]));
   expect(await stored()).toEqual(before);
-  expect((await live.rows('persons')).find(row => row.id === first)?.payload).toMatchObject({ name: 'Sync live 1', is_deleted: false });
+  expect((await contact(first))?.payload).toMatchObject({ name: 'Sync live 1', is_deleted: false });
   const rest: string[] = [];
   for (const stream of others) {
     const ids = await listed(stream);
     expect(await stored(stream)).toEqual(ids);
     rest.push(...ids.map(id => `${stream} ${id} new`));
   }
-  expect(live.handedOver()).toEqual([...before.map(id => `persons ${id} new`), ...rest].sort());
+  expect(live.handedOver()).toEqual([...before.map(id => `contacts ${id} new`), ...rest].sort());
 
-  // 2. A person created and one renamed arrive with a changes pass. Each list is asked only for what changed, and the pages of persons follow a cursor.
-  const fourth = await make('Sync live 4');
+  // 2. What was copied reads in the common shape: the person this case made, and every company and deal of the account.
+  expect(crmRecord('pipedrive', 'contacts', (await contact(first))?.payload)).toMatchObject({ id: first, firstName: 'Sync', lastName: 'live 1',
+    emails: ['sync-live-1@example.com'], phones: [], companyId: null, ownerId: DIGITS, createdAt: INSTANT, updatedAt: INSTANT });
+  for (const { payload } of await live.rows('companies')) expect(crmRecord('pipedrive', 'companies', payload)).toMatchObject({ name: expect.any(String) as string, ownerId: DIGITS, createdAt: INSTANT });
+  for (const { payload } of await live.rows('deals')) {
+    expect(crmRecord('pipedrive', 'deals', payload)).toMatchObject({ name: expect.any(String) as string, amount: expect.any(Number) as number,
+      currency: expect.stringMatching(/^[A-Z]{3}$/u) as string, status: expect.stringMatching(/^(open|won|lost)$/u) as string, stageId: DIGITS, pipelineId: DIGITS, ownerId: DIGITS });
+  }
+
+  // 3. A person created and one renamed arrive with a changes pass. Each list is asked only for what changed, and the pages of persons follow a cursor.
+  const fourth = await make(4);
   await api.persons.update({ id: Number(second), name: 'Sync live 2 renamed' });
   const asked = live.sent.length;
   expect(await worker.syncNow(connectionId, app.owner)).toBe(3);
   await live.drain();
-  const pages = (stream: string) => live.sent.slice(asked).filter(({ pathname }) => pathname === `/api/v2/${stream}`).map(({ searchParams }) => searchParams);
-  for (const stream of ['persons', ...others]) expect([...new Set(pages(stream).map(query => query.has('updated_since')))]).toEqual([true]);
-  expect([...new Set(pages('persons').slice(1).map(query => query.has('cursor')))]).toEqual([true]);
-  expect(live.handedOver()).toEqual([`persons ${fourth} new`, `persons ${second} changed`].sort());
-  expect((await live.rows('persons')).find(row => row.id === second)?.payload).toMatchObject({ name: 'Sync live 2 renamed' });
+  const pages = (stream: keyof typeof paths) => live.sent.slice(asked).filter(({ pathname }) => pathname === `/api/v2/${paths[stream]}`).map(({ searchParams }) => searchParams);
+  for (const stream of ['contacts', ...others] as const) expect([...new Set(pages(stream).map(query => query.has('updated_since')))]).toEqual([true]);
+  expect([...new Set(pages('contacts').slice(1).map(query => query.has('cursor')))]).toEqual([true]);
+  expect(live.handedOver()).toEqual([`contacts ${fourth} new`, `contacts ${second} changed`].sort());
+  expect(crmRecord('pipedrive', 'contacts', (await contact(second))?.payload)).toMatchObject({ firstName: 'Sync', lastName: 'live 2 renamed' });
 
-  // 3. A person deleted at Pipedrive is marked after two full passes that miss it, not after one.
+  // 4. A person deleted at Pipedrive is marked after two full passes that miss it, not after one.
   await drop(third);
   expect(made).not.toContain(third);
   await nextFullPass();
   expect(await stored()).toContain(third);
   expect(live.handedOver()).toEqual([]);
   await nextFullPass();
-  expect((await live.rows('persons')).find(row => row.id === third)).toMatchObject({ deleted: true, payload: null });
-  expect(live.handedOver()).toEqual([`persons ${third} deleted`]);
+  expect(await contact(third)).toMatchObject({ deleted: true, payload: null });
+  expect(live.handedOver()).toEqual([`contacts ${third} deleted`]);
   expect(await stored()).toEqual(await listed());
 }, 180_000);
 
-test.skipIf(url === '' || accessToken === '')('the sync worker keeps a copy of a real HubSpot account', async () => {
+test.skipIf(url === '' || accessToken === '')('the sync worker keeps a copy of a real HubSpot account, read in the common shape', async () => {
   const live = await openLive(hubspotKey, /^api\.hubapi\.com$/u, hubspotCrm(), { accessToken });
   const { app, connectionId, worker } = live;
   const api = await app.jobs.open(hubspotKey, connectionId, app.owner);
   if (!api) throw new Error('missing connection');
   const streams = ['companies', 'contacts', 'deals'] as const;
-  const listed = async (object: string) => {
-    const ids: string[] = [];
+  // Every record of an object as HubSpot lists it, with the properties asked for.
+  const listed = async (object: string, properties = '') => {
+    const records: { id: string; properties: Record<string, string | null> }[] = [];
     for (let after: string | undefined = '0'; after !== undefined;) {
-      const { status, data } = await api.request(`/crm/v3/objects/${object}?limit=100&after=${after}`);
+      const { status, data } = await api.request(`/crm/v3/objects/${object}?limit=100&after=${after}&properties=${properties}`);
       expect(status).toBe(200);
-      const page = data as { results: { id: string }[]; paging?: { next?: { after?: string } } };
-      ids.push(...page.results.map(({ id }) => id));
+      const page = data as { results: typeof records; paging?: { next?: { after?: string } } };
+      records.push(...page.results);
       after = page.paging?.next?.after;
     }
-    return ids.sort((a, b) => Number(a) - Number(b));
+    return records.sort((a, b) => Number(a.id) - Number(b.id));
   };
 
   // 1. The first pass copies every record of the three objects, with its properties.
@@ -158,22 +173,33 @@ test.skipIf(url === '' || accessToken === '')('the sync worker keeps a copy of a
   await live.drain();
   const all: string[] = [];
   for (const stream of streams) {
-    const ids = await listed(stream), rows = await live.rows(stream);
+    const ids = (await listed(stream)).map(({ id }) => id), rows = await live.rows(stream);
     expect(rows.map(row => row.id)).toEqual(ids);
     for (const { payload } of rows) expect(payload).toMatchObject({ properties: { hs_object_id: expect.any(String) as string } });
     all.push(...ids.map(id => `${stream} ${id} new`));
   }
   expect(live.handedOver()).toEqual(all.sort());
 
-  // 2. Reading everything again, and then only what changed, hands nothing over: no property moved by itself.
+  // 2. What was copied reads in the common shape, with the names and the address HubSpot itself lists.
+  const contacts = await live.rows('contacts');
+  for (const { id, properties: { firstname, lastname, email } } of await listed('contacts', 'firstname,lastname,email')) {
+    expect(crmRecord('hubspot', 'contacts', contacts.find(row => row.id === id)?.payload)).toMatchObject({ id, firstName: firstname || null, lastName: lastname || null,
+      emails: expect.arrayContaining(email ? [email] : []) as string[], phones: expect.any(Array) as string[], createdAt: INSTANT, updatedAt: INSTANT });
+  }
+  const companies = await live.rows('companies');
+  for (const { id, properties: { name } } of await listed('companies', 'name')) {
+    expect(crmRecord('hubspot', 'companies', companies.find(row => row.id === id)?.payload)).toMatchObject({ id, name: name || null, createdAt: INSTANT, updatedAt: INSTANT });
+  }
+
+  // 3. Reading everything again, and then only what changed, hands nothing over: no property moved by itself.
   for (const stream of streams) expect(await worker.restart(connectionId, app.owner, stream)).toBe(true);
   await live.drain();
   expect(await worker.syncNow(connectionId, app.owner)).toBe(streams.length);
   await live.drain();
   expect(live.handedOver()).toEqual([]);
 
-  // 3. HubSpot names an id it does not have the way the source reads it: a record deleted between the search and the read is left out.
-  const known = (await listed('contacts')).at(-1) ?? '', missing = String(Number(known) + 1);
+  // 4. HubSpot names an id it does not have the way the source reads it: a record deleted between the search and the read is left out.
+  const known = contacts.at(-1)?.id ?? '', missing = String(Number(known) + 1);
   const read = await api.request('/crm/v3/objects/contacts/batch/read', { method: 'POST', json: { properties: [], inputs: [{ id: known }, { id: missing }] } });
   expect([read.status, read.data]).toMatchObject([207, { results: [{ id: known }], errors: [{ category: 'OBJECT_NOT_FOUND', context: { ids: [missing] } }] }]);
 }, 180_000);

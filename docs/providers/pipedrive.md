@@ -6,6 +6,7 @@ Generated from [`src/catalogue/pipedrive.ts`](../../src/catalogue/pipedrive.ts) 
 - Import: `import { pipedrive } from '0-integrations/catalogue/pipedrive'`
 - Categories: crm
 - Tier: declared ([tiers](../../ROADMAP.md#tiers))
+- Typed module: [`0-integrations/pipedrive`](../modules/pipedrive.md)
 - Base URL: `https://{apiDomain}/api`
 - Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.pipedrive` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
 - Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).
