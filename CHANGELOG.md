@@ -43,6 +43,9 @@
   `integrations.records`, marks deletions, hands each change to your `onChanges`, and reports why a stream is stale.
 - `catalogueSource` builds a source for it from the paged operations of any catalogue entry. `hubspotCrm`, from
   `0-integrations/hubspot`, is one for HubSpot's contacts, companies and deals.
+- `0-integrations/crm` has [`crmRecord`](docs/modules/crm.md): it reads a synced contact, company or deal in one shape,
+  whichever CRM it came from, and keeps the provider's record beside it in `raw`. It covers HubSpot and Pipedrive.
+  `pipedriveCrm`, from the new `0-integrations/pipedrive`, is Pipedrive's source under the same three stream names.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.

@@ -73,6 +73,18 @@
       "types": "./dist/sync.d.ts",
       "default": "./dist/sync.js"
     },
+    "./crm": {
+      "types": "./dist/crm.d.ts",
+      "default": "./dist/crm.js"
+    },
+    "./pipedrive": {
+      "types": "./dist/pipedrive/pipedrive.d.ts",
+      "default": "./dist/pipedrive/pipedrive.js"
+    },
+    "./pipedrive/fake": {
+      "types": "./dist/pipedrive/fake.d.ts",
+      "default": "./dist/pipedrive/fake.js"
+    },
     "./exa": {
       "types": "./dist/exa/exa.d.ts",
       "default": "./dist/exa/exa.js"
