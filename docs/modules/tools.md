@@ -32,7 +32,9 @@ A tool is plain data and one function, with no dependency on an agent framework:
 
 A tool for a paged operation returns one page, `{ records, cursor }`, and takes `cursor` back for the next one. `cursor` is `null` after the last page. The records are trimmed to the fields the entry declares, which keeps them short for a model.
 
-A cursor is signed with a key that one `agentTools` call makes for its tools, because it can name the path of the next request, and a model must not write that. So a cursor works only with the tool that gave it: keep the same tools for one run of the agent. With tools built again, an old cursor throws `cursor_invalid`, and the agent has to call the tool without a cursor to read from the first page. An app that builds the tools on every step never gets past a list's first page.
+A cursor is signed with a key that one `agentTools` call makes for its tools, because it can name the path of the next request, and a model must not write that. So a cursor works only with the tool that gave it: keep the same tools for one run of the agent. With tools built again, an old cursor throws `cursor_invalid`, and the agent has to call the tool without a cursor to read from the first page.
+
+An app that builds the tools for every request, as an [MCP endpoint](mcp.md) does, gives them a key of its own: `agentTools(entry, api, { cursorKey: { secret, scope } })`. `secret` is at least 32 characters that you keep, the same on every call, and `scope` is the connection's id, so that one connection's cursor is no use on another. A missing or shorter secret throws `cursor_key_short`, and a missing scope `cursor_scope_missing`.
 
 ## Give them to a model
 
@@ -46,7 +48,7 @@ const result = await generateText({ model, prompt,
     tool({ description, inputSchema: jsonSchema(inputSchema), execute: (args, { abortSignal }) => execute(args, { signal: abortSignal }) })])) });
 ```
 
-Any other API takes the same three fields under its own names. For Anthropic's Messages API a tool is `{ name, description, input_schema: inputSchema }`, and you call `execute` with the `input` of each `tool_use` block. For an MCP server it is `{ name, description, inputSchema, annotations: { readOnlyHint: kind === 'read', destructiveHint: kind === 'delete' } }`.
+Any other API takes the same three fields under its own names. For Anthropic's Messages API a tool is `{ name, description, input_schema: inputSchema }`, and you call `execute` with the `input` of each `tool_use` block. For MCP clients, [`mcpHandler`](mcp.md) serves the tools from a route of your app.
 
 ## Many connections, two tools
 

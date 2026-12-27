@@ -14,7 +14,7 @@
 
 - Hosted service or dashboard.
 - Running user-written integration scripts or unified CRM data models that hide provider fields.
-- MCP servers or agent tool hosting.
+- Hosting an MCP server or agent tools for you: [`mcp`](docs/modules/mcp.md) and [`tools`](docs/modules/tools.md) run inside your app.
 - Non-Node runtimes (`catalogue.json` is exported for other tools).
 
 ## Tiers

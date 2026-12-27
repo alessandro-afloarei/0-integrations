@@ -85,6 +85,17 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
   }
   const [again] = agentTools(desk, client(desk, { token: 'kit', fetch }), { operations: ['tickets.list'] });
   await expect(again?.execute({ status: 'open', cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  // Tools built again with the same secret read on from it, as an endpoint that builds its tools for each request needs. Another secret does not.
+  const keyed = (secret: string, scope = 'connection-1', entry = desk) => agentTools(entry, client(entry, { token: 'kit', fetch }), { operations: ['tickets.list'], cursorKey: { secret, scope } })[0];
+  const page = await keyed('a'.repeat(32))?.execute({ status: 'open' }) as typeof first;
+  expect(await keyed('a'.repeat(32))?.execute({ status: 'open', cursor: page.cursor })).toEqual({ records: [{ id: 3, subject: 'a' }, { id: 4 }], cursor: null });
+  // Not with another secret, nor on another connection, nor on another entry that names its operation alike.
+  for (const other of [keyed('b'.repeat(32)), keyed('a'.repeat(32), 'connection-2'), keyed('a'.repeat(32), 'connection-1', { ...desk, id: 'desk2' } as unknown as typeof desk)]) {
+    await expect(other?.execute({ status: 'open', cursor: page.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
+  }
+  // What a missing environment variable gives is refused, however long the scope is.
+  for (const secret of ['', 'a'.repeat(31), undefined as unknown as string]) expect(() => keyed(secret, 'c'.repeat(64))).toThrow(new TypeError('cursor_key_short'));
+  for (const scope of ['', null as unknown as string]) expect(() => keyed('a'.repeat(32), scope)).toThrow(new TypeError('cursor_scope_missing'));
   // Nor one from another tool of the same call, though that list asks the same path.
   await expect(run('desk_notes_list', { cursor: first.cursor })).rejects.toThrow(new TypeError('cursor_invalid'));
   // A provider's cursor may hold the character that stands in for a broken one. Half a surrogate pair in its place is not the same cursor.

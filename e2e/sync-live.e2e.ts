@@ -1,3 +1,4 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import postgres from 'postgres';
 import { expect, inject, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
@@ -5,6 +6,7 @@ import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { crmRecord } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
+import { mcpHandler } from '0-integrations/mcp';
 import { pipedriveCrm } from '0-integrations/pipedrive';
 import { syncWorker, type Source } from '0-integrations/sync';
 import { agentTools, searchTools } from '0-integrations/tools';
@@ -150,7 +152,7 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
   expect(await stored()).toEqual(await listed());
 }, 180_000);
 
-test.skipIf(url === '' || companyDomain === '' || apiToken === '')('an agent\'s tools read a real Pipedrive account a page at a time, and write to it only when allowed', async () => {
+test.skipIf(url === '' || companyDomain === '' || apiToken === '')('an agent\'s tools read a real Pipedrive account a page at a time, directly and through an MCP endpoint, and write to it only when allowed', async () => {
   const { app, connectionId } = await openLive(pipedriveKey, /\.pipedrive\.com$/u, pipedriveCrm(), { companyDomain, apiToken });
   const api = await app.jobs.open(pipedriveKey, connectionId, app.owner, PACE);
   if (!api) throw new Error('missing connection');
@@ -168,6 +170,21 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('an agent\'s 
   }
   expect(read).toEqual(listed);
   await expect(run.execute({ name: 'pipedrive_persons_create', args: { name: 'Blocked' } })).rejects.toThrow(new TypeError('tool_unknown: pipedrive_persons_create'));
+
+  // The same through an MCP endpoint and the official client, with the tools built again for each request as an app's route does.
+  const endpoint = mcpHandler({ name: 'live', version: '1.0.0' });
+  const mcp = new Client({ name: 'live-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL('http://mcp.test/mcp'), { fetch: (input, init) => endpoint(new Request(input, init),
+    searchTools(agentTools(pipedriveKey, api, { cursorKey: { secret: 'a-secret-of-32-characters-or-more', scope: connectionId } }))) }));
+  const overMcp: string[] = [];
+  for (let cursor: string | null | undefined; cursor !== null;) {
+    const { content } = await mcp.callTool({ name: 'run_tool', arguments: { name: 'pipedrive_persons_list', args: { limit: 2, ...(cursor ? { cursor } : {}) } } }) as { content: { text: string }[] };
+    const page = JSON.parse(content[0]?.text ?? '{}') as { records: { id: number }[]; cursor: string | null };
+    overMcp.push(...page.records.map(({ id }) => String(id)));
+    ({ cursor } = page);
+  }
+  expect(overMcp).toEqual(listed);
+  await mcp.close();
 
   // With writes allowed, a tool adds a person, which this case takes away again.
   const [create] = agentTools(pipedriveKey, api, { allow: ['write'], operations: ['persons.create'] });
