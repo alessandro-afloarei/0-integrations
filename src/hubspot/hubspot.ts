@@ -35,6 +35,7 @@ const batchReadSchema = z.object({ results: z.array(hubspotRecordSchema) });
 // A sync keeps what HubSpot sent, so here a record's other keys stay. The only error it accepts is that of ids that are gone. The reference states a 207 whose
 // errors have a category and lists of strings as context: https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/batch/get-contacts.
 // It does not name this category or `ids`. Answers posted on HubSpot's forum have both: https://community.hubspot.com/t/method-for-batch-retrieval-of-deals-is-vague/35446.
+// So did a real account, on 2026-12-27 (e2e/sync-live.e2e.ts).
 // Both read 2026-12-25.
 const syncReadSchema = z.object({ results: z.array(hubspotRecordSchema.loose()),
   errors: z.array(z.object({ category: z.literal('OBJECT_NOT_FOUND'), context: z.object({ ids: z.array(z.string()) }) })).default([]) });

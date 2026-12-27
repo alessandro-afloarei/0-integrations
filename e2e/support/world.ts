@@ -20,6 +20,15 @@ export function loopbackFetch(input: string | URL | Request, init?: RequestInit)
   return globalThis.fetch(request, { redirect: 'manual' });
 }
 
+// The one way out of loopback, for a case that reads a real account: only the host it names, no redirect followed.
+export function realFetch(host: RegExp): typeof fetch {
+  return (input, init) => {
+    const request = new Request(input, init);
+    const { hostname, origin } = new URL(request.url);
+    return host.test(hostname) ? globalThis.fetch(request, { redirect: 'manual' }) : Promise.reject(new Error(`suite: ${origin} is not this case's host; nothing sent`));
+  };
+}
+
 const HOP = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'x-world-origin']);
 
 export async function openWorld(): Promise<World & { origin: string }> {
