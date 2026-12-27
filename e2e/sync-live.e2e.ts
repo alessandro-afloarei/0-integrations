@@ -67,7 +67,7 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
   const { app, connectionId, worker } = live;
   const api = await app.jobs.open(pipedriveKey, connectionId, app.owner, PACE);
   if (!api) throw new Error('missing connection');
-  // What this case adds to the account it takes away again. A raw request is not retried, so a refusal leaves a person: each is tried, then the ones left are named.
+  // What this case adds to the account it takes away again. A raw request is not retried, so a refusal or a failed request leaves a person: each is tried, then the ones left are named.
   const made = new Set<string>();
   const make = async (name: string) => {
     const id = String((await api.persons.create({ name })).data.id);
@@ -78,8 +78,9 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
     if ((await api.request(`/v2/persons/${id}`, { method: 'DELETE' })).status === 200) made.delete(id);
   };
   onTestFinished(async () => {
-    for (const id of [...made]) await drop(id);
-    expect([...made]).toEqual([]);
+    const thrown: unknown[] = [];
+    for (const id of [...made]) await drop(id).catch((error: unknown) => thrown.push(error));
+    expect([[...made], thrown]).toEqual([[], []]);
   }, 30_000);
   const lists = { persons: () => api.persons.list(), organizations: () => api.organizations.list(), deals: () => api.deals.list() };
   const others = ['organizations', 'deals'] as const;
