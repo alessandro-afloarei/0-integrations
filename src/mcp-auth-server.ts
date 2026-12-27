@@ -161,8 +161,8 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     if (posted && (request.headers.get('origin') ?? at.origin) !== at.origin) return page(403, 'This request was refused', '<p>It did not come from this page.</p>');
     const form = posted ? new URLSearchParams((await readCappedBody(request, MAX_FORM_BYTES))?.toString('utf8') ?? '') : new URL(request.url).searchParams;
     const query = new URLSearchParams(ASKED.flatMap((each): [string, string][] => { const value = form.get(each); return value === null ? [] : [[each, value]]; }));
-    // What is asked comes back in the form of the page, so it is held to a size that form can carry.
-    if (repeated(form, [...ASKED, 'consent', 'decision']) || query.toString().length > MAX_ASKED_BYTES) return unanswerable('invalid_request');
+    // What is asked comes back in the form of the page, so it is held to what that form can carry: a size, and nothing a browser rewrites on the way, as it does line ends.
+    if (repeated(form, [...ASKED, 'consent', 'decision']) || query.toString().length > MAX_ASKED_BYTES || [...query.values()].some(value => /[\0\r\n]/u.test(value))) return unanswerable('invalid_request');
     const subject = await user(request);
     // Nothing is read for someone who is not signed in, and they are sent to this server's own address afterwards, whatever address the request came to.
     if (typeof subject !== 'string' || subject === '') {

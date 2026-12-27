@@ -277,6 +277,8 @@ test('a request that cannot be answered stays on the app\'s own page, and nobody
   // The longest request that is answered comes back whole from the form of its page. A longer one is not shown a page whose form could not be sent.
   const lengthy = app(), long = { ...ASKED, state: 's'.repeat(32_000) };
   expect((await lengthy.ask({ ...ASKED, state: 's'.repeat(33_000) })).status).toBe(400);
+  // Nor one with a line end or an empty character in it: a browser sends those back changed, so the answer could never match the question.
+  for (const state of ['a\nb', 'a\rb', 'a\0b']) expect((await lengthy.ask({ ...ASKED, state })).status).toBe(400);
   expect(lengthy.landed(await lengthy.answer(await lengthy.ask(long)))).toMatchObject({ state: long.state, code: expect.any(String) as string });
 });
 

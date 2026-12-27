@@ -99,7 +99,7 @@ The server's metadata says what both ask for: client documents (`client_id_metad
 - **An assistant that retries a renewal** whose answer it did not get ends its own sign-in, as a reused refresh token does. The person connects again. So does one whose renewal met a failure of your key store halfway.
 - **A replaced refresh token used in the instant its replacement is being stored** is refused, but does not end the sign-in. Whoever holds it gets nothing; the reuse goes unnoticed that once.
 - **Keep tokens out of your logs, their beginnings too.** The part of an access token before the dot can be read by anyone: it holds the person's id, the assistant's client id and the scopes.
-- **What an assistant asks on `/authorize` may be 32 KB in all**, its `state` included, and a request to `/token` 64 KB.
+- **What an assistant asks on `/authorize` may be 32 KB in all**, its `state` included, with no line break in any of it, and a request to `/token` 64 KB.
 - **No rate limit**, apart from the one on reading assistants' documents. Put your own in front of `/authorize` and `/token`.
 - **With `clients` left out, the limits on reading documents are each person's, not the server's.** Several accounts together can have an assistant's host read ten times a minute each, and someone who publishes 64 documents of their own can push an assistant's out of the ones kept: one more read while its address answers, and the loss of its hour while it does not. Another site can also use up a signed-in person's ten reads by sending their browser here, which keeps that person from connecting for a minute. None of this happens for an assistant in `clients`: an address not listed is never read.
 - **The page cannot be restyled or translated** yet.
