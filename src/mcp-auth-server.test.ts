@@ -81,7 +81,7 @@ test('a person signs in through the server and the assistant gets a token the en
   expect([consent.status, consent.headers.get('content-type'), consent.headers.get('x-frame-options'), consent.headers.get('cache-control')]).toEqual([200, 'text/html; charset=utf-8', 'DENY', 'no-store']);
   expect(consent.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
   const html = await consent.clone().text();
-  expect(await read(consent.clone())).toBe(`Let an assistant use your Acme account? Let an assistant use your Acme account? Kit Assistant wants to act for you in Acme. It says who it is at ${CLIENT} . You will be sent back to assistant.test .`);
+  expect(await read(consent.clone())).toBe(`Let an assistant use your Acme account? Let an assistant use your Acme account? Kit Assistant wants to act for you in Acme. It says who it is on assistant.test , at ${CLIENT}. You will be sent back to assistant.test .`);
   for (const shown of ['<bdi>Kit Assistant</bdi>', `action="${ISSUER}/authorize"`, 'value="allow"', 'value="deny"']) expect(html).toContain(shown);
   expect(html).not.toContain('<script');
   expect(fetched).toEqual([CLIENT]);
@@ -118,10 +118,10 @@ test('an assistant is known only by a document at its own address, and nobody is
   };
   // An id that is not a plain HTTPS address with a path is not even asked for.
   for (const id of ['http://other.test/client.json', 'https://other.test', 'https://other.test/', 'https://other.test/client.json#x', 'https://user:pw@other.test/client.json',
-    'https://other.test/a/../client.json', 'other', '', `https://other.test/${'x'.repeat(2048)}`]) expect([id.slice(0, 60), ...await refused(id, doc({ client_id: id }))]).toEqual([id.slice(0, 60), 400, null, 0]);
+    'https://other.test/a/../client.json', 'https://other.test:8443/client.json', 'other', '', `https://other.test/${'x'.repeat(2048)}`]) expect([id.slice(0, 60), ...await refused(id, doc({ client_id: id }))]).toEqual([id.slice(0, 60), 400, null, 0]);
   // A document that is someone else's, incomplete, nameless, not there, redirected, too large or not JSON. The last three would be good documents but for that.
   const whole = JSON.stringify(doc({}));
-  for (const document of [doc({ client_id: 'https://evil.test/client.json' }), doc({ client_name: undefined }), doc({ client_name: ' ‮\u0000 ' }), doc({ redirect_uris: 'https://other.test/cb' }),
+  for (const document of [doc({ client_id: 'https://evil.test/client.json' }), doc({ client_name: undefined }), doc({ client_name: ' \u202e\u0000 ' }), doc({ client_name: '\u3164\u2800\u034f\ufe0f\u0301' }), doc({ redirect_uris: 'https://other.test/cb' }),
     doc({ redirect_uris: [7] }), undefined, new Response(whole, { status: 302, headers: { location: CLIENT } }), new Response(whole, { status: 503 }),
     new Response(`${whole.slice(0, -1)},"pad":"${'x'.repeat(65_536)}"}`), new Response('<html>')]) expect(await refused(other, document)).toEqual([400, null, 1]);
   expect((await refused(other, new Response(whole)))[0]).toBe(200);
@@ -152,26 +152,28 @@ test('a person is sent back only to an address the assistant lists, to the lette
     const local = await ask({ ...ASKED, redirect_uri: redirect });
     expect([redirect, local.status, (await read(local)).includes('a program on this device')]).toEqual([redirect, 200, true]);
   }
-  for (const redirect of ['http://127.0.0.1:53124/other', 'https://127.0.0.1:53124/callback', 'http://127.0.0.2/callback', 'http://evil.test:8080/cb']) expect(await status(redirect)).toEqual([redirect, 400]);
+  for (const redirect of ['http://127.0.0.1:53124/other', 'https://127.0.0.1:53124/callback', 'http://127.0.0.2/callback', 'http://evil.test:8080/cb', 'http://localhost:9000/a/../callback',
+    'http://LOCALHOST:9000/callback', 'http://127.1:5/callback', 'http://localhost.evil.test/callback', 'http://127.0.0.1.evil.test/callback', 'http://localhost:9000/callback?x=1',
+    'http://user@localhost:9000/callback', 'http://localhost:9000/callback#x', 'http://localhost:/callback/']) expect(await status(redirect)).toEqual([redirect, 400]);
   expect((await read(await ask())).includes('a program on this device')).toBe(false);
   expect(fetched).toEqual([CLIENT]);
 });
 
-test('an assistant\'s document is read once for many at the same moment, kept while it is good, and one host is not read from too often', async () => {
+test('an assistant\'s document is read once for many at the same moment, kept while it is good, and for an hour while its address cannot be reached', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   let served: unknown = DOCUMENT;
   const missing = 'https://gone.test/client.json', { ask, fetched } = app({}, { [CLIENT]: () => served });
   const count = (id: string) => fetched.filter(url => url === id).length;
   // Fifty people connecting the same assistant at once are one read.
-  for (const response of await Promise.all(Array.from({ length: 50 }, () => ask()))) expect(response.status).toBe(200);
+  for (const response of await Promise.all(Array.from({ length: 50 }, (_each, at) => ask(ASKED, `user-${String(at)}`)))) expect(response.status).toBe(200);
   for (let turn = 0; turn < 3; turn++) expect((await ask({ ...ASKED, client_id: missing })).status).toBe(400);
   expect([count(missing), count(CLIENT)]).toEqual([1, 1]);
-  // What could not be read is asked for again after a minute, what could after five.
+  // What was not a document is asked for again after a minute, what was after five.
   vi.setSystemTime(Date.now() + 61_000);
   await ask({ ...ASKED, client_id: missing });
   await ask();
   expect([count(missing), count(CLIENT)]).toEqual([2, 1]);
-  // A read that fails does not take away a document that was good: the assistant keeps working, and is asked for again a minute later.
+  // While its address cannot be reached, a document that was good stays in use, and is asked for again a minute later.
   served = new Response(null, { status: 503 });
   vi.setSystemTime(Date.now() + 300_000);
   for (let turn = 0; turn < 3; turn++) expect((await ask()).status).toBe(200);
@@ -180,20 +182,55 @@ test('an assistant\'s document is read once for many at the same moment, kept wh
   vi.setSystemTime(Date.now() + 61_000);
   expect(await read(await ask())).toContain('Renamed wants to act');
   expect(count(CLIENT)).toBe(3);
+  // But not for ever: after an hour of that the assistant is unknown, until its address answers again.
+  served = new Response(null, { status: 429 });
+  vi.setSystemTime(Date.now() + 300_000);
+  expect((await ask()).status).toBe(200);
+  vi.setSystemTime(Date.now() + 3_000_000);
+  expect((await ask()).status).toBe(200);
+  vi.setSystemTime(Date.now() + 400_000);
+  expect((await ask()).status).toBe(400);
+  // And not when the address answers that the document is gone, or is no longer the assistant's: that is taken at its word, at once.
+  for (const gone of [new Response(null, { status: 404 }), new Response(null, { status: 410 }), { ...DOCUMENT, client_id: 'https://other.test/c.json' }, { ...DOCUMENT, redirect_uris: undefined }]) {
+    served = DOCUMENT;
+    vi.setSystemTime(Date.now() + 301_000);
+    expect((await ask()).status).toBe(200);
+    served = gone;
+    vi.setSystemTime(Date.now() + 301_000);
+    expect((await ask()).status).toBe(400);
+  }
+  // A redirect address the assistant took out of its document is refused from the next read on.
+  served = DOCUMENT;
+  vi.setSystemTime(Date.now() + 301_000);
+  expect((await ask({ ...ASKED, redirect_uri: 'http://localhost:1/callback' })).status).toBe(200);
+  served = { ...DOCUMENT, redirect_uris: [REDIRECT] };
+  vi.setSystemTime(Date.now() + 301_000);
+  expect((await ask({ ...ASKED, redirect_uri: 'http://localhost:1/callback' })).status).toBe(400);
+});
 
-  // Many addresses on one host are ten reads in a minute and no more, whoever asks.
-  const crowd = app();
-  for (let each = 0; each < 25; each++) await crowd.ask({ ...ASKED, client_id: `https://crowded.test/${String(each)}.json` });
-  expect(crowd.fetched).toHaveLength(10);
-  vi.setSystemTime(Date.now() + 61_000);
-  await crowd.ask({ ...ASKED, client_id: 'https://crowded.test/later.json' });
-  expect(crowd.fetched).toHaveLength(11);
+test('one person can make the server read only so often, and cannot keep an assistant from anyone else', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const { ask, fetched } = app();
+  expect((await ask(ASKED, 'user-1')).status).toBe(200);
+  // Someone asks for one made-up address after another, on the assistant's own host and on others: ten reads in a minute, then none.
+  for (let each = 0; each < 200; each++) await ask({ ...ASKED, client_id: `https://${each % 2 === 0 ? 'assistant.test' : `host${String(each)}.test`}/${String(each)}.json` }, 'attacker');
+  expect(fetched).toHaveLength(11);
+  // Everyone else still connects the assistant, whether its document is still kept or has to be read again.
+  expect((await ask(ASKED, 'user-2')).status).toBe(200);
+  vi.setSystemTime(Date.now() + 301_000);
+  for (let each = 0; each < 200; each++) await ask({ ...ASKED, client_id: `https://assistant.test/again-${String(each)}.json` }, 'attacker');
+  expect((await ask(ASKED, 'user-3')).status).toBe(200);
+  expect(fetched.filter(url => url === CLIENT)).toHaveLength(2);
   // More assistants than are kept: the one read longest ago is read again, the rest are not.
-  const many = app({}, Object.fromEntries(Array.from({ length: 70 }, (_each, at) => [`https://host${String(at)}.test/c.json`, { client_id: `https://host${String(at)}.test/c.json`, client_name: 'N', redirect_uris: [REDIRECT] }])));
-  for (let each = 0; each < 70; each++) expect((await many.ask({ ...ASKED, client_id: `https://host${String(each)}.test/c.json` })).status).toBe(200);
-  await many.ask({ ...ASKED, client_id: 'https://host69.test/c.json' });
-  await many.ask({ ...ASKED, client_id: 'https://host0.test/c.json' });
+  const many = app({}, Object.fromEntries(Array.from({ length: 71 }, (_each, at) => [`https://host${String(at)}.test/c.json`, { client_id: `https://host${String(at)}.test/c.json`, client_name: 'N', redirect_uris: [REDIRECT] }])));
+  for (let each = 0; each < 70; each++) expect((await many.ask({ ...ASKED, client_id: `https://host${String(each)}.test/c.json` }, `user-${String(each)}`)).status).toBe(200);
+  await many.ask({ ...ASKED, client_id: 'https://host69.test/c.json' }, 'user-x');
+  await many.ask({ ...ASKED, client_id: 'https://host0.test/c.json' }, 'user-x');
   expect(many.fetched.filter(url => url.startsWith('https://host69.')).length + many.fetched.filter(url => url.startsWith('https://host0.')).length).toBe(3);
+  // Reading a kept document again puts no other one out.
+  vi.setSystemTime(Date.now() + 301_000);
+  for (const each of [8, 70, 9, 8]) await many.ask({ ...ASKED, client_id: `https://host${String(each)}.test/c.json` }, 'user-x');
+  expect(many.fetched.filter(url => url.startsWith('https://host8.'))).toHaveLength(2);
 });
 
 test('a request that cannot be answered stays on the app\'s own page, and nobody is sent to an address they were not shown', async () => {
@@ -209,19 +246,26 @@ test('a request that cannot be answered stays on the app\'s own page, and nobody
   expect(await told({ client_id: 'https://gone.test/client.json' })).toEqual(cannot('invalid_client'));
   // A request that says one thing twice.
   const query = new URLSearchParams(ASKED).toString();
-  for (const twice of ['response_type=token', 'redirect_uri=https%3A%2F%2Fevil.test%2Fcb', `client_id=${encodeURIComponent(CLIENT)}`, 'state=other', 'anything=1&anything=2']) expect(await told(`${query}&${twice}`)).toEqual(cannot('invalid_request'));
+  for (const twice of ['response_type=token', 'redirect_uri=https%3A%2F%2Fevil.test%2Fcb', `client_id=${encodeURIComponent(CLIENT)}`, 'state=other', `resource=${encodeURIComponent(RESOURCE)}`]) {
+    expect(await told(`${query}&${twice}`)).toEqual(cannot('invalid_request'));
+  }
+  // What is not this server's to read may be there twice, as a link's tracking often is.
+  expect((await told(`${query}&utm_source=a&utm_source=b`))[0]).toBe(200);
   // An assistant of the earlier revisions names no resource: there is only this one.
   expect((await told({ resource: undefined }))[0]).toBe(200);
   expect(fetched).toEqual([CLIENT, 'https://gone.test/client.json']);
+  // A state as long as an assistant may reasonably send comes back from the form.
+  const lengthy = app(), long = { ...ASKED, state: 's'.repeat(20_000) };
+  expect(lengthy.landed(await lengthy.answer(await lengthy.ask(long)))).toMatchObject({ state: long.state, code: expect.any(String) as string });
 });
 
 test('consent is the answer of the person who was asked, to the question they were shown', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const { ask, answer, landed, fieldsOf, handle } = app({}, { [CLIENT]: { ...DOCUMENT, client_name: ' <script>alert(1)</script> & "co"‮⁦\u0007 ', redirect_uris: [REDIRECT, 'https://assistant.test/other'] } });
+  const { ask, answer, landed, fieldsOf, handle } = app({}, { [CLIENT]: { ...DOCUMENT, client_name: ' <script>alert(1)</script> & "co"\u202e\u2066\u0007 ', redirect_uris: [REDIRECT, 'https://assistant.test/other'] } });
   // A name an assistant gives itself is shown as text, with nothing in it that cannot be seen or that turns the line around.
   const html = await (await ask()).text();
   expect(html).toContain('<bdi>&#60;script&#62;alert(1)&#60;/script&#62; &#38; &#34;co&#34;</bdi>');
-  expect(html).not.toMatch(/<script|[‮⁦\u0007]/u);
+  expect(html).not.toMatch(/<script|[\u202e\u2066\u0007]/u);
   // Whatever the assistant sends along comes back from the form as it was, and is never part of the page.
   const odd = { ...ASKED, state: '"><script>alert(2)</script>&x=\'y\'' }, oddPage = await ask(odd), oddHtml = await oddPage.clone().text();
   expect(oddHtml).not.toContain('<script');
@@ -231,6 +275,12 @@ test('consent is the answer of the person who was asked, to the question they we
   const denied = await answer(await ask(), 'deny');
   expect([denied.status, (denied.headers.get('location') ?? '').split('?')[0], landed(denied)]).toEqual([303, REDIRECT, { error: 'access_denied', state: 'st-1', iss: ISSUER }]);
   expect(landed(await answer(await ask(), 'anything else'))).toMatchObject({ error: 'access_denied' });
+  // An answer that says both Deny and Allow, or carries two consents, is no answer.
+  const fields = new URLSearchParams(fieldsOf(await (await ask()).text()));
+  for (const twice of [`${fields.toString()}&decision=deny&decision=allow`, `${fields.toString()}&consent=${encodeURIComponent(fields.get('consent') ?? '')}&decision=allow`]) {
+    const both = await handle(new Request(`${ISSUER}/authorize`, { method: 'POST', headers: { 'x-user': 'user-7', 'content-type': 'application/x-www-form-urlencoded', origin: 'https://app.acme.test' }, body: twice }));
+    expect([both.status, both.headers.get('location')]).toEqual([400, null]);
+  }
   const expired = async (response: Promise<Response>) => { const page = await response; return [page.status, page.headers.get('location'), (await page.text()).includes('expired')]; };
   // Another person's browser, a request changed after it was shown, a made-up consent, none at all, and one whose signature is not even the right length in bytes.
   expect(await expired(answer(await ask(), 'allow', 'user-8'))).toEqual([400, null, true]);
@@ -263,7 +313,7 @@ test('a code is exchanged only by the assistant that asked, with its proof, with
   for (const change of [{ code_verifier: '' }, { client_id: '' }, { code: '' }, { grant_type: '' }]) expect([change, await exchange(given, change)]).toEqual([change, expect.objectContaining({ status: 400, body: { error: 'invalid_request' } })]);
   for (const twice of ['grant_type=refresh_token', 'code=other', `client_id=${encodeURIComponent(CLIENT)}`, 'code_verifier=x']) expect((await token(`${form}&${twice}`)).body).toEqual({ error: 'invalid_request' });
   expect((await token('')).body).toEqual({ error: 'invalid_request' });
-  expect((await token(`${form}&pad=${'x'.repeat(16_384)}`)).body).toEqual({ error: 'invalid_request' });
+  expect((await token(`${form}&pad=${'x'.repeat(65_536)}`)).body).toEqual({ error: 'invalid_request' });
   expect((await exchange(given, { resource: 'https://app.acme.test/other' })).body).toEqual({ error: 'invalid_target' });
   expect((await token({}, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', code: given, code_verifier: VERIFIER, client_id: CLIENT }) })).body).toEqual({ error: 'invalid_request' });
   expect((await handle(new Request(`${ISSUER}/token?${form}`))).status).toBe(400);
@@ -291,6 +341,22 @@ test('a code is exchanged only by the assistant that asked, with its proof, with
   // Two requests with one refresh token at the same moment: one renews.
   const both = await Promise.all([renew(kept), renew(kept)]);
   expect(both.map(({ status }) => status).sort()).toEqual([200, 400]);
+  // The same, in the order that needs the record to be taken as it was read: the second read it, the first renewed, then the second takes.
+  const store = memoryKeys(), gate: { hold?: Promise<void>; let?: () => void } = {};
+  const racing = app({ keys: { ...store, take: async (key, value) => { if (value !== undefined && gate.hold) await gate.hold; return store.take(key, value); } } });
+  const { body: { refresh_token: raced = '' } } = await racing.exchange(await racing.code());
+  gate.hold = new Promise(resolve => { gate.let = resolve; });
+  const late = racing.renew(raced);
+  await new Promise(resolve => { setImmediate(resolve); });
+  const { hold } = gate;
+  delete gate.hold;
+  const early = await racing.renew(raced);
+  gate.let?.();
+  await hold;
+  expect([early.status, (await late).status]).toEqual([200, 400]);
+  // A store that did not keep the sign-in gives no token for it.
+  const forgetful = app({ keys: { ...store, add: (key, value, ttl) => (key.startsWith('mcp-auth:refresh:') ? Promise.resolve(false) : store.add(key, value, ttl)) } });
+  expect((await forgetful.exchange(await forgetful.code())).body).toEqual({ error: 'invalid_grant' });
   // A sign-in lasts thirty days from its last use.
   vi.setSystemTime(Date.now() + 29 * 86_400_000);
   const { body: { refresh_token: renewed = '' } } = await renew((await exchange(await code())).body.refresh_token ?? '');
@@ -349,6 +415,7 @@ test('two servers of one app share nothing, even with one secret and one store, 
   const narrowed = app({ keys, clients: ['https://other.test/client.json'] });
   expect((await narrowed.renew(old)).body).toEqual({ error: 'invalid_grant' });
   expect((await narrowed.exchange(waiting)).body).toEqual({ error: 'invalid_grant' });
+  expect((await narrowed.check(access, narrowed.auth) as unknown[])[0]).toBe(401);
 });
 
 test('who is signed in is the app\'s to say, and a person is sent back to this server\'s own address whatever address the request came to', async () => {

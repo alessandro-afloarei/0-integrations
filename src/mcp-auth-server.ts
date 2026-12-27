@@ -31,11 +31,12 @@ export type McpAuthServer = McpAuth & {
   /** Answers a request to one of this server's addresses, or resolves to `null` for any other request. */
   handle(request: Request): Promise<Response | null> };
 
-const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536,
-  MAX_CLIENTS = 64, HOST_READS_A_MINUTE = 10, MAX_FORM_BYTES = 16_384;
+const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_STALE_MS = 3_600_000,
+  CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536, MAX_CLIENTS = 64, READS_A_MINUTE = 10, MAX_READERS = 4096, MAX_FORM_BYTES = 65_536;
 // RFC 7636: what a client proves a code with, and the hash of it that it sent first.
 const VERIFIER = /^[\w.~-]{43,128}$/u, CHALLENGE = /^[\w-]{43}$/u;
 const ASKED = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
+const GRANTED = ['grant_type', 'client_id', 'code', 'code_verifier', 'redirect_uri', 'refresh_token', 'resource'];
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const loopback = (url: URL) => url.protocol === 'http:' && LOOPBACK.has(url.hostname);
 const escaped = (text: string) => text.replace(/[&<>"']/gu, each => `&#${String(each.charCodeAt(0))};`);
@@ -47,10 +48,14 @@ const page = (status: number, title: string, body: string) => new Response(`<!do
   'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' } });
 const OPEN = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
 const tokenError = (error: string) => Response.json({ error }, { status: 400, headers: OPEN });
-// A request that says one thing twice says nothing that can be relied on.
-const repeated = (form: URLSearchParams) => [...form.keys()].some(key => form.getAll(key).length > 1);
+// A request that says one of these twice says nothing that can be relied on.
+const repeated = (form: URLSearchParams, names: readonly string[]) => names.some(each => form.getAll(each).length > 1);
+// A loopback address as it was written, without its port.
+const portless = (address: string) => address.replace(/^(http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::\d+)?(?=[/?#]|$)/u, '$1');
 
 type Client = { name: string; redirects: readonly string[] };
+// `read` is when the document was last read whole, `tried` when it was last asked for, and `failed` says that try got no document.
+type Known = { client: Client | null; read: number; tried: number; failed: boolean };
 type Grant = { subject: string; client: string; scope: string; redirect?: string; challenge?: string; current?: string };
 
 /**
@@ -67,7 +72,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
   const { pointer, metadataPath, metadata, refuse } = protectedResource({ resource, issuer, scopes });
   const authorizeUrl = `${at.origin}${base}/authorize`;
   // Everything is signed with a key of this server for this endpoint: a second server with the same secret can use nothing of what this one signed or kept.
-  const key = createHmac('sha256', secret).update(`${issuer}\n${resource}`).digest();
+  const key = createHmac('sha256', secret).update(JSON.stringify([issuer, resource])).digest();
   // A value signed for one purpose is no good for another: a consent cannot pass for an access token.
   const sign = (purpose: string, text: string) => createHmac('sha256', key).update(`${purpose}\n${text}`).digest('base64url');
   // What is kept of a code or of a sign-in is under its keyed hash: the store alone can produce neither, and a new secret forgets them all.
@@ -85,52 +90,50 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     return dot > 0 && same(token.slice(dot + 1), sign(purpose, body)) ? parseJson(Buffer.from(body, 'base64url').toString('utf8')) : undefined;
   };
 
-  const known = new Map<string, { client: Client | null; at: number }>(), reading = new Map<string, Promise<Client | null>>(), asked = new Map<string, number[]>();
-  // The document at a client id's address. It must name the address as its own id, and its name is shown to a person, so nothing invisible may be in it.
+  const known = new Map<string, Known>(), reading = new Map<string, Promise<Client | null>>(), readers = new Map<string, number[]>();
+  // The document at a client id's address, or `null` when what is there is not one. It throws when the address cannot be asked just now.
+  // The document must name the address as its own id, and its name is shown to a person, so it must have something to read and nothing that hides.
   async function documentAt(id: string): Promise<Client | null> {
     const answer = await send(id, { headers: { accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS) });
+    if (answer.status >= 500 || answer.status === 429) throw new TypeError('client_document_unavailable');
     const document = answer.ok ? parseJson(await bodyText(answer, CLIENT_TIMEOUT_MS, MAX_CLIENT_BYTES) ?? '') : undefined;
     if (!isRecord(document) || document.client_id !== id || typeof document.client_name !== 'string' || !Array.isArray(document.redirect_uris)
       || !document.redirect_uris.every(each => typeof each === 'string')) return null;
-    const shown = document.client_name.replace(/\p{C}/gu, '').trim().slice(0, 100);
-    return shown === '' ? null : { name: shown, redirects: document.redirect_uris.filter(each => typeof each === 'string') };
+    const shown = document.client_name.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, '').trim().slice(0, 60);
+    return /[\p{L}\p{N}]/u.test(shown) ? { name: shown, redirects: document.redirect_uris.filter(each => typeof each === 'string') } : null;
   }
-  // The assistant behind a client id. Its document is kept for five minutes, and what cannot be read is not asked for again for one.
-  function clientOf(id: string): Promise<Client | null> {
+  // The assistant behind a client id, for the person who is connecting it. Its document is kept for five minutes, and asked for again after one when it could not be read.
+  function clientOf(id: string, subject: string): Promise<Client | null> {
     const url = URL.canParse(id) ? new URL(id) : undefined;
-    if (!url || url.href !== id || url.protocol !== 'https:' || url.pathname === '/' || url.hash !== '' || url.username !== '' || url.password !== '' || id.length > 2048
+    if (!url || url.href !== id || url.protocol !== 'https:' || url.port !== '' || url.pathname === '/' || url.hash !== '' || url.username !== '' || url.password !== '' || id.length > 2048
       || (clients && !clients.includes(id))) return Promise.resolve(null);
     const found = known.get(id), now = Date.now();
-    if (found && now - found.at < (found.client ? CLIENT_FRESH_MS : CLIENT_RETRY_MS)) return Promise.resolve(found.client);
-    // Requests that need the same document at the same moment share one read.
+    // While its address cannot be reached, a document read whole within the hour stays in use. One the address has taken back does not.
+    const lasting = found?.client && now - found.read < CLIENT_STALE_MS ? found.client : null;
+    if (found && now - found.tried < (found.failed ? CLIENT_RETRY_MS : CLIENT_FRESH_MS)) return Promise.resolve(found.failed ? lasting : found.client);
+    // People who connect the same assistant at the same moment share one read.
     const under = reading.get(id);
     if (under) return under;
-    // One host is read from only so often, so that signed-in users cannot turn this server into a tool against it. A document read before stays good meanwhile.
-    const recent = (asked.get(url.host) ?? []).filter(time => now - time < CLIENT_RETRY_MS);
-    if (recent.length >= HOST_READS_A_MINUTE) return Promise.resolve(found?.client ?? null);
-    if (asked.size >= MAX_CLIENTS && !asked.has(url.host)) asked.delete(asked.keys().next().value ?? '');
-    asked.set(url.host, [...recent, now]);
-    const read = documentAt(id).catch(() => null).then(client => {
-      // A read that failed does not take away a document that was good: its assistant keeps working, and is asked for again in a minute.
-      const usable = client ?? found?.client ?? null;
-      if (!known.has(id) && known.size >= MAX_CLIENTS) known.delete(known.keys().next().value ?? '');
-      known.set(id, { client: usable, at: client || !usable ? Date.now() : Date.now() - CLIENT_FRESH_MS + CLIENT_RETRY_MS });
-      return usable;
-    }).finally(() => { reading.delete(id); });
+    // One person can make this server read only so often. The count is theirs alone, so nobody can use up another's.
+    const recent = (readers.get(subject) ?? []).filter(time => now - time < CLIENT_RETRY_MS);
+    if (recent.length >= READS_A_MINUTE) return Promise.resolve(lasting);
+    readers.delete(subject);
+    if (readers.size >= MAX_READERS) readers.delete(readers.keys().next().value ?? '');
+    readers.set(subject, [...recent, now]);
+    const read = documentAt(id).then(client => ({ client, read: client ? Date.now() : 0, failed: client === null }), () => ({ client: lasting, read: found?.read ?? 0, failed: true }))
+      .then(result => {
+        if (!known.has(id) && known.size >= MAX_CLIENTS) known.delete(known.keys().next().value ?? '');
+        known.set(id, { ...result, tried: Date.now() });
+        return result.client;
+      }).finally(() => { reading.delete(id); });
     reading.set(id, read);
     return read;
   }
   // Where a person may be sent back: an address the assistant's document lists, to the letter, and only on the web or on the person's own machine.
-  // RFC 8252: a program there listens on whatever port is free, so for a loopback address alone the port is not compared.
+  // RFC 8252: a program there listens on whatever port is free, so for a loopback address alone the port, and nothing else, is left out of the comparison.
   function redirectOf(client: Client, given: string): URL | undefined {
     const url = URL.canParse(given) ? new URL(given) : undefined;
     if (!url || (url.protocol !== 'https:' && !loopback(url)) || url.hash !== '' || url.username !== '' || url.password !== '') return undefined;
-    const portless = (address: string) => {
-      const each = URL.canParse(address) ? new URL(address) : undefined;
-      if (!each || !loopback(each)) return undefined;
-      each.port = '';
-      return each.href;
-    };
     return client.redirects.some(each => each === given || (loopback(url) && portless(each) === portless(given))) ? url : undefined;
   }
 
@@ -149,7 +152,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     // A form posted from another site's page is not this server's own consent page.
     if (posted && (request.headers.get('origin') ?? at.origin) !== at.origin) return page(403, 'This request was refused', '<p>It did not come from this page.</p>');
     const form = posted ? new URLSearchParams((await readCappedBody(request, MAX_FORM_BYTES))?.toString('utf8') ?? '') : new URL(request.url).searchParams;
-    if (repeated(form)) return unanswerable('invalid_request');
+    if (repeated(form, [...ASKED, 'consent', 'decision'])) return unanswerable('invalid_request');
     const query = new URLSearchParams(ASKED.flatMap((each): [string, string][] => { const value = form.get(each); return value === null ? [] : [[each, value]]; }));
     const subject = await user(request);
     // Nothing is read for someone who is not signed in, and they are sent to this server's own address afterwards, whatever address the request came to.
@@ -158,7 +161,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
       signIn.searchParams.set('return_to', `${authorizeUrl}?${query.toString()}`);
       return new Response(null, { status: 303, headers: { location: signIn.href, 'cache-control': 'no-store' } });
     }
-    const id = query.get('client_id') ?? '', given = query.get('redirect_uri') ?? '', client = await clientOf(id), redirect = client ? redirectOf(client, given) : undefined;
+    const id = query.get('client_id') ?? '', given = query.get('redirect_uri') ?? '', client = await clientOf(id, subject), redirect = client ? redirectOf(client, given) : undefined;
     if (!client || !redirect) return unanswerable('invalid_client');
     const state = query.get('state'), challenge = query.get('code_challenge') ?? '';
     if (query.get('response_type') !== 'code') return unanswerable('unsupported_response_type');
@@ -167,7 +170,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     const question = { subject, query: query.toString() };
     if (!posted) {
       return page(200, `Let an assistant use your ${name} account?`, `<p><strong><bdi>${escaped(client.name)}</bdi></strong> wants to act for you in ${escaped(name)}.</p>
-<p>It says who it is at <strong>${escaped(id)}</strong>.</p>
+<p>It says who it is on <strong>${escaped(new URL(id).host)}</strong>, at ${escaped(id)}.</p>
 <p>You will be sent back to <strong>${escaped(redirect.host)}</strong>.</p>${loopback(redirect) ? '<p class="note">That is a program on this device. Go on only if you started this yourself, just now.</p>' : ''}
 <form method="post" action="${escaped(authorizeUrl)}">${[...query, ['consent', sealed('consent', { ...question, until: Date.now() + CONSENT_TTL_S * 1000 })]]
     .map(([field = '', value = '']) => `<input type="hidden" name="${escaped(field)}" value="${escaped(value)}">`).join('')}
@@ -187,7 +190,8 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
   // A sign-in is one record, which names the one refresh token that is good now. Each use replaces it.
   async function issued({ subject, client, scope }: Grant, family: string): Promise<Response> {
     const refresh = `${family}.${randomBytes(32).toString('base64url')}`;
-    await keys.add(kept('refresh', family), JSON.stringify({ subject, client, scope, current: sign('refresh-token', refresh) } satisfies Grant), REFRESH_TTL_S);
+    // Never a token whose sign-in was not kept: it would be refused at its first renewal.
+    if (!await keys.add(kept('refresh', family), JSON.stringify({ subject, client, scope, current: sign('refresh-token', refresh) } satisfies Grant), REFRESH_TTL_S)) return tokenError('invalid_grant');
     return Response.json({ access_token: sealed('access', { sub: subject, aud: resource, client, scope, exp: Math.floor(Date.now() / 1000) + ACCESS_TTL_S }),
       token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: refresh, scope }, { headers: OPEN });
   }
@@ -196,7 +200,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     const body = request.method === 'POST' && (request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/x-www-form-urlencoded')
       ? await readCappedBody(request, MAX_FORM_BYTES) : null;
     const form = new URLSearchParams(body?.toString('utf8') ?? ''), type = form.get('grant_type') ?? '', client = form.get('client_id') ?? '';
-    if (body === null || repeated(form) || type === '' || client === '') return tokenError('invalid_request');
+    if (body === null || repeated(form, GRANTED) || type === '' || client === '') return tokenError('invalid_request');
     if (type !== 'authorization_code' && type !== 'refresh_token') return tokenError('unsupported_grant_type');
     if ((form.get('resource') ?? resource) !== resource) return tokenError('invalid_target');
     // An assistant the app no longer lets in gets nothing more, old sign-in or not.
@@ -228,7 +232,8 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     if (given === undefined) return refuse(401);
     const claims = opened('access', given);
     // The key is this endpoint's own, so the audience can be no other. It is compared all the same: it is what the token says it is for.
-    if (!isRecord(claims) || claims.aud !== resource || typeof claims.sub !== 'string' || typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000) return refuse(401, 'invalid_token');
+    if (!isRecord(claims) || claims.aud !== resource || typeof claims.sub !== 'string' || typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000
+      || (clients && !clients.includes(String(claims.client)))) return refuse(401, 'invalid_token');
     const granted = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
     return scopes.every(scope => granted.includes(scope)) ? { subject: claims.sub, scopes: granted, claims } : refuse(403, 'insufficient_scope');
   }
