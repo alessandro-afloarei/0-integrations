@@ -67,7 +67,7 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
   const { app, connectionId, worker } = live;
   const api = await app.jobs.open(pipedriveKey, connectionId, app.owner, PACE);
   if (!api) throw new Error('missing connection');
-  // What this case adds to the account it takes away again, one request at a time so that a refusal shows.
+  // What this case adds to the account it takes away again. A raw request is not retried, so a refusal leaves a person: each is tried, then the ones left are named.
   const made = new Set<string>();
   const make = async (name: string) => {
     const id = String((await api.persons.create({ name })).data.id);
@@ -75,10 +75,12 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
     return id;
   };
   const drop = async (id: string) => {
-    expect((await api.request(`/v2/persons/${id}`, { method: 'DELETE' })).status).toBe(200);
-    made.delete(id);
+    if ((await api.request(`/v2/persons/${id}`, { method: 'DELETE' })).status === 200) made.delete(id);
   };
-  onTestFinished(async () => { for (const id of made) await drop(id); }, 30_000);
+  onTestFinished(async () => {
+    for (const id of [...made]) await drop(id);
+    expect([...made]).toEqual([]);
+  }, 30_000);
   const lists = { persons: () => api.persons.list(), organizations: () => api.organizations.list(), deals: () => api.deals.list() };
   const others = ['organizations', 'deals'] as const;
   const listed = async (stream: keyof typeof lists = 'persons') => {
@@ -122,6 +124,7 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
 
   // 3. A person deleted at Pipedrive is marked after two full passes that miss it, not after one.
   await drop(third);
+  expect(made).not.toContain(third);
   await nextFullPass();
   expect(await stored()).toContain(third);
   expect(live.handedOver()).toEqual([]);
@@ -169,7 +172,7 @@ test.skipIf(url === '' || accessToken === '')('the sync worker keeps a copy of a
   expect(live.handedOver()).toEqual([]);
 
   // 3. HubSpot names an id it does not have the way the source reads it: a record deleted between the search and the read is left out.
-  const [known = ''] = await listed('contacts');
-  const read = await api.request('/crm/v3/objects/contacts/batch/read', { method: 'POST', json: { properties: [], inputs: [{ id: known }, { id: '1' }] } });
-  expect([read.status, read.data]).toMatchObject([207, { results: [{ id: known }], errors: [{ category: 'OBJECT_NOT_FOUND', context: { ids: ['1'] } }] }]);
+  const known = (await listed('contacts')).at(-1) ?? '', missing = String(Number(known) + 1);
+  const read = await api.request('/crm/v3/objects/contacts/batch/read', { method: 'POST', json: { properties: [], inputs: [{ id: known }, { id: missing }] } });
+  expect([read.status, read.data]).toMatchObject([207, { results: [{ id: known }], errors: [{ category: 'OBJECT_NOT_FOUND', context: { ids: [missing] } }] }]);
 }, 180_000);
