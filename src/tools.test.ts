@@ -111,6 +111,7 @@ test('two tools stand in for many: one finds tools by words, the other runs one 
   expect(searchTools(tools.slice(0, 2))[1].kind).toBe('read');
   expect(searchTools([])[1].kind).toBe('read');
   expect(() => searchTools([...tools, tool('hubspot_deals_list', 'read', 'again')])).toThrow(new TypeError('tool_clash: hubspot_deals_list'));
+  expect(() => searchTools([...tools, ...tools.slice(0, 1)])).toThrow(new TypeError('tool_clash: hubspot_contacts_list'));
 });
 
 const SCHEMA_KEYS = new Set(['type', 'description', 'enum', 'const', 'properties', 'required', 'additionalProperties', 'items', 'anyOf']);

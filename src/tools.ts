@@ -84,7 +84,7 @@ const DANGER: readonly ToolKind[] = ['read', 'write', 'delete'];
  */
 export function searchTools(tools: readonly AgentTool[]): [search: AgentTool, run: AgentTool] {
   const byName = new Map(tools.map(tool => [tool.name, tool]));
-  const [clash] = tools.filter(tool => byName.get(tool.name) !== tool);
+  const clash = tools.find((tool, at) => tools.findIndex(({ name }) => name === tool.name) !== at);
   if (clash) throw new TypeError(`tool_clash: ${clash.name}`);
   return [{ name: 'search_tools', kind: 'read',
     description: `Finds tools by words of their name or description, among ${String(tools.length)}. Returns up to 10 with the input each takes. Run one with run_tool.`,
