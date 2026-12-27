@@ -7,6 +7,7 @@ import { crmRecord } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { pipedriveCrm } from '0-integrations/pipedrive';
 import { syncWorker, type Source } from '0-integrations/sync';
+import { agentTools, searchTools } from '0-integrations/tools';
 import { queryOf, testDatabase } from './support/database.js';
 import { keyConnect, openApp } from './support/derive.js';
 import { realFetch, type World } from './support/world.js';
@@ -147,6 +148,32 @@ test.skipIf(url === '' || companyDomain === '' || apiToken === '')('the sync wor
   expect(await contact(third)).toMatchObject({ deleted: true, payload: null });
   expect(live.handedOver()).toEqual([`contacts ${third} deleted`]);
   expect(await stored()).toEqual(await listed());
+}, 180_000);
+
+test.skipIf(url === '' || companyDomain === '' || apiToken === '')('an agent\'s tools read a real Pipedrive account a page at a time, and write to it only when allowed', async () => {
+  const { app, connectionId } = await openLive(pipedriveKey, /\.pipedrive\.com$/u, pipedriveCrm(), { companyDomain, apiToken });
+  const api = await app.jobs.open(pipedriveKey, connectionId, app.owner, PACE);
+  if (!api) throw new Error('missing connection');
+  const listed: string[] = [];
+  for await (const { id } of api.persons.list()) listed.push(String(id));
+
+  // Reads only: the pair of tools finds the list of persons and reads all of it, two at a time.
+  const [search, run] = searchTools(agentTools(pipedriveKey, api));
+  expect(((await search.execute({ query: 'pipedrive persons list' })) as { name: string }[])[0]?.name).toBe('pipedrive_persons_list');
+  const read: string[] = [];
+  for (let cursor: string | null | undefined; cursor !== null;) {
+    const page = await run.execute({ name: 'pipedrive_persons_list', args: { limit: 2, ...(cursor ? { cursor } : {}) } }) as { records: { id: number }[]; cursor: string | null };
+    read.push(...page.records.map(({ id }) => String(id)));
+    ({ cursor } = page);
+  }
+  expect(read).toEqual(listed);
+  await expect(run.execute({ name: 'pipedrive_persons_create', args: { name: 'Blocked' } })).rejects.toThrow(new TypeError('tool_unknown: pipedrive_persons_create'));
+
+  // With writes allowed, a tool adds a person, which this case takes away again.
+  const [create] = agentTools(pipedriveKey, api, { allow: ['write'], operations: ['persons.create'] });
+  const { data: { id } } = await create?.execute({ name: 'Sync live tool' }) as { data: { id: number } };
+  onTestFinished(async () => { expect((await api.request(`/v2/persons/${String(id)}`, { method: 'DELETE' })).status).toBe(200); }, 30_000);
+  expect((await api.persons.get({ id }))?.data).toMatchObject({ id, name: 'Sync live tool' });
 }, 180_000);
 
 test.skipIf(url === '' || accessToken === '')('the sync worker keeps a copy of a real HubSpot account, read in the common shape', async () => {

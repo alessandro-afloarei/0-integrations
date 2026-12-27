@@ -73,6 +73,10 @@
       "types": "./dist/sync.d.ts",
       "default": "./dist/sync.js"
     },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "default": "./dist/tools.js"
+    },
     "./crm": {
       "types": "./dist/crm.d.ts",
       "default": "./dist/crm.js"

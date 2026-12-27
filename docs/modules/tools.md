@@ -1,0 +1,72 @@
+# `tools`
+
+`agentTools` (`0-integrations/tools`) turns the operations of a catalogue entry into tools an AI agent can call on one connection. Each tool runs through the client [`open`](handler.md) gave you, so it uses that connection's token, pace, retries and [errors](errors.md).
+
+```ts
+import { agentTools } from '0-integrations/tools';
+import { hubspot } from '0-integrations/catalogue/hubspot';
+
+const api = await app.open(hubspot, connectionId, owner);
+const tools = agentTools(hubspot, api); // reads only
+```
+
+A tool is plain data and one function, with no dependency on an agent framework:
+
+| Field | What it is |
+|---|---|
+| `name` | `<entry id>_<operation id>` with `_` for each `.`, such as `hubspot_contacts_list`. At most 64 letters, digits, `_` and `-`. |
+| `description` | The provider, the operation and its request, such as `Pipedrive persons.list (GET /v2/persons).` |
+| `kind` | `read`, `write` or `delete`: what a call can do to the account. |
+| `inputSchema` | JSON Schema of the arguments, from the operation's declared parameters, with their descriptions. |
+| `execute(args, { signal? })` | Runs the operation and resolves to its result. |
+
+## What an agent may do
+
+- **Reads only by default.** `agentTools(entry, api, { allow: ['read', 'write'] })` adds writes, and `'delete'` adds deletions. A `POST` the entry marks as a read, such as a search, is a read. A GraphQL call it does not mark counts as a write.
+- **Fewer operations:** `{ operations: ['contacts.list', 'deals.list'] }` keeps only those. A name the entry does not have throws `operation_unknown`.
+- **What is left out is out.** A tool that is not in the list cannot be run, by name either (see [Many connections](#many-connections-two-tools)).
+- **Approvals are yours.** Use `kind` to decide which calls a person confirms first.
+- **No files.** An operation that takes or returns a file has no tool.
+
+## Lists
+
+A tool for a paged operation returns one page, `{ records, cursor }`, and takes `cursor` back for the next one. `cursor` is `null` after the last page. The records are trimmed to the fields the entry declares, which keeps them short for a model.
+
+A cursor is signed with a key that one `agentTools` call makes for its tools, because it can name the path of the next request, and a model must not write that. So a cursor works only with the tool that gave it: keep the same tools for one run of the agent. With tools built again, an old cursor throws `cursor_invalid`, and the agent has to call the tool without a cursor to read from the first page. An app that builds the tools on every step never gets past a list's first page.
+
+## Give them to a model
+
+With the [AI SDK](https://ai-sdk.dev):
+
+```ts
+import { generateText, jsonSchema, tool } from 'ai';
+
+const result = await generateText({ model, prompt,
+  tools: Object.fromEntries(tools.map(({ name, description, inputSchema, execute }) => [name,
+    tool({ description, inputSchema: jsonSchema(inputSchema), execute: (args, { abortSignal }) => execute(args, { signal: abortSignal }) })])) });
+```
+
+Any other API takes the same three fields under its own names. For Anthropic's Messages API a tool is `{ name, description, input_schema: inputSchema }`, and you call `execute` with the `input` of each `tool_use` block. For an MCP server it is `{ name, description, inputSchema, annotations: { readOnlyHint: kind === 'read', destructiveHint: kind === 'delete' } }`.
+
+## Many connections, two tools
+
+A user with ten connections has dozens of tools, and every definition costs tokens on every turn. `searchTools` puts two tools in their place:
+
+```ts
+import { searchTools } from '0-integrations/tools';
+
+const [search, run] = searchTools([...agentTools(hubspot, hubspotApi), ...agentTools(pipedrive, pipedriveApi, { allow: ['read', 'write'] })]);
+```
+
+- **`search_tools({ query })`** returns up to 10 tools whose name or description has the words, most matches first, each with its `inputSchema`.
+- **`run_tool({ name, args })`** runs one of them. A name that is not in the list throws `tool_unknown`.
+- **`run_tool` has the `kind` of the riskiest tool in the list**, so a rule that asks a person before writes still applies.
+- **Two tools with one name** throw `tool_clash`, as two connections of the same provider do. Rename one first: `{ ...tool, name: 'hubspot_eu_contacts_list' }`.
+
+## Limits to know
+
+- **Errors are thrown**, as from the client: `param_missing`, `param_invalid`, [`ProviderHttpError`](errors.md), `cursor_invalid` for a cursor this tool did not give, and `from_invalid` for one given back with other arguments. Catch them and give the model the code, not the stack.
+- **Results are the provider's data.** Text in a record can try to instruct the model. Treat tool results as untrusted input, above all when writes are allowed.
+- **A missing connection is yours to handle.** `open` returns `null` for one, and there are then no tools to build.
+- **An argument the operation does not declare** is ignored, as the client ignores it.
+- **Descriptions are short.** An entry declares what an operation sends, not what it is for, so the name carries the meaning.
