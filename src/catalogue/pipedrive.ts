@@ -3,6 +3,7 @@ const person = { id: 'integer', 'name?': 'string', 'emails?': [{ 'value?': 'stri
 const limit = { limit: { in: 'query', type: 'integer', description: '100 by default, at most 500.' } } as const;
 // The page of each of the three lists has it beside `cursor`, and does not say in words that the two combine:
 // https://developers.pipedrive.com/docs/api/v1/Persons#getPersons, /Organizations#getOrganizations and /Deals#getDeals, read 2026-12-25.
+// A real account answered that they do, on 2026-12-27 (e2e/sync-live.e2e.ts).
 const updatedSince = { updated_since: { in: 'query', type: 'string', description: 'RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z.' } } as const;
 const id = { id: pathInt } as const;
 const written = { emails: { in: 'body', type: [{ 'value?': 'string', 'primary?': 'boolean', 'label?': 'string' }] }, org_id: bodyInt, owner_id: bodyInt } as const;

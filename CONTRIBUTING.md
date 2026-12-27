@@ -7,7 +7,7 @@ Run `pnpm install` first (Node 22+).
 | Command | Purpose |
 |---|---|
 | `pnpm check` | Typecheck, ESLint (0 warnings), `knip`, and unit tests. Required before opening a PR. |
-| `pnpm e2e` | Builds `dist/` and runs `e2e/` against built subpaths. Set `INTEGRATIONS_TEST_DATABASE_URL` and `INTEGRATIONS_TEST_REDIS_URL` to include live Postgres and Redis tests. |
+| `pnpm e2e` | Builds `dist/` and runs `e2e/` against built subpaths. Set `INTEGRATIONS_TEST_DATABASE_URL` and `INTEGRATIONS_TEST_REDIS_URL` to include live Postgres and Redis tests. With the first one set, `e2e/sync-live.e2e.ts` also syncs real test accounts: Pipedrive with `INTEGRATIONS_LIVE_PIPEDRIVE_DOMAIN` and `INTEGRATIONS_LIVE_PIPEDRIVE_TOKEN` (it adds persons and deletes them again), HubSpot with `INTEGRATIONS_LIVE_HUBSPOT_TOKEN` (it only reads, and needs one contact). |
 | `pnpm consumer` | Packs and installs the tarball in a temp folder, checks every subpath export, and verifies `zod` never leaks into `.d.ts`. Add `--browser` with `INTEGRATIONS_TEST_DATABASE_URL` to test the React screen in Chromium. |
 | `pnpm providers` | Regenerates `docs/providers.md` and `docs/providers/<id>.md` from `src/catalogue/`. |
 | `pnpm new <id>` | Scaffolds `src/catalogue/<id>.ts` (supports `--auth key\|oauth2\|token`). |
