@@ -7,10 +7,9 @@ import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
 import { instant, walk } from '../paging.js';
-import { httpDate } from '../retry-after.js';
 import { isRecord, parseJson } from '../rules.js';
 import { datetime } from '../shapes.js';
-import type { Source } from '../sync-source.js';
+import { passStart, type Source } from '../sync-source.js';
 
 export type HubSpotObject = 'companies' | 'contacts' | 'deals';
 export type HubSpotRecord = { id: string; properties: Record<string, string | null>; updatedAt: string };
@@ -262,15 +261,9 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     async *pages(client, { args, from, lookbackMs, signal }) {
       // Ignored, a filter would copy the records it was meant to keep out.
       if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${object}`);
-      let started = from?.started ?? '';
-      // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
-      const request: HttpClient['request'] = async (path, options) => {
-        const before = Date.now(), sending = performance.now(), response = await client.request(path, options);
-        const date = (httpDate(response.headers.get('date') ?? '', before) ?? Infinity) - (performance.now() - sending);
-        started ||= instant(Math.min(before, date) - 1000);
-        return response;
-      };
-      const call = caller({ request }, signal), since = from?.since;
+      const pass = passStart(from), { since } = pass;
+      const request: HttpClient['request'] = (path, options) => pass.timed(() => client.request(path, options));
+      const call = caller({ request }, signal);
       const changedFrom = since === undefined ? null : instant(Date.parse(since) - lookbackMs);
       // Asked for by the first page that has records, so an idle changes pass is one request.
       let names = properties[object];
@@ -305,7 +298,7 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
       for await (const { items, cursor } of paginate(load, from?.page ?? undefined)) {
         // A property the account adds is empty at first, and must not make every record a changed one.
         const raw = items.map(record => ({ ...record, properties: Object.fromEntries(Object.entries(record.properties).filter(([, value]) => value !== null && value !== '')) }));
-        yield { raw, done: cursor === null, next: cursor === null ? { page: null, since: started } : { page: cursor, started, ...(since === undefined ? {} : { since }) } };
+        yield { raw, done: cursor === null, next: pass.next(cursor) };
       }
     } });
   // Owners have no filter for what changed, so every pass reads them all: the live ones, then the archived ones, whom a record may still name.

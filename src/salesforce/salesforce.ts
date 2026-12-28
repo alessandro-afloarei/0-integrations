@@ -3,12 +3,10 @@ import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
 import { address, day, flag, number, percent, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
-import type { HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
-import { httpDate } from '../retry-after.js';
-import type { Source } from '../sync-source.js';
+import { passStart, type Source } from '../sync-source.js';
 
 // A deal names its stage by `ApiName`, so that is the id a stage is stored under. The stages are few and their reference states no time of change, so every pass
 // reads them all: https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunitystage.htm, read 2026-12-28.
@@ -46,16 +44,9 @@ Source<typeof salesforce | typeof salesforcesandbox> {
     return { changes, stable: false, async *pages(client, { args, from, lookbackMs, signal }) {
       // Ignored, a filter would copy the records it was meant to keep out.
       if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${name}`);
-      const since = changes ? from?.since : undefined, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
-      let after = from?.page ?? null, started = from?.started ?? '';
+      const pass = passStart(from, changes), { since } = pass, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
+      let after = from?.page ?? null;
       if ((after !== null && !ID.test(after)) || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
-      // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
-      const request: HttpClient['request'] = async (path, options) => {
-        const before = Date.now(), sending = performance.now(), response = await client.request(path, options);
-        const date = (httpDate(response.headers.get('date') ?? '', before) ?? Infinity) - (performance.now() - sending);
-        started ||= instant(Math.min(before, date) - 1000);
-        return response;
-      };
 
       // Each query reads on from the last id, so a pass can go on from any answer, however long ago. One that filled its limit may have left more.
       for (let read = limit; read === limit;) {
@@ -64,7 +55,7 @@ Source<typeof salesforce | typeof salesforcesandbox> {
         read = 0;
         // Salesforce may split one answer: the rest is at `nextRecordsUrl`.
         for (let path: string | undefined = QUERY; path !== undefined;) {
-          const response = await request(path, { ...(path === QUERY && { query: { q } }), signal });
+          const at: string = path, response = await pass.timed(() => client.request(at, { ...(at === QUERY && { query: { q } }), signal }));
           const { done, nextRecordsUrl, records } = parseAnswer(answerSchema, responseJson(salesforce, response));
           path = done ? undefined : REST.exec(nextRecordsUrl ?? '')?.[1];
           const last = records.at(-1)?.Id;
@@ -73,7 +64,7 @@ Source<typeof salesforce | typeof salesforcesandbox> {
           read += records.length;
           after = last ?? after;
           const ended = done && read < limit;
-          yield { raw: records.map(stored(id)), done: ended, next: ended ? changes ? { page: null, since: started } : null : { page: after, started, ...(since === undefined ? {} : { since }) } };
+          yield { raw: records.map(stored(id)), done: ended, next: pass.next(ended ? null : after) };
         }
       }
     } };

@@ -95,6 +95,14 @@ test('a full pass over the notes reads them 500 at a time by position, in the or
   // An answer dated after the clock here is bounded by the clock.
   const ahead = await readStream('notes', dated(fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', notes: [note(1)] }), 'Fri, 02 Jan 2026 01:00:00 GMT'));
   expect(ahead.pages.at(-1)?.next).toEqual({ page: null, since: '2026-01-02T00:09:59Z' });
+  // The time an answer spent on its way is taken off its date: the pass began before the request was sent.
+  vi.spyOn(performance, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(31_000);
+  const slow = await readStream('notes', dated(fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', notes: [note(1)] })));
+  expect(slow.pages.at(-1)?.next).toEqual({ page: null, since: '2026-01-01T23:59:30Z' });
+  // A new pass takes its start from its own first answer, whatever start the bookmark it began from has.
+  const fresh = await readStream('notes', dated(fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', notes: [note(1)] })),
+    { from: { page: null, since: '2026-01-01T09:00:00Z', started: '2026-01-01T08:00:00Z' } });
+  expect(fresh.pages.at(-1)?.next).toEqual({ page: null, since: '2026-01-02T00:00:00Z' });
 });
 
 test('a changes pass asks for the notes updated since the saved time minus the lookback, and a pass resumed in the middle goes on from its position', async () => {

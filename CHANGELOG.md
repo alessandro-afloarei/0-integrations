@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- **`hubspotCrm` and `salesforceCrm` no longer trust the app's clock when an answer has no usable date.** The time a pass began, which later passes read
+  changes from, used to fall back on the clock of the app, and one that runs ahead could skip changes until the next full pass. Now that time stays where
+  it was, as in a walk of the catalogue, and a first pass with no dated answer is followed by another full pass.
 - **Owners in the common CRM shape.** `hubspotCrm`, `pipedriveCrm` and `salesforceCrm` have a fourth stream, `owners`: HubSpot's owners, archived ones too,
   Pipedrive's users and Salesforce's users. `crmRecord(provider, 'owners', raw)` reads one as `CrmOwner`: `name`, `email`, `active`, `createdAt` and
   `updatedAt`, under the `id` that a contact, a company and a deal have as `ownerId`. HubSpot and Pipedrive read all their owners on every pass.
