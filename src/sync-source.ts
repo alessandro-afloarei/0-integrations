@@ -1,6 +1,7 @@
 import type { Entry } from './catalogue.js';
 import type { Client } from './client.js';
-import type { Checkpoint } from './paging.js';
+import { instant, type Checkpoint } from './paging.js';
+import { httpDate } from './retry-after.js';
 
 export type StreamPage = { raw: unknown[]; next: Checkpoint | null; done: boolean };
 export type StreamInput = { args: Readonly<Record<string, unknown>>; from: Checkpoint | null; lookbackMs: number; signal: AbortSignal };
@@ -22,4 +23,26 @@ export function catalogueSource<const E extends Entry>(entry: E,
         for await (const { raw, next, done } of walk) yield { raw, next, done };
       } }];
   })) };
+}
+
+/**
+ * When a pass of a hand-written stream began, which is the time its changes passes read from. As in a walk of the catalogue, the first answer of the pass decides
+ * it, from the answer's own date: the clock here may run ahead, which would skip changes. With no usable date it stays where it was, and a first pass leaves none.
+ * `changes: false` is for a stream that reads its whole list on every pass.
+ */
+export function passStart(from: Checkpoint | null, changes = true) {
+  const since = changes ? from?.since : undefined;
+  let started = typeof from?.page === 'string' ? from.started ?? '' : undefined;
+  return {
+    since,
+    async timed<R extends { headers: Headers }>(send: () => Promise<R>): Promise<R> {
+      const before = Date.now(), sending = performance.now(), response = await send();
+      const date = httpDate(response.headers.get('date') ?? '', before);
+      started ??= date === null ? since ?? '' : instant(Math.min(before, date - (performance.now() - sending)) - 1000);
+      return response;
+    },
+    /** The bookmark after a page: a place in the pass, or `null` for its end. */
+    next: (page: string | null): Checkpoint | null => (page === null ? changes && started ? { page: null, since: started } : null
+      : { page, ...(started && { started }), ...(since === undefined ? {} : { since }) }),
+  };
 }

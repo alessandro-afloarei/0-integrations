@@ -5,9 +5,8 @@ import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
-import { httpDate } from '../retry-after.js';
 import { isRecord } from '../rules.js';
-import { catalogueSource, type Source } from '../sync-source.js';
+import { catalogueSource, passStart, type Source } from '../sync-source.js';
 
 // The least Pipedrive allows an API token is 20 requests in 2 seconds: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting, and a real account
 // answered the 21st with a 429 on 2026-12-27.
@@ -35,24 +34,18 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   // https://developers.pipedrive.com/docs/api/v1/Notes#getNotes, read 2026-12-28. The entry's paging refuses a list that is `null`, so they are read here.
   notes: { changes: true, stable: false, async *pages(client, { args, from, lookbackMs, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: notes');
-    const since = from?.since, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
-    let start = Number(from?.page ?? 0), started = typeof from?.page === 'string' ? from.started ?? '' : undefined;
+    const pass = passStart(from), { since } = pass, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
+    let start = Number(from?.page ?? 0);
     if (!Number.isSafeInteger(start) || start < 0 || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
     for (let more = true; more;) {
-      const before = Date.now(), sending = performance.now();
-      const response = await client.request('/v1/notes', { signal, query: { start: String(start), limit: String(NOTES_LIMIT), sort: 'id ASC',
-        ...(changedFrom === null ? {} : { updated_since: instant(changedFrom) }) } });
-      // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
-      // With no date, the time to read changes from stays where it was.
-      const date = httpDate(response.headers.get('date') ?? '', before);
-      started ??= date === null ? since ?? '' : instant(Math.min(before, date - (performance.now() - sending)) - 1000);
+      const response = await pass.timed(() => client.request('/v1/notes', { signal, query: { start: String(start), limit: String(NOTES_LIMIT), sort: 'id ASC',
+        ...(changedFrom === null ? {} : { updated_since: instant(changedFrom) }) } }));
       const { data, additional_data: paged } = parseAnswer(notesSchema, responseJson(pipedrive, response)), notes = data ?? [];
       more = paged?.pagination?.more_items_in_collection === true;
       // More to come after no note: going on would never end, and ending here would delete the notes not read.
       if (more && notes.length === 0) throw new ProviderHttpError('invalid_response', response.status);
       start += notes.length;
-      yield { raw: notes, done: !more, next: more ? { page: String(start), ...(started && { started }), ...(since === undefined ? {} : { since }) }
-        : started ? { page: null, since: started } : null };
+      yield { raw: notes, done: !more, next: pass.next(more ? String(start) : null) };
     }
   } } } };
 }

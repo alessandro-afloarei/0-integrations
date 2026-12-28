@@ -335,6 +335,13 @@ describe('HubSpot email headers', () => {
     });
 });
 
+// Answers carry a time, as a provider's do: a minute ahead of the clock here unless a test sets one, so the clock here bounds when a pass began.
+const dated = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (...sent) => {
+  const response = await fetch(...sent);
+  if (!response.headers.has('date')) response.headers.set('date', new Date(Date.now() + 60_000).toUTCString());
+  return response;
+};
+
 describe('the HubSpot source', () => {
   type BatchRead = { inputs: { id: string }[]; properties: string[] };
   type Search = { filterGroups?: { filters: { propertyName: string; operator: string; value: string }[] }[]; sorts: unknown[]; properties: string[]; limit: number };
@@ -343,7 +350,7 @@ describe('the HubSpot source', () => {
   const read = async (routes: readonly Route[], { object = 'contacts', from = null, signal = new AbortController().signal, ...options }:
   { object?: HubSpotObject | 'notes'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
-    const api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    const api = client(hubspot, { token: 'token', fetch: dated(fake.fetch) });
     for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
     const sent = (path: string) => fake.calls.filter(call => call.url.endsWith(path)).map(call => JSON.parse(call.body) as unknown);
     return { pages, searches: sent('/search') as Search[], reads: sent('/batch/read') as BatchRead[], raw: pages.flatMap(page => page.raw) as HubSpotRecord[], paths: fake.calls.map(call => `${call.method} ${new URL(call.url).pathname}`) };
@@ -493,6 +500,19 @@ describe('the HubSpot source', () => {
     expect([named.paths.length, named.reads[0]?.properties]).toEqual([2, ['hs_note_body']]);
     // An account with no note, and a fake given none, has an empty stream.
     expect((await read(fakeHubSpot(data), { object: 'notes' })).pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.any(String) as unknown } }]);
+  });
+
+  test('an answer with no usable date leaves the time to read changes from where it was, and a first pass with none leaves no such time', async () => {
+    const routes = fakeHubSpot({ ...data, contacts: records(1, 250) }), since = '2026-01-01T09:00:00Z';
+    const undated = async (from: Checkpoint | null) => {
+      const api = client(hubspot, { token: 'token', fetch: fakeFetch(routes).fetch }), bookmarks: StreamPage['next'][] = [];
+      for await (const { next } of hubspotCrm().streams.contacts?.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) bookmarks.push(next);
+      return bookmarks;
+    };
+    expect(await undated(null)).toEqual([{ page: '200' }, null]);
+    expect(await undated({ page: null, since })).toEqual([{ page: '200', started: since, since }, { page: null, since }]);
+    // A pass resumed from a bookmark with no start ends without one, whatever the later answers say.
+    expect((await read(routes, { from: { page: '200' } })).pages.map(({ next }) => next)).toEqual([null]);
   });
 
   test('a pass resumed in the middle goes on after the saved id with the same filter, and ends with the time it began', async () => {
