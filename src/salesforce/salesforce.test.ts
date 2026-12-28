@@ -233,7 +233,8 @@ describe('the Salesforce source', () => {
     await expect(read(answering({ done: true, records: [row(5)] }), { from: { page: id(5), started: '2026-01-01T11:00:00Z' } })).rejects.toThrow(ProviderHttpError);
   });
 
-  test.each([[{ page: "1' OR Id != '", started: '2026-01-01T11:00:00Z' }], [{ page: null, since: 'soon' }]])('a bookmark that would change the query is refused before anything is asked: %j', async from => {
+  test.each([[{ page: "1' OR Id != '", started: '2026-01-01T11:00:00Z' }], [{ page: null, since: 'soon' }], [{ page: '', started: '2026-01-01T11:00:00Z' }],
+    [{ page: 'Contact:', started: '2026-01-01T11:00:00Z' }]])('a bookmark that would change the query, or is no id, is refused before anything is asked: %j', async from => {
     const fake = fakeFetch([]);
     const pages = salesforceCrm().streams.contacts?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 0, signal: new AbortController().signal });
     await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('from_invalid'));

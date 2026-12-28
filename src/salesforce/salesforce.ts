@@ -55,11 +55,13 @@ Source<typeof salesforce | typeof salesforcesandbox> {
       if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${name}`);
       const pass = passStart(from, changes), { since } = pass, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
       // A bookmark is the last id read, and for a stream of two objects the object before it: `Task:` is the start of the tasks.
-      const [, at, last = ''] = then === undefined ? [null, first.object, from?.page ?? ''] : /^(\w+):(\w*)$/u.exec(from?.page ?? `${first.object}:`) ?? [];
+      const [, at, last = null] = then === undefined ? [null, first.object, from?.page] : /^(\w+):(\w*)$/u.exec(from?.page ?? `${first.object}:`) ?? [];
+      // Only the bookmark of two objects may have no id, at the start of an object.
+      const resumed = then !== undefined && last === '' ? null : last;
       let part = parts.findIndex(({ object }) => object === at);
-      if (part < 0 || (last !== '' && !ID.test(last)) || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
+      if (part < 0 || (resumed !== null && !ID.test(resumed)) || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
 
-      for (let after = last === '' ? null : last; part < parts.length; part += 1, after = null) {
+      for (let after = resumed; part < parts.length; part += 1, after = null) {
         const { object, only } = parts[part] ?? first, following = parts[part + 1]?.object;
         // Each query reads on from the last id, so a pass can go on from any answer, however long ago. One that filled its limit may have left more.
         for (let read = limit; read === limit;) {

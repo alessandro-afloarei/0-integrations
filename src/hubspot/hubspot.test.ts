@@ -545,10 +545,17 @@ describe('the HubSpot source', () => {
       [['900'], { page: null, since: from.started }]]);
     const inMeetings = await read(routes, { object: 'activities', from: { ...from, page: 'meetings:' } });
     expect(inMeetings.paths.filter(path => path.endsWith('/search'))).toEqual(['POST /crm/objects/2026-09/meetings/search']);
+    // The start of an object asks for no id to go on from.
+    expect(filtersOf(inMeetings.searches)).toEqual([[changed]]);
     expect(inMeetings.raw.map(({ id }) => id)).toEqual(['900']);
     // The properties to read can be named for each object.
     const named = await read(routes, { object: 'activities', properties: { calls: ['hs_call_title'], meetings: ['hs_meeting_title'] } });
     expect([named.paths.filter(path => path.startsWith('GET')), named.reads.map(({ properties }) => properties)]).toEqual([[], [['hs_call_title'], ['hs_call_title'], ['hs_call_title'], ['hs_meeting_title']]]);
+  });
+
+  test('a stream of one object sends its bookmark as it is, an empty one too, and never reads it as the start of an object', async () => {
+    const { searches } = await read(fakeHubSpot({ ...data, contacts: records(1, 3) }), { from: { page: '', started: '2026-01-01T11:00:00Z' } });
+    expect(filtersOf(searches)).toEqual([[after('')]]);
   });
 
   test('the activities take no arguments, and refuse a bookmark that names no object of theirs', async () => {

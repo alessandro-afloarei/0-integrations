@@ -271,11 +271,12 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
       const call = caller({ request }, signal);
       const changedFrom = since === undefined ? null : instant(Date.parse(since) - lookbackMs);
       // A bookmark is the last id read, and for a stream of several objects the object before it: `meetings:` is the start of the meetings.
-      const [, at, last = ''] = several ? /^(\w+):(\d*)$/u.exec(from?.page ?? `${first}:`) ?? [] : [null, first, from?.page ?? ''];
+      const [, at, last] = several ? /^(\w+):(\d*)$/u.exec(from?.page ?? `${first}:`) ?? [] : [null, first, from?.page ?? undefined];
       let part = objects.findIndex(object => object === at);
       if (part < 0) throw new TypeError('from_invalid');
 
-      for (let start = last === '' ? undefined : last; part < objects.length; part += 1, start = undefined) {
+      // Only the bookmark of several objects may have no id, at the start of an object.
+      for (let start = several && last === '' ? undefined : last; part < objects.length; part += 1, start = undefined) {
         const object = objects[part] ?? first, following = objects[part + 1];
         // Asked for by the first page that has records, so an idle changes pass is one request an object.
         let names = properties[object];
