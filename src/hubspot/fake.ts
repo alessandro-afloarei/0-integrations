@@ -16,7 +16,7 @@ export type HubSpotFakeData = {
     associations: Partial<Record<HubSpotObject, Readonly<Record<string, readonly string[]>>>>;
   }>>;
   pipelines: readonly { id: string; label: string; stages: readonly { id: string; label: string }[] }[];
-  owners: readonly { id: string; email: string; firstName: string; lastName: string }[];
+  owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
   properties?: Partial<Record<HubSpotObject, readonly string[]>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
@@ -168,6 +168,11 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       return results((data.properties?.[object] ?? [...new Set(data[object].flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
-    route('GET', '/crm/owners/2026-09', () => results(readData().owners)),
+    // The live owners, or with `archived=true` only the archived ones, a page at a time: `after` is how many came before.
+    route('GET', '/crm/owners/2026-09', request => {
+      const query = new URL(request.url).searchParams, start = Number(query.get('after') ?? 0), end = start + Number(query.get('limit') ?? 100);
+      const listed = readData().owners.filter(({ archived = false }) => archived === (query.get('archived') === 'true'));
+      return Response.json({ results: listed.slice(start, end).map(owner => ({ archived: false, ...owner })), ...(end < listed.length && { paging: { next: { after: String(end) } } }) });
+    }),
   ];
 }

@@ -1,11 +1,11 @@
 import type { Route } from '../testing.js';
 
 type Row = Readonly<Record<string, unknown>> & { Id: string };
-type SalesforceObject = 'Contact' | 'Account' | 'Opportunity';
+type SalesforceObject = 'Contact' | 'Account' | 'Opportunity' | 'User';
 /** `domain` is the acme of acme.my.salesforce.com. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. */
 export type FakeSalesforceOrg = { domain: string; token: string; batch?: number } & { readonly [O in SalesforceObject]?: readonly Row[] };
 
-const QUERY = /^SELECT (.+) FROM (Contact|Account|Opportunity)(?: WHERE (.+))? ORDER BY Id LIMIT (\d+)$/u;
+const QUERY = /^SELECT (.+) FROM (Contact|Account|Opportunity|User)(?: WHERE (.+))? ORDER BY Id LIMIT (\d+)$/u;
 const API = '/services/data/v67.0';
 
 /**

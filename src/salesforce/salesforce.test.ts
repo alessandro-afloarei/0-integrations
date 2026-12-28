@@ -27,11 +27,23 @@ const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where
 const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
 
 describe('the Salesforce source', () => {
-  test('it has the three common streams, each able to read only what changed and none stated stable, with no pace of its own', () => {
+  test('it has the four common streams, each able to read only what changed and none stated stable, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
-    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
+    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false]]);
+  });
+
+  test('the users of the org are its owners, read as the other three are: every field or the named ones, and later only the changed ones', async () => {
+    const users = [1, 2].map(n => ({ Id: `005${String(n).padStart(15, '0')}`, Name: `Rep ${String(n)}`, IsActive: n === 1, SystemModstamp: '2026-01-01T09:58:00.000+0000' }));
+    const routes = fakeSalesforce({ ...org, User: users });
+    const { asked, raw } = await read(routes, { stream: 'owners' });
+    expect(asked).toEqual(['SELECT FIELDS(ALL) FROM User ORDER BY Id LIMIT 200']);
+    expect(raw).toEqual(users.map(user => ({ id: user.Id, ...user })));
+    const changed = await read(routes, { stream: 'owners', fields: { owners: ['Name', 'IsActive'] }, from: { page: null, since: '2026-01-01T10:10:00Z' } });
+    expect(changed.asked).toEqual(['SELECT Id, Name, IsActive FROM User WHERE SystemModstamp >= 2026-01-01T10:05:00Z ORDER BY Id LIMIT 2000']);
+    expect(changed.raw).toEqual([]);
   });
 
   test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {

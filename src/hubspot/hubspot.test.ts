@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { hubspot } from '../catalogue/hubspot.js';
 import { client } from '../client.js';
 import { finishConnect, startConnect } from '../connect.js';
-import { GrantRevoked } from '../errors.js';
+import { GrantRevoked, ProviderHttpError } from '../errors.js';
 import { exchangeCode, refreshGrant, revokeGrant } from '../oauth.js';
 import type { Checkpoint } from '../paging.js';
 import { recordHash } from '../sync-records.js';
@@ -352,10 +352,51 @@ describe('the HubSpot source', () => {
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has three streams that read changes and are not stated stable, at five searches a second', () => {
+  test('it has three streams that read changes and the owners, read in full each time, none stated stable, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
-    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
+    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false]]);
+  });
+
+  const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
+  const owners = (count: number) => Array.from({ length: count }, (_, at) => owner(at + 1));
+  const readOwners = async (routes: readonly Route[], from: Checkpoint | null = null) => {
+    const fake = fakeFetch(routes), pages: StreamPage[] = [];
+    const api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    for await (const page of hubspotCrm().streams.owners?.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+    return { pages, asked: fake.calls.map(({ url }) => new URL(url).search) };
+  };
+
+  test('every pass reads all the owners, a hundred at a time: the live ones, then the archived ones', async () => {
+    const archived = [owner(900, true), owner(901, true)];
+    const { pages, asked } = await readOwners(fakeHubSpot({ ...data, owners: [...archived, ...owners(250)] }));
+    expect(asked).toEqual(['?limit=100&archived=false', '?limit=100&archived=false&after=100', '?limit=100&archived=false&after=200', '?limit=100&archived=true']);
+    expect(pages.map(({ raw, next, done }) => [raw.length, next, done]))
+      .toEqual([[100, { page: 'false:100' }, false], [100, { page: 'false:200' }, false], [50, { page: 'true:' }, false], [2, null, true]]);
+    expect(pages.flatMap(page => page.raw)).toEqual([...owners(250), ...archived]);
+  });
+
+  test('a pass over the owners goes on from its bookmark in either list, and an account with no owner ends after both', async () => {
+    const routes = fakeHubSpot({ ...data, owners: [...owners(150), owner(900, true)] });
+    expect((await readOwners(routes, { page: 'false:100' })).asked).toEqual(['?limit=100&archived=false&after=100', '?limit=100&archived=true']);
+    expect((await readOwners(routes, { page: 'true:' })).pages).toEqual([{ raw: [owner(900, true)], next: null, done: true }]);
+    expect((await readOwners(fakeHubSpot({ ...data, owners: [] }))).pages).toEqual([{ raw: [], next: { page: 'true:' }, done: false }, { raw: [], next: null, done: true }]);
+    // A bookmark in the archived list stays in it.
+    const former = await readOwners(fakeHubSpot({ ...data, owners: Array.from({ length: 150 }, (_, at) => owner(at + 1, true)) }), { page: 'true:' });
+    expect(former.pages.map(({ raw, next, done }) => [raw.length, next, done])).toEqual([[100, { page: 'true:100' }, false], [50, null, true]]);
+    expect(former.asked).toEqual(['?limit=100&archived=true', '?limit=100&archived=true&after=100']);
+  });
+
+  test('the owners take no arguments, and refuse a bookmark that is not theirs, an owner with no id and a cursor that comes back', async () => {
+    const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    const pages = hubspotCrm().streams.owners?.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: owners'));
+    expect(fake.calls).toEqual([]);
+    for (const page of ['200', 'maybe:', 'not-true:1', '']) await expect(readOwners([], { page })).rejects.toThrow(new TypeError('from_invalid'));
+    const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
+    for (const results of [[{ email: 'rep@co.test' }], [{ id: '' }], {}]) await expect(readOwners(answering({ results }))).rejects.toThrow(ProviderHttpError);
+    await expect(readOwners(answering({ results: [owner(1)], paging: { next: { after: '1' } } }))).rejects.toMatchObject({ code: 'invalid_response', detail: 'cursor_repeated' });
   });
 
   test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {

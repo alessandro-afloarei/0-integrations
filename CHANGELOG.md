@@ -3,6 +3,14 @@
 > [!NOTE]
 > Release history, newest first, with upgrade notes for breaking changes.
 
+## Unreleased
+
+- **Owners in the common CRM shape.** `hubspotCrm`, `pipedriveCrm` and `salesforceCrm` have a fourth stream, `owners`: HubSpot's owners, archived ones too,
+  Pipedrive's users and Salesforce's users. `crmRecord(provider, 'owners', raw)` reads one as `CrmOwner`: `name`, `email`, `active`, `createdAt` and
+  `updatedAt`, under the `id` that a contact, a company and a deal have as `ownerId`. HubSpot and Pipedrive read all their owners on every pass.
+  It follows each provider's documentation: no real account has listed its owners yet.
+  `enable` without `streams` starts the new stream too, for a connection it is called for. With Pipedrive's OAuth the app needs the scope `users:read`.
+
 ## 0.20.0
 
 ### Upgrade
