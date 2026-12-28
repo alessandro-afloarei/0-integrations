@@ -62,7 +62,8 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   } } } };
 }
 
-const shared = (raw: CrmRaw) => ({ ownerId: text(raw.owner_id), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) });
+const shared = { ownerId: (raw: CrmRaw) => text(raw.owner_id), createdAt: (raw: CrmRaw) => time(raw.add_time), updatedAt: (raw: CrmRaw) => time(raw.update_time) };
+const about = { contactId: (raw: CrmRaw) => text(raw.person_id), companyId: (raw: CrmRaw) => text(raw.org_id), dealId: (raw: CrmRaw) => text(raw.deal_id) };
 // Emails and phones are lists of `{ value, primary }`. The primary one goes first.
 const primaryFirst = (list: unknown) => texts((Array.isArray(list) ? list.filter(isRecord) : [])
   .sort((a, b) => Number(b.primary === true) - Number(a.primary === true)).map(({ value }) => value));
@@ -83,34 +84,40 @@ const clock = (value: unknown) => {
   return hours === undefined || minutes === undefined ? null : ((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000;
 };
 
-/** @internal Read through `crmRecord`. The fields are those a real account listed on 2026-12-27, and for a user those of Pipedrive's reference: no real account has listed its users yet. */
-export const pipedriveCrmShape: CrmShape = {
-  // No job title and no address: a person's list record has neither.
-  contacts: raw => ({ firstName: text(raw.first_name), lastName: text(raw.last_name), emails: primaryFirst(raw.emails), phones: primaryFirst(raw.phones),
-    companyId: text(raw.org_id), ...shared(raw) }),
-  // No industry: it is the number of an option of the account, which means nothing outside it.
-  companies: raw => ({ name: text(raw.name), website: text(raw.website), employees: number(raw.employee_count), addresses: located(raw.address), ...shared(raw) }),
-  // A closed deal has the time it closed, an open one the day it is expected to.
-  deals: raw => ({ name: text(raw.title), amount: number(raw.value), currency: text(raw.currency),
-    status: raw.status === 'open' || raw.status === 'won' || raw.status === 'lost' ? raw.status : null, stageId: text(raw.stage_id),
-    pipelineId: text(raw.pipeline_id), closeDate: day(raw.close_time) ?? day(raw.expected_close_date), companyId: text(raw.org_id),
-    contactId: text(raw.person_id), ...shared(raw) }),
-  owners: raw => ({ name: text(raw.name), email: text(raw.email), active: flag(raw.active_flag), createdAt: utc(raw.created), updatedAt: utc(raw.modified) }),
-  // The body is HTML.
-  notes: raw => ({ body: text(raw.content), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ownerId: text(raw.user_id),
-    createdAt: utc(raw.add_time), updatedAt: utc(raw.update_time) }),
-  // An activity that is no call, meeting or email. No priority: it is the number of an option of the account.
-  tasks: raw => ({ subject: text(raw.subject), body: text(raw.note), status: raw.done === true ? 'done' : raw.done === false ? 'open' : null, dueDate: day(raw.due_date),
-    completedAt: utc(raw.marked_as_done_time), type: text(raw.type), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) }),
-  // A call, a meeting or an email. Its day and time of day are read as UTC, which the reference does not state, and one with no time of day starts at
-  // midnight. It ends after its `duration` when it has a time of day. No direction.
-  activities: raw => {
-    const day0 = time(raw.due_date), from = clock(raw.due_time), length = clock(raw.duration), start = day0 === null ? null : Date.parse(day0) + (from ?? 0);
-    return { type: raw.type === 'call' || raw.type === 'meeting' || raw.type === 'email' ? raw.type : null, subject: text(raw.subject), body: text(raw.note),
-      startAt: start === null ? null : new Date(start).toISOString(), endAt: start === null || from === null || length === null ? null : new Date(start + length).toISOString(),
-      contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) };
-  },
-  // No status: a deal is won or lost in any stage.
-  stages: raw => ({ name: text(raw.name), pipelineId: text(raw.pipeline_id), order: number(raw.order_nr), probability: percent(raw.deal_probability),
-    active: not(raw.is_deleted), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) }),
+// When an activity starts, in milliseconds: its day and its time of day, read as UTC, which the reference does not state. One with no time of day starts at midnight.
+const starts = (raw: CrmRaw) => {
+  const from = time(raw.due_date);
+  return from === null ? null : Date.parse(from) + (clock(raw.due_time) ?? 0);
 };
+
+/** @internal Read through `crmRecord`. The fields are those a real account listed on 2026-12-27, and for a user those of Pipedrive's reference: no real account has listed its users yet. */
+export const pipedriveCrmShape: CrmShape = { streams: {
+  // No job title and no address: a person's list record has neither.
+  contacts: { firstName: raw => text(raw.first_name), lastName: raw => text(raw.last_name), emails: raw => primaryFirst(raw.emails), phones: raw => primaryFirst(raw.phones),
+    jobTitle: 'unsupported', companyId: raw => text(raw.org_id), addresses: 'unsupported', ...shared },
+  // The industry is the number of an option of the account, which means nothing outside it.
+  companies: { name: raw => text(raw.name), website: raw => text(raw.website), employees: raw => number(raw.employee_count), industry: 'unmapped',
+    addresses: raw => located(raw.address), ...shared },
+  // A closed deal has the time it closed, an open one the day it is expected to.
+  deals: { name: raw => text(raw.title), amount: raw => number(raw.value), currency: raw => text(raw.currency),
+    status: raw => (raw.status === 'open' || raw.status === 'won' || raw.status === 'lost' ? raw.status : null), stageId: raw => text(raw.stage_id),
+    pipelineId: raw => text(raw.pipeline_id), closeDate: raw => day(raw.close_time) ?? day(raw.expected_close_date), companyId: raw => text(raw.org_id),
+    contactId: raw => text(raw.person_id), ...shared },
+  owners: { name: raw => text(raw.name), email: raw => text(raw.email), active: raw => flag(raw.active_flag), createdAt: raw => utc(raw.created), updatedAt: raw => utc(raw.modified) },
+  // The body is HTML.
+  notes: { body: raw => text(raw.content), ...about, ownerId: raw => text(raw.user_id), createdAt: raw => utc(raw.add_time), updatedAt: raw => utc(raw.update_time) },
+  // An activity that is no call, meeting or email. The priority is the number of an option of the account.
+  tasks: { subject: raw => text(raw.subject), body: raw => text(raw.note), status: raw => (raw.done === true ? 'done' : raw.done === false ? 'open' : null),
+    dueDate: raw => day(raw.due_date), completedAt: raw => utc(raw.marked_as_done_time), priority: 'unmapped', type: raw => text(raw.type), ...about, ...shared },
+  // A call, a meeting or an email. It ends after its `duration` when it has a time of day.
+  activities: { type: raw => (raw.type === 'call' || raw.type === 'meeting' || raw.type === 'email' ? raw.type : null), subject: raw => text(raw.subject), body: raw => text(raw.note),
+    startAt: raw => { const start = starts(raw); return start === null ? null : new Date(start).toISOString(); },
+    endAt: raw => {
+      const start = starts(raw), length = clock(raw.duration);
+      return start === null || clock(raw.due_time) === null || length === null ? null : new Date(start + length).toISOString();
+    },
+    direction: 'unsupported', ...about, ...shared },
+  // A deal is won or lost in any stage, so a stage has no status.
+  stages: { name: raw => text(raw.name), pipelineId: raw => text(raw.pipeline_id), order: raw => number(raw.order_nr), probability: raw => percent(raw.deal_probability),
+    status: 'unsupported', active: raw => not(raw.is_deleted), createdAt: raw => time(raw.add_time), updatedAt: raw => time(raw.update_time) },
+} };

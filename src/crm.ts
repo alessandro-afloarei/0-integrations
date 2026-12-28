@@ -1,4 +1,4 @@
-import { text, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
+import { text, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
 import { hubspotCrmShape } from './hubspot/hubspot.js';
 import { pipedriveCrmShape } from './pipedrive/pipedrive.js';
 import { isRecord } from './rules.js';
@@ -9,16 +9,52 @@ export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmNote,
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
 const SHAPES: Readonly<Record<string, CrmShape>> = { hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
 
+// Any field of any stream: the shapes are checked field by field where they are written.
+type Field = ((fields: CrmRaw, raw: CrmRaw) => unknown) | 'unsupported' | 'unmapped';
+const shapeOf = (provider: string, stream: CrmStream) => {
+  const shape = Object.hasOwn(SHAPES, provider) ? SHAPES[provider] : undefined;
+  if (!shape || !Object.hasOwn(shape.streams, stream)) throw new TypeError(`crm_unsupported: ${provider} ${stream}`);
+  return { at: shape.at, fields: Object.entries<Field>(shape.streams[stream]) };
+};
+
 /**
  * One shape for a contact, a company, a deal, an owner, a deal stage, a note, a task and an activity, whichever CRM the record came from: `provider` and `stream` as a change or a stored row has them.
  * A field the CRM has no place for is absent. One it has and left empty is `null`, or `[]` for a list. `raw` is the record as the sync source handed it over.
  * Throws `crm_unsupported` for a provider or stream that has no shape, and `crm_record_invalid` for a record with no id, such as the null payload of a deleted one.
  */
 export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw: unknown): CrmRecords[S] {
-  const shape = Object.hasOwn(SHAPES, provider) ? SHAPES[provider] : undefined;
-  if (!shape || !Object.hasOwn(shape, stream)) throw new TypeError(`crm_unsupported: ${provider} ${stream}`);
-  const id = isRecord(raw) ? text(raw.id) : null;
+  const { at, fields } = shapeOf(provider, stream), id = isRecord(raw) ? text(raw.id) : null;
   if (!isRecord(raw) || id === null) throw new TypeError('crm_record_invalid');
+  const from = at?.(raw) ?? raw;
+  const read = fields.flatMap(([name, field]) => {
+    const value = typeof field === 'function' ? field(from, raw) : undefined;
+    return value === undefined ? [] : [[name, value]];
+  });
   // The cast only joins what each shape is already checked to return with the id and the record.
-  return { id, ...shape[stream](raw), raw } as CrmRecords[S];
+  return { id, ...Object.fromEntries(read), raw } as CrmRecords[S];
+}
+
+/** Why a common field has no value: the CRM has no place for it, keeps it in a form the field does not read, was not asked for it, or left it empty. */
+export type CrmGap = 'unsupported' | 'unmapped' | 'unread' | 'empty';
+
+/**
+ * Why each common field of a record has no value, by the field's name. A field with a value is not in the answer.
+ * `read` is the provider's fields that were read for the record: the list the source was given, or the fields the connection may see. A field that reads none of
+ * them is `unread`. Without `read`, such a field counts as `empty`: a stored record does not say which of its fields were left out.
+ * Throws as `crmRecord` does.
+ */
+export function crmGaps<S extends CrmStream>(provider: string, stream: S, raw: unknown, read?: readonly string[]): Partial<Record<Exclude<keyof CrmRecords[S], 'id' | 'raw'>, CrmGap>> {
+  const { at, fields } = shapeOf(provider, stream);
+  if (!isRecord(raw) || text(raw.id) === null) throw new TypeError('crm_record_invalid');
+  const from = at?.(raw) ?? raw;
+  const gaps = fields.flatMap(([name, field]): [string, CrmGap][] => {
+    if (typeof field !== 'function') return [[name, field]];
+    // The provider's fields this one looks at, for this record.
+    const asked = new Set<string | symbol>();
+    const value = field(new Proxy(from, { get: (target, key) => { asked.add(key); return target[key as string]; } }), raw);
+    if (value === undefined) return [[name, 'unsupported']];
+    if (value !== null && !(Array.isArray(value) && value.length === 0)) return [];
+    return [[name, read !== undefined && asked.size > 0 && !read.some(asking => asked.has(asking)) ? 'unread' : 'empty']];
+  });
+  return Object.fromEntries(gaps) as Partial<Record<Exclude<keyof CrmRecords[S], 'id' | 'raw'>, CrmGap>>;
 }

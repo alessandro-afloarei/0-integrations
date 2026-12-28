@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { crmRecord } from './crm.js';
+import { crmGaps, crmRecord, type CrmStream } from './crm.js';
 
 const lisbon = { street: 'Rua do Ouro 1', city: 'Lisboa', region: 'Lisboa', postalCode: '1100-060', country: 'Portugal' };
 
@@ -379,4 +379,83 @@ test('refuses a provider or a stream it has no mapping for, and a record with no
   expect(() => crmRecord('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
   // A deleted record's payload is null.
   for (const raw of [null, 'x', [], {}, { id: '' }, { id: {} }]) expect(() => crmRecord('pipedrive', 'deals', raw)).toThrow(new TypeError('crm_record_invalid'));
+});
+
+test('why a field has no value: the CRM has no place for it, or keeps it in a form the field does not read', () => {
+  expect(crmGaps('hubspot', 'contacts', hubspot.contact)).toEqual({});
+  expect(crmGaps('pipedrive', 'contacts', pipedrive.person)).toEqual({ jobTitle: 'unsupported', addresses: 'unsupported' });
+  // Pipedrive's industry is the number of an option, and a HubSpot deal's contacts are associations: the CRM has them, the field does not read them.
+  expect(crmGaps('pipedrive', 'companies', pipedrive.organization)).toEqual({ industry: 'unmapped' });
+  expect(crmGaps('hubspot', 'deals', hubspot.deal)).toEqual({ contactId: 'unmapped' });
+  expect(crmGaps('salesforce', 'deals', salesforce.opportunity)).toEqual({ pipelineId: 'unsupported', contactId: 'unmapped' });
+  expect(crmGaps('salesforcesandbox', 'deals', salesforce.opportunity)).toEqual(crmGaps('salesforce', 'deals', salesforce.opportunity));
+  expect(crmGaps('pipedrive', 'stages', stages.pipedrive)).toEqual({ status: 'unsupported' });
+  expect(crmGaps('salesforce', 'stages', stages.salesforce)).toEqual({ pipelineId: 'unsupported' });
+  expect(crmGaps('pipedrive', 'tasks', tasks.pipedrive)).toEqual({ priority: 'unmapped', completedAt: 'empty' });
+  expect(crmGaps('hubspot', 'tasks', tasks.hubspot)).toEqual({ completedAt: 'unsupported', contactId: 'unmapped', companyId: 'unmapped', dealId: 'unmapped' });
+  expect(crmGaps('hubspot', 'notes', notes.hubspot)).toEqual({ contactId: 'unmapped', companyId: 'unmapped', dealId: 'unmapped' });
+  expect(crmGaps('salesforce', 'notes', notes.salesforce)).toEqual({ contactId: 'empty', companyId: 'empty' });
+});
+
+test('a record of a kind that has no place for a field says so: a meeting has no direction, and a call no end where the CRM keeps none', () => {
+  const associated = { contactId: 'unmapped', companyId: 'unmapped', dealId: 'unmapped' };
+  expect(crmGaps('hubspot', 'activities', activities.hubspotMeeting)).toEqual({ ...associated, direction: 'unsupported' });
+  expect(crmGaps('hubspot', 'activities', activities.hubspotCall)).toEqual({ ...associated, endAt: 'unsupported' });
+  expect(crmGaps('salesforce', 'activities', activities.salesforceEvent)).toEqual({ direction: 'unsupported' });
+  expect(crmGaps('salesforce', 'activities', activities.salesforceCall)).toEqual({ endAt: 'unsupported', dealId: 'empty' });
+  expect(crmGaps('pipedrive', 'activities', activities.pipedrive)).toEqual({ direction: 'unsupported' });
+});
+
+test('with the fields that were read, a field that reads none of them was not read, and one that reads any of them is empty', () => {
+  const contact = Object.freeze({ id: '1', properties: Object.freeze({ firstname: 'Ana' }), updatedAt: '2026-01-01T00:00:00.000Z' });
+  const empty = { lastName: 'empty', emails: 'empty', phones: 'empty', jobTitle: 'empty', companyId: 'empty', addresses: 'empty', ownerId: 'empty', createdAt: 'empty' };
+  // A stored record does not say which fields were left out, so without the list a missing one counts as empty.
+  expect(crmGaps('hubspot', 'contacts', contact)).toEqual(empty);
+  // The times of a HubSpot record are beside its properties, and are always read.
+  expect(crmGaps('hubspot', 'contacts', contact, ['firstname', 'email', 'jobtitle'])).toEqual({ ...empty, lastName: 'unread', phones: 'unread', companyId: 'unread',
+    addresses: 'unread', ownerId: 'unread' });
+  const some = crmGaps('hubspot', 'contacts', contact, ['hs_additional_emails', 'zip']);
+  expect(some).toMatchObject({ emails: 'empty', addresses: 'empty', phones: 'unread' });
+  // A field with a value has no reason.
+  expect(some).not.toHaveProperty('firstName');
+  expect(crmGaps('hubspot', 'contacts', contact, [])).toEqual({ ...Object.fromEntries(Object.keys(empty).map(name => [name, 'unread'])), createdAt: 'empty' });
+  // A deal's status reads two properties, and a company's website either of two.
+  const deal = { id: '1', properties: { dealname: 'x' } };
+  expect(crmGaps('hubspot', 'deals', deal, ['dealname', 'hs_is_closed'])).toMatchObject({ status: 'empty', amount: 'unread', contactId: 'unmapped' });
+  expect(crmGaps('hubspot', 'deals', deal, ['dealname'])).toMatchObject({ status: 'unread' });
+  expect(crmGaps('hubspot', 'companies', { id: '1', properties: {} }, ['domain'])).toMatchObject({ website: 'empty', name: 'unread' });
+
+  // In Salesforce every field is one of the record, the times too. The id it is stored under is not a field that is read.
+  expect(crmGaps('salesforce', 'contacts', { id: '003000000000000012', FirstName: 'Ana' }, ['FirstName', 'Email', 'MailingCity'])).toEqual({ lastName: 'unread', emails: 'empty',
+    phones: 'unread', jobTitle: 'unread', companyId: 'unread', addresses: 'empty', ownerId: 'unread', createdAt: 'unread', updatedAt: 'unread' });
+  expect(crmGaps('salesforce', 'activities', { id: '00U000000000000071' }, ['Subject'])).toEqual({ subject: 'empty', body: 'unread', startAt: 'unread', endAt: 'unread',
+    direction: 'unsupported', contactId: 'unread', companyId: 'unread', dealId: 'unread', ownerId: 'unread', createdAt: 'unread', updatedAt: 'unread' });
+  // Pipedrive's lists have every field, so there is nothing to tell apart.
+  expect(crmGaps('pipedrive', 'deals', { id: 3 }, [])).toMatchObject({ name: 'unread', amount: 'unread' });
+});
+
+test('the fields with a value and the fields with a reason are all the common fields of a record, whatever the CRM and the kind', () => {
+  const records: [string, CrmStream, unknown][] = [['hubspot', 'contacts', hubspot.contact], ['hubspot', 'companies', hubspot.company], ['hubspot', 'deals', hubspot.deal],
+    ['pipedrive', 'contacts', pipedrive.person], ['pipedrive', 'companies', pipedrive.organization], ['pipedrive', 'deals', pipedrive.deal],
+    ['salesforce', 'contacts', salesforce.contact], ['salesforce', 'companies', salesforce.account], ['salesforce', 'deals', salesforce.opportunity],
+    ...(['hubspot', 'pipedrive', 'salesforce'] as const).flatMap((provider): [string, CrmStream, unknown][] => [[provider, 'owners', owners[provider]],
+      [provider, 'stages', stages[provider]], [provider, 'notes', notes[provider]], [provider, 'tasks', tasks[provider]]]),
+    ['hubspot', 'activities', activities.hubspotCall], ['hubspot', 'activities', activities.hubspotMeeting], ['pipedrive', 'activities', activities.pipedrive],
+    ['salesforce', 'activities', activities.salesforceEvent], ['salesforce', 'activities', activities.salesforceCall],
+    ['hubspot', 'contacts', { id: '1', properties: {} }], ['pipedrive', 'tasks', { id: 1 }], ['salesforce', 'activities', { id: '00T000000000000072' }]];
+  // The common fields of each kind, from the CRM that has them all or says why not.
+  const all = (stream: CrmStream) => Object.keys({ ...crmRecord('pipedrive', stream, { id: 1 }), ...crmGaps('pipedrive', stream, { id: 1 }) }).filter(name => name !== 'id' && name !== 'raw').sort();
+  for (const [provider, stream, raw] of records) {
+    const record: Record<string, unknown> = crmRecord(provider, stream, raw), gaps: Record<string, string | undefined> = crmGaps(provider, stream, raw);
+    const valued = Object.keys(record).filter(name => name !== 'id' && name !== 'raw' && record[name] !== null && !(Array.isArray(record[name]) && record[name].length === 0));
+    expect([provider, stream, [...valued, ...Object.keys(gaps)].sort()]).toEqual([provider, stream, all(stream)]);
+    // A field that is absent has no place or is not read by the shape, and one that is there with no value is empty.
+    for (const [name, gap] of Object.entries(gaps)) expect([name, Object.hasOwn(record, name)]).toEqual([name, gap === 'empty']);
+  }
+});
+
+test('the reasons refuse what the record does: a provider or a stream with no mapping, and a record with no id', () => {
+  expect(() => crmGaps('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
+  expect(() => crmGaps('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
+  for (const raw of [null, {}, { id: '' }]) expect(() => crmGaps('pipedrive', 'deals', raw)).toThrow(new TypeError('crm_record_invalid'));
 });

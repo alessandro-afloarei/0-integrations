@@ -89,7 +89,7 @@ Source<typeof salesforce | typeof salesforcesandbox> {
   return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes'), tasks: stream('tasks'), activities: stream('activities') } };
 }
 
-const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
+const postal = (kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => (raw: CrmRaw) => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
   region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
 // A note or a task may be on a record of several kinds, and the first three characters of an id name its object: 001 an account, 003 a contact,
 // 006 an opportunity, 00U an event.
@@ -99,38 +99,39 @@ const of = (value: unknown, prefix: string) => {
 };
 // An opportunity and a stage say it the same way.
 const status = (raw: CrmRaw) => (raw.IsWon === true ? 'won' : raw.IsClosed === true ? 'lost' : raw.IsClosed === false ? 'open' : null);
-const dated = (raw: CrmRaw) => ({ createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });
-const shared = (raw: CrmRaw) => ({ ownerId: text(raw.OwnerId), ...dated(raw) });
+const dated = { createdAt: (raw: CrmRaw) => time(raw.CreatedDate), updatedAt: (raw: CrmRaw) => time(raw.LastModifiedDate) };
+const shared = { ownerId: (raw: CrmRaw) => text(raw.OwnerId), ...dated };
+// `WhoId` is a contact or a lead, `WhatId` an opportunity among others, and Salesforce works out the account of either.
+const about = { contactId: (raw: CrmRaw) => of(raw.WhoId, '003'), companyId: (raw: CrmRaw) => text(raw.AccountId), dealId: (raw: CrmRaw) => of(raw.WhatId, '006') };
+// An event is a meeting. Its id is the one `salesforceCrm` stored it under.
+const meeting = (stored: CrmRaw) => of(stored.id, '00U') !== null;
 
 /** @internal Read through `crmRecord`. The fields are those of Salesforce's object reference, read 2026-12-28: no real org has answered yet. */
-export const salesforceCrmShape: CrmShape = {
-  contacts: raw => ({ firstName: text(raw.FirstName), lastName: text(raw.LastName), emails: texts([raw.Email]), phones: texts([raw.Phone, raw.MobilePhone]),
-    jobTitle: text(raw.Title), companyId: text(raw.AccountId), addresses: [...postal(raw, 'Mailing'), ...postal(raw, 'Other')], ...shared(raw) }),
-  companies: raw => ({ name: text(raw.Name), website: text(raw.Website), employees: number(raw.NumberOfEmployees), industry: text(raw.Industry),
-    addresses: [...postal(raw, 'Billing'), ...postal(raw, 'Shipping')], ...shared(raw) }),
-  // No pipeline and no contact: an opportunity has a stage by name, and its contacts are roles in a list of their own. Only an org with several currencies
-  // has `CurrencyIsoCode`. Read with a field list that leaves out `IsClosed` and `IsWon`, the status is not known.
-  deals: raw => ({ name: text(raw.Name), amount: number(raw.Amount), currency: text(raw.CurrencyIsoCode),
-    status: status(raw), stageId: text(raw.StageName),
-    closeDate: day(raw.CloseDate), companyId: text(raw.AccountId), ...shared(raw) }),
+export const salesforceCrmShape: CrmShape = { streams: {
+  contacts: { firstName: raw => text(raw.FirstName), lastName: raw => text(raw.LastName), emails: raw => texts([raw.Email]), phones: raw => texts([raw.Phone, raw.MobilePhone]),
+    jobTitle: raw => text(raw.Title), companyId: raw => text(raw.AccountId), addresses: raw => [...postal('Mailing')(raw), ...postal('Other')(raw)], ...shared },
+  companies: { name: raw => text(raw.Name), website: raw => text(raw.Website), employees: raw => number(raw.NumberOfEmployees), industry: raw => text(raw.Industry),
+    addresses: raw => [...postal('Billing')(raw), ...postal('Shipping')(raw)], ...shared },
+  // An opportunity has a stage by name and no pipeline, and its contacts are roles in a list of their own. Only an org with several currencies has
+  // `CurrencyIsoCode`. Read with a field list that leaves out `IsClosed` and `IsWon`, the status is not known.
+  deals: { name: raw => text(raw.Name), amount: raw => number(raw.Amount), currency: raw => text(raw.CurrencyIsoCode), status, stageId: raw => text(raw.StageName),
+    pipelineId: 'unsupported', closeDate: raw => day(raw.CloseDate), companyId: raw => text(raw.AccountId), contactId: 'unmapped', ...shared },
   // Every user of the org, also one of a portal or of Chatter only. A user is never deleted, only made inactive.
-  owners: raw => ({ name: text(raw.Name), email: text(raw.Email), active: flag(raw.IsActive), ...dated(raw) }),
-  // No pipeline: the stages are one list for the org.
-  stages: raw => ({ name: text(raw.MasterLabel), order: number(raw.SortOrder), probability: percent(raw.DefaultProbability),
-    status: status(raw), active: flag(raw.IsActive), ...dated(raw) }),
+  owners: { name: raw => text(raw.Name), email: raw => text(raw.Email), active: raw => flag(raw.IsActive), ...dated },
+  // The stages are one list for the org, with no pipeline.
+  stages: { name: raw => text(raw.MasterLabel), pipelineId: 'unsupported', order: raw => number(raw.SortOrder), probability: raw => percent(raw.DefaultProbability), status,
+    active: raw => flag(raw.IsActive), ...dated },
   // The classic notes, `Note`. The ones written in Lightning are `ContentNote`, and are not read.
-  notes: raw => ({ body: text(raw.Body), contactId: of(raw.ParentId, '003'), companyId: of(raw.ParentId, '001'), dealId: of(raw.ParentId, '006'), ...shared(raw) }),
-  // `WhoId` is a contact or a lead, `WhatId` an opportunity among others, and Salesforce works out the account of either.
-  tasks: raw => ({ subject: text(raw.Subject), body: text(raw.Description), status: raw.IsClosed === true ? 'done' : raw.IsClosed === false ? 'open' : null,
-    dueDate: day(raw.ActivityDate), completedAt: time(raw.CompletedDateTime), priority: text(raw.Priority), type: text(raw.TaskSubtype),
-    contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'), ...shared(raw) }),
+  notes: { body: raw => text(raw.Body), contactId: raw => of(raw.ParentId, '003'), companyId: raw => of(raw.ParentId, '001'), dealId: raw => of(raw.ParentId, '006'), ...shared },
+  tasks: { subject: raw => text(raw.Subject), body: raw => text(raw.Description), status: raw => (raw.IsClosed === true ? 'done' : raw.IsClosed === false ? 'open' : null),
+    dueDate: raw => day(raw.ActivityDate), completedAt: raw => time(raw.CompletedDateTime), priority: raw => text(raw.Priority), type: raw => text(raw.TaskSubtype),
+    ...about, ...shared },
   // An event is a meeting, from its start to its end, with no direction. A logged call or email is a `Task`: it has no time of its own, so it starts when it
   // was saved as done, or else on its day, and has no end. A call's direction is its `CallType`.
-  activities: raw => {
-    const common = { subject: text(raw.Subject), body: text(raw.Description), contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'),
-      ...shared(raw) };
-    if (of(raw.id, '00U') !== null) return { type: 'meeting', startAt: time(raw.StartDateTime), endAt: time(raw.EndDateTime), ...common };
-    return { type: raw.TaskSubtype === 'Call' ? 'call' : raw.TaskSubtype === 'Email' || raw.TaskSubtype === 'ListEmail' ? 'email' : null,
-      startAt: time(raw.CompletedDateTime) ?? time(raw.ActivityDate), direction: raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null, ...common };
-  },
-};
+  activities: {
+    type: (raw, stored) => (meeting(stored) ? 'meeting' : raw.TaskSubtype === 'Call' ? 'call' : raw.TaskSubtype === 'Email' || raw.TaskSubtype === 'ListEmail' ? 'email' : null),
+    subject: raw => text(raw.Subject), body: raw => text(raw.Description),
+    startAt: (raw, stored) => (meeting(stored) ? time(raw.StartDateTime) : time(raw.CompletedDateTime) ?? time(raw.ActivityDate)),
+    endAt: (raw, stored) => (meeting(stored) ? time(raw.EndDateTime) : undefined),
+    direction: (raw, stored) => (meeting(stored) ? undefined : raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null), ...about, ...shared },
+} };

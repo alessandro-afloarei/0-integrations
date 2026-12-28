@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- **A common CRM field with no value says why.** `crmGaps(provider, stream, raw, read?)`, in `0-integrations/crm`, names the reason for each one:
+  `unsupported` (the CRM has no place for it), `unmapped` (it keeps the thing in a form the field does not read), `unread` (none of the fields it
+  reads from were read, by the list you pass as `read`) or `empty`. `crmRecord` reads every record as before.
 - **`hubspotCrm` and `salesforceCrm` no longer trust the app's clock when an answer has no usable date.** The time a pass began, which later passes read
   changes from, used to fall back on the clock of the app, and one that runs ahead could skip changes until the next full pass. Now that time stays where
   it was, as in a walk of the catalogue, and a first pass with no dated answer is followed by another full pass.

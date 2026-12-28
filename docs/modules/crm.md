@@ -32,7 +32,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | `CrmTask` | `subject`, `body`, `status`, `dueDate`, `completedAt`, `priority`, `type`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
 | `CrmActivity` | `type`, `subject`, `body`, `startAt`, `endAt`, `direction`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
 
-- **Why a field is empty:** a field the CRM has no place for is absent from the record. A field it has and left empty is `null`, or `[]` for `emails` and `phones`.
+- **Why a field is empty:** a field the CRM has no place for is absent from the record. A field it has and left empty is `null`, or `[]` for a list. [`crmGaps`](#why-a-field-has-no-value) names the reason for each one.
 - **Ids** are text, also where the provider sends numbers. `companyId`, `contactId` and `ownerId` are ids of the same provider: `ownerId` is the `id` of a record of the `owners` stream.
 - **Times** are ISO 8601 in UTC with milliseconds. `closeDate` is a day, `YYYY-MM-DD`, the UTC day of what the provider has.
 - **`emails` and `phones`** have the primary one first.
@@ -108,12 +108,37 @@ const deals = rows.map(({ provider, payload }) => crmRecord(provider, 'deals', p
 
 The shape is computed when you read, not stored. A field added to it later is there for records copied before.
 
+## Why a field has no value
+
+`crmGaps(provider, stream, raw, read?)` answers with a reason for every common field of a record that has no value. A field with a value is not in the answer.
+
+```ts
+import { crmGaps } from '0-integrations/crm';
+
+crmGaps('pipedrive', 'companies', raw);
+// { industry: 'unmapped' }
+crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
+// { status: 'unread', closeDate: 'unread', contactId: 'unmapped', currency: 'unread', ... }
+```
+
+| Reason | What it means | In the record |
+|---|---|---|
+| `unsupported` | The CRM has no place for it, or a record of that kind has none: a meeting has no `direction`. | absent |
+| `unmapped` | The CRM has it, in a form the field does not read: an association in HubSpot, the number of an option in Pipedrive. It is in `raw`, or one more request away. | absent |
+| `unread` | None of the provider's fields it reads from were read for this record. | `null` or `[]` |
+| `empty` | It was read, and the CRM has nothing in it. | `null` or `[]` |
+
+- **`read`** is what tells `unread` from `empty`: the names of the provider's fields that were read. Pass the list you gave the source, `hubspotCrm({ properties })` or `salesforceCrm({ fields })`, or the fields the connection may see. Without it a field that was not read counts as `empty`: a stored record does not say which of its fields were left out.
+- **A field that reads several of the provider's fields** is `unread` only when none of them was read. A HubSpot deal's `status` reads `hs_is_closed_won` and `hs_is_closed`.
+- **What is always read** is never `unread`: the times of a HubSpot record, which are beside its properties, and every field of Pipedrive's lists.
+- It throws what `crmRecord` throws, for a provider or stream with no shape and for a record with no id.
+
 ## Limits to know
 
 - **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
-- **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.
+- **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty: [`crmGaps`](#why-a-field-has-no-value) says `unread` for it when you pass that list. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.
 - **HubSpot's `closeDate`** is the UTC day of `closedate`. An account in a time zone ahead of UTC that closes a deal at its local midnight reads one day earlier.
 - **Pipedrive's `industry`** is the number of an option of the account, so the common field is absent. The number is in `raw`.
 - **Pipedrive's address** has its street as the route and then the number. One that Pipedrive could not find on the map has only its text, which is then the `street`.
