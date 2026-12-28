@@ -254,14 +254,16 @@ const about = (object: string) => (fields: CrmRaw) => {
 const on = (object: string) => (raw: CrmRaw) => (raw.parent_object === object ? text(raw.parent_record_id) : null);
 // A phone call is a record with values, a meeting is not.
 const call = (raw: CrmRaw) => isRecord(raw.values);
-// The instant of a wall time in a zone: the time read as UTC, less what the zone's clocks are ahead of UTC then. Looked up twice, the second time at the
-// instant the first one found, so that a time near a change of clocks lands on its own side of it.
+// The instant of a wall time in a zone, by what the zone's clocks are ahead of UTC a day before and a day after it: the one of the two that shows that time.
+// As in iCalendar, a time the clocks show twice is its first, and one they skip is read with the offset from before the change.
 const inZone = (local: string, zone: string) => {
-  const wall = Date.parse(`${local}Z`);
+  const wall = Date.parse(`${local}Z`), DAY = 86_400_000;
   try {
     const shown = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' });
     const ahead = (instant: number) => Date.parse(`${shown.format(instant).replace(' ', 'T')}Z`) - Math.floor(instant / 1000) * 1000;
-    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+    const before = wall - ahead(wall - DAY), after = wall - ahead(wall + DAY);
+    const fits = [before, after].filter(instant => instant + ahead(instant) === wall);
+    return new Date(fits.length > 0 ? Math.min(...fits) : before).toISOString();
   } catch (error) {
     // A zone this Node does not know, or a text that is no time: there is no instant to give.
     if (error instanceof RangeError) return null;

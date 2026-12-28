@@ -460,8 +460,13 @@ test('an Attio meeting and a phone call read as activities: a meeting has no dir
   expect(at('2026-03-06T11:00:00.000', 'Europe/Paris')).toMatchObject({ startAt: '2026-03-06T09:00:00.000Z', endAt: '2026-03-06T10:00:00.000Z' });
   expect([at('2026-07-06T11:00:00.250', 'Europe/Paris').endAt, at('2027-11-27T15:00:00', 'America/New_York').endAt, at('2026-03-06T11:00:00.000', 'UTC').endAt])
     .toEqual(['2026-07-06T09:00:00.250Z', '2027-11-27T20:00:00.000Z', '2026-03-06T11:00:00.000Z']);
-  // The hour after the clocks go forward in Paris, and the hour before: each lands on its own side of the change.
-  expect([at('2026-03-29T03:30:00', 'Europe/Paris').endAt, at('2026-03-29T01:30:00', 'Europe/Paris').endAt]).toEqual(['2026-03-29T01:30:00.000Z', '2026-03-29T00:30:00.000Z']);
+  // The hour after the clocks go forward in Paris, and the hour before. The half hour they skip is read with the offset from before the change.
+  expect(['2026-03-29T03:30:00', '2026-03-29T01:30:00', '2026-03-29T02:30:00'].map(time => at(time, 'Europe/Paris').endAt))
+    .toEqual(['2026-03-29T01:30:00.000Z', '2026-03-29T00:30:00.000Z', '2026-03-29T01:30:00.000Z']);
+  // A time the clocks show twice is its first: when they go back in Paris, and by half an hour on Lord Howe Island. The hours around it are as they are.
+  expect(['2026-10-25T02:30:00', '2026-10-25T01:30:00', '2026-10-25T03:30:00'].map(time => at(time, 'Europe/Paris').endAt))
+    .toEqual(['2026-10-25T00:30:00.000Z', '2026-10-24T23:30:00.000Z', '2026-10-25T02:30:00.000Z']);
+  expect(at('2026-04-05T01:45:00', 'Australia/Lord_Howe').endAt).toBe('2026-04-04T14:45:00.000Z');
   // With no zone, a zone Node does not know or a text that is no time, there is no instant: it is not read in the zone of this machine.
   expect([at('2026-03-06T11:00:00.000', null).endAt, at('2026-03-06T11:00:00.000', 'Mars/Olympus').endAt, at('eleven', 'Europe/Paris').endAt]).toEqual([null, null, null]);
   expect(crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: 20260306, date: '2026-03-06' } })).toMatchObject({ startAt: null });
