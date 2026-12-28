@@ -14,6 +14,10 @@
   `name`, `pipelineId`, `order`, `probability` from 0 to 1, `status` and `active`, under the `id` a deal has as `stageId`. All three read their stages in full
   on every pass. A Salesforce stage is stored under its `ApiName`. Pipedrive gains the operation `stages.list`.
   It follows each provider's documentation: no real account has listed its stages yet.
+- **Notes in the common CRM shape.** The three sources have a sixth stream, `notes`, read by change between full passes, and `crmRecord(provider, 'notes', raw)`
+  reads one as `CrmNote`: `body`, `ownerId`, `createdAt`, `updatedAt` and, where the record names them, `contactId`, `companyId` and `dealId`.
+  Salesforce's are the classic notes: the ones written in Lightning are not read. A HubSpot note names no record, which there is an association.
+  `hubspotCrm({ properties })` takes `notes`. It follows each provider's documentation: no real account has listed its notes yet.
 
 ## 0.20.0
 

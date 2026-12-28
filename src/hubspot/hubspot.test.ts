@@ -341,7 +341,7 @@ describe('the HubSpot source', () => {
   const record = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z'): HubSpotRecord => ({ id: String(id), properties, updatedAt });
   const records = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => record(from + at));
   const read = async (routes: readonly Route[], { object = 'contacts', from = null, signal = new AbortController().signal, ...options }:
-  { object?: HubSpotObject; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
+  { object?: HubSpotObject | 'notes'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: fake.fetch });
     for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
@@ -352,11 +352,11 @@ describe('the HubSpot source', () => {
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has three streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
+  test('it has four streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false]]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
@@ -476,11 +476,23 @@ describe('the HubSpot source', () => {
       } finally { for (const clock of clocks) clock.mockRestore(); }
     });
 
-  test.each([['contacts', 'lastmodifieddate'], ['companies', 'hs_lastmodifieddate'], ['deals', 'hs_lastmodifieddate']] as const)('a changes pass over %s filters %s from the saved time minus the lookback', async (object, property) => {
+  test.each([['contacts', 'lastmodifieddate'], ['companies', 'hs_lastmodifieddate'], ['deals', 'hs_lastmodifieddate'], ['notes', 'hs_lastmodifieddate']] as const)('a changes pass over %s filters %s from the saved time minus the lookback', async (object, property) => {
     const rows = [record(1, {}, '2026-01-01T09:54:59.000Z'), record(2)];
     const { raw, searches } = await read(fakeHubSpot({ ...data, [object]: rows }), { object, from: { page: null, since: '2026-01-01T10:00:00Z' } });
     expect(filtersOf(searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z', property)]]);
     expect(raw.map(({ id }) => id)).toEqual(['2']);
+  });
+
+  test('the notes are read as the three objects are: found by search under their own paths, with every property of the account or the named ones', async () => {
+    const notes = [record(1, { hs_note_body: '<p>Called Ana</p>', hubspot_owner_id: '77', hs_attachment_ids: null }), record(2, { hs_note_body: 'Sent the offer' })];
+    const { raw, reads, paths } = await read(fakeHubSpot({ ...data, notes }), { object: 'notes' });
+    expect(paths).toEqual(['POST /crm/objects/2026-09/notes/search', 'GET /crm/properties/2026-09/notes', 'POST /crm/objects/2026-09/notes/batch/read']);
+    expect(reads.map(({ properties }) => properties)).toEqual([['hs_note_body', 'hubspot_owner_id', 'hs_attachment_ids']]);
+    expect(raw).toEqual([{ ...notes[0], properties: { hs_note_body: '<p>Called Ana</p>', hubspot_owner_id: '77' } }, notes[1]]);
+    const named = await read(fakeHubSpot({ ...data, notes }), { object: 'notes', properties: { notes: ['hs_note_body'] } });
+    expect([named.paths.length, named.reads[0]?.properties]).toEqual([2, ['hs_note_body']]);
+    // An account with no note, and a fake given none, has an empty stream.
+    expect((await read(fakeHubSpot(data), { object: 'notes' })).pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.any(String) as unknown } }]);
   });
 
   test('a pass resumed in the middle goes on after the saved id with the same filter, and ends with the time it began', async () => {

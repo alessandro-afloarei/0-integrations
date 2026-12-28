@@ -1,6 +1,6 @@
 # `crm`
 
-`crmRecord` (`0-integrations/crm`) reads a contact, a company, a deal, an owner or a deal stage in one shape, whichever CRM it came from. It works on the records a [`syncWorker`](sync.md#syncworker) stores and hands to `onChanges`.
+`crmRecord` (`0-integrations/crm`) reads a contact, a company, a deal, an owner, a deal stage or a note in one shape, whichever CRM it came from. It works on the records a [`syncWorker`](sync.md#syncworker) stores and hands to `onChanges`.
 
 ```ts
 import { crmRecord } from '0-integrations/crm';
@@ -15,7 +15,7 @@ const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), pipedrive
   } });
 ```
 
-The three sources name their streams `contacts`, `companies`, `deals`, `owners` and `stages`, so the same `enable`, `status` and SQL work for any of the providers.
+The three sources name their streams `contacts`, `companies`, `deals`, `owners`, `stages` and `notes`, so the same `enable`, `status` and SQL work for any of the providers.
 
 ## The shape
 
@@ -28,6 +28,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | `CrmDeal` | `name`, `amount`, `currency`, `status`, `stageId`, `pipelineId`, `closeDate`, `companyId`, `contactId`, `ownerId`, `createdAt`, `updatedAt` |
 | `CrmOwner` | `name`, `email`, `active`, `createdAt`, `updatedAt` |
 | `CrmStage` | `name`, `pipelineId`, `order`, `probability`, `status`, `active`, `createdAt`, `updatedAt` |
+| `CrmNote` | `body`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
 
 - **Why a field is empty:** a field the CRM has no place for is absent from the record. A field it has and left empty is `null`, or `[]` for `emails` and `phones`.
 - **Ids** are text, also where the provider sends numbers. `companyId`, `contactId` and `ownerId` are ids of the same provider: `ownerId` is the `id` of a record of the `owners` stream.
@@ -39,6 +40,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **`amount`** is a number in `currency`, which is `null` when the record does not state one.
 - **An owner** is a person of the CRM account: a HubSpot owner, a Pipedrive user, a Salesforce user. `active` is `false` for one who can no longer sign in, whom older records may still name.
 - **A stage** is a step of a deal on its way. `order` is its place among the stages of its pipeline, `probability` goes from 0 to 1, and `status` says whether a deal in that stage is open, won or lost. `active` is `false` for a stage that is archived, deleted or no longer offered.
+- **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive and may be in HubSpot. `ownerId` is who wrote it.
 
 ## What each provider fills
 
@@ -71,7 +73,9 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | Stage `probability` | `metadata.probability` | `deal_probability`, as a share | `DefaultProbability`, as a share |
 | Stage `status` | won at a probability of 1, lost at 0, else open | absent | `IsWon`, `IsClosed` |
 | Stage `active` | not `archived` | not `is_deleted` | `IsActive` |
-| `ownerId` | `hubspot_owner_id` | `owner_id` | `OwnerId` |
+| Note `body` | `hs_note_body` | `content` | `Body` |
+| Note `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `ParentId`, for the one it names |
+| `ownerId` | `hubspot_owner_id` | `owner_id`, and for a note `user_id` | `OwnerId` |
 | `createdAt`, `updatedAt` | the record's own `createdAt` and `updatedAt`, beside `properties` | `add_time`, `update_time`, and for an owner `created`, `modified` | `CreatedDate`, `LastModifiedDate` |
 
 ## Read stored records
@@ -89,7 +93,7 @@ The shape is computed when you read, not stored. A field added to it later is th
 
 ## Limits to know
 
-- **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the five.
+- **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the six.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.
@@ -101,9 +105,11 @@ The shape is computed when you read, not stored. A field added to it later is th
 - **Stages are read in full in all three:** every hour with the default schedule, in one request for most accounts.
 - **A Pipedrive stage has no `status`:** a deal there is won or lost in any stage. A Salesforce stage has no `pipelineId`: the stages are one list for the org.
 - **A Salesforce stage's `id`** is its `ApiName`, which is what a deal has as `StageName`. Its 18-character id is `Id` in `raw`.
+- **Salesforce notes are the classic ones,** the object `Note`. Notes written in Lightning are another object, `ContentNote`, and are not read. A classic note is on one record, so at most one of `contactId`, `companyId` and `dealId` is set, and a private one is read only when the connected person may see it.
+- **A HubSpot note names no record:** what it is on are associations, so the three ids are absent. [`hubspotClient`](hubspot.md) reads associations.
 - **An owner who signs in can count as changed:** a Pipedrive user's record has `last_login`, and a Salesforce user's `LastLoginDate`.
-- **A Pipedrive owner's times** come with no time zone and are read as UTC, which Pipedrive states for its other lists in that format and not for this one.
+- **A Pipedrive owner's and note's times** come with no time zone and are read as UTC, which Pipedrive states for its other lists in that format and not for this one.
 - **A HubSpot queue** is an owner with no name. Its `type` in `raw` is `QUEUE`.
-- **No real account has listed its owners or its stages yet:** both follow each provider's documentation, read 2026-12-28.
-- **A connection enabled before `owners` and `stages` existed** has neither until you call `enable` for it again.
+- **No real account has listed its owners, its stages or its notes yet:** they follow each provider's documentation, read 2026-12-28.
+- **A connection enabled before `owners`, `stages` and `notes` existed** has none of them until you call `enable` for it again.
 - **Salesforce** has [its own limits](salesforce.md#limits-to-know): no real org has answered yet, a deal's `currency` is `null` in an org with one currency, and its `stageId` is the stage's `ApiName`.
