@@ -1,3 +1,4 @@
+import { attioCrmShape } from './attio/attio.js';
 import { text, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
 import { hubspotCrmShape } from './hubspot/hubspot.js';
 import { pipedriveCrmShape } from './pipedrive/pipedrive.js';
@@ -7,7 +8,7 @@ import { salesforceCrmShape } from './salesforce/salesforce.js';
 export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmNote, CrmOwner, CrmRecords, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
 
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
-const SHAPES: Readonly<Record<string, CrmShape>> = { hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
+const SHAPES: Readonly<Record<string, CrmShape>> = { attio: attioCrmShape, hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
 
 // Any field of any stream: the shapes are checked field by field where they are written.
 type Field = ((fields: CrmRaw, raw: CrmRaw) => unknown) | 'unsupported' | 'unmapped';
