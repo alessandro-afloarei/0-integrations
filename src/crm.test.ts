@@ -455,9 +455,15 @@ test('an Attio meeting and a phone call read as activities: a meeting has no dir
   expect(crmRecord('attio', 'activities', { ...attio.meeting, is_all_day: true, start: { date: '2026-03-06' }, end: { date: '2026-03-08' }, created_by_actor: { type: 'system', id: null },
     linked_records: [] })).toMatchObject({ startAt: '2026-03-06T00:00:00.000Z', endAt: '2026-03-08T00:00:00.000Z', ownerId: null, contactId: null, dealId: null });
   expect(crmRecord('attio', 'activities', { id: 'mee-1', start: 'soon' })).toMatchObject({ type: 'meeting', subject: null, body: null, startAt: null, endAt: null });
-  // A time in UTC is read, and one that states no offset is not: it would be read in the zone of this machine.
-  expect(crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: '2026-03-06T09:00:00.000Z', timezone: null }, end: { datetime: '2026-03-06T11:00:00.000', timezone: 'Europe/Paris' } }))
-    .toMatchObject({ startAt: '2026-03-06T09:00:00.000Z', endAt: null });
+  // A time in UTC is read as it is, and one that states no offset is a wall time in the meeting's zone: an hour ahead of UTC in Paris in winter, two in summer.
+  const at = (datetime: unknown, timezone: unknown) => crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: '2026-03-06T09:00:00.000Z', timezone: null }, end: { datetime, timezone } });
+  expect(at('2026-03-06T11:00:00.000', 'Europe/Paris')).toMatchObject({ startAt: '2026-03-06T09:00:00.000Z', endAt: '2026-03-06T10:00:00.000Z' });
+  expect([at('2026-07-06T11:00:00.250', 'Europe/Paris').endAt, at('2027-11-27T15:00:00', 'America/New_York').endAt, at('2026-03-06T11:00:00.000', 'UTC').endAt])
+    .toEqual(['2026-07-06T09:00:00.250Z', '2027-11-27T20:00:00.000Z', '2026-03-06T11:00:00.000Z']);
+  // The hour after the clocks go forward in Paris, and the hour before: each lands on its own side of the change.
+  expect([at('2026-03-29T03:30:00', 'Europe/Paris').endAt, at('2026-03-29T01:30:00', 'Europe/Paris').endAt]).toEqual(['2026-03-29T01:30:00.000Z', '2026-03-29T00:30:00.000Z']);
+  // With no zone, a zone Node does not know or a text that is no time, there is no instant: it is not read in the zone of this machine.
+  expect([at('2026-03-06T11:00:00.000', null).endAt, at('2026-03-06T11:00:00.000', 'Mars/Olympus').endAt, at('eleven', 'Europe/Paris').endAt]).toEqual([null, null, null]);
   expect(crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: 20260306, date: '2026-03-06' } })).toMatchObject({ startAt: null });
   expect(crmGaps('attio', 'activities', attio.meeting)).toEqual({ direction: 'unsupported', companyId: 'empty', updatedAt: 'unsupported' });
   expect(crmRecord('attio', 'activities', attio.call)).toEqual({ id: 'cal-72', type: 'call', subject: 'Renewal call', startAt: '2026-03-04T11:00:00.000Z', endAt: '2026-03-04T11:20:00.000Z',

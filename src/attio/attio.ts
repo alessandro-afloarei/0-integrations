@@ -254,9 +254,28 @@ const about = (object: string) => (fields: CrmRaw) => {
 const on = (object: string) => (raw: CrmRaw) => (raw.parent_object === object ? text(raw.parent_record_id) : null);
 // A phone call is a record with values, a meeting is not.
 const call = (raw: CrmRaw) => isRecord(raw.values);
+// The instant of a wall time in a zone: the time read as UTC, less what the zone's clocks are ahead of UTC then. Looked up twice, the second time at the
+// instant the first one found, so that a time near a change of clocks lands on its own side of it.
+const inZone = (local: string, zone: string) => {
+  const wall = Date.parse(`${local}Z`);
+  try {
+    const shown = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' });
+    const ahead = (instant: number) => Date.parse(`${shown.format(instant).replace(' ', 'T')}Z`) - Math.floor(instant / 1000) * 1000;
+    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+  } catch (error) {
+    // A zone this Node does not know, or a text that is no time: there is no instant to give.
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+};
 // A meeting of whole days has a date in place of a time, read as the start of the day in UTC. Its end is the day after its last.
-// A time with no offset is not read: the reference shows one on every time, says of the end that it has none, and the zone of this machine is not the meeting's.
-const moment = (at: unknown) => (!isRecord(at) ? null : !('datetime' in at) ? at.date : typeof at.datetime === 'string' && /(?:Z|[+-]\d\d:\d\d)$/u.test(at.datetime) ? at.datetime : null);
+// The reference shows an offset on every time and says of the end that it has none: one without is a wall time in the meeting's zone, and not read when it names none.
+const moment = (at: unknown) => {
+  if (!isRecord(at) || !('datetime' in at)) return isRecord(at) ? at.date : null;
+  const { datetime, timezone } = at;
+  if (typeof datetime !== 'string' || /(?:Z|[+-]\d\d:\d\d)$/u.test(datetime)) return datetime;
+  return typeof timezone === 'string' ? inZone(datetime, timezone) : null;
+};
 const towards = (direction: CrmRaw) => {
   const title = isRecord(direction.option) ? direction.option.title : null;
   return title === 'Inbound' ? 'inbound' : title === 'Outbound' ? 'outbound' : null;
