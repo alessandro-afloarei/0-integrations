@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { day, number, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, number, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -75,13 +75,16 @@ Source<typeof salesforce | typeof salesforcesandbox> {
   return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
 }
 
+const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
+  region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
 const shared = (raw: CrmRaw) => ({ ownerId: text(raw.OwnerId), createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });
 
 /** @internal Read through `crmRecord`. The fields are those of Salesforce's object reference, read 2026-12-28: no real org has answered yet. */
 export const salesforceCrmShape: CrmShape = {
   contacts: raw => ({ firstName: text(raw.FirstName), lastName: text(raw.LastName), emails: texts([raw.Email]), phones: texts([raw.Phone, raw.MobilePhone]),
-    jobTitle: text(raw.Title), companyId: text(raw.AccountId), ...shared(raw) }),
-  companies: raw => ({ name: text(raw.Name), website: text(raw.Website), employees: number(raw.NumberOfEmployees), ...shared(raw) }),
+    jobTitle: text(raw.Title), companyId: text(raw.AccountId), addresses: [...postal(raw, 'Mailing'), ...postal(raw, 'Other')], ...shared(raw) }),
+  companies: raw => ({ name: text(raw.Name), website: text(raw.Website), employees: number(raw.NumberOfEmployees), industry: text(raw.Industry),
+    addresses: [...postal(raw, 'Billing'), ...postal(raw, 'Shipping')], ...shared(raw) }),
   // No pipeline and no contact: an opportunity has a stage by name, and its contacts are roles in a list of their own. Only an org with several currencies
   // has `CurrencyIsoCode`. Read with a field list that leaves out `IsClosed` and `IsWon`, the status is not known.
   deals: raw => ({ name: text(raw.Name), amount: number(raw.Amount), currency: text(raw.CurrencyIsoCode),

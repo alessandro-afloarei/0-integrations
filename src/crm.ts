@@ -4,7 +4,7 @@ import { pipedriveCrmShape } from './pipedrive/pipedrive.js';
 import { isRecord } from './rules.js';
 import { salesforceCrmShape } from './salesforce/salesforce.js';
 
-export type { CrmCompany, CrmContact, CrmDeal, CrmRecords, CrmStream } from './crm-shape.js';
+export type { CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmRecords, CrmStream } from './crm-shape.js';
 
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
 const SHAPES: Readonly<Record<string, CrmShape>> = { hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
