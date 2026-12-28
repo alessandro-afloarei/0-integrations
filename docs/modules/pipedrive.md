@@ -9,7 +9,7 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 
 - **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as HubSpot's and Salesforce's.
 - **Changes:** Between full passes, `contacts`, `companies`, `deals` and `tasks` ask Pipedrive only for what changed (`updated_since`).
-- **Tasks:** Pipedrive's activities, all of them: a call or a meeting is an activity too, and `type` tells them apart. The stream takes `owner_id`, `deal_id`, `person_id`, `org_id`, `done` and `limit`. With OAuth, the app needs the scope `activities:read`.
+- **Tasks:** Pipedrive's activities that are no call, meeting or email, each with its own type in `type`. The list has no filter by type, so every activity is read and those three types are left out. The stream takes `owner_id`, `deal_id`, `person_id`, `org_id`, `done` and `limit`. With OAuth, the app needs the scope `activities:read`.
 - **Owners:** One request has every user of the company, with no way to ask only for the ones that changed, so every pass reads them all: every hour with the default schedule. A user missing from one pass is marked deleted. With OAuth, the app needs the scope `users:read`.
 - **Stages:** The stages of every pipeline, read in full on every pass, every hour with the default schedule. A stage is marked deleted when two passes in a row do not find it. The stream takes `pipeline_id` and `limit`.
 - **Notes:** Read 500 a request, by position in the order of their ids, and between full passes only the ones that changed (`updated_since`). A note is marked deleted when two full passes in a row do not find it. With OAuth, the app needs one of the scopes `deals:read` and `contacts:read`.

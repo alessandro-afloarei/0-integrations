@@ -282,14 +282,14 @@ test('a task is done or open in all three, with the time it was done where the p
     raw: { id: '1', properties: {} } });
   vi.stubEnv('TZ', 'Asia/Tokyo');
   try {
-    // A call is an activity too, and a time of completion in either of Pipedrive's formats is UTC.
-    expect(crmRecord('pipedrive', 'tasks', { id: 91, type: 'call', done: true, marked_as_done_time: '2026-03-05 16:30:00' })).toMatchObject({ status: 'done', type: 'call',
+    // A time of completion in either of Pipedrive's formats is UTC.
+    expect(crmRecord('pipedrive', 'tasks', { id: 91, type: 'deadline', done: true, marked_as_done_time: '2026-03-05 16:30:00' })).toMatchObject({ status: 'done', type: 'deadline',
       completedAt: '2026-03-05T16:30:00.000Z' });
     expect(crmRecord('pipedrive', 'tasks', { id: 91, done: true, marked_as_done_time: '2026-03-05T16:30:00Z' })).toMatchObject({ completedAt: '2026-03-05T16:30:00.000Z' });
   } finally { vi.unstubAllEnvs(); }
   expect(crmRecord('pipedrive', 'tasks', { id: 91 })).toMatchObject({ status: null, dueDate: null, completedAt: null, type: null, contactId: null, companyId: null, dealId: null });
   const salesforceTask = (fields: Record<string, unknown>) => crmRecord('salesforce', 'tasks', { id: '00T000000000000091', ...fields });
-  expect(salesforceTask({ IsClosed: true, CompletedDateTime: '2026-03-05T16:30:00.000+0000', TaskSubtype: 'Call' })).toMatchObject({ status: 'done', type: 'Call',
+  expect(salesforceTask({ IsClosed: true, CompletedDateTime: '2026-03-05T16:30:00.000+0000', TaskSubtype: 'Cadence' })).toMatchObject({ status: 'done', type: 'Cadence',
     completedAt: '2026-03-05T16:30:00.000Z' });
   // A task about a lead, or on a campaign, names no contact and no deal, and Salesforce names no account for it.
   expect(salesforceTask({ WhoId: '00Q000000000000001', WhatId: '701000000000000001' })).toMatchObject({ contactId: null, companyId: null, dealId: null, status: null, priority: null });

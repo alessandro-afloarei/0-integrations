@@ -28,7 +28,7 @@ Every other Salesforce operation is on the [catalogue entry](../providers/salesf
 - **A deal's `stageId`** is the stage's `ApiName`, `pipelineId` is absent, and so is `contactId`: an opportunity's contacts are roles in a list of their own.
 - **A deal's `status`** needs `IsClosed` and `IsWon` when you name the fields, and an owner's `active` needs `IsActive`.
 - **Notes are the classic ones,** the object `Note`. Notes written in Lightning are `ContentNote`, whose text is a file of its own for each note, and are not read. A private note is read only when the connected person owns it or may see all data.
-- **Tasks include logged calls and emails,** which Salesforce keeps as tasks: `TaskSubtype` tells them apart. Salesforce archives a closed task after about a year, and a plain query no longer lists it, so it is then marked deleted. A task's `status` needs `IsClosed` when you name the fields.
+- **Tasks leave out the calls and emails that Salesforce logs as tasks,** whose `TaskSubtype` is `Call`, `Email` or `ListEmail`. Salesforce archives a closed task after about a year, and a plain query no longer lists it, so it is then marked deleted. A task's `status` needs `IsClosed` when you name the fields.
 - **Owners are every user of the org,** also one of a portal or of Chatter only: `UserType` in `raw` tells them apart. Salesforce never deletes a user, it makes one inactive.
 
 ## Fake (`0-integrations/salesforce/fake`)

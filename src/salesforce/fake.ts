@@ -32,12 +32,15 @@ export function fakeSalesforce(input: FakeSalesforceOrg | (() => FakeSalesforceO
     { method: 'GET', url: at(`${API}/query`), respond: request => signedIn(request, () => {
       const [, select, object, where = '', limit] = QUERY.exec(new URL(request.url).searchParams.get('q') ?? '') ?? [];
       if (select === undefined || object === undefined) return malformed();
-      const conditions = where === '' ? [] : where.split(' AND ').map(condition => /^(?:SystemModstamp >= (\S+)|Id > '(\w+)')$/u.exec(condition));
+      const conditions = where === '' ? [] : where.split(' AND ')
+        .map(condition => /^(?:SystemModstamp >= (\S+)|Id > '(\w+)'|\(TaskSubtype NOT IN \(([^)]+)\) OR TaskSubtype = null\))$/u.exec(condition));
       if (conditions.includes(null)) return malformed();
       const since = Math.max(0, ...conditions.map(found => Date.parse(found?.[1] ?? '') || 0)), after = conditions.map(found => found?.[2]).find(Boolean) ?? '';
+      // The subtypes a query leaves out.
+      const left = (conditions.map(found => found?.[3]).find(Boolean) ?? '').split(', ');
       // In the order of the ids, as text.
       const rows = [...org()[object as SalesforceObject] ?? []].sort((a, b) => (a.Id < b.Id ? -1 : 1))
-        .filter(row => row.Id > after && (Date.parse(String(row.SystemModstamp)) || 0) >= since).slice(0, Number(limit));
+        .filter(row => row.Id > after && (Date.parse(String(row.SystemModstamp)) || 0) >= since && !left.includes(`'${String(row.TaskSubtype)}'`)).slice(0, Number(limit));
       const names = select === 'FIELDS(ALL)' ? null : select.split(', ');
       return answer(rows.map(row => ({ attributes: { type: object, url: `${API}/sobjects/${object}/${row.Id}` },
         ...(names === null ? row : Object.fromEntries(names.map(name => [name, row[name] ?? null]))), Id: row.Id })));

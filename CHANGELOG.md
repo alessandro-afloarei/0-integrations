@@ -23,8 +23,8 @@
   `hubspotCrm({ properties })` takes `notes`. It follows each provider's documentation: no real account has listed its notes yet.
 - **Tasks in the common CRM shape.** The three sources have a seventh stream, `tasks`, read by change between full passes, and `crmRecord(provider, 'tasks', raw)`
   reads one as `CrmTask`: `subject`, `body`, `status` (`open` or `done`), `dueDate`, `completedAt`, `priority`, `type`, `ownerId` and, where the record names
-  them, `contactId`, `companyId` and `dealId`. Pipedrive's are its activities, calls and meetings too, and it gains the operation `activities.list`.
-  Salesforce's include the calls and emails it logs as tasks. `hubspotCrm({ properties })` takes `tasks`.
+  them, `contactId`, `companyId` and `dealId`. A task is a to-do: Pipedrive's are its activities that are no call, meeting or email, read through the new
+  operation `activities.list`, and Salesforce's leave out the calls and emails it logs as tasks. `hubspotCrm({ properties })` takes `tasks`.
   It follows each provider's documentation: no real account has listed its tasks yet.
 
 ## 0.20.0

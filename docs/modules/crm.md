@@ -42,7 +42,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **An owner** is a person of the CRM account: a HubSpot owner, a Pipedrive user, a Salesforce user. `active` is `false` for one who can no longer sign in, whom older records may still name.
 - **A stage** is a step of a deal on its way. `order` is its place among the stages of its pipeline, `probability` goes from 0 to 1, and `status` says whether a deal in that stage is open, won or lost. `active` is `false` for a stage that is archived, deleted or no longer offered.
 - **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive and may be in HubSpot. `ownerId` is who wrote it.
-- **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Call` in Salesforce, and `call` in Pipedrive. `ownerId` is who is to do it.
+- **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Task` in Salesforce, and `task` in Pipedrive. `ownerId` is who is to do it.
 
 ## What each provider fills
 
@@ -115,8 +115,8 @@ The shape is computed when you read, not stored. A field added to it later is th
 - **A Pipedrive stage has no `status`:** a deal there is won or lost in any stage. A Salesforce stage has no `pipelineId`: the stages are one list for the org.
 - **A Salesforce stage's `id`** is its `ApiName`, which is what a deal has as `StageName`. Its 18-character id is `Id` in `raw`.
 - **Salesforce notes are the classic ones,** the object `Note`. Notes written in Lightning are another object, `ContentNote`, and are not read. A classic note is on one record, so at most one of `contactId`, `companyId` and `dealId` is set, and a private one is read only when the connected person may see it.
-- **Pipedrive's tasks are its activities,** all of them: a call or a meeting there is something to do with a day and a done flag, and `type` tells them apart. Its `priority` is the number of an option of the account, so the common field is absent.
-- **Salesforce's tasks include logged calls and emails,** which it keeps as tasks: `type` is `Call` or `Email` for them. A closed task is archived by Salesforce after about a year and is then no longer listed, so it is marked deleted here.
+- **Pipedrive's tasks are its activities that are no call, meeting or email.** Any other type, one the account added too, is a task with its own `type`. An activity turned into a call, a meeting or an email stays a task here until two full passes have missed it. Its `priority` is the number of an option of the account, so the common field is absent.
+- **Salesforce's tasks leave out the calls and emails it logs as tasks,** which it tells apart by `TaskSubtype`. A closed task is archived by Salesforce after about a year and is then no longer listed, so it is marked deleted here.
 - **HubSpot's `dueDate`** is the UTC day of `hs_timestamp`, as with a deal's `closeDate`. HubSpot's guide names no property for when a task was completed, so `completedAt` is absent.
 - **A HubSpot note or task names no record:** what it is on are associations, so the three ids are absent. [`hubspotClient`](hubspot.md) reads associations.
 - **An owner who signs in can count as changed:** a Pipedrive user's record has `last_login`, and a Salesforce user's `LastLoginDate`.
