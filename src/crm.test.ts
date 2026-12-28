@@ -1,13 +1,17 @@
 import { expect, test } from 'vitest';
 import { crmRecord } from './crm.js';
 
+const lisbon = { street: 'Rua do Ouro 1', city: 'Lisboa', region: 'Lisboa', postalCode: '1100-060', country: 'Portugal' };
+
 // Shaped as real accounts answered on 2026-12-27, with made-up values.
 const hubspot = {
   contact: { id: '501', createdAt: '2026-01-02T03:04:05.678Z', updatedAt: '2026-02-03T04:05:06.789Z', archived: false,
     properties: { firstname: 'Ana', lastname: 'Lima', email: 'ana@lumen.test', hs_additional_emails: 'a.lima@lumen.test;ana@home.test', phone: '+351 21 000 0000',
-      mobilephone: '+351 91 000 0000', jobtitle: 'Buyer', associatedcompanyid: '901', hubspot_owner_id: '77', my_tier: 'gold' } },
+      mobilephone: '+351 91 000 0000', jobtitle: 'Buyer', associatedcompanyid: '901', hubspot_owner_id: '77', my_tier: 'gold',
+      address: 'Rua do Ouro 1', city: 'Lisboa', state: 'Lisboa', zip: '1100-060', country: 'Portugal' } },
   company: { id: '901', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z',
-    properties: { name: 'Lumen', domain: 'lumen.test', numberofemployees: '250', hubspot_owner_id: '77' } },
+    properties: { name: 'Lumen', domain: 'lumen.test', numberofemployees: '250', hubspot_owner_id: '77', industry: 'COMPUTER_SOFTWARE',
+      address: 'Rua do Ouro 1', address2: '2.º andar', city: 'Lisboa', state: 'Lisboa', zip: '1100-060', country: 'Portugal' } },
   deal: { id: '301', createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-09T00:00:00.000Z',
     properties: { dealname: 'Lumen renewal', amount: '1500.50', deal_currency_code: 'EUR', dealstage: 'contractsent', pipeline: 'default', closedate: '2026-04-30T22:00:00.000Z',
       hs_is_closed: 'false', hs_is_closed_won: 'false', hs_primary_associated_company: '901', hubspot_owner_id: '77' } },
@@ -17,7 +21,9 @@ const pipedrive = {
     owner_id: 77, label_ids: [], org_id: 9, is_deleted: false, picture_id: null, phones: [{ value: '+351 21 000 0000', primary: true, label: 'work' }],
     emails: [{ value: 'ana@home.test', primary: false, label: 'home' }, { value: 'ana@lumen.test', primary: true, label: 'work' }] },
   organization: { id: 9, name: 'Lumen', add_time: '2026-01-01T00:00:00Z', update_time: '2026-01-05T00:00:00Z', visible_to: 3, custom_fields: null, owner_id: 77, label_ids: [],
-    website: 'https://lumen.test', linkedin: null, industry: null, annual_revenue: null, employee_count: 250, is_deleted: false, address: null },
+    website: 'https://lumen.test', linkedin: null, industry: 7, annual_revenue: null, employee_count: 250, is_deleted: false,
+    address: { value: 'Rua do Ouro 1, 1100-060 Lisboa, Portugal', route: 'Rua do Ouro', street_number: '1', subpremise: null, sublocality: null, locality: 'Lisboa',
+      admin_area_level_1: 'Lisboa', admin_area_level_2: null, postal_code: '1100-060', country: 'Portugal' } },
   deal: { id: 3, title: 'Lumen renewal', creator_user_id: 77, value: 1500.5, person_id: 12, org_id: 9, stage_id: 4, currency: 'EUR', add_time: '2026-03-01T00:00:00Z',
     update_time: '2026-03-09T00:00:00Z', status: 'open', probability: null, lost_reason: null, visible_to: 3, close_time: null, pipeline_id: 1, won_time: null, lost_time: null,
     expected_close_date: '2026-04-30', custom_fields: null, owner_id: 77, label_ids: [], is_deleted: false, is_archived: false },
@@ -26,13 +32,13 @@ const pipedrive = {
 test('a HubSpot record and a Pipedrive record of the same thing have the same shape, with the provider record beside it', () => {
   expect(crmRecord('hubspot', 'contacts', hubspot.contact)).toEqual({ id: '501', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test', 'a.lima@lumen.test', 'ana@home.test'],
     phones: ['+351 21 000 0000', '+351 91 000 0000'], jobTitle: 'Buyer', companyId: '901', ownerId: '77', createdAt: '2026-01-02T03:04:05.678Z', updatedAt: '2026-02-03T04:05:06.789Z',
-    raw: hubspot.contact });
+    addresses: [lisbon], raw: hubspot.contact });
   expect(crmRecord('pipedrive', 'contacts', pipedrive.person)).toEqual({ id: '12', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test', 'ana@home.test'],
     phones: ['+351 21 000 0000'], companyId: '9', ownerId: '77', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z', raw: pipedrive.person });
 
-  expect(crmRecord('hubspot', 'companies', hubspot.company)).toEqual({ id: '901', name: 'Lumen', website: 'lumen.test', employees: 250, ownerId: '77',
-    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', raw: hubspot.company });
-  expect(crmRecord('pipedrive', 'companies', pipedrive.organization)).toEqual({ id: '9', name: 'Lumen', website: 'https://lumen.test', employees: 250, ownerId: '77',
+  expect(crmRecord('hubspot', 'companies', hubspot.company)).toEqual({ id: '901', name: 'Lumen', website: 'lumen.test', employees: 250, ownerId: '77', industry: 'COMPUTER_SOFTWARE',
+    addresses: [{ ...lisbon, street: 'Rua do Ouro 1\n2.º andar' }], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', raw: hubspot.company });
+  expect(crmRecord('pipedrive', 'companies', pipedrive.organization)).toEqual({ id: '9', name: 'Lumen', website: 'https://lumen.test', employees: 250, ownerId: '77', addresses: [lisbon],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', raw: pipedrive.organization });
 
   const deal = { name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', closeDate: '2026-04-30', ownerId: '77',
@@ -43,13 +49,26 @@ test('a HubSpot record and a Pipedrive record of the same thing have the same sh
 
 test('a field the provider has no place for is absent, and one it left empty is null or an empty list', () => {
   const person = crmRecord('pipedrive', 'contacts', { id: 1, name: 'x', first_name: null, last_name: null, emails: [], phones: [], org_id: null, owner_id: 7 });
-  expect(person).not.toHaveProperty('jobTitle');
+  for (const absent of ['jobTitle', 'addresses']) expect(person).not.toHaveProperty(absent);
   expect(person).toMatchObject({ firstName: null, lastName: null, emails: [], phones: [], companyId: null, createdAt: null });
   expect(crmRecord('hubspot', 'deals', { id: '1', properties: {}, updatedAt: '2026-01-01T00:00:00.000Z' })).not.toHaveProperty('contactId');
   // `hubspotCrm` leaves an empty property out of the record, so here a missing one is empty.
   expect(crmRecord('hubspot', 'contacts', { id: '1', properties: {}, updatedAt: '2026-01-01T00:00:00.000Z' })).toEqual({ id: '1', firstName: null, lastName: null, emails: [],
-    phones: [], jobTitle: null, companyId: null, ownerId: null, createdAt: null, updatedAt: '2026-01-01T00:00:00.000Z', raw: { id: '1', properties: {}, updatedAt: '2026-01-01T00:00:00.000Z' } });
-  expect(crmRecord('hubspot', 'companies', { id: '1', properties: { website: 'https://x.test', domain: 'x.test' } })).toMatchObject({ website: 'https://x.test', updatedAt: null });
+    phones: [], jobTitle: null, companyId: null, addresses: [], ownerId: null, createdAt: null, updatedAt: '2026-01-01T00:00:00.000Z',
+    raw: { id: '1', properties: {}, updatedAt: '2026-01-01T00:00:00.000Z' } });
+  expect(crmRecord('hubspot', 'companies', { id: '1', properties: { website: 'https://x.test', domain: 'x.test' } })).toMatchObject({ website: 'https://x.test', updatedAt: null,
+    industry: null, addresses: [] });
+});
+
+test('an address is left out when none of its parts is known, and Pipedrive gives no industry and, for an address not found on the map, only its text', () => {
+  expect(crmRecord('hubspot', 'contacts', { id: '1', properties: { city: 'Porto' } }).addresses).toEqual([{ street: null, city: 'Porto', region: null, postalCode: null, country: null }]);
+  const organization = (address: unknown) => crmRecord('pipedrive', 'companies', { id: 1, industry: 7, address });
+  expect(organization(null)).toMatchObject({ addresses: [] });
+  expect(organization(null)).not.toHaveProperty('industry');
+  expect(organization({ value: 'Somewhere in Lisbon', route: null, street_number: null, locality: null, admin_area_level_1: null, postal_code: null, country: null }).addresses)
+    .toEqual([{ street: 'Somewhere in Lisbon', city: null, region: null, postalCode: null, country: null }]);
+  expect(organization({ value: 'Lisboa, Portugal', route: null, street_number: null, locality: 'Lisboa', country: 'Portugal' }).addresses)
+    .toEqual([{ street: null, city: 'Lisboa', region: null, postalCode: null, country: 'Portugal' }]);
 });
 
 test('a deal is open, won or lost in both, and a closed one has the day it closed', () => {
@@ -68,8 +87,11 @@ test('a deal is open, won or lost in both, and a closed one has the day it close
 const salesforce = {
   contact: { id: '003000000000000012', Id: '003000000000000012', IsDeleted: false, AccountId: '001000000000000009', FirstName: 'Ana', LastName: 'Lima', Name: 'Ana Lima',
     Email: 'ana@lumen.test', Phone: '+351 21 000 0000', MobilePhone: '+351 91 000 0000', Title: 'Buyer', OwnerId: '005000000000000077', Tier__c: 'gold',
+    MailingStreet: 'Rua do Ouro 1', MailingCity: 'Lisboa', MailingState: 'Lisboa', MailingPostalCode: '1100-060', MailingCountry: 'Portugal', OtherCity: 'Porto',
     CreatedDate: '2026-01-02T03:04:05.000+0000', LastModifiedDate: '2026-02-03T04:05:06.000+0000', SystemModstamp: '2026-02-03T04:05:09.000+0000' },
   account: { id: '001000000000000009', Id: '001000000000000009', Name: 'Lumen', Website: 'https://lumen.test', NumberOfEmployees: 250, OwnerId: '005000000000000077',
+    Industry: 'Technology', BillingStreet: 'Rua do Ouro 1', BillingCity: 'Lisboa', BillingState: 'Lisboa', BillingPostalCode: '1100-060', BillingCountry: 'Portugal',
+    ShippingCountry: 'Spain',
     CreatedDate: '2026-01-01T00:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000' },
   opportunity: { id: '006000000000000003', Id: '006000000000000003', Name: 'Lumen renewal', Amount: 1500.5, CurrencyIsoCode: 'EUR', StageName: 'Negotiation/Review', CloseDate: '2026-04-30',
     IsClosed: false, IsWon: false, AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-01T00:00:00.000+0000', LastModifiedDate: '2026-03-09T00:00:00.000+0000' },
@@ -79,8 +101,10 @@ test('a Salesforce contact, account and opportunity read in the same shape, with
   const common = { ownerId: '005000000000000077' };
   expect(crmRecord('salesforce', 'contacts', salesforce.contact)).toEqual({ ...common, id: '003000000000000012', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'],
     phones: ['+351 21 000 0000', '+351 91 000 0000'], jobTitle: 'Buyer', companyId: '001000000000000009', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z',
-    raw: salesforce.contact });
+    // The mailing address before the other one, the billing address before the shipping one.
+    addresses: [lisbon, { street: null, city: 'Porto', region: null, postalCode: null, country: null }], raw: salesforce.contact });
   expect(crmRecord('salesforce', 'companies', salesforce.account)).toEqual({ ...common, id: '001000000000000009', name: 'Lumen', website: 'https://lumen.test', employees: 250,
+    industry: 'Technology', addresses: [lisbon, { street: null, city: null, region: null, postalCode: null, country: 'Spain' }],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', raw: salesforce.account });
   const deal = crmRecord('salesforce', 'deals', salesforce.opportunity);
   expect(deal).toEqual({ ...common, id: '006000000000000003', name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', stageId: 'Negotiation/Review', closeDate: '2026-04-30',
@@ -97,7 +121,7 @@ test('a Salesforce opportunity is open, won or lost, and a field `salesforceCrm`
   // Read with a field list that leaves the two out, the status is not known. An org with one currency has no `CurrencyIsoCode`.
   expect(opportunity({ Name: 'x', Amount: 0 })).toMatchObject({ status: null, amount: 0, currency: null, closeDate: null, stageId: null, companyId: null });
   expect(crmRecord('salesforce', 'contacts', { id: '003000000000000012' })).toEqual({ id: '003000000000000012', firstName: null, lastName: null, emails: [], phones: [],
-    jobTitle: null, companyId: null, ownerId: null, createdAt: null, updatedAt: null, raw: { id: '003000000000000012' } });
+    jobTitle: null, companyId: null, addresses: [], ownerId: null, createdAt: null, updatedAt: null, raw: { id: '003000000000000012' } });
 });
 
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {

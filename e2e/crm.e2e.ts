@@ -29,7 +29,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   world.serve([...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {}, pipelines: [], owners: [],
     contacts: [{ id: '501', updatedAt: '2026-02-03T04:05:06.000Z', properties: { firstname: 'Ana', lastname: 'Lima', email: 'ana@lumen.test', phone: '+351 21 000 0000',
       jobtitle: 'Buyer', associatedcompanyid: '901', hubspot_owner_id: '77', my_tier: 'gold', fax: null } }],
-    companies: [{ id: '901', updatedAt: '2026-01-05T00:00:00.000Z', properties: { name: 'Lumen', website: 'https://lumen.test', numberofemployees: '250', hubspot_owner_id: '77' } }],
+    companies: [{ id: '901', updatedAt: '2026-01-05T00:00:00.000Z', properties: { name: 'Lumen', website: 'https://lumen.test', numberofemployees: '250', hubspot_owner_id: '77',
+      industry: 'COMPUTER_SOFTWARE', city: 'Lisboa', country: 'Portugal' } }],
     deals: [{ id: '301', updatedAt: '2026-03-09T00:00:00.000Z', properties: { dealname: 'Lumen renewal', amount: '1500.50', deal_currency_code: 'EUR', dealstage: 'contractsent',
       pipeline: 'default', closedate: '2026-04-30T00:00:00.000Z', hs_is_closed: 'false', hs_is_closed_won: 'false', hs_primary_associated_company: '901', hubspot_owner_id: '77' } }] }),
   ...fakePipedrive({ companyDomain: 'kit', apiToken: 'kit-token',
@@ -37,7 +38,7 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
       is_deleted: false, custom_fields: { tier: 'gold' }, phones: [{ value: '+351 21 000 0000', primary: true }],
       emails: [{ value: 'ana@home.test', primary: false }, { value: 'ana@lumen.test', primary: true }] }],
     organizations: [{ id: 9, name: 'Lumen', add_time: '2026-01-01T00:00:00Z', update_time: '2026-01-05T00:00:00Z', owner_id: 77, website: 'https://lumen.test', employee_count: 250,
-      address: null }],
+      address: { value: 'Lisboa, Portugal', route: null, street_number: null, locality: 'Lisboa', admin_area_level_1: null, postal_code: null, country: 'Portugal' } }],
     deals: [{ id: 3, title: 'Lumen renewal', value: 1500.5, currency: 'EUR', status: 'open', stage_id: 4, pipeline_id: 1, person_id: 12, org_id: 9, owner_id: 77,
       add_time: '2026-03-01T00:00:00Z', update_time: '2026-03-09T00:00:00Z', close_time: null, expected_close_date: '2026-04-30' }] }),
   // The org answers who is signed in and the queries, and the fake derived from the entry answers the OAuth sign-in with the org's address.
@@ -45,7 +46,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
     Contact: [{ Id: '003000000000000012', FirstName: 'Ana', LastName: 'Lima', Email: 'ana@lumen.test', Phone: '+351 21 000 0000', Title: 'Buyer', Fax: null, Tier__c: 'gold',
       AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-01-02T03:04:05.000+0000', LastModifiedDate: '2026-02-03T04:05:06.000+0000',
       SystemModstamp: '2026-02-03T04:05:06.000+0000' }],
-    Account: [{ Id: '001000000000000009', Name: 'Lumen', Website: 'https://lumen.test', NumberOfEmployees: 250, OwnerId: '005000000000000077',
+    Account: [{ Id: '001000000000000009', Name: 'Lumen', Website: 'https://lumen.test', NumberOfEmployees: 250, OwnerId: '005000000000000077', Industry: 'Technology',
+      BillingCity: 'Lisboa', BillingCountry: 'Portugal', BillingStreet: null,
       CreatedDate: '2026-01-01T00:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000', SystemModstamp: '2026-01-05T00:00:00.000+0000' }],
     Opportunity: [{ Id: '006000000000000003', Name: 'Lumen renewal', Amount: 1500.5, CurrencyIsoCode: 'EUR', StageName: 'Negotiation/Review', CloseDate: '2026-04-30', IsClosed: false,
       IsWon: false, AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-01T00:00:00.000+0000', LastModifiedDate: '2026-03-09T00:00:00.000+0000',
@@ -70,19 +72,21 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   // One shape: the same person, company and deal read the same from all three, apart from ids and what only some of the CRMs have.
   const common = { ownerId: '77', raw: expect.anything() as unknown };
   expect(handed['hubspot contacts']).toEqual({ ...common, id: '501', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'], phones: ['+351 21 000 0000'], jobTitle: 'Buyer',
-    companyId: '901', createdAt: null, updatedAt: '2026-02-03T04:05:06.000Z' });
+    companyId: '901', addresses: [], createdAt: null, updatedAt: '2026-02-03T04:05:06.000Z' });
   expect(handed['pipedrive contacts']).toEqual({ ...common, id: '12', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test', 'ana@home.test'], phones: ['+351 21 000 0000'],
     companyId: '9', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z' });
-  const company = { ...common, name: 'Lumen', website: 'https://lumen.test', employees: 250, updatedAt: '2026-01-05T00:00:00.000Z' };
-  expect(handed['hubspot companies']).toEqual({ ...company, id: '901', createdAt: null });
+  const company = { ...common, name: 'Lumen', website: 'https://lumen.test', employees: 250, updatedAt: '2026-01-05T00:00:00.000Z',
+    addresses: [{ street: null, city: 'Lisboa', region: null, postalCode: null, country: 'Portugal' }] };
+  // Pipedrive's industry is the number of an option of the account, so it has none here.
+  expect(handed['hubspot companies']).toEqual({ ...company, id: '901', industry: 'COMPUTER_SOFTWARE', createdAt: null });
   expect(handed['pipedrive companies']).toEqual({ ...company, id: '9', createdAt: '2026-01-01T00:00:00.000Z' });
   const deal = { ...common, name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', closeDate: '2026-04-30', updatedAt: '2026-03-09T00:00:00.000Z' };
   expect(handed['hubspot deals']).toEqual({ ...deal, id: '301', stageId: 'contractsent', pipelineId: 'default', companyId: '901', createdAt: null });
   expect(handed['pipedrive deals']).toEqual({ ...deal, id: '3', stageId: '4', pipelineId: '1', companyId: '9', contactId: '12', createdAt: '2026-03-01T00:00:00.000Z' });
   const inSalesforce = { ownerId: '005000000000000077' };
   expect(handed['salesforce contacts']).toEqual({ ...common, ...inSalesforce, id: '003000000000000012', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'],
-    phones: ['+351 21 000 0000'], jobTitle: 'Buyer', companyId: '001000000000000009', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z' });
-  expect(handed['salesforce companies']).toEqual({ ...company, ...inSalesforce, id: '001000000000000009', createdAt: '2026-01-01T00:00:00.000Z' });
+    phones: ['+351 21 000 0000'], jobTitle: 'Buyer', companyId: '001000000000000009', addresses: [], createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z' });
+  expect(handed['salesforce companies']).toEqual({ ...company, ...inSalesforce, id: '001000000000000009', industry: 'Technology', createdAt: '2026-01-01T00:00:00.000Z' });
   expect(handed['salesforce deals']).toEqual({ ...deal, ...inSalesforce, id: '006000000000000003', stageId: 'Negotiation/Review', companyId: '001000000000000009',
     createdAt: '2026-03-01T00:00:00.000Z' });
 

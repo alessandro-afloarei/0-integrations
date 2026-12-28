@@ -62,6 +62,7 @@
   `salesforceCrm`, from the new `0-integrations/salesforce`, is its source for `syncWorker`, and `crmRecord` reads its records in the common shape.
   A sandbox org signs in through the entry `salesforcesandbox`, with `salesforceCrm({ sandbox: true })` as its source.
   It follows Salesforce's documentation: no real org has answered yet.
+- `crmRecord` reads `addresses` on a contact and a company, and `industry` on a company. Pipedrive has an address for a company only, and no industry.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.

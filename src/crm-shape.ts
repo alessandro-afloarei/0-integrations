@@ -1,7 +1,8 @@
 type Shared = { id: string; ownerId?: string | null; createdAt?: string | null; updatedAt?: string | null; raw: unknown };
+export type CrmAddress = { street: string | null; city: string | null; region: string | null; postalCode: string | null; country: string | null };
 export type CrmContact = Shared & { firstName?: string | null; lastName?: string | null; emails?: string[]; phones?: string[];
-  jobTitle?: string | null; companyId?: string | null };
-export type CrmCompany = Shared & { name?: string | null; website?: string | null; employees?: number | null };
+  jobTitle?: string | null; companyId?: string | null; addresses?: CrmAddress[] };
+export type CrmCompany = Shared & { name?: string | null; website?: string | null; employees?: number | null; industry?: string | null; addresses?: CrmAddress[] };
 export type CrmDeal = Shared & { name?: string | null; amount?: number | null; currency?: string | null; status?: 'open' | 'won' | 'lost' | null;
   stageId?: string | null; pipelineId?: string | null; closeDate?: string | null; companyId?: string | null; contactId?: string | null };
 export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal };
@@ -14,6 +15,11 @@ export type CrmShape = { readonly [S in CrmStream]: (raw: CrmRaw) => Omit<CrmRec
 // An id is text in the common shape, whether the provider sends text or a whole number.
 export const text = (value: unknown) => (typeof value === 'number' ? String(value) : typeof value === 'string' && value !== '' ? value : null);
 export const texts = (values: readonly unknown[]) => values.flatMap(value => text(value) ?? []);
+/** One address as a list, or none when the provider has nothing in any of its parts. */
+export const address = (parts: { [K in keyof CrmAddress]: unknown }): CrmAddress[] => {
+  const found = { street: text(parts.street), city: text(parts.city), region: text(parts.region), postalCode: text(parts.postalCode), country: text(parts.country) };
+  return Object.values(found).some(part => part !== null) ? [found] : [];
+};
 // A number may come as text.
 export const number = (value: unknown) => {
   const parsed = typeof value === 'string' && value !== '' ? Number(value) : value;
