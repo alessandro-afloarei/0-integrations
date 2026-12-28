@@ -122,13 +122,13 @@ export const salesforceCrmShape: CrmShape = {
   tasks: raw => ({ subject: text(raw.Subject), body: text(raw.Description), status: raw.IsClosed === true ? 'done' : raw.IsClosed === false ? 'open' : null,
     dueDate: day(raw.ActivityDate), completedAt: time(raw.CompletedDateTime), priority: text(raw.Priority), type: text(raw.TaskSubtype),
     contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'), ...shared(raw) }),
-  // An event is a meeting, from its start to its end. A logged call or email is a `Task`: it has no time of its own, so it starts when it was saved as done,
-  // or else on its day. A call's direction is its `CallType`.
+  // An event is a meeting, from its start to its end, with no direction. A logged call or email is a `Task`: it has no time of its own, so it starts when it
+  // was saved as done, or else on its day, and has no end. A call's direction is its `CallType`.
   activities: raw => {
-    const meeting = of(raw.id, '00U') !== null;
-    return { type: meeting ? 'meeting' : raw.TaskSubtype === 'Call' ? 'call' : raw.TaskSubtype === 'Email' || raw.TaskSubtype === 'ListEmail' ? 'email' : null,
-      subject: text(raw.Subject), body: text(raw.Description), startAt: meeting ? time(raw.StartDateTime) : time(raw.CompletedDateTime) ?? time(raw.ActivityDate),
-      endAt: meeting ? time(raw.EndDateTime) : null, direction: raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null,
-      contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'), ...shared(raw) };
+    const common = { subject: text(raw.Subject), body: text(raw.Description), contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'),
+      ...shared(raw) };
+    if (of(raw.id, '00U') !== null) return { type: 'meeting', startAt: time(raw.StartDateTime), endAt: time(raw.EndDateTime), ...common };
+    return { type: raw.TaskSubtype === 'Call' ? 'call' : raw.TaskSubtype === 'Email' || raw.TaskSubtype === 'ListEmail' ? 'email' : null,
+      startAt: time(raw.CompletedDateTime) ?? time(raw.ActivityDate), direction: raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null, ...common };
   },
 };

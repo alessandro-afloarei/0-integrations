@@ -44,7 +44,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **A stage** is a step of a deal on its way. `order` is its place among the stages of its pipeline, `probability` goes from 0 to 1, and `status` says whether a deal in that stage is open, won or lost. `active` is `false` for a stage that is archived, deleted or no longer offered.
 - **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive and may be in HubSpot. `ownerId` is who wrote it.
 - **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Task` in Salesforce, and `task` in Pipedrive. `ownerId` is who is to do it.
-- **An activity** is a call, a meeting or an email with a contact, a company or a deal: `type` is `call`, `meeting` or `email`. `startAt` and `endAt` are times, and `direction` is `inbound` or `outbound`, seen from the people of the CRM account. A task and an activity are two lists in every CRM: something to do is a task, something that takes place is an activity.
+- **An activity** is a call, a meeting or an email with a contact, a company or a deal: `type` is `call`, `meeting` or `email`. `startAt` and `endAt` are times, and `direction` is `inbound` or `outbound`, seen from the people of the CRM account. A meeting has no `direction`, and a call or an email that has no place for an end has no `endAt`. A task and an activity are two lists in every CRM: something to do is a task, something that takes place is an activity.
 
 ## What each provider fills
 
@@ -89,8 +89,8 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | Activity `type` | `call` or `meeting`, by the object | `type` | `meeting` for an event, `call` or `email` by `TaskSubtype` |
 | Activity `subject`, `body` | `hs_call_title`, `hs_call_body`, or `hs_meeting_title`, `hs_meeting_body` | `subject`, `note` | `Subject`, `Description` |
 | Activity `startAt` | `hs_timestamp` of a call, `hs_meeting_start_time` | `due_date` and `due_time` | `StartDateTime` of an event; `CompletedDateTime`, or else `ActivityDate`, of a logged call or email |
-| Activity `endAt` | `hs_meeting_end_time`; `null` for a call | the start plus `duration` | `EndDateTime` of an event; `null` for a logged call or email |
-| Activity `direction` | `hs_call_direction` | absent | `CallType` |
+| Activity `endAt` | `hs_meeting_end_time`; absent for a call | the start plus `duration` | `EndDateTime` of an event; absent for a logged call or email |
+| Activity `direction` | `hs_call_direction`; absent for a meeting | absent | `CallType`; absent for an event |
 | Activity `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity |
 | `ownerId` | `hubspot_owner_id` | `owner_id`, and for a note `user_id` | `OwnerId` |
 | `createdAt`, `updatedAt` | the record's own `createdAt` and `updatedAt`, beside `properties` | `add_time`, `update_time`, and for an owner `created`, `modified` | `CreatedDate`, `LastModifiedDate` |
@@ -124,7 +124,7 @@ The shape is computed when you read, not stored. A field added to it later is th
 - **A Salesforce stage's `id`** is its `ApiName`, which is what a deal has as `StageName`. Its 18-character id is `Id` in `raw`.
 - **Salesforce notes are the classic ones,** the object `Note`. Notes written in Lightning are another object, `ContentNote`, and are not read. A classic note is on one record, so at most one of `contactId`, `companyId` and `dealId` is set, and a private one is read only when the connected person may see it.
 - **Where each CRM keeps its activities:** HubSpot has calls and meetings as objects of their own, read one after the other. Pipedrive has one list, where the types `call`, `meeting` and `email` are activities and every other type is a task. Salesforce has events, which are the meetings, and keeps a logged call or email as a task, which is read as an activity here.
-- **HubSpot's logged emails are not read:** they need a scope the entry does not ask for. A HubSpot call has no stated end, so its `endAt` is `null`.
+- **HubSpot's logged emails are not read:** they need a scope the entry does not ask for. A HubSpot call has no stated end, so its `endAt` is absent.
 - **A Pipedrive activity's day and time of day** are read as UTC, which its reference does not state. One with no time of day starts at midnight UTC and has no end.
 - **A logged Salesforce call or email** has no time of its own: it starts when it was saved as done, or else on its day, and has no end. The copies an event has for each person invited are left out.
 - **Pipedrive's tasks are its activities that are no call, meeting or email.** Any other type, one the account added too, is a task with its own `type`. An activity turned into a call, a meeting or an email stays a task here until two full passes have missed it. Its `priority` is the number of an option of the account, so the common field is absent.

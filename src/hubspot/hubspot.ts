@@ -374,13 +374,16 @@ export const hubspotCrmShape: CrmShape = {
   tasks: crmFields<'tasks'>(p => ({ subject: text(p.hs_task_subject), body: text(p.hs_task_body),
     status: p.hs_task_status === 'COMPLETED' ? 'done' : text(p.hs_task_status) === null ? null : 'open', dueDate: day(p.hs_timestamp),
     priority: text(p.hs_task_priority), type: text(p.hs_task_type) })),
-  // A call or a meeting, stored with the object it is. No contact, company or deal: those are associations. A call has no stated end.
+  // A call or a meeting, stored with the object it is. No contact, company or deal: those are associations. A call has a direction and no stated end,
+  // a meeting an end and no direction.
   activities: raw => {
-    const p = isRecord(raw.properties) ? raw.properties : {}, call = raw.object === 'calls';
-    return { type: call ? 'call' : raw.object === 'meetings' ? 'meeting' : null, subject: text(call ? p.hs_call_title : p.hs_meeting_title),
-      body: text(call ? p.hs_call_body : p.hs_meeting_body), startAt: time(call ? p.hs_timestamp : p.hs_meeting_start_time ?? p.hs_timestamp),
-      endAt: call ? null : time(p.hs_meeting_end_time), direction: p.hs_call_direction === 'INBOUND' ? 'inbound' : p.hs_call_direction === 'OUTBOUND' ? 'outbound' : null,
-      ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
+    const p = isRecord(raw.properties) ? raw.properties : {}, dated = { ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
+    if (raw.object === 'calls') {
+      return { type: 'call', subject: text(p.hs_call_title), body: text(p.hs_call_body), startAt: time(p.hs_timestamp),
+        direction: p.hs_call_direction === 'INBOUND' ? 'inbound' : p.hs_call_direction === 'OUTBOUND' ? 'outbound' : null, ...dated };
+    }
+    return { type: raw.object === 'meetings' ? 'meeting' : null, subject: text(p.hs_meeting_title), body: text(p.hs_meeting_body),
+      startAt: time(p.hs_meeting_start_time ?? p.hs_timestamp), endAt: time(p.hs_meeting_end_time), ...dated };
   },
   // An owner's fields are on the record itself. A queue has no name.
   owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: not(raw.archived),

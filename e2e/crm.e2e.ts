@@ -143,12 +143,12 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   expect(handed['salesforce tasks']).toEqual({ ...task, id: '00T000000000000091', ownerId: '005000000000000077', completedAt: null, priority: null, type: null,
     contactId: '003000000000000012', companyId: '001000000000000009', dealId: '006000000000000003' });
 
-  // And a meeting with that contact about that deal, which is an activity and no task. HubSpot's names no record, and Pipedrive's has no direction.
+  // And a meeting with that contact about that deal, which is an activity and no task. HubSpot's names no record, and a meeting has no direction.
   const meeting = { type: 'meeting', subject: 'Kick-off', body: null, startAt: '2026-03-06T09:00:00.000Z', endAt: '2026-03-06T10:00:00.000Z',
     createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z', raw: expect.anything() as unknown };
-  expect(handed['hubspot activities']).toEqual({ ...meeting, id: '7002', ownerId: '77', direction: null });
+  expect(handed['hubspot activities']).toEqual({ ...meeting, id: '7002', ownerId: '77' });
   expect(handed['pipedrive activities']).toEqual({ ...meeting, id: '71', ownerId: '77', contactId: '12', companyId: '9', dealId: '3' });
-  expect(handed['salesforce activities']).toEqual({ ...meeting, id: '00U000000000000071', ownerId: '005000000000000077', direction: null, contactId: '003000000000000012',
+  expect(handed['salesforce activities']).toEqual({ ...meeting, id: '00U000000000000071', ownerId: '005000000000000077', contactId: '003000000000000012',
     companyId: '001000000000000009', dealId: '006000000000000003' });
 
   // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property or Salesforce field is left out.
