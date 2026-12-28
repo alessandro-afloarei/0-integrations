@@ -8,7 +8,10 @@ export type CrmDeal = Shared & { name?: string | null; amount?: number | null; c
   stageId?: string | null; pipelineId?: string | null; closeDate?: string | null; companyId?: string | null; contactId?: string | null };
 /** A person of the CRM account, whom `ownerId` names. `active` is false for one who can no longer sign in. */
 export type CrmOwner = Dated & { name?: string | null; email?: string | null; active?: boolean | null };
-export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner };
+/** A step of a deal on its way, which `stageId` names. `probability` is from 0 to 1, and `status` says whether a deal in the stage is open, won or lost. */
+export type CrmStage = Dated & { name?: string | null; pipelineId?: string | null; order?: number | null; probability?: number | null;
+  status?: 'open' | 'won' | 'lost' | null; active?: boolean | null };
+export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage };
 export type CrmStream = keyof CrmRecords;
 
 export type CrmRaw = Readonly<Record<string, unknown>>;
@@ -24,6 +27,8 @@ export const address = (parts: { [K in keyof CrmAddress]: unknown }): CrmAddress
   return Object.values(found).some(part => part !== null) ? [found] : [];
 };
 export const flag = (value: unknown) => (typeof value === 'boolean' ? value : null);
+/** Active, for a record that says it is archived or deleted. */
+export const not = (value: unknown) => (typeof value === 'boolean' ? !value : null);
 // A number may come as text.
 export const number = (value: unknown) => {
   const parsed = typeof value === 'string' && value !== '' ? Number(value) : value;
@@ -32,6 +37,11 @@ export const number = (value: unknown) => {
 export const time = (value: unknown) => {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isNaN(at) ? null : new Date(at).toISOString();
+};
+/** A share from 0 to 1, of a percentage. */
+export const percent = (value: unknown) => {
+  const share = number(value);
+  return share === null ? null : share / 100;
 };
 /** The UTC day of a date or a time. */
 export const day = (value: unknown) => time(value)?.slice(0, 10) ?? null;

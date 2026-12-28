@@ -352,11 +352,11 @@ describe('the HubSpot source', () => {
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has three streams that read changes and the owners, read in full each time, none stated stable, at five searches a second', () => {
+  test('it has three streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true]]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
@@ -367,6 +367,34 @@ describe('the HubSpot source', () => {
     for await (const page of hubspotCrm().streams.owners?.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
     return { pages, asked: fake.calls.map(({ url }) => new URL(url).search) };
   };
+
+  const sales = { id: 'default', label: 'Sales', displayOrder: 0, archived: false }, partners = { id: '7', label: 'Partners', displayOrder: 1, archived: false };
+  const stage = (id: string, probability: string) => ({ id, label: `Stage ${id}`, displayOrder: 0, metadata: { probability }, archived: false });
+  const readStages = async (pipelines: unknown, args: Record<string, unknown> = {}) => {
+    const fake = fakeFetch([{ method: 'GET', url: 'https://api.hubapi.com/crm/pipelines/2026-09/deals', respond: () => Response.json({ results: pipelines }) }]), pages: StreamPage[] = [];
+    const api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    for await (const page of hubspotCrm().streams.stages?.pages(api, { args, from: null, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+    return { pages, asked: fake.calls.length };
+  };
+
+  test('one request has the stages of every deal pipeline, each stored with its pipeline beside it, and ends the pass', async () => {
+    const pipelines = [{ ...sales, stages: [stage('qualified', '0.2'), stage('closedwon', '1.0')] }, { ...partners, stages: [stage('70', '0.1')] }, { id: 'empty', label: 'Empty', stages: [] }];
+    expect(await readStages(pipelines)).toEqual({ asked: 1, pages: [{ next: null, done: true,
+      raw: [{ ...stage('qualified', '0.2'), pipeline: sales }, { ...stage('closedwon', '1.0'), pipeline: sales }, { ...stage('70', '0.1'), pipeline: partners }] }] });
+    expect((await readStages([])).pages).toEqual([{ raw: [], next: null, done: true }]);
+    // The fake account answers its pipelines as given.
+    const fake = fakeFetch(fakeHubSpot({ ...data, pipelines })), pages: StreamPage[] = [];
+    for await (const page of hubspotCrm().streams.stages?.pages(client(hubspot, { token: 'token', fetch: fake.fetch }), { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+    expect(pages.flatMap(page => page.raw)).toHaveLength(3);
+  });
+
+  test('the stages take no arguments, and an answer with one stage id twice, or a stage or a pipeline with no id, is refused', async () => {
+    await expect(readStages([], { pipeline: 'default' })).rejects.toThrow(new TypeError('args_unsupported: stages'));
+    for (const pipelines of [[{ ...sales, stages: [stage('new', '0.1')] }, { ...partners, stages: [stage('new', '0.2')] }], [{ ...sales, stages: [{ label: 'New' }] }],
+      [{ ...sales, stages: [{ id: '' }] }], [{ label: 'Sales', stages: [] }], [{ ...sales }], {}]) {
+      await expect(readStages(pipelines)).rejects.toThrow(ProviderHttpError);
+    }
+  });
 
   test('every pass reads all the owners, a hundred at a time: the live ones, then the archived ones', async () => {
     const archived = [owner(900, true), owner(901, true)];

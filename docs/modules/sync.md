@@ -304,7 +304,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 - **Partial passes:** a pass that did not reach the end deletes nothing.
 - **A hold belongs to its full pass:** nothing can be confirmed while a later full pass runs, and the hold of that pass has its own count. Only the number is compared: the same count confirms a later hold, even one of different records. Show the person the current hold again. Changing the stream's arguments drops the hold.
 - **Restored records:** a pending deletion acts on what the last complete full pass saw. A record restored at the provider in between, and not read since, is deleted. It comes back as `new` with the next pass that reads it.
-- **Not stated stable:** every catalogue stream without `stable: true`, and HubSpot's and Salesforce's, need two full passes in a row to mark a record.
+- **Not stated stable:** every catalogue stream without `stable: true`, and HubSpot's and Salesforce's apart from HubSpot's stages, need two full passes in a row to mark a record.
 - **`incomplete: true`:** since the last full pass started, an item had no usable id. Such an item is neither stored nor handed to `onChanges`. A full pass that reads one checks no deletions. No event is sent for it, so watch it in `status()`.
 - **A hold with such an item:** the stream stays `held`, and cannot be confirmed after a later full pass, until a full pass finds a usable id on every item.
 

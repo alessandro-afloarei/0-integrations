@@ -135,6 +135,19 @@ Yields `{ id: integer; title?: string; status?: string; person_id?: integer; org
 
 Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_since`.
 
+### `api.stages.list(…)`
+
+`GET /v2/stages` · [docs](<https://developers.pipedrive.com/docs/api/v1/Stages#getStages>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `pipeline_id` | query | `integer` | no |  |
+| `limit` | query | `integer` | no | 100 by default, at most 500. |
+
+Yields `{ id: integer; name?: string; order_nr?: integer; pipeline_id?: integer; deal_probability?: integer; is_deleted?: boolean; add_time?: string; update_time?: string }`.
+
+Paged (`cursor`), read with `for await`.
+
 ## Webhook
 
 HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).

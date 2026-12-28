@@ -162,6 +162,48 @@ test('an archived, deactivated or inactive owner is not active, and what the rec
   expect(crmRecord('salesforce', 'owners', owners.salesforce)).not.toHaveProperty('ownerId');
 });
 
+// A HubSpot stage as `hubspotCrm` stores it, with its pipeline beside it, a Pipedrive stage as its reference describes it, and a Salesforce stage as `salesforceCrm`
+// stores it, under its `ApiName`: no real account has listed them yet.
+const stages = {
+  hubspot: { id: 'contractsent', label: 'Contract sent', displayOrder: 4, metadata: { isClosed: 'false', probability: '0.9' }, createdAt: '2025-06-01T08:00:00.000Z',
+    updatedAt: '2026-01-05T00:00:00.000Z', archived: false, writePermissions: 'CRM_PERMISSIONS_ENFORCEMENT', pipeline: { id: 'default', label: 'Sales', displayOrder: 0, archived: false } },
+  pipedrive: { id: 4, order_nr: 4, name: 'Contract sent', is_deleted: false, deal_probability: 90, pipeline_id: 1, is_deal_rot_enabled: false, days_to_rotten: null,
+    add_time: '2025-06-01T08:00:00Z', update_time: '2026-01-05T00:00:00Z' },
+  salesforce: { id: 'Negotiation/Review', Id: '01J000000000000004', ApiName: 'Negotiation/Review', MasterLabel: 'Contract sent', SortOrder: 4, DefaultProbability: 90, IsActive: true,
+    IsClosed: false, IsWon: false, ForecastCategory: 'Pipeline', CreatedDate: '2025-06-01T08:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000' },
+};
+
+test('a deal stage reads the same from all three, under the id a deal has for it: a name, an order and a probability from 0 to 1', () => {
+  const stage = { name: 'Contract sent', order: 4, probability: 0.9, active: true, createdAt: '2025-06-01T08:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z' };
+  expect(crmRecord('hubspot', 'stages', stages.hubspot)).toEqual({ ...stage, id: 'contractsent', pipelineId: 'default', status: 'open', raw: stages.hubspot });
+  // In Pipedrive a deal is won or lost in any stage, so a stage has no status. In Salesforce the stages are one list, with no pipeline.
+  const inPipedrive = crmRecord('pipedrive', 'stages', stages.pipedrive), inSalesforce = crmRecord('salesforce', 'stages', stages.salesforce);
+  expect(inPipedrive).toEqual({ ...stage, id: '4', pipelineId: '1', raw: stages.pipedrive });
+  expect(inPipedrive).not.toHaveProperty('status');
+  expect(inSalesforce).toEqual({ ...stage, id: 'Negotiation/Review', status: 'open', raw: stages.salesforce });
+  expect(inSalesforce).not.toHaveProperty('pipelineId');
+  expect(crmRecord('salesforcesandbox', 'stages', stages.salesforce)).toEqual(inSalesforce);
+  // The id is the one a deal has as `stageId`, and the pipeline the one it has as `pipelineId`.
+  expect([crmRecord('hubspot', 'deals', hubspot.deal).stageId, crmRecord('pipedrive', 'deals', pipedrive.deal).stageId, crmRecord('salesforce', 'deals', salesforce.opportunity).stageId])
+    .toEqual(['contractsent', '4', 'Negotiation/Review']);
+  expect(crmRecord('pipedrive', 'deals', pipedrive.deal).pipelineId).toBe(inPipedrive.pipelineId);
+});
+
+test('a stage says whether its deals are open, won or lost where the provider does, and what the record does not say is null', () => {
+  const hubspotStage = (probability: unknown) => crmRecord('hubspot', 'stages', { id: 's', metadata: { probability } });
+  expect(hubspotStage('1.0')).toMatchObject({ status: 'won', probability: 1 });
+  expect(hubspotStage('0.0')).toMatchObject({ status: 'lost', probability: 0 });
+  expect(hubspotStage('0.35')).toMatchObject({ status: 'open', probability: 0.35 });
+  expect(crmRecord('hubspot', 'stages', { id: 's', archived: true })).toEqual({ id: 's', name: null, pipelineId: null, order: null, probability: null, status: null, active: false,
+    createdAt: null, updatedAt: null, raw: { id: 's', archived: true } });
+  const salesforceStage = (fields: Record<string, unknown>) => crmRecord('salesforce', 'stages', { id: 'Closed', ...fields });
+  expect(salesforceStage({ IsClosed: true, IsWon: true, DefaultProbability: 100, IsActive: false })).toMatchObject({ status: 'won', probability: 1, active: false });
+  expect(salesforceStage({ IsClosed: true, IsWon: false, DefaultProbability: 0 })).toMatchObject({ status: 'lost', probability: 0 });
+  expect(salesforceStage({})).toMatchObject({ name: null, order: null, probability: null, status: null, active: null, createdAt: null });
+  expect(crmRecord('pipedrive', 'stages', { id: 4, is_deleted: true, deal_probability: 35, order_nr: 0 })).toEqual({ id: '4', name: null, pipelineId: null, order: 0, probability: 0.35,
+    active: false, createdAt: null, updatedAt: null, raw: { id: 4, is_deleted: true, deal_probability: 35, order_nr: 0 } });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));
