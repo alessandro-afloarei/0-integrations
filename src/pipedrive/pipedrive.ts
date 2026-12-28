@@ -6,12 +6,19 @@ import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
 import { isRecord } from '../rules.js';
-import { catalogueSource, passStart, type Source } from '../sync-source.js';
+import { catalogueSource, passStart, type Source, type Stream } from '../sync-source.js';
 
 // The least Pipedrive allows an API token is 20 requests in 2 seconds: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting, and a real account
 // answered the 21st with a 429 on 2026-12-27.
 const INTERVAL_MS = 150;
 
+// An activity that is a call, a meeting or an email is of another kind than something to do. The reference names `call` and `meeting` as keys of types
+// and does not list the others: https://developers.pipedrive.com/docs/api/v1/ActivityTypes, read 2026-12-28.
+const HAPPENED = new Set<unknown>(['call', 'meeting', 'email']);
+const toDo = (activity: unknown) => !(isRecord(activity) && HAPPENED.has(activity.type));
+// A list read as it is, with only some of its records kept.
+const only = <C>(list: Stream<C>, keep: (record: unknown) => boolean): Stream<C> => ({ ...list,
+  async *pages(client, input) { for await (const page of list.pages(client, input)) yield { ...page, raw: page.raw.filter(keep) }; } });
 const usersSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()) });
 // The most a request may ask for: https://pipedrive.readme.io/docs/core-api-concepts-pagination, read 2026-12-28.
 const NOTES_LIMIT = 500;
@@ -19,14 +26,19 @@ const NOTES_LIMIT = 500;
 const notesSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()).nullable(),
   additional_data: z.object({ pagination: z.object({ more_items_in_collection: z.boolean() }).optional() }).nullish() });
 
-/** Persons, organizations, deals, users, stages and notes for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`, `owners`, `stages` and `notes`. */
+/**
+ * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
+ * `owners`, `stages`, `notes` and `tasks`.
+ */
 export function pipedriveCrm(): Source<typeof pipedrive> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
-    stages: { operation: 'stages.list' } },
+    stages: { operation: 'stages.list' }, activities: { operation: 'activities.list' } },
     { minIntervalMs: INTERVAL_MS });
   // One answer has every user of the company, with no page and no filter for what changed, so one pass is enough to know that a user is gone:
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
-  return { ...source, streams: { ...source.streams, owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
+  const { activities, ...lists } = source.streams;
+  if (!activities) throw new TypeError('stream_unknown: activities');
+  return { ...source, streams: { ...lists, tasks: only(activities, toDo), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');
     yield { raw: parseAnswer(usersSchema, await client.json('/v1/users', { signal })).data, next: null, done: true };
   } },
@@ -81,6 +93,9 @@ export const pipedriveCrmShape: CrmShape = {
   // The body is HTML.
   notes: raw => ({ body: text(raw.content), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ownerId: text(raw.user_id),
     createdAt: utc(raw.add_time), updatedAt: utc(raw.update_time) }),
+  // An activity that is no call, meeting or email. No priority: it is the number of an option of the account.
+  tasks: raw => ({ subject: text(raw.subject), body: text(raw.note), status: raw.done === true ? 'done' : raw.done === false ? 'open' : null, dueDate: day(raw.due_date),
+    completedAt: utc(raw.marked_as_done_time), type: text(raw.type), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) }),
   // No status: a deal is won or lost in any stage.
   stages: raw => ({ name: text(raw.name), pipelineId: text(raw.pipeline_id), order: number(raw.order_nr), probability: percent(raw.deal_probability),
     active: not(raw.is_deleted), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) }),

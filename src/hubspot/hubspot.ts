@@ -25,10 +25,10 @@ export type HubSpotOwner = { id: string; email: string; name: string };
 export type HubSpotClient = ReturnType<typeof hubspotClient>;
 
 const DATE_PROPERTY: Record<HubSpotObject, string> = { companies: 'hs_lastmodifieddate', contacts: 'lastmodifieddate', deals: 'hs_lastmodifieddate' };
-// What `hubspotCrm` reads by search. A note is an object like the three, under the same paths:
-// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/notes/get-notes, read 2026-12-28.
-type Searched = HubSpotObject | 'notes';
-const CHANGED: Record<Searched, string> = { ...DATE_PROPERTY, notes: 'hs_lastmodifieddate' };
+// What `hubspotCrm` reads by search. A note and a task are objects like the three, under the same paths:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/notes/get-notes and .../tasks/get-tasks, read 2026-12-28.
+type Searched = HubSpotObject | 'notes' | 'tasks';
+const CHANGED: Record<Searched, string> = { ...DATE_PROPERTY, notes: 'hs_lastmodifieddate', tasks: 'hs_lastmodifieddate' };
 type BatchInput = { id: string; after?: string };
 const PAGE_SIZE = 200, ASSOCIATION_BATCH = 1_000, READ_BATCH = 100, HISTORY_BATCH = 50, PRIMARY_COMPANY_TYPE = 5;
 
@@ -254,7 +254,7 @@ const SEARCH_INTERVAL_MS = 200;
 // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 
-/** Contacts, companies, deals and notes for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners and deal stages. */
+/** Contacts, companies, deals, notes and tasks for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners and deal stages. */
 export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): Source<typeof hubspot> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   const stream = (object: Searched): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
@@ -326,7 +326,7 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
     yield { raw, next: null, done: true };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners, stages, notes: stream('notes') } };
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners, stages, notes: stream('notes'), tasks: stream('tasks') } };
 }
 
 // A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
@@ -351,6 +351,11 @@ export const hubspotCrmShape: CrmShape = {
     stageId: text(p.dealstage), pipelineId: text(p.pipeline), closeDate: day(p.closedate), companyId: text(p.hs_primary_associated_company) })),
   // No contact, company or deal: what a note is on are associations, not properties.
   notes: crmFields<'notes'>(p => ({ body: text(p.hs_note_body) })),
+  // No contact, company or deal: those are associations. No time of completion: the guide of the tasks names no property for it. Any status but
+  // `COMPLETED` is open: https://developers.hubspot.com/docs/api-reference/latest/crm/objects/tasks/guide, read 2026-12-28.
+  tasks: crmFields<'tasks'>(p => ({ subject: text(p.hs_task_subject), body: text(p.hs_task_body),
+    status: p.hs_task_status === 'COMPLETED' ? 'done' : text(p.hs_task_status) === null ? null : 'open', dueDate: day(p.hs_timestamp),
+    priority: text(p.hs_task_priority), type: text(p.hs_task_type) })),
   // An owner's fields are on the record itself. A queue has no name.
   owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: not(raw.archived),
     createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) }),

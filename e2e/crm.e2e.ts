@@ -4,7 +4,7 @@ import { signInWith } from '0-integrations/catalogue';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
-import { crmRecord, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream } from '0-integrations/crm';
+import { crmRecord, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -25,10 +25,12 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
 
-  // The same contact, company, deal, owner, deal stage and note, as each CRM keeps them.
+  // The same contact, company, deal, owner, deal stage, note and task, as each CRM keeps them.
   world.serve([...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {},
     pipelines: [{ id: 'default', label: 'Sales', stages: [{ id: 'contractsent', label: 'Contract sent', displayOrder: 4, metadata: { probability: '0.9' }, archived: false }] }],
     owners: [{ id: '77', email: 'sam@lumen.test', firstName: 'Sam', lastName: 'Lee' }],
+    activities: { tasks: { associations: {}, records: [{ id: '9001', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-03T11:00:00.000Z',
+      properties: { hs_task_subject: 'Send the offer', hs_task_status: 'NOT_STARTED', hs_timestamp: '2026-03-06T09:00:00.000Z', hubspot_owner_id: '77' } }] } },
     notes: [{ id: '8001', updatedAt: '2026-03-02T11:00:00.000Z', properties: { hs_note_body: 'Ana wants the offer by Friday', hubspot_owner_id: '77' } }],
     contacts: [{ id: '501', updatedAt: '2026-02-03T04:05:06.000Z', properties: { firstname: 'Ana', lastname: 'Lima', email: 'ana@lumen.test', phone: '+351 21 000 0000',
       jobtitle: 'Buyer', associatedcompanyid: '901', hubspot_owner_id: '77', my_tier: 'gold', fax: null } }],
@@ -37,6 +39,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
     deals: [{ id: '301', updatedAt: '2026-03-09T00:00:00.000Z', properties: { dealname: 'Lumen renewal', amount: '1500.50', deal_currency_code: 'EUR', dealstage: 'contractsent',
       pipeline: 'default', closedate: '2026-04-30T00:00:00.000Z', hs_is_closed: 'false', hs_is_closed_won: 'false', hs_primary_associated_company: '901', hubspot_owner_id: '77' } }] }),
   ...fakePipedrive({ companyDomain: 'kit', apiToken: 'kit-token',
+    activities: [{ id: 91, subject: 'Send the offer', type: 'task', done: false, due_date: '2026-03-06', owner_id: 77, person_id: 12, org_id: 9, deal_id: 3,
+      add_time: '2026-03-02T10:00:00Z', update_time: '2026-03-03T11:00:00Z' }],
     notes: [{ id: 81, content: 'Ana wants the offer by Friday', user_id: 77, person_id: 12, org_id: 9, deal_id: 3, add_time: '2026-03-02 10:00:00', update_time: '2026-03-02 11:00:00' }],
     stages: [{ id: 4, name: 'Contract sent', pipeline_id: 1, order_nr: 4, deal_probability: 90, is_deleted: false }],
     users: [{ id: 77, name: 'Sam Lee', email: 'sam@lumen.test', active_flag: true, created: '2025-06-01 08:00:00', modified: '2026-01-05 00:00:00' }],
@@ -49,6 +53,9 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
       add_time: '2026-03-01T00:00:00Z', update_time: '2026-03-09T00:00:00Z', close_time: null, expected_close_date: '2026-04-30' }] }),
   // The org answers who is signed in and the queries, and the fake derived from the entry answers the OAuth sign-in with the org's address.
   ...fakeSalesforce({ domain: 'kit', token: GOOD_KEY,
+    Task: [{ Id: '00T000000000000091', Subject: 'Send the offer', IsClosed: false, ActivityDate: '2026-03-06', WhoId: '003000000000000012', WhatId: '006000000000000003',
+      AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-03T11:00:00.000+0000',
+      SystemModstamp: '2026-03-03T11:00:00.000+0000' }],
     Note: [{ Id: '002000000000000081', Body: 'Ana wants the offer by Friday', ParentId: '006000000000000003', OwnerId: '005000000000000077',
       CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-02T11:00:00.000+0000', SystemModstamp: '2026-03-02T11:00:00.000+0000' }],
     OpportunityStage: [{ Id: '01J000000000000004', ApiName: 'Negotiation/Review', MasterLabel: 'Contract sent', SortOrder: 4, DefaultProbability: 90, IsActive: true,
@@ -70,8 +77,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   const { connection: onSalesforce = '' } = await outcome((await connectOAuth(app, world, salesforce)).done, salesforce);
   expect([onHubspot, onPipedrive, onSalesforce]).not.toContain('');
 
-  const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote> = {}, errors: unknown[] = [];
-  const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes'].includes(stream);
+  const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote | CrmTask> = {}, errors: unknown[] = [];
+  const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks'].includes(stream);
   const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
       if (!common(stream)) throw new Error(`unexpected stream ${stream}`);
@@ -121,6 +128,14 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   expect(handed['pipedrive notes']).toEqual({ ...note, id: '81', ownerId: '77', contactId: '12', companyId: '9', dealId: '3', createdAt: '2026-03-02T10:00:00.000Z' });
   expect(handed['salesforce notes']).toEqual({ ...note, id: '002000000000000081', ownerId: '005000000000000077', contactId: null, companyId: null, dealId: '006000000000000003',
     createdAt: '2026-03-02T10:00:00.000Z' });
+
+  // And a task about that deal. HubSpot's names no record and keeps no time of completion, Pipedrive's has no priority.
+  const task = { subject: 'Send the offer', body: null, status: 'open', dueDate: '2026-03-06', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-03T11:00:00.000Z',
+    raw: expect.anything() as unknown };
+  expect(handed['hubspot tasks']).toEqual({ ...task, id: '9001', ownerId: '77', priority: null, type: null });
+  expect(handed['pipedrive tasks']).toEqual({ ...task, id: '91', ownerId: '77', completedAt: null, type: 'task', contactId: '12', companyId: '9', dealId: '3' });
+  expect(handed['salesforce tasks']).toEqual({ ...task, id: '00T000000000000091', ownerId: '005000000000000077', completedAt: null, priority: null, type: null,
+    contactId: '003000000000000012', companyId: '001000000000000009', dealId: '006000000000000003' });
 
   // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property or Salesforce field is left out.
   expect(handed['hubspot contacts']?.raw).toMatchObject({ properties: { my_tier: 'gold' } });

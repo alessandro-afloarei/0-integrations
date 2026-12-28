@@ -10,8 +10,12 @@ import { passStart, type Source } from '../sync-source.js';
 
 // A deal names its stage by `ApiName`, so that is the id a stage is stored under. The stages are few and their reference states no time of change, so every pass
 // reads them all: https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunitystage.htm, read 2026-12-28.
-const STREAMS: Record<CrmStream, { object: string; id?: 'ApiName' }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' }, deals: { object: 'Opportunity' },
-  owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' }, notes: { object: 'Note' } };
+// A call or an email that was logged is a `Task` too, told apart by `TaskSubtype`, which cannot be changed. A to-do is every other one, also one with no subtype:
+// https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_task.htm, read 2026-12-28.
+const LOGGED = "'Call', 'Email', 'ListEmail'";
+const STREAMS: Record<CrmStream, { object: string; id?: 'ApiName'; only?: string }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' },
+  deals: { object: 'Opportunity' }, owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' }, notes: { object: 'Note' },
+  tasks: { object: 'Task', only: `(TaskSubtype NOT IN (${LOGGED}) OR TaskSubtype = null)` } };
 const QUERY = salesforce.operations.query.path;
 // `FIELDS(ALL)` is answered only with a limit of at most 200 rows, and a query of named fields with up to 2,000 a request:
 // https://developer.salesforce.com/docs/atlas.en-us.soql_sosl.meta/soql_sosl/sforce_api_calls_soql_select_fields.htm and
@@ -27,15 +31,15 @@ const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
   ({ id: row[id], ...Object.fromEntries(Object.entries(row).filter(([name, value]) => name !== 'attributes' && value !== null)) });
 
 /**
- * Contacts, accounts, opportunities, users, opportunity stages and notes for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`,
- * `deals`, `owners`, `stages` and `notes`.
+ * Contacts, accounts, opportunities, users, opportunity stages, notes and tasks for `syncWorker`, under the stream names `crmRecord` reads: `contacts`,
+ * `companies`, `deals`, `owners`, `stages`, `notes` and `tasks`.
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
 Source<typeof salesforce | typeof salesforcesandbox> {
   const stream = (name: CrmStream): Source<typeof salesforce>['streams'][string] => {
     // Only a stream stored under `Id` reads changes: the stages are read in full.
-    const named = fields[name], { object, id = 'Id' } = STREAMS[name], changes = id === 'Id', always = [...new Set(['Id', id])];
+    const named = fields[name], { object, id = 'Id', only } = STREAMS[name], changes = id === 'Id', always = [...new Set(['Id', id])];
     if (named?.some(field => !FIELD.test(field))) throw new TypeError(`fields_invalid: ${name}`);
     // Salesforce refuses a field named twice, in any case, and the id is always read.
     const select = named === undefined ? 'FIELDS(ALL)' : [...always, ...named.filter(field => !always.some(read => read.toLowerCase() === field.toLowerCase()))].join(', ');
@@ -50,7 +54,8 @@ Source<typeof salesforce | typeof salesforcesandbox> {
 
       // Each query reads on from the last id, so a pass can go on from any answer, however long ago. One that filled its limit may have left more.
       for (let read = limit; read === limit;) {
-        const asked = after, where = [...(changedFrom === null ? [] : [`SystemModstamp >= ${instant(changedFrom)}`]), ...(asked === null ? [] : [`Id > '${asked}'`])];
+        const asked = after, where = [...(only === undefined ? [] : [only]), ...(changedFrom === null ? [] : [`SystemModstamp >= ${instant(changedFrom)}`]),
+          ...(asked === null ? [] : [`Id > '${asked}'`])];
         const q = `SELECT ${select} FROM ${object}${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY Id LIMIT ${String(limit)}`;
         read = 0;
         // Salesforce may split one answer: the rest is at `nextRecordsUrl`.
@@ -69,14 +74,15 @@ Source<typeof salesforce | typeof salesforcesandbox> {
       }
     } };
   };
-  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes') } };
+  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes'), tasks: stream('tasks') } };
 }
 
 const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
   region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
-// A note is on one record, and the first three characters of an id name its object: 001 an account, 003 a contact, 006 an opportunity.
-const parent = (raw: CrmRaw, prefix: string) => {
-  const id = text(raw.ParentId);
+// A note or a task may be on a record of several kinds, and the first three characters of an id name its object: 001 an account, 003 a contact,
+// 006 an opportunity.
+const of = (value: unknown, prefix: string) => {
+  const id = text(value);
   return id?.startsWith(prefix) === true ? id : null;
 };
 // An opportunity and a stage say it the same way.
@@ -101,5 +107,9 @@ export const salesforceCrmShape: CrmShape = {
   stages: raw => ({ name: text(raw.MasterLabel), order: number(raw.SortOrder), probability: percent(raw.DefaultProbability),
     status: status(raw), active: flag(raw.IsActive), ...dated(raw) }),
   // The classic notes, `Note`. The ones written in Lightning are `ContentNote`, and are not read.
-  notes: raw => ({ body: text(raw.Body), contactId: parent(raw, '003'), companyId: parent(raw, '001'), dealId: parent(raw, '006'), ...shared(raw) }),
+  notes: raw => ({ body: text(raw.Body), contactId: of(raw.ParentId, '003'), companyId: of(raw.ParentId, '001'), dealId: of(raw.ParentId, '006'), ...shared(raw) }),
+  // `WhoId` is a contact or a lead, `WhatId` an opportunity among others, and Salesforce works out the account of either.
+  tasks: raw => ({ subject: text(raw.Subject), body: text(raw.Description), status: raw.IsClosed === true ? 'done' : raw.IsClosed === false ? 'open' : null,
+    dueDate: day(raw.ActivityDate), completedAt: time(raw.CompletedDateTime), priority: text(raw.Priority), type: text(raw.TaskSubtype),
+    contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'), ...shared(raw) }),
 };

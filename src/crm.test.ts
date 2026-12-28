@@ -243,6 +243,58 @@ test('a Salesforce note names the contact, the company or the deal it is on, and
   expect(crmRecord('hubspot', 'notes', { id: '1', properties: {} })).toEqual({ id: '1', body: null, ownerId: null, createdAt: null, updatedAt: null, raw: { id: '1', properties: {} } });
 });
 
+// A HubSpot task as `hubspotCrm` stores it, a Pipedrive activity as its reference describes it, and a Salesforce task as `salesforceCrm` stores it:
+// no real account has listed them yet.
+const tasks = {
+  hubspot: { id: '9001', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-03T11:00:00.000Z', archived: false,
+    properties: { hs_task_subject: 'Send the offer', hs_task_body: 'Ana wants it by Friday', hs_task_status: 'NOT_STARTED', hs_task_priority: 'HIGH', hs_task_type: 'TODO',
+      hs_timestamp: '2026-03-06T09:00:00.000Z', hubspot_owner_id: '77' } },
+  pipedrive: { id: 91, subject: 'Send the offer', note: 'Ana wants it by Friday', type: 'task', done: false, due_date: '2026-03-06', due_time: '09:00:00', duration: null,
+    marked_as_done_time: null, priority: 263, owner_id: 77, person_id: 12, org_id: 9, deal_id: 3, lead_id: null, is_deleted: false,
+    add_time: '2026-03-02T10:00:00Z', update_time: '2026-03-03T11:00:00Z' },
+  salesforce: { id: '00T000000000000091', Id: '00T000000000000091', Subject: 'Send the offer', Description: 'Ana wants it by Friday', Status: 'Not Started', IsClosed: false,
+    ActivityDate: '2026-03-06', Priority: 'High', TaskSubtype: 'Task', WhoId: '003000000000000012', WhatId: '006000000000000003', AccountId: '001000000000000009',
+    OwnerId: '005000000000000077', IsArchived: false, CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-03T11:00:00.000+0000' },
+};
+
+test('a task reads the same from all three: what to do, by which day, whether it is done, and who and what it is about where the record says so', () => {
+  const task = { subject: 'Send the offer', body: 'Ana wants it by Friday', status: 'open', dueDate: '2026-03-06', ownerId: '77',
+    createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-03T11:00:00.000Z' };
+  // What a HubSpot task is about are associations, and its guide names no time of completion.
+  const inHubspot = crmRecord('hubspot', 'tasks', tasks.hubspot);
+  expect(inHubspot).toEqual({ ...task, id: '9001', priority: 'HIGH', type: 'TODO', raw: tasks.hubspot });
+  for (const absent of ['contactId', 'companyId', 'dealId', 'completedAt']) expect(inHubspot).not.toHaveProperty(absent);
+  // Pipedrive's priority is the number of an option of the account, so it has none here.
+  const inPipedrive = crmRecord('pipedrive', 'tasks', tasks.pipedrive);
+  expect(inPipedrive).toEqual({ ...task, id: '91', completedAt: null, type: 'task', contactId: '12', companyId: '9', dealId: '3', raw: tasks.pipedrive });
+  expect(inPipedrive).not.toHaveProperty('priority');
+  expect(crmRecord('salesforce', 'tasks', tasks.salesforce)).toEqual({ ...task, id: '00T000000000000091', ownerId: '005000000000000077', completedAt: null, priority: 'High',
+    type: 'Task', contactId: '003000000000000012', companyId: '001000000000000009', dealId: '006000000000000003', raw: tasks.salesforce });
+  expect(crmRecord('salesforcesandbox', 'tasks', tasks.salesforce)).toEqual(crmRecord('salesforce', 'tasks', tasks.salesforce));
+});
+
+test('a task is done or open in all three, with the time it was done where the provider keeps it, and a task that says nothing reads as empty', () => {
+  const hubspotTask = (properties: Record<string, string>) => crmRecord('hubspot', 'tasks', { id: '1', properties });
+  expect(hubspotTask({ hs_task_status: 'COMPLETED' })).toMatchObject({ status: 'done' });
+  // The guide's own example has a status it does not list: anything but completed is open.
+  expect(hubspotTask({ hs_task_status: 'WAITING' })).toMatchObject({ status: 'open' });
+  expect(hubspotTask({})).toEqual({ id: '1', subject: null, body: null, status: null, dueDate: null, priority: null, type: null, ownerId: null, createdAt: null, updatedAt: null,
+    raw: { id: '1', properties: {} } });
+  vi.stubEnv('TZ', 'Asia/Tokyo');
+  try {
+    // A time of completion in either of Pipedrive's formats is UTC.
+    expect(crmRecord('pipedrive', 'tasks', { id: 91, type: 'deadline', done: true, marked_as_done_time: '2026-03-05 16:30:00' })).toMatchObject({ status: 'done', type: 'deadline',
+      completedAt: '2026-03-05T16:30:00.000Z' });
+    expect(crmRecord('pipedrive', 'tasks', { id: 91, done: true, marked_as_done_time: '2026-03-05T16:30:00Z' })).toMatchObject({ completedAt: '2026-03-05T16:30:00.000Z' });
+  } finally { vi.unstubAllEnvs(); }
+  expect(crmRecord('pipedrive', 'tasks', { id: 91 })).toMatchObject({ status: null, dueDate: null, completedAt: null, type: null, contactId: null, companyId: null, dealId: null });
+  const salesforceTask = (fields: Record<string, unknown>) => crmRecord('salesforce', 'tasks', { id: '00T000000000000091', ...fields });
+  expect(salesforceTask({ IsClosed: true, CompletedDateTime: '2026-03-05T16:30:00.000+0000', TaskSubtype: 'Cadence' })).toMatchObject({ status: 'done', type: 'Cadence',
+    completedAt: '2026-03-05T16:30:00.000Z' });
+  // A task about a lead, or on a campaign, names no contact and no deal, and Salesforce names no account for it.
+  expect(salesforceTask({ WhoId: '00Q000000000000001', WhatId: '701000000000000001' })).toMatchObject({ contactId: null, companyId: null, dealId: null, status: null, priority: null });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));

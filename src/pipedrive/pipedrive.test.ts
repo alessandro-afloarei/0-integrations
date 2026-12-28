@@ -9,11 +9,11 @@ import { fakeFetch, type Route } from '../testing.js';
 import { fakePipedrive } from './fake.js';
 import { pipedriveCrm } from './pipedrive.js';
 
-test('the Pipedrive source has four streams that read only what changed, and the stages and the owners, read in full each time, at a pace under the least Pipedrive allows', () => {
+test('the Pipedrive source has five streams that read only what changed, and the stages and the owners, read in full each time, at a pace under the least Pipedrive allows', () => {
   const source = pipedriveCrm();
   expect(source.entry).toBe(pipedrive);
   expect(Object.entries(source.streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-    .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['stages', false, false], ['owners', false, true], ['notes', true, false]]);
+    .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['stages', false, false], ['tasks', true, false], ['owners', false, true], ['notes', true, false]]);
   // 20 requests in 2 seconds is one every 100 ms.
   expect(source.minIntervalMs).toBeGreaterThan(100);
 });
@@ -37,13 +37,30 @@ test('the fake account lists by id, a page at a time, only what changed since a 
   await expect(client(key, { token: 'other', values: { companyDomain: 'acme' }, fetch }).persons.list().next()).rejects.toThrow(ProviderHttpError);
 });
 
-const readStream = async (stream: 'owners' | 'stages' | 'notes', routes: readonly Route[], { args = {}, token = 'kit-token', from = null }:
+const readStream = async (stream: 'owners' | 'stages' | 'notes' | 'tasks', routes: readonly Route[], { args = {}, token = 'kit-token', from = null }:
 { args?: Record<string, unknown>; token?: string; from?: Checkpoint | null } = {}) => {
   const fake = fakeFetch(routes), pages: StreamPage[] = [];
   const api = client(signInWith(pipedrive, 'key'), { token, values: { companyDomain: 'acme' }, fetch: fake.fetch });
   for await (const page of pipedriveCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
   return { pages, asked: fake.calls.map(({ url }) => url) };
 };
+
+test('the tasks are the activities that are no call, meeting or email: read a page at a time, and between full passes only the ones updated since the saved time', async () => {
+  const types = ['call', 'task', 'meeting', 'demo', 'email', undefined];
+  const activities = types.map((type, at) => ({ id: at + 1, subject: `Activity ${String(at + 1)}`, ...(type !== undefined && { type }), done: at === 3, update_time: `2026-01-01T09:5${String(at + 2)}:00Z` }));
+  const [, toDo, , demo, , untyped] = activities, routes = fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', activities });
+  // The list is read as it is, and a page may have no task in it.
+  const paged = await readStream('tasks', dated(routes), { args: { limit: 1 } });
+  expect(noteQueries(paged.asked)).toEqual(['/api/v2/activities?limit=1', ...[1, 2, 3, 4, 5].map(cursor => `/api/v2/activities?limit=1&cursor=${String(cursor)}`)]);
+  expect(paged.pages.map(({ raw, done }) => [raw, done])).toEqual([[[], false], [[toDo], false], [[], false], [[demo], false], [[], false], [[untyped], true]]);
+  const full = await readStream('tasks', dated(routes)), ended = full.pages.at(-1)?.next ?? null;
+  expect(full.pages.flatMap(page => page.raw)).toEqual([toDo, demo, untyped]);
+  expect(ended).toMatchObject({ page: null, since: '2026-01-02T00:00:00Z' });
+  expect(noteQueries((await readStream('tasks', dated(routes), { from: ended })).asked)).toEqual(['/api/v2/activities?updated_since=2026-01-01T23:55:00Z']);
+  const earlier = await readStream('tasks', dated(routes), { from: ended && { ...ended, since: '2026-01-01T10:00:00Z' } });
+  expect(noteQueries(earlier.asked)).toEqual(['/api/v2/activities?updated_since=2026-01-01T09:55:00Z']);
+  expect(earlier.pages.flatMap(page => page.raw)).toEqual([demo, untyped]);
+});
 
 test('the stages of every pipeline are read in full on every pass, a page at a time, with no time to read changes from', async () => {
   const stages = [3, 1, 2].map(id => ({ id, name: `Stage ${String(id)}`, pipeline_id: 1, order_nr: id, deal_probability: 10 * id }));

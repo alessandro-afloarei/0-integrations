@@ -148,6 +148,24 @@ Yields `{ id: integer; name?: string; order_nr?: integer; pipeline_id?: integer;
 
 Paged (`cursor`), read with `for await`.
 
+### `api.activities.list(…)`
+
+`GET /v2/activities` · [docs](<https://developers.pipedrive.com/docs/api/v1/Activities#getActivities>)
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `owner_id` | query | `integer` | no |  |
+| `deal_id` | query | `integer` | no |  |
+| `person_id` | query | `integer` | no |  |
+| `org_id` | query | `integer` | no |  |
+| `done` | query | `boolean` | no |  |
+| `limit` | query | `integer` | no | 100 by default, at most 500. |
+| `updated_since` | query | `string` | no | RFC 3339 with no fractional seconds, such as 2025-01-01T10:20:00Z. |
+
+Yields `{ id: integer; subject?: string; type?: string; done?: boolean; due_date?: string; owner_id?: integer; person_id?: integer; org_id?: integer; deal_id?: integer; add_time?: string; update_time?: string }`.
+
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_since`.
+
 ## Webhook
 
 HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).

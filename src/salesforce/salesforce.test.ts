@@ -33,12 +33,27 @@ const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where
 const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
 
 describe('the Salesforce source', () => {
-  test('it has the six common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
+  test('it has the seven common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false], ['tasks', true, false]]);
+  });
+
+  test('the tasks are the to-dos: a call or an email that was logged, which Salesforce keeps as a task too, is asked to be left out', async () => {
+    const subtypes = ['Task', 'Call', 'Email', 'ListEmail', 'Cadence', undefined];
+    const tasks = subtypes.map((TaskSubtype, at) => ({ Id: `00T${String(at + 1).padStart(15, '0')}`, Subject: `Task ${String(at + 1)}`, ...(TaskSubtype !== undefined && { TaskSubtype }),
+      SystemModstamp: at === 0 ? '2026-01-01T09:54:59.000+0000' : '2026-01-01T09:58:00.000+0000' }));
+    const routes = fakeSalesforce({ ...org, Task: tasks }), toDos = "(TaskSubtype NOT IN ('Call', 'Email', 'ListEmail') OR TaskSubtype = null)";
+    const full = await read(routes, { stream: 'tasks' });
+    expect(full.asked).toEqual([`SELECT FIELDS(ALL) FROM Task WHERE ${toDos} ORDER BY Id LIMIT 200`]);
+    expect(full.raw.map(task => task.id)).toEqual([tasks[0], tasks[4], tasks[5]].map(task => task?.Id));
+    const changed = await read(routes, { stream: 'tasks', from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    expect(changed.asked).toEqual([`SELECT FIELDS(ALL) FROM Task WHERE ${toDos} AND SystemModstamp >= 2026-01-01T09:55:00Z ORDER BY Id LIMIT 200`]);
+    expect(changed.raw.map(task => task.id)).toEqual([tasks[4], tasks[5]].map(task => task?.Id));
+    const resumed = await read(routes, { stream: 'tasks', from: { page: tasks[0]?.Id ?? '', started: '2026-01-01T11:00:00Z' } });
+    expect(resumed.asked).toEqual([`SELECT FIELDS(ALL) FROM Task WHERE ${toDos} AND Id > '${tasks[0]?.Id ?? ''}' ORDER BY Id LIMIT 200`]);
   });
 
   test('the stages are read in full on every pass, and stored under the name a deal has for its stage', async () => {

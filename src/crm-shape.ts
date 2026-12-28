@@ -13,7 +13,10 @@ export type CrmStage = Dated & { name?: string | null; pipelineId?: string | nul
   status?: 'open' | 'won' | 'lost' | null; active?: boolean | null };
 /** What a person wrote on a contact, a company or a deal. `body` is as the provider keeps it, which may be HTML. */
 export type CrmNote = Shared & { body?: string | null; contactId?: string | null; companyId?: string | null; dealId?: string | null };
-export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage; notes: CrmNote };
+/** Something to do, done or not, due on a day. `type` and `priority` are the provider's own values. */
+export type CrmTask = Shared & { subject?: string | null; body?: string | null; status?: 'open' | 'done' | null; dueDate?: string | null; completedAt?: string | null;
+  priority?: string | null; type?: string | null; contactId?: string | null; companyId?: string | null; dealId?: string | null };
+export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage; notes: CrmNote; tasks: CrmTask };
 export type CrmStream = keyof CrmRecords;
 
 export type CrmRaw = Readonly<Record<string, unknown>>;
