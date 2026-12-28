@@ -1,10 +1,11 @@
 import type { Route } from '../testing.js';
 
 type Item = Readonly<Record<string, unknown>> & { id: number };
-export type FakePipedriveAccount = { companyDomain: string; apiToken: string; persons?: readonly Item[]; organizations?: readonly Item[]; deals?: readonly Item[] };
+export type FakePipedriveAccount = { companyDomain: string; apiToken: string; persons?: readonly Item[]; organizations?: readonly Item[]; deals?: readonly Item[]; users?: readonly Item[] };
 
 /**
- * An account reached with a company domain and an API token: the sign-in check and the three lists `pipedriveCrm` reads, with `limit`, `cursor` and `updated_since`.
+ * An account reached with a company domain and an API token: the sign-in check, the three lists `pipedriveCrm` reads, with `limit`, `cursor` and `updated_since`,
+ * and its users, in one answer.
  * Pass a function to change what the account holds between requests.
  */
 export function fakePipedrive(input: FakePipedriveAccount | (() => FakePipedriveAccount)): Route[] {
@@ -21,5 +22,6 @@ export function fakePipedrive(input: FakePipedriveAccount | (() => FakePipedrive
     return Response.json({ success: true, data, additional_data: { next_cursor: left.length > data.length ? String(data.at(-1)?.id) : null } });
   }) });
   return [{ method: 'GET', url: at('/v1/users/me'), respond: request => signedIn(request, () => Response.json({ success: true, data: { id: 1, company_id: 1, name: 'Fake user' } })) },
-    list('persons'), list('organizations'), list('deals')];
+    list('persons'), list('organizations'), list('deals'),
+    { method: 'GET', url: at('/v1/users'), respond: request => signedIn(request, () => Response.json({ success: true, data: account().users ?? [] })) }];
 }

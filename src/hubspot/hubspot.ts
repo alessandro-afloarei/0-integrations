@@ -55,6 +55,7 @@ const accountSchema = z.object({ portalId: z.union([z.number().int().positive(),
 const pipelinesSchema = z.object({ results: z.array(z.object({ stages: z.array(z.object({ id: z.string(), label: z.string() })) })) });
 const ownersSchema = z.object({ results: z.array(z.unknown()) });
 const ownerSchema = z.object({ id: z.string(), email: z.string().nullish(), firstName: z.string().optional(), lastName: z.string().optional() });
+const ownerPageSchema = z.object({ results: z.array(z.object({ id: z.string().min(1) }).loose()), paging: z.object({ next: z.object({ after: z.string().min(1) }).optional() }).optional() });
 
 function emailAddress(person: unknown): string | null {
   if (!isRecord(person) || typeof person.email !== 'string' || /\p{Cc}/u.test(person.email)) return null;
@@ -249,7 +250,7 @@ const SEARCH_INTERVAL_MS = 200;
 // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 
-/** Contacts, companies and deals for `syncWorker`, with every property of the account, or only the ones named here. */
+/** Contacts, companies and deals for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners. */
 export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<HubSpotObject, readonly string[]>> } = {}): Source<typeof hubspot> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   const stream = (object: HubSpotObject): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
@@ -302,7 +303,22 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Hu
         yield { raw, done: cursor === null, next: cursor === null ? { page: null, since: started } : { page: cursor, started, ...(since === undefined ? {} : { since }) } };
       }
     } });
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
+  // Owners have no filter for what changed, so every pass reads them all: the live ones, then the archived ones, whom a record may still name.
+  // `archived` answers only the archived ones: https://developers.hubspot.com/docs/api-reference/latest/crm/owners/get-owners, read 2026-12-28.
+  const owners: Source<typeof hubspot>['streams'][string] = { changes: false, stable: false, async *pages(client, { args, from, signal }) {
+    if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');
+    const call = caller(client, signal);
+    // A bookmark is the list and the cursor in it.
+    const load = async (at = 'false:') => {
+      const [, archived, after] = /^(false|true):(.*)$/u.exec(at) ?? [];
+      if (archived === undefined) throw new TypeError('from_invalid');
+      const { results, paging } = await call('/crm/owners/2026-09', ownerPageSchema, undefined, { limit: '100', archived, ...(after ? { after } : {}) });
+      const next = paging?.next?.after;
+      return { items: results, skipped: [], cursor: next === undefined ? archived === 'false' ? 'true:' : null : `${archived}:${next}` };
+    };
+    for await (const { items, cursor } of paginate(load, from?.page ?? undefined)) yield { raw: items, done: cursor === null, next: cursor === null ? null : { page: cursor } };
+  } };
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners } };
 }
 
 // A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
@@ -325,4 +341,7 @@ export const hubspotCrmShape: CrmShape = {
   deals: crmFields<'deals'>(p => ({ name: text(p.dealname), amount: number(p.amount), currency: text(p.deal_currency_code),
     status: p.hs_is_closed_won === 'true' ? 'won' : p.hs_is_closed === 'true' ? 'lost' : p.hs_is_closed === 'false' ? 'open' : null,
     stageId: text(p.dealstage), pipelineId: text(p.pipeline), closeDate: day(p.closedate), companyId: text(p.hs_primary_associated_company) })),
+  // An owner's fields are on the record itself. A queue has no name.
+  owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: typeof raw.archived === 'boolean' ? !raw.archived : null,
+    createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) }),
 };

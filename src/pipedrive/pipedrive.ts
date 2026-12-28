@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, day, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, flag, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { parseAnswer } from '../parse.js';
 import { isRecord } from '../rules.js';
 import { catalogueSource, type Source } from '../sync-source.js';
 
@@ -7,10 +9,18 @@ import { catalogueSource, type Source } from '../sync-source.js';
 // answered the 21st with a 429 on 2026-12-27.
 const INTERVAL_MS = 150;
 
-/** Persons, organizations and deals for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies` and `deals`. */
+const usersSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()) });
+
+/** Persons, organizations, deals and users for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals` and `owners`. */
 export function pipedriveCrm(): Source<typeof pipedrive> {
-  return catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' } },
+  const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' } },
     { minIntervalMs: INTERVAL_MS });
+  // One answer has every user of the company, with no page and no filter for what changed, so one pass is enough to know that a user is gone:
+  // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
+  return { ...source, streams: { ...source.streams, owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
+    if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');
+    yield { raw: parseAnswer(usersSchema, await client.json('/v1/users', { signal })).data, next: null, done: true };
+  } } } };
 }
 
 const shared = (raw: CrmRaw) => ({ ownerId: text(raw.owner_id), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) });
@@ -25,7 +35,10 @@ const located = (found: unknown) => {
   return parts.length > 0 ? parts : address({ street: value, city: null, region: null, postalCode: null, country: null });
 };
 
-/** @internal Read through `crmRecord`. The fields are those a real account listed on 2026-12-27. */
+// A user's times are "YYYY-MM-DD HH:MM:SS" with no zone. The other lists of that version state the same format as UTC, the page of the users does not.
+const utc = (value: unknown) => time(typeof value === 'string' ? value.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/u, '$1T$2Z') : value);
+
+/** @internal Read through `crmRecord`. The fields are those a real account listed on 2026-12-27, and for a user those of Pipedrive's reference: no real account has listed its users yet. */
 export const pipedriveCrmShape: CrmShape = {
   // No job title and no address: a person's list record has neither.
   contacts: raw => ({ firstName: text(raw.first_name), lastName: text(raw.last_name), emails: primaryFirst(raw.emails), phones: primaryFirst(raw.phones),
@@ -37,4 +50,5 @@ export const pipedriveCrmShape: CrmShape = {
     status: raw.status === 'open' || raw.status === 'won' || raw.status === 'lost' ? raw.status : null, stageId: text(raw.stage_id),
     pipelineId: text(raw.pipeline_id), closeDate: day(raw.close_time) ?? day(raw.expected_close_date), companyId: text(raw.org_id),
     contactId: text(raw.person_id), ...shared(raw) }),
+  owners: raw => ({ name: text(raw.name), email: text(raw.email), active: flag(raw.active_flag), createdAt: utc(raw.created), updatedAt: utc(raw.modified) }),
 };

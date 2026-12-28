@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, day, number, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, flag, number, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -10,7 +10,7 @@ import { parseAnswer } from '../parse.js';
 import { httpDate } from '../retry-after.js';
 import type { Source } from '../sync-source.js';
 
-const OBJECTS: Record<CrmStream, string> = { contacts: 'Contact', companies: 'Account', deals: 'Opportunity' };
+const OBJECTS: Record<CrmStream, string> = { contacts: 'Contact', companies: 'Account', deals: 'Opportunity', owners: 'User' };
 const QUERY = salesforce.operations.query.path;
 // `FIELDS(ALL)` is answered only with a limit of at most 200 rows, and a query of named fields with up to 2,000 a request:
 // https://developer.salesforce.com/docs/atlas.en-us.soql_sosl.meta/soql_sosl/sforce_api_calls_soql_select_fields.htm and
@@ -25,7 +25,7 @@ const REST = new RegExp(`^/services(${QUERY}/[\\w-]+)$`, 'u');
 const stored = (row: { Id: string } & CrmRaw) => ({ id: row.Id, ...Object.fromEntries(Object.entries(row).filter(([name, value]) => name !== 'attributes' && value !== null)) });
 
 /**
- * Contacts, accounts and opportunities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies` and `deals`.
+ * Contacts, accounts, opportunities and users for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals` and `owners`.
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
@@ -72,12 +72,13 @@ Source<typeof salesforce | typeof salesforcesandbox> {
       }
     } };
   };
-  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
+  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners') } };
 }
 
 const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
   region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
-const shared = (raw: CrmRaw) => ({ ownerId: text(raw.OwnerId), createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });
+const dated = (raw: CrmRaw) => ({ createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });
+const shared = (raw: CrmRaw) => ({ ownerId: text(raw.OwnerId), ...dated(raw) });
 
 /** @internal Read through `crmRecord`. The fields are those of Salesforce's object reference, read 2026-12-28: no real org has answered yet. */
 export const salesforceCrmShape: CrmShape = {
@@ -90,4 +91,6 @@ export const salesforceCrmShape: CrmShape = {
   deals: raw => ({ name: text(raw.Name), amount: number(raw.Amount), currency: text(raw.CurrencyIsoCode),
     status: raw.IsWon === true ? 'won' : raw.IsClosed === true ? 'lost' : raw.IsClosed === false ? 'open' : null, stageId: text(raw.StageName),
     closeDate: day(raw.CloseDate), companyId: text(raw.AccountId), ...shared(raw) }),
+  // Every user of the org, also one of a portal or of Chatter only. A user is never deleted, only made inactive.
+  owners: raw => ({ name: text(raw.Name), email: text(raw.Email), active: flag(raw.IsActive), ...dated(raw) }),
 };

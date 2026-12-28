@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { crmRecord } from './crm.js';
 
 const lisbon = { street: 'Rua do Ouro 1', city: 'Lisboa', region: 'Lisboa', postalCode: '1100-060', country: 'Portugal' };
@@ -122,6 +122,44 @@ test('a Salesforce opportunity is open, won or lost, and a field `salesforceCrm`
   expect(opportunity({ Name: 'x', Amount: 0 })).toMatchObject({ status: null, amount: 0, currency: null, closeDate: null, stageId: null, companyId: null });
   expect(crmRecord('salesforce', 'contacts', { id: '003000000000000012' })).toEqual({ id: '003000000000000012', firstName: null, lastName: null, emails: [], phones: [],
     jobTitle: null, companyId: null, addresses: [], ownerId: null, createdAt: null, updatedAt: null, raw: { id: '003000000000000012' } });
+});
+
+// A HubSpot owner and a Pipedrive user as their references describe them, a Salesforce user as `salesforceCrm` stores it: no real account has listed them yet.
+const owners = {
+  hubspot: { id: '77', email: 'sam@lumen.test', type: 'PERSON', firstName: 'Sam', lastName: 'Lee', userId: 9001, userIdIncludingInactive: 9001,
+    createdAt: '2025-06-01T08:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', archived: false, teams: [{ id: '4', name: 'Iberia', primary: true }] },
+  pipedrive: { id: 77, name: 'Sam Lee', default_currency: 'EUR', locale: 'pt_PT', lang: 1, email: 'sam@lumen.test', phone: null, activated: true, last_login: '2026-01-04 18:00:00',
+    created: '2025-06-01 08:00:00', modified: '2026-01-05 00:00:00', active_flag: true, timezone_name: 'Europe/Lisbon', role_id: 1, icon_url: null, is_you: false, is_deleted: false },
+  salesforce: { id: '005000000000000077', Id: '005000000000000077', Username: 'sam@lumen.test.kit', FirstName: 'Sam', LastName: 'Lee', Name: 'Sam Lee', Email: 'sam@lumen.test',
+    IsActive: true, UserType: 'Standard', CreatedDate: '2025-06-01T08:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000', SystemModstamp: '2026-01-05T00:00:02.000+0000' },
+};
+
+test('an owner reads the same from all three: a name, an email and whether the person can still sign in, with no owner of its own', () => {
+  const owner = { name: 'Sam Lee', email: 'sam@lumen.test', active: true, createdAt: '2025-06-01T08:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z' };
+  expect(crmRecord('hubspot', 'owners', owners.hubspot)).toEqual({ ...owner, id: '77', raw: owners.hubspot });
+  // A Pipedrive user's times have no zone, and are read as UTC wherever the app runs.
+  vi.stubEnv('TZ', 'Asia/Tokyo');
+  try {
+    expect(crmRecord('pipedrive', 'owners', owners.pipedrive)).toEqual({ ...owner, id: '77', raw: owners.pipedrive });
+  } finally { vi.unstubAllEnvs(); }
+  expect(crmRecord('salesforce', 'owners', owners.salesforce)).toEqual({ ...owner, id: '005000000000000077', raw: owners.salesforce });
+  expect(crmRecord('salesforcesandbox', 'owners', owners.salesforce)).toEqual(crmRecord('salesforce', 'owners', owners.salesforce));
+  // The id is the one a contact, a company and a deal have as `ownerId`.
+  expect(crmRecord('pipedrive', 'deals', pipedrive.deal).ownerId).toBe(crmRecord('pipedrive', 'owners', owners.pipedrive).id);
+});
+
+test('an archived, deactivated or inactive owner is not active, and what the record does not say is null', () => {
+  expect(crmRecord('hubspot', 'owners', { ...owners.hubspot, archived: true })).toMatchObject({ active: false, name: 'Sam Lee' });
+  expect(crmRecord('pipedrive', 'owners', { ...owners.pipedrive, active_flag: false })).toMatchObject({ active: false });
+  expect(crmRecord('salesforce', 'owners', { ...owners.salesforce, IsActive: false })).toMatchObject({ active: false });
+  // A HubSpot queue has no name, and one name is not padded.
+  expect(crmRecord('hubspot', 'owners', { id: '9', type: 'QUEUE' })).toEqual({ id: '9', name: null, email: null, active: null, createdAt: null, updatedAt: null, raw: { id: '9', type: 'QUEUE' } });
+  expect(crmRecord('hubspot', 'owners', { id: '9', lastName: 'Lee' }).name).toBe('Lee');
+  expect(crmRecord('pipedrive', 'owners', { id: 9, modified: null, created: '2025-06-01T08:00:00+01:00' })).toEqual({ id: '9', name: null, email: null, active: null,
+    createdAt: '2025-06-01T07:00:00.000Z', updatedAt: null, raw: { id: 9, modified: null, created: '2025-06-01T08:00:00+01:00' } });
+  // Read with a field list that leaves `IsActive` out, whether the user is active is not known.
+  expect(crmRecord('salesforce', 'owners', { id: '005000000000000077', Name: 'Sam Lee' })).toMatchObject({ active: null, email: null, createdAt: null });
+  expect(crmRecord('salesforce', 'owners', owners.salesforce)).not.toHaveProperty('ownerId');
 });
 
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {

@@ -22,7 +22,7 @@ Sign in with `startConnect(hubspot, ...)` and `finishConnect(hubspot, ...)`:
 
 ## Sync
 
-`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies` and `deals`:
+`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies`, `deals` and `owners`:
 
 ```ts
 const worker = syncWorker({ app, store, query, sources: [hubspotCrm()], onChanges });
@@ -30,15 +30,16 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 ```
 
 - **Properties:** By default each turn that finds records reads the account's property list once and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. The default also leaves out `hs_v2_time_in_current_stage`, described as the time spent in a stage so far; `hs_v2_date_entered_current_stage` says the same and stays. To store less, name the ones you want, and you get exactly those: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps the default. Naming fewer does not make fewer records count as changed: each record keeps its `updatedAt`, which moves with every edit.
-- **Arguments:** The three streams take none. One that is enabled with `args` asks HubSpot for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. The `enable` call has already started the stream over, with no bookmark and no `freshAsOf`, so call `enable` again without them.
+- **Arguments:** The streams take none. One that is enabled with `args` asks HubSpot for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. The `enable` call has already started the stream over, with no bookmark and no `freshAsOf`, so call `enable` again without them.
 - **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
-- **Changes:** Between full passes, each stream reads only what changed.
+- **Changes:** Between full passes, `contacts`, `companies` and `deals` read only what changed.
+- **Owners:** HubSpot has no way to ask only for the owners that changed, so every pass reads them all, a hundred a request: the live ones, then the archived ones, whom a record may still name. With the default schedule that is every hour. An owner is stored as HubSpot sent it, and one missing from two passes in a row is marked deleted.
 - **Deletions:** A record is marked deleted when two full passes in a row do not find it, so with the default schedule that takes up to about two days. HubSpot says that a new or updated record may take a few moments to appear in its search, so missing from one pass does not prove that a record is gone.
 - **Requests:** A page is up to 200 records: one search finds their ids, and a batch read for each 100 of them has their properties. A record deleted between the two is left out. If HubSpot leaves one out without saying that it was not found, the page fails and is read again later.
-- **Pace:** One request every 200 ms, for HubSpot's limit of five searches a second. The three streams of a connection share that interval only when the app's `keys` have `pace`. Without it each stream paces itself, and together they can exceed the limit. A first sync takes three requests per 200 records, so about 5 minutes per 100,000 records at best. When HubSpot refuses or fails a request, the turn ends, and a later one goes on from the last saved page. At the third failure in a row, unless HubSpot was only down or busy, the pass [starts over](sync.md#when-something-goes-wrong).
-- **Scopes:** The default ones are enough, for the property list too.
-- **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as Pipedrive's.
+- **Pace:** One request every 200 ms, for HubSpot's limit of five searches a second. The streams of a connection share that interval only when the app's `keys` have `pace`. Without it each stream paces itself, and together they can exceed the limit. A first sync takes three requests per 200 records, so about 5 minutes per 100,000 records at best. When HubSpot refuses or fails a request, the turn ends, and a later one goes on from the last saved page. At the third failure in a row, unless HubSpot was only down or busy, the pass [starts over](sync.md#when-something-goes-wrong).
+- **Scopes:** The default ones are enough, for the property list too. The owners need `crm.objects.owners.read`, which is one of them: a token without it fails that stream only.
+- **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as Pipedrive's and Salesforce's.
 
 ## Fake (`0-integrations/hubspot/fake`)
 
-`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have).
+`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have). An owner with `archived: true` is listed only when the request asks for the archived ones, and the owners come a page at a time.
