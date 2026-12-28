@@ -430,6 +430,8 @@ test('with the fields that were read, a field that reads none of them was not re
     phones: 'unread', jobTitle: 'unread', companyId: 'unread', addresses: 'empty', ownerId: 'unread', createdAt: 'unread', updatedAt: 'unread' });
   expect(crmGaps('salesforce', 'activities', { id: '00U000000000000071' }, ['Subject'])).toEqual({ subject: 'empty', body: 'unread', startAt: 'unread', endAt: 'unread',
     direction: 'unsupported', contactId: 'unread', companyId: 'unread', dealId: 'unread', ownerId: 'unread', createdAt: 'unread', updatedAt: 'unread' });
+  // Salesforce takes a field's name in any case, so a list written in another case names the same fields.
+  expect(crmGaps('salesforce', 'contacts', { id: '003000000000000012' }, ['email', 'FIRSTNAME'])).toMatchObject({ emails: 'empty', firstName: 'empty', lastName: 'unread' });
   // Pipedrive's lists have every field, so there is no list to pass. One that is passed is taken at its word.
   expect(crmGaps('pipedrive', 'deals', { id: 3 }, [])).toMatchObject({ name: 'unread', amount: 'unread' });
 });

@@ -49,12 +49,12 @@ export function crmGaps<S extends CrmStream>(provider: string, stream: S, raw: u
   const from = at?.(raw) ?? raw;
   const gaps = fields.flatMap(([name, field]): [string, CrmGap][] => {
     if (typeof field !== 'function') return [[name, field]];
-    // The provider's fields this one looks at, for this record.
-    const asked = new Set<string | symbol>();
-    const value = field(new Proxy(from, { get: (target, key) => { asked.add(key); return target[key as string]; } }), raw);
+    // The provider's fields this one looks at, for this record. Salesforce takes a field's name in any case, and no CRM here has two that differ only by it.
+    const asked = new Set<string>();
+    const value = field(new Proxy(from, { get: (target, key) => { asked.add(String(key).toLowerCase()); return target[key as string]; } }), raw);
     if (value === undefined) return [[name, 'unsupported']];
     if (value !== null && !(Array.isArray(value) && value.length === 0)) return [];
-    return [[name, read !== undefined && asked.size > 0 && !read.some(asking => asked.has(asking)) ? 'unread' : 'empty']];
+    return [[name, read !== undefined && asked.size > 0 && !read.some(asking => asked.has(asking.toLowerCase())) ? 'unread' : 'empty']];
   });
   return Object.fromEntries(gaps) as Partial<Record<Exclude<keyof CrmRecords[S], 'id' | 'raw'>, CrmGap>>;
 }
