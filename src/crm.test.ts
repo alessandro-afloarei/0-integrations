@@ -64,8 +64,42 @@ test('a deal is open, won or lost in both, and a closed one has the day it close
   expect(pipedriveDeal({ status: 'deleted', value: 0 })).toMatchObject({ status: null, amount: 0, closeDate: null });
 });
 
+// Shaped as Salesforce's object reference describes them and as `salesforceCrm` stores them, with made-up values: no real org has answered yet.
+const salesforce = {
+  contact: { id: '003000000000000012', Id: '003000000000000012', IsDeleted: false, AccountId: '001000000000000009', FirstName: 'Ana', LastName: 'Lima', Name: 'Ana Lima',
+    Email: 'ana@lumen.test', Phone: '+351 21 000 0000', MobilePhone: '+351 91 000 0000', Title: 'Buyer', OwnerId: '005000000000000077', Tier__c: 'gold',
+    CreatedDate: '2026-01-02T03:04:05.000+0000', LastModifiedDate: '2026-02-03T04:05:06.000+0000', SystemModstamp: '2026-02-03T04:05:09.000+0000' },
+  account: { id: '001000000000000009', Id: '001000000000000009', Name: 'Lumen', Website: 'https://lumen.test', NumberOfEmployees: 250, OwnerId: '005000000000000077',
+    CreatedDate: '2026-01-01T00:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000' },
+  opportunity: { id: '006000000000000003', Id: '006000000000000003', Name: 'Lumen renewal', Amount: 1500.5, CurrencyIsoCode: 'EUR', StageName: 'Negotiation/Review', CloseDate: '2026-04-30',
+    IsClosed: false, IsWon: false, AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-01T00:00:00.000+0000', LastModifiedDate: '2026-03-09T00:00:00.000+0000' },
+};
+
+test('a Salesforce contact, account and opportunity read in the same shape, with the stage by its name and no pipeline or contact on a deal', () => {
+  const common = { ownerId: '005000000000000077' };
+  expect(crmRecord('salesforce', 'contacts', salesforce.contact)).toEqual({ ...common, id: '003000000000000012', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'],
+    phones: ['+351 21 000 0000', '+351 91 000 0000'], jobTitle: 'Buyer', companyId: '001000000000000009', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z',
+    raw: salesforce.contact });
+  expect(crmRecord('salesforce', 'companies', salesforce.account)).toEqual({ ...common, id: '001000000000000009', name: 'Lumen', website: 'https://lumen.test', employees: 250,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', raw: salesforce.account });
+  const deal = crmRecord('salesforce', 'deals', salesforce.opportunity);
+  expect(deal).toEqual({ ...common, id: '006000000000000003', name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', stageId: 'Negotiation/Review', closeDate: '2026-04-30',
+    companyId: '001000000000000009', createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-09T00:00:00.000Z', raw: salesforce.opportunity });
+  for (const absent of ['pipelineId', 'contactId']) expect(deal).not.toHaveProperty(absent);
+});
+
+test('a Salesforce opportunity is open, won or lost, and a field `salesforceCrm` left out as empty reads as empty', () => {
+  const opportunity = (fields: Record<string, unknown>) => crmRecord('salesforce', 'deals', { id: '006000000000000003', ...fields });
+  expect(opportunity({ IsClosed: true, IsWon: true })).toMatchObject({ status: 'won' });
+  expect(opportunity({ IsClosed: true, IsWon: false })).toMatchObject({ status: 'lost' });
+  // Read with a field list that leaves the two out, the status is not known. An org with one currency has no `CurrencyIsoCode`.
+  expect(opportunity({ Name: 'x', Amount: 0 })).toMatchObject({ status: null, amount: 0, currency: null, closeDate: null, stageId: null, companyId: null });
+  expect(crmRecord('salesforce', 'contacts', { id: '003000000000000012' })).toEqual({ id: '003000000000000012', firstName: null, lastName: null, emails: [], phones: [],
+    jobTitle: null, companyId: null, ownerId: null, createdAt: null, updatedAt: null, raw: { id: '003000000000000012' } });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
-  expect(() => crmRecord('salesforce', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: salesforce contacts'));
+  expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));
   expect(() => crmRecord('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
   // A deleted record's payload is null.

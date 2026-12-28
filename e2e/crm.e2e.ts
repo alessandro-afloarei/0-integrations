@@ -3,22 +3,26 @@ import { expect, inject, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { salesforce } from '0-integrations/catalogue/salesforce';
 import { crmRecord, type CrmCompany, type CrmContact, type CrmDeal } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
+import { salesforceCrm } from '0-integrations/salesforce';
+import { fakeSalesforce } from '0-integrations/salesforce/fake';
 import { syncWorker } from '0-integrations/sync';
+import { fakeProvider } from '0-integrations/testing';
 import { queryOf, testDatabase } from './support/database.js';
-import { connectOAuth, keyConnect, OAUTH_CLIENT, openApp, outcome } from './support/derive.js';
+import { connectOAuth, GOOD_KEY, keyConnect, OAUTH_CLIENT, openApp, outcome } from './support/derive.js';
 import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
 
-test.skipIf(url === '')('a HubSpot account and a Pipedrive account are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
+test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce org are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const pipedriveKey = signInWith(pipedrive, 'key');
-  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
 
   // The same contact, company and deal, as each CRM keeps them.
@@ -35,23 +39,35 @@ test.skipIf(url === '')('a HubSpot account and a Pipedrive account are read as o
     organizations: [{ id: 9, name: 'Lumen', add_time: '2026-01-01T00:00:00Z', update_time: '2026-01-05T00:00:00Z', owner_id: 77, website: 'https://lumen.test', employee_count: 250,
       address: null }],
     deals: [{ id: 3, title: 'Lumen renewal', value: 1500.5, currency: 'EUR', status: 'open', stage_id: 4, pipeline_id: 1, person_id: 12, org_id: 9, owner_id: 77,
-      add_time: '2026-03-01T00:00:00Z', update_time: '2026-03-09T00:00:00Z', close_time: null, expected_close_date: '2026-04-30' }] })]);
+      add_time: '2026-03-01T00:00:00Z', update_time: '2026-03-09T00:00:00Z', close_time: null, expected_close_date: '2026-04-30' }] }),
+  // The org answers who is signed in and the queries, and the fake derived from the entry answers the OAuth sign-in with the org's address.
+  ...fakeSalesforce({ domain: 'kit', token: GOOD_KEY,
+    Contact: [{ Id: '003000000000000012', FirstName: 'Ana', LastName: 'Lima', Email: 'ana@lumen.test', Phone: '+351 21 000 0000', Title: 'Buyer', Fax: null, Tier__c: 'gold',
+      AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-01-02T03:04:05.000+0000', LastModifiedDate: '2026-02-03T04:05:06.000+0000',
+      SystemModstamp: '2026-02-03T04:05:06.000+0000' }],
+    Account: [{ Id: '001000000000000009', Name: 'Lumen', Website: 'https://lumen.test', NumberOfEmployees: 250, OwnerId: '005000000000000077',
+      CreatedDate: '2026-01-01T00:00:00.000+0000', LastModifiedDate: '2026-01-05T00:00:00.000+0000', SystemModstamp: '2026-01-05T00:00:00.000+0000' }],
+    Opportunity: [{ Id: '006000000000000003', Name: 'Lumen renewal', Amount: 1500.5, CurrencyIsoCode: 'EUR', StageName: 'Negotiation/Review', CloseDate: '2026-04-30', IsClosed: false,
+      IsWon: false, AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-01T00:00:00.000+0000', LastModifiedDate: '2026-03-09T00:00:00.000+0000',
+      SystemModstamp: '2026-03-09T00:00:00.000+0000' }] }),
+  ...fakeProvider(salesforce, { key: GOOD_KEY, client: OAUTH_CLIENT, values: { instanceUrl: 'https://kit.my.salesforce.com' } })]);
   const { connection: onHubspot = '' } = await outcome((await connectOAuth(app, world, hubspot)).done, hubspot);
   const { connection: onPipedrive = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
-  expect([onHubspot, onPipedrive]).not.toContain('');
+  const { connection: onSalesforce = '' } = await outcome((await connectOAuth(app, world, salesforce)).done, salesforce);
+  expect([onHubspot, onPipedrive, onSalesforce]).not.toContain('');
 
   const handed: Record<string, CrmContact | CrmCompany | CrmDeal> = {}, errors: unknown[] = [];
-  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm()], onError: error => { errors.push(error); },
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
       if (stream !== 'contacts' && stream !== 'companies' && stream !== 'deals') throw new Error(`unexpected stream ${stream}`);
       for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw);
       return Promise.resolve();
     } });
-  for (const connection of [onHubspot, onPipedrive]) expect(await worker.enable(connection, app.owner)).toBe(true);
+  for (const connection of [onHubspot, onPipedrive, onSalesforce]) expect(await worker.enable(connection, app.owner)).toBe(true);
   await worker.tick({ until: Date.now() + 30_000 });
   expect(errors).toEqual([]);
 
-  // One shape: the same person, company and deal read the same from both, apart from ids and what only one of the two CRMs has.
+  // One shape: the same person, company and deal read the same from all three, apart from ids and what only some of the CRMs have.
   const common = { ownerId: '77', raw: expect.anything() as unknown };
   expect(handed['hubspot contacts']).toEqual({ ...common, id: '501', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'], phones: ['+351 21 000 0000'], jobTitle: 'Buyer',
     companyId: '901', createdAt: null, updatedAt: '2026-02-03T04:05:06.000Z' });
@@ -63,11 +79,19 @@ test.skipIf(url === '')('a HubSpot account and a Pipedrive account are read as o
   const deal = { ...common, name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', closeDate: '2026-04-30', updatedAt: '2026-03-09T00:00:00.000Z' };
   expect(handed['hubspot deals']).toEqual({ ...deal, id: '301', stageId: 'contractsent', pipelineId: 'default', companyId: '901', createdAt: null });
   expect(handed['pipedrive deals']).toEqual({ ...deal, id: '3', stageId: '4', pipelineId: '1', companyId: '9', contactId: '12', createdAt: '2026-03-01T00:00:00.000Z' });
+  const inSalesforce = { ownerId: '005000000000000077' };
+  expect(handed['salesforce contacts']).toEqual({ ...common, ...inSalesforce, id: '003000000000000012', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'],
+    phones: ['+351 21 000 0000'], jobTitle: 'Buyer', companyId: '001000000000000009', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z' });
+  expect(handed['salesforce companies']).toEqual({ ...company, ...inSalesforce, id: '001000000000000009', createdAt: '2026-01-01T00:00:00.000Z' });
+  expect(handed['salesforce deals']).toEqual({ ...deal, ...inSalesforce, id: '006000000000000003', stageId: 'Negotiation/Review', companyId: '001000000000000009',
+    createdAt: '2026-03-01T00:00:00.000Z' });
 
-  // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property is left out.
+  // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property or Salesforce field is left out.
   expect(handed['hubspot contacts']?.raw).toMatchObject({ properties: { my_tier: 'gold' } });
   expect(handed['hubspot contacts']?.raw).not.toHaveProperty('properties.fax');
   expect(handed['pipedrive contacts']?.raw).toMatchObject({ custom_fields: { tier: 'gold' }, name: 'Ana Lima' });
+  expect(handed['salesforce contacts']?.raw).toMatchObject({ Tier__c: 'gold', Id: '003000000000000012' });
+  for (const left of ['Fax', 'attributes']) expect(handed['salesforce contacts']?.raw).not.toHaveProperty(left);
 
   // Read back later from the stored rows, with the provider from the join, a record is the same one.
   const rows = await sql<{ provider: string; stream: 'contacts' | 'companies' | 'deals'; payload: unknown }[]>`select s.provider, r.stream, r.payload from integrations.records r

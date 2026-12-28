@@ -101,6 +101,14 @@
       "types": "./dist/pipedrive/fake.d.ts",
       "default": "./dist/pipedrive/fake.js"
     },
+    "./salesforce": {
+      "types": "./dist/salesforce/salesforce.d.ts",
+      "default": "./dist/salesforce/salesforce.js"
+    },
+    "./salesforce/fake": {
+      "types": "./dist/salesforce/fake.d.ts",
+      "default": "./dist/salesforce/fake.js"
+    },
     "./exa": {
       "types": "./dist/exa/exa.d.ts",
       "default": "./dist/exa/exa.js"
