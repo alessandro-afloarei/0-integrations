@@ -130,7 +130,8 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 
 - **`read`** is what tells `unread` from `empty`: the names of the provider's fields that were read. Pass the list you gave the source, `hubspotCrm({ properties })` or `salesforceCrm({ fields })`, or the fields the connection may see. Without it a field that was not read counts as `empty`: a stored record does not say which of its fields were left out.
 - **A field that reads several of the provider's fields** is `unread` only when none of them was read. A HubSpot deal's `status` reads `hs_is_closed_won` and `hs_is_closed`.
-- **What is always read** is never `unread`: the times of a HubSpot record, which are beside its properties, and every field of Pipedrive's lists.
+- **The times of a HubSpot record** are beside its properties and always read, so they are never `unread`.
+- **Pipedrive's lists have every field,** so leave `read` out for its records: a list you pass is taken at its word there too.
 - It throws what `crmRecord` throws, for a provider or stream with no shape and for a record with no id.
 
 ## Limits to know
