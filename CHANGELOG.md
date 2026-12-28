@@ -3,7 +3,7 @@
 > [!NOTE]
 > Release history, newest first, with upgrade notes for breaking changes.
 
-## Unreleased
+## 0.20.0
 
 ### Upgrade
 

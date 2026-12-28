@@ -10,6 +10,19 @@
 - **Open seams** — Keep the handler, storage adapters, and React UI optional and replaceable.
 - **One file per provider** — Provider facts live in `src/catalogue/<id>.ts`, never in a central `switch`.
 
+## Next, in order
+
+Each step ends with something an adopter can use. A system counts as done only once it ran against a real account.
+
+1. **CRM, finished** — Salesforce, then Attio, Close and Zoho behind [`crmRecord`](docs/modules/crm.md); owners, stages, notes, tasks and activities; an empty field that says why it is empty.
+2. **Fresh data, shaped per customer** — provider webhooks registered and renewed by the library and merged with polling; signed events to your own receivers; field mapping, custom fields and custom objects.
+3. **Safe writes** — an error that says whether the write left; a key against duplicates on every write; writes in the common shape.
+4. **Assistants** — approval for one risky call, rules that keep values away from the model, allow lists per customer and person.
+5. **Operating it** — an event for every request with an OpenTelemetry adapter, open problems as a list, an audit trail, vault keys in a KMS, operator screens as React components.
+6. **More categories** — ticketing, accounting, HR and recruiting, then files, chat and mail, each built the way CRM was.
+7. **Enterprise systems** — sign-in with a signed JWT, Microsoft's business systems, ServiceNow, Workday and NetSuite, intake by SFTP and CSV.
+8. **1.0** — the `verified` tier below, a threat model, a compatibility promise and an external security audit.
+
 ## Not planned
 
 - Hosted service or dashboard.
