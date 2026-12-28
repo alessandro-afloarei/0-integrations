@@ -348,7 +348,7 @@ describe('the HubSpot source', () => {
   const record = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z'): HubSpotRecord => ({ id: String(id), properties, updatedAt });
   const records = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => record(from + at));
   const read = async (routes: readonly Route[], { object = 'contacts', from = null, signal = new AbortController().signal, ...options }:
-  { object?: HubSpotObject | 'notes'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
+  { object?: HubSpotObject | 'notes' | 'tasks'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: dated(fake.fetch) });
     for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
@@ -359,11 +359,11 @@ describe('the HubSpot source', () => {
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has four streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
+  test('it has five streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false]]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
@@ -500,6 +500,20 @@ describe('the HubSpot source', () => {
     expect([named.paths.length, named.reads[0]?.properties]).toEqual([2, ['hs_note_body']]);
     // An account with no note, and a fake given none, has an empty stream.
     expect((await read(fakeHubSpot(data), { object: 'notes' })).pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.any(String) as unknown } }]);
+  });
+
+  test('the tasks are read as the three objects are, under their own paths, and a changes pass filters them by their own time of change', async () => {
+    const task = (id: number, properties: HubSpotRecord['properties'], updatedAt = '2026-01-01T09:58:00.000Z') => ({ ...record(id, properties, updatedAt), createdAt: '2026-01-01T08:00:00.000Z' });
+    const tasks = [task(1, { hs_task_subject: 'Call Ana', hs_task_status: 'NOT_STARTED', hs_task_body: null }), task(2, { hs_task_subject: 'Old', hs_task_status: 'COMPLETED' }, '2026-01-01T09:54:59.000Z')];
+    const routes = fakeHubSpot({ ...data, activities: { tasks: { records: tasks, associations: {} } } });
+    const { raw, reads, paths } = await read(routes, { object: 'tasks' });
+    expect(paths).toEqual(['POST /crm/objects/2026-09/tasks/search', 'GET /crm/properties/2026-09/tasks', 'POST /crm/objects/2026-09/tasks/batch/read']);
+    expect(reads.map(({ properties }) => properties)).toEqual([['hs_task_subject', 'hs_task_status', 'hs_task_body']]);
+    expect(raw).toEqual([{ ...tasks[0], properties: { hs_task_subject: 'Call Ana', hs_task_status: 'NOT_STARTED' } }, tasks[1]]);
+    const changed = await read(routes, { object: 'tasks', from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    expect(filtersOf(changed.searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z', 'hs_lastmodifieddate')]]);
+    expect(changed.raw.map(({ id }) => id)).toEqual(['1']);
+    expect((await read(fakeHubSpot(data), { object: 'tasks' })).raw).toEqual([]);
   });
 
   test('an answer with no usable date leaves the time to read changes from where it was, and a first pass with none leaves no such time', async () => {

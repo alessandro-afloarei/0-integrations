@@ -21,6 +21,11 @@
   reads one as `CrmNote`: `body`, `ownerId`, `createdAt`, `updatedAt` and, where the record names them, `contactId`, `companyId` and `dealId`.
   Salesforce's are the classic notes: the ones written in Lightning are not read. A HubSpot note names no record, which there is an association.
   `hubspotCrm({ properties })` takes `notes`. It follows each provider's documentation: no real account has listed its notes yet.
+- **Tasks in the common CRM shape.** The three sources have a seventh stream, `tasks`, read by change between full passes, and `crmRecord(provider, 'tasks', raw)`
+  reads one as `CrmTask`: `subject`, `body`, `status` (`open` or `done`), `dueDate`, `completedAt`, `priority`, `type`, `ownerId` and, where the record names
+  them, `contactId`, `companyId` and `dealId`. Pipedrive's are its activities, calls and meetings too, and it gains the operation `activities.list`.
+  Salesforce's include the calls and emails it logs as tasks. `hubspotCrm({ properties })` takes `tasks`.
+  It follows each provider's documentation: no real account has listed its tasks yet.
 
 ## 0.20.0
 

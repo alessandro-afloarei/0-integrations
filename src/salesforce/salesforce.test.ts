@@ -33,12 +33,12 @@ const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where
 const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
 
 describe('the Salesforce source', () => {
-  test('it has the six common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
+  test('it has the seven common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false], ['tasks', true, false]]);
   });
 
   test('the stages are read in full on every pass, and stored under the name a deal has for its stage', async () => {
@@ -120,7 +120,7 @@ describe('the Salesforce source', () => {
       } finally { for (const clock of clocks) clock.mockRestore(); }
     });
 
-  test.each([['contacts', 'Contact'], ['companies', 'Account'], ['deals', 'Opportunity'], ['notes', 'Note']] as const)('a changes pass over %s asks %s for what changed from the saved time minus the lookback', async (stream, object) => {
+  test.each([['contacts', 'Contact'], ['companies', 'Account'], ['deals', 'Opportunity'], ['notes', 'Note'], ['tasks', 'Task']] as const)('a changes pass over %s asks %s for what changed from the saved time minus the lookback', async (stream, object) => {
     const { raw, asked } = await read(fakeSalesforce({ ...org, [object]: [row(1, { SystemModstamp: '2026-01-01T09:54:59.000+0000' }), row(2)] }), { stream, from: { page: null, since: '2026-01-01T10:00:00Z' } });
     expect(asked).toEqual([`SELECT FIELDS(ALL) FROM ${object} WHERE SystemModstamp >= 2026-01-01T09:55:00Z ORDER BY Id LIMIT 200`]);
     expect(raw.map(record => record.id)).toEqual([id(2)]);

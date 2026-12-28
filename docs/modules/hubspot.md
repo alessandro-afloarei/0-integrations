@@ -22,7 +22,7 @@ Sign in with `startConnect(hubspot, ...)` and `finishConnect(hubspot, ...)`:
 
 ## Sync
 
-`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies`, `deals`, `notes`, `owners` and `stages`:
+`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies`, `deals`, `notes`, `tasks`, `owners` and `stages`:
 
 ```ts
 const worker = syncWorker({ app, store, query, sources: [hubspotCrm()], onChanges });
@@ -32,8 +32,8 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 - **Properties:** By default each turn that finds records reads the account's property list once and asks for every property on it, custom ones too. HubSpot leaves sensitive properties off that list. The default also leaves out `hs_v2_time_in_current_stage`, described as the time spent in a stage so far; `hs_v2_date_entered_current_stage` says the same and stays. To store less, name the ones you want, and you get exactly those: `hubspotCrm({ properties: { contacts: ['email', 'firstname'] } })`. An object you do not name keeps the default. Naming fewer does not make fewer records count as changed: each record keeps its `updatedAt`, which moves with every edit.
 - **Arguments:** The streams take none. One that is enabled with `args` asks HubSpot for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. The `enable` call has already started the stream over, with no bookmark and no `freshAsOf`, so call `enable` again without them.
 - **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
-- **Changes:** Between full passes, `contacts`, `companies`, `deals` and `notes` read only what changed.
-- **Notes:** Read as the three objects are, with every property of a note or the ones named under `notes`. A stored note has its text in `hs_note_body` and names no contact, company or deal: those are associations.
+- **Changes:** Between full passes, `contacts`, `companies`, `deals`, `notes` and `tasks` read only what changed.
+- **Notes and tasks:** Read as the three objects are, with every property of the object or the ones named under `notes` and `tasks`. A stored note has its text in `hs_note_body`, a task its title in `hs_task_subject`, and neither names a contact, company or deal: those are associations.
 - **Owners:** HubSpot has no way to ask only for the owners that changed, so every pass reads them all, a hundred a request: the live ones, then the archived ones, whom a record may still name. With the default schedule that is every hour. An owner is stored as HubSpot sent it, and one missing from two passes in a row is marked deleted.
 - **Stages:** One request has every deal pipeline with its stages, so every pass reads them all, every hour with the default schedule. A stage is stored as HubSpot sent it, with its pipeline beside it under `pipeline`, and one missing from a pass is marked deleted. An answer with one stage id in two pipelines is refused: a deal names its stage with one property, so an id is taken to be one of the whole account.
 - **Deletions:** A record is marked deleted when two full passes in a row do not find it, so with the default schedule that takes up to about two days. HubSpot says that a new or updated record may take a few moments to appear in its search, so missing from one pass does not prove that a record is gone.
@@ -44,4 +44,4 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 
 ## Fake (`0-integrations/hubspot/fake`)
 
-`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have). An owner with `archived: true` is listed only when the request asks for the archived ones, and the owners come a page at a time.
+`fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have). An owner with `archived: true` is listed only when the request asks for the archived ones, and the owners come a page at a time. The tasks the source reads are the records of the `tasks` activities.

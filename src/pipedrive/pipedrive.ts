@@ -19,10 +19,13 @@ const NOTES_LIMIT = 500;
 const notesSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()).nullable(),
   additional_data: z.object({ pagination: z.object({ more_items_in_collection: z.boolean() }).optional() }).nullish() });
 
-/** Persons, organizations, deals, users, stages and notes for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`, `owners`, `stages` and `notes`. */
+/**
+ * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
+ * `owners`, `stages`, `notes` and `tasks`.
+ */
 export function pipedriveCrm(): Source<typeof pipedrive> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
-    stages: { operation: 'stages.list' } },
+    stages: { operation: 'stages.list' }, tasks: { operation: 'activities.list' } },
     { minIntervalMs: INTERVAL_MS });
   // One answer has every user of the company, with no page and no filter for what changed, so one pass is enough to know that a user is gone:
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
@@ -81,6 +84,10 @@ export const pipedriveCrmShape: CrmShape = {
   // The body is HTML.
   notes: raw => ({ body: text(raw.content), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ownerId: text(raw.user_id),
     createdAt: utc(raw.add_time), updatedAt: utc(raw.update_time) }),
+  // Every activity is something to do with a day and a done flag, a call or a meeting too: `type` tells them apart. No priority: it is the number of an
+  // option of the account.
+  tasks: raw => ({ subject: text(raw.subject), body: text(raw.note), status: raw.done === true ? 'done' : raw.done === false ? 'open' : null, dueDate: day(raw.due_date),
+    completedAt: utc(raw.marked_as_done_time), type: text(raw.type), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) }),
   // No status: a deal is won or lost in any stage.
   stages: raw => ({ name: text(raw.name), pipelineId: text(raw.pipeline_id), order: number(raw.order_nr), probability: percent(raw.deal_probability),
     active: not(raw.is_deleted), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) }),

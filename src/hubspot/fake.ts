@@ -18,7 +18,7 @@ export type HubSpotFakeData = {
   pipelines: readonly (Readonly<Record<string, unknown>> & { id: string; label: string; stages: readonly (Readonly<Record<string, unknown>> & { id: string; label: string })[] })[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
-  properties?: Partial<Record<HubSpotObject | 'notes', readonly string[]>>;
+  properties?: Partial<Record<HubSpotObject | 'notes' | 'tasks', readonly string[]>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };
@@ -27,8 +27,10 @@ const filterSchema = z.object({ propertyName: z.string(), operator: z.string(), 
 const searchBodySchema = z.object({ filterGroups: z.array(z.object({ filters: z.array(filterSchema) })).optional(), limit: z.number(), after: z.string().optional() });
 const batchSchema = z.object({ inputs: z.array(z.object({ id: z.string(), after: z.string().optional() })), propertiesWithHistory: z.array(z.string()).optional() });
 const OBJECTS: readonly HubSpotObject[] = ['companies', 'contacts', 'deals'];
-// What is searched, read in batches and has a property list.
-const SEARCHED = [...OBJECTS, 'notes'] as const;
+// What is searched and has a property list. The tasks are the records of the `tasks` activities, whose batch read is with the other activities'.
+const SEARCHED = [...OBJECTS, 'notes', 'tasks'] as const;
+const READ = [...OBJECTS, 'notes'] as const;
+const searched = (data: HubSpotFakeData, object: typeof SEARCHED[number]): readonly HubSpotRecord[] => (object === 'tasks' ? data.activities?.tasks?.records : data[object]) ?? [];
 const ACTIVITIES: readonly HubSpotActivityType[] = ['emails', 'communications', 'meetings', 'calls', 'tasks'];
 
 export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): Route[] {
@@ -112,7 +114,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
         const closed = (data.cohort?.deals ?? []).filter(d => Date.parse(d.properties.closedate ?? '') >= since).sort((a, b) => Date.parse(b.properties.closedate ?? '') - Date.parse(a.properties.closedate ?? ''));
         return Response.json({ total: closed.length, results: closed.slice(0, search.limit) });
       }
-      const matching = (data[object] ?? []).filter(r => filters.every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
+      const matching = searched(data, object).filter(r => filters.every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
         .sort((a, b) => Number(a.id) - Number(b.id));
       const offset = Number(search.after ?? 0), end = offset + search.limit;
       if (end > 10_000) return Response.json({ status: 'error', category: 'VALIDATION_ERROR' }, { status: 400 });
@@ -154,7 +156,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       const ids = new Set(await idsIn(request));
       return batch(readData().activities?.[kind]?.records.filter(row => ids.has(row.id)) ?? []);
     })),
-    ...SEARCHED.map(object => route('POST', `/crm/objects/2026-09/${object}/batch/read`, async request => {
+    ...READ.map(object => route('POST', `/crm/objects/2026-09/${object}/batch/read`, async request => {
       const data = readData(), body = batchSchema.parse(await request.json());
       if (body.propertiesWithHistory?.length && body.inputs.length > 50) {
         return Response.json({ status: 'error', category: 'VALIDATION_ERROR',
@@ -167,7 +169,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
     })),
     ...SEARCHED.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
       const data = readData();
-      return results((data.properties?.[object] ?? [...new Set((data[object] ?? []).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
+      return results((data.properties?.[object] ?? [...new Set(searched(data, object).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
     // The live owners, or with `archived=true` only the archived ones, a page at a time: `after` is how many came before.
