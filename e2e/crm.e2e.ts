@@ -4,7 +4,7 @@ import { signInWith } from '0-integrations/catalogue';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
-import { crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -162,4 +162,11 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   const rows = await sql<{ provider: string; stream: CrmStream; payload: unknown }[]>`select s.provider, r.stream, r.payload from integrations.records r
     join integrations.syncs s on s.connection_id = r.connection_id and s.stream = r.stream where s.tenant_id = ${app.owner.tenantId} and r.payload is not null`;
   expect(Object.fromEntries(rows.map(({ provider, stream, payload }) => [`${provider} ${stream}`, crmRecord(provider, stream, payload)]))).toEqual(handed);
+
+  // And each field with no value says why, from the stored row: the CRM has no place for it, keeps it elsewhere, was not asked for it, or left it empty.
+  const stored = (key: string) => rows.find(({ provider, stream }) => `${provider} ${stream}` === key)?.payload;
+  expect(crmGaps('pipedrive', 'companies', stored('pipedrive companies'))).toEqual({ industry: 'unmapped' });
+  expect(crmGaps('salesforce', 'deals', stored('salesforce deals'))).toEqual({ pipelineId: 'unsupported', contactId: 'unmapped' });
+  expect(crmGaps('hubspot', 'contacts', stored('hubspot contacts'), ['firstname', 'lastname', 'email', 'phone', 'jobtitle', 'associatedcompanyid', 'hubspot_owner_id']))
+    .toEqual({ addresses: 'unread', createdAt: 'empty' });
 });

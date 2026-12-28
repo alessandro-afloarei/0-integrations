@@ -24,8 +24,15 @@ export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: C
 export type CrmStream = keyof CrmRecords;
 
 export type CrmRaw = Readonly<Record<string, unknown>>;
-/** How one provider's records read in the common shape. A field it leaves out is one the provider has no place for. */
-export type CrmShape = { readonly [S in CrmStream]: (raw: CrmRaw) => Omit<CrmRecords[S], 'id' | 'raw'> };
+type Common<S extends CrmStream> = Omit<CrmRecords[S], 'id' | 'raw'>;
+/** One common field, read from the provider's fields with the whole record beside them. `undefined` is a record of a kind that has no place for the field. */
+type Reads<V> = (fields: CrmRaw, raw: CrmRaw) => V | undefined;
+/**
+ * How one provider's records read in the common shape, field by field. Every common field is stated: how it reads, `unsupported` where the provider has no place
+ * for it, or `unmapped` where it keeps the thing in a form the field does not read. `at` is where a record has the provider's fields: the record itself by default.
+ */
+export type CrmShape = { readonly at?: (raw: CrmRaw) => CrmRaw;
+  readonly streams: { readonly [S in CrmStream]: { readonly [F in keyof Common<S>]-?: Reads<Exclude<Common<S>[F], undefined>> | 'unsupported' | 'unmapped' } } };
 
 // An id is text in the common shape, whether the provider sends text or a whole number.
 export const text = (value: unknown) => (typeof value === 'number' ? String(value) : typeof value === 'string' && value !== '' ? value : null);

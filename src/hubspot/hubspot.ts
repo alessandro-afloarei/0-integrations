@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, not, number, text, texts, time, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -348,53 +348,47 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     activities: stream('activities', 'calls', 'meetings') } };
 }
 
-// A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
-const crmFields = <S extends CrmStream>(map: (p: CrmRaw) => Omit<CrmRecords[S], 'id' | 'raw' | 'ownerId' | 'createdAt' | 'updatedAt'>) => (raw: CrmRaw) => {
-  const p = isRecord(raw.properties) ? raw.properties : {};
-  return { ...map(p), ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
-};
-
 // A contact and a company have one address, under the same property names. A company's has a second line.
 const postal = (p: CrmRaw) => address({ street: texts([p.address, p.address2]).join('\n'), city: p.city, region: p.state, postalCode: p.zip, country: p.country });
+// The times are on the record itself, beside `properties`.
+const stamped = { createdAt: (_p: CrmRaw, raw: CrmRaw) => time(raw.createdAt), updatedAt: (_p: CrmRaw, raw: CrmRaw) => time(raw.updatedAt) };
+const owned = { ownerId: (p: CrmRaw) => text(p.hubspot_owner_id), ...stamped };
+// What a note, a task or an activity is about are associations, not properties.
+const associated = { contactId: 'unmapped', companyId: 'unmapped', dealId: 'unmapped' } as const;
+const call = (raw: CrmRaw) => raw.object === 'calls';
+const likely = (raw: CrmRaw) => number(isRecord(raw.metadata) ? raw.metadata.probability : null);
 
-/** @internal Read through `crmRecord`. The properties are those a real account listed on 2026-12-27. */
-export const hubspotCrmShape: CrmShape = {
-  contacts: crmFields<'contacts'>(p => ({ firstName: text(p.firstname), lastName: text(p.lastname),
-    emails: texts([p.email, ...(text(p.hs_additional_emails) ?? '').split(';')]), phones: texts([p.phone, p.mobilephone]), jobTitle: text(p.jobtitle),
-    companyId: text(p.associatedcompanyid), addresses: postal(p) })),
-  companies: crmFields<'companies'>(p => ({ name: text(p.name), website: text(p.website) ?? text(p.domain), employees: number(p.numberofemployees),
-    industry: text(p.industry), addresses: postal(p) })),
-  // No contact: a deal's contacts are associations, not a property. Read with a property list that leaves out the two `hs_is_closed` ones, the status is not known.
-  deals: crmFields<'deals'>(p => ({ name: text(p.dealname), amount: number(p.amount), currency: text(p.deal_currency_code),
-    status: p.hs_is_closed_won === 'true' ? 'won' : p.hs_is_closed === 'true' ? 'lost' : p.hs_is_closed === 'false' ? 'open' : null,
-    stageId: text(p.dealstage), pipelineId: text(p.pipeline), closeDate: day(p.closedate), companyId: text(p.hs_primary_associated_company) })),
-  // No contact, company or deal: what a note is on are associations, not properties.
-  notes: crmFields<'notes'>(p => ({ body: text(p.hs_note_body) })),
-  // No contact, company or deal: those are associations. No time of completion: the guide of the tasks names no property for it. Any status but
-  // `COMPLETED` is open: https://developers.hubspot.com/docs/api-reference/latest/crm/objects/tasks/guide, read 2026-12-28.
-  tasks: crmFields<'tasks'>(p => ({ subject: text(p.hs_task_subject), body: text(p.hs_task_body),
-    status: p.hs_task_status === 'COMPLETED' ? 'done' : text(p.hs_task_status) === null ? null : 'open', dueDate: day(p.hs_timestamp),
-    priority: text(p.hs_task_priority), type: text(p.hs_task_type) })),
-  // A call or a meeting, stored with the object it is. No contact, company or deal: those are associations. A call has a direction and no stated end,
-  // a meeting an end and no direction.
-  activities: raw => {
-    const p = isRecord(raw.properties) ? raw.properties : {}, dated = { ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
-    if (raw.object === 'calls') {
-      return { type: 'call', subject: text(p.hs_call_title), body: text(p.hs_call_body), startAt: time(p.hs_timestamp),
-        direction: p.hs_call_direction === 'INBOUND' ? 'inbound' : p.hs_call_direction === 'OUTBOUND' ? 'outbound' : null, ...dated };
-    }
-    return { type: raw.object === 'meetings' ? 'meeting' : null, subject: text(p.hs_meeting_title), body: text(p.hs_meeting_body),
-      startAt: time(p.hs_meeting_start_time ?? p.hs_timestamp), endAt: time(p.hs_meeting_end_time), ...dated };
-  },
+/**
+ * @internal Read through `crmRecord`. The properties are those a real account listed on 2026-12-27.
+ * A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
+ */
+export const hubspotCrmShape: CrmShape = { at: raw => (isRecord(raw.properties) ? raw.properties : {}), streams: {
+  contacts: { firstName: p => text(p.firstname), lastName: p => text(p.lastname), emails: p => texts([p.email, ...(text(p.hs_additional_emails) ?? '').split(';')]),
+    phones: p => texts([p.phone, p.mobilephone]), jobTitle: p => text(p.jobtitle), companyId: p => text(p.associatedcompanyid), addresses: postal, ...owned },
+  companies: { name: p => text(p.name), website: p => text(p.website) ?? text(p.domain), employees: p => number(p.numberofemployees), industry: p => text(p.industry),
+    addresses: postal, ...owned },
+  // A deal's contacts are associations, not a property. Read with a property list that leaves out the two `hs_is_closed` ones, the status is not known.
+  deals: { name: p => text(p.dealname), amount: p => number(p.amount), currency: p => text(p.deal_currency_code),
+    status: p => (p.hs_is_closed_won === 'true' ? 'won' : p.hs_is_closed === 'true' ? 'lost' : p.hs_is_closed === 'false' ? 'open' : null),
+    stageId: p => text(p.dealstage), pipelineId: p => text(p.pipeline), closeDate: p => day(p.closedate), companyId: p => text(p.hs_primary_associated_company),
+    contactId: 'unmapped', ...owned },
+  notes: { body: p => text(p.hs_note_body), ...associated, ...owned },
+  // No time of completion: the guide of the tasks names no property for it. Any status but `COMPLETED` is open:
+  // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/tasks/guide, read 2026-12-28.
+  tasks: { subject: p => text(p.hs_task_subject), body: p => text(p.hs_task_body),
+    status: p => (p.hs_task_status === 'COMPLETED' ? 'done' : text(p.hs_task_status) === null ? null : 'open'), dueDate: p => day(p.hs_timestamp),
+    completedAt: 'unsupported', priority: p => text(p.hs_task_priority), type: p => text(p.hs_task_type), ...associated, ...owned },
+  // A call or a meeting, stored with the object it is. A call has a direction and no stated end, a meeting an end and no direction.
+  activities: { type: (_p, raw) => (call(raw) ? 'call' : raw.object === 'meetings' ? 'meeting' : null),
+    subject: (p, raw) => text(call(raw) ? p.hs_call_title : p.hs_meeting_title), body: (p, raw) => text(call(raw) ? p.hs_call_body : p.hs_meeting_body),
+    startAt: (p, raw) => time(call(raw) ? p.hs_timestamp : p.hs_meeting_start_time ?? p.hs_timestamp), endAt: (p, raw) => (call(raw) ? undefined : time(p.hs_meeting_end_time)),
+    direction: (p, raw) => (!call(raw) ? undefined : p.hs_call_direction === 'INBOUND' ? 'inbound' : p.hs_call_direction === 'OUTBOUND' ? 'outbound' : null),
+    ...associated, ...owned },
   // An owner's fields are on the record itself. A queue has no name.
-  owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: not(raw.archived),
-    createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) }),
-  // A stage is stored with its pipeline beside it. Its probability is 0 for closed lost and 1 for closed won:
+  owners: { name: (_p, raw) => text(texts([raw.firstName, raw.lastName]).join(' ')), email: (_p, raw) => text(raw.email), active: (_p, raw) => not(raw.archived), ...stamped },
+  // A stage is stored with its pipeline beside it, and its fields are on the record itself. Its probability is 0 for closed lost and 1 for closed won:
   // https://developers.hubspot.com/docs/api-reference/latest/crm/pipelines/guide, read 2026-12-28.
-  stages: raw => {
-    const probability = number(isRecord(raw.metadata) ? raw.metadata.probability : null);
-    return { name: text(raw.label), pipelineId: text(isRecord(raw.pipeline) ? raw.pipeline.id : null), order: number(raw.displayOrder), probability,
-      status: probability === null ? null : probability === 1 ? 'won' : probability === 0 ? 'lost' : 'open', active: not(raw.archived),
-      createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
-  },
-};
+  stages: { name: (_p, raw) => text(raw.label), pipelineId: (_p, raw) => text(isRecord(raw.pipeline) ? raw.pipeline.id : null), order: (_p, raw) => number(raw.displayOrder),
+    probability: (_p, raw) => likely(raw), active: (_p, raw) => not(raw.archived), ...stamped,
+    status: (_p, raw) => { const probability = likely(raw); return probability === null ? null : probability === 1 ? 'won' : probability === 0 ? 'lost' : 'open'; } },
+} };
