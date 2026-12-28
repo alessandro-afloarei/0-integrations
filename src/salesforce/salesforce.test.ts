@@ -1,0 +1,149 @@
+import { describe, expect, test, vi } from 'vitest';
+import { salesforce } from '../catalogue/salesforce.js';
+import { client } from '../client.js';
+import type { CrmStream } from '../crm-shape.js';
+import { ProviderHttpError } from '../errors.js';
+import type { Checkpoint } from '../paging.js';
+import type { StreamPage } from '../sync-source.js';
+import { fakeFetch, type Route } from '../testing.js';
+import { fakeSalesforce } from './fake.js';
+import { salesforceCrm } from './salesforce.js';
+
+const org = { domain: 'acme', token: 'kit-token' };
+const id = (n: number) => `003${String(n).padStart(15, '0')}`;
+const row = (n: number, fields: Record<string, unknown> = {}) => ({ Id: id(n), SystemModstamp: '2026-01-01T09:58:00.000+0000', ...fields });
+const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => row(from + at));
+const api = (fetch: typeof globalThis.fetch, token = org.token) => client(salesforce, { token, values: { instanceUrl: 'https://acme.my.salesforce.com' }, fetch });
+const read = async (routes: readonly Route[], { stream = 'contacts', from = null, ...options }: { stream?: CrmStream; from?: Checkpoint | null } & Parameters<typeof salesforceCrm>[0] = {}) => {
+  const fake = fakeFetch(routes), pages: StreamPage[] = [];
+  for await (const page of salesforceCrm(options).streams[stream]?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+  // A query by its text, the rest of an answer by its path.
+  const asked = fake.calls.map(({ url }) => new URL(url)).map(({ pathname, searchParams }) => searchParams.get('q') ?? pathname);
+  return { pages, asked, raw: pages.flatMap(page => page.raw) as { id: string }[] };
+};
+const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where && ` WHERE ${where}`} ORDER BY Id LIMIT ${String(limit)}`;
+// At any address, so that an answer followed where it should not be never ends.
+const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
+
+describe('the Salesforce source', () => {
+  test('it has the three common streams, each able to read only what changed and none stated stable, with no pace of its own', () => {
+    const { streams, ...source } = salesforceCrm();
+    expect(source).toEqual({ entry: salesforce });
+    expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
+  });
+
+  test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {
+    const fake = fakeFetch([]);
+    const pages = salesforceCrm().streams.contacts?.pages(api(fake.fetch), { args: { Email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
+    expect(fake.calls).toEqual([]);
+  });
+
+  test('a full pass reads every field 200 records at a time by ascending id, and ends with a bookmark that a changes pass can start from', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
+    try {
+      const { pages, asked, raw } = await read(fakeSalesforce({ ...org, Contact: rows(1, 450) }));
+      const started = '2026-01-02T00:00:00Z';
+      expect(asked).toEqual([all(), all(`Id > '${id(200)}'`), all(`Id > '${id(400)}'`)]);
+      expect(pages.map(page => page.raw.length)).toEqual([200, 200, 50]);
+      expect(pages.map(({ next, done }) => ({ next, done }))).toEqual([{ next: { page: id(200), started }, done: false },
+        { next: { page: id(400), started }, done: false }, { next: { page: null, since: started }, done: true }]);
+      expect(raw.map(record => record.id)).toEqual(rows(1, 450).map(({ Id }) => Id));
+    } finally { clock.mockRestore(); }
+  });
+
+  test('an answer Salesforce splits is followed to its end, and every part leaves a bookmark the pass can go on from', async () => {
+    const { pages, asked } = await read(fakeSalesforce({ ...org, batch: 120, Contact: rows(1, 250) }));
+    expect(asked).toEqual([all(), '/services/data/v67.0/query/01g000000000000000-120', all(`Id > '${id(200)}'`)]);
+    expect(pages.map(({ raw, next, done }) => [raw.length, next?.page, done])).toEqual([[120, id(120), false], [80, id(200), false], [50, null, true]]);
+  });
+
+  test('a stream of exactly one full query is asked once more, and an empty one once', async () => {
+    const full = await read(fakeSalesforce({ ...org, Contact: rows(1, 200) }));
+    expect(full.asked).toEqual([all(), all(`Id > '${id(200)}'`)]);
+    expect(full.pages.map(({ raw, done }) => [raw.length, done])).toEqual([[200, false], [0, true]]);
+    const empty = await read(fakeSalesforce(org));
+    expect(empty.asked).toEqual([all()]);
+    expect(empty.pages).toEqual([{ raw: [], done: true, next: { page: null, since: expect.stringMatching(/Z$/u) as string } }]);
+  });
+
+  test.each([['ahead of', '2026-01-02T00:00:00.000Z', '2026-01-01T23:59:59Z'], ['behind', '2026-01-02T00:20:00.000Z', '2026-01-02T00:09:59Z']])(
+    'a pass read by a worker whose clock is %s that of Salesforce begins at the earlier of the two times', async (_, providers, started) => {
+      const clocks = [vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:10:00.000Z')), vi.spyOn(performance, 'now').mockReturnValue(1000)];
+      // Each later answer has a later date, and the first one counts.
+      let answers = 0;
+      const dated = fakeSalesforce({ ...org, Contact: rows(1, 201) }).map((route): Route => ({ ...route, respond: async request => {
+        const { status, body } = await route.respond(request);
+        return new Response(body, { status, headers: { 'content-type': 'application/json', date: new Date(Date.parse(providers) + answers++ * 60_000).toUTCString() } });
+      } }));
+      try {
+        const { pages } = await read(dated);
+        expect(pages.map(({ next }) => next)).toEqual([{ page: id(200), started }, { page: null, since: started }]);
+      } finally { for (const clock of clocks) clock.mockRestore(); }
+    });
+
+  test.each([['contacts', 'Contact'], ['companies', 'Account'], ['deals', 'Opportunity']] as const)('a changes pass over %s asks %s for what changed from the saved time minus the lookback', async (stream, object) => {
+    const { raw, asked } = await read(fakeSalesforce({ ...org, [object]: [row(1, { SystemModstamp: '2026-01-01T09:54:59.000+0000' }), row(2)] }), { stream, from: { page: null, since: '2026-01-01T10:00:00Z' } });
+    expect(asked).toEqual([`SELECT FIELDS(ALL) FROM ${object} WHERE SystemModstamp >= 2026-01-01T09:55:00Z ORDER BY Id LIMIT 200`]);
+    expect(raw.map(record => record.id)).toEqual([id(2)]);
+  });
+
+  test('a pass resumed in the middle goes on after the saved id with the same filter, and ends with the time it began', async () => {
+    const from = { page: id(200), started: '2026-01-01T11:00:00Z', since: '2026-01-01T10:00:00Z' }, changed = 'SystemModstamp >= 2026-01-01T09:55:00Z';
+    const { pages, asked } = await read(fakeSalesforce({ ...org, Contact: rows(1, 450) }), { from });
+    expect(asked).toEqual([all(`${changed} AND Id > '${id(200)}'`), all(`${changed} AND Id > '${id(400)}'`)]);
+    expect(pages.map(({ raw, next }) => [raw.length, next])).toEqual([[200, { ...from, page: id(400) }], [50, { page: null, since: from.started }]]);
+  });
+
+  test('named fields are read 2,000 records at a time, always with the id', async () => {
+    const { asked, raw } = await read(fakeSalesforce({ ...org, Contact: [row(1, { FirstName: 'Ada', Email: 'ada@example.com', Title: 'Engineer' })] }), { fields: { contacts: ['FirstName', 'id', 'Email'] } });
+    expect(asked).toEqual(['SELECT Id, FirstName, Email FROM Contact ORDER BY Id LIMIT 2000']);
+    expect(raw).toEqual([{ id: id(1), Id: id(1), FirstName: 'Ada', Email: 'ada@example.com' }]);
+  });
+
+  test('a field name that is more than a name is refused when the source is made', () => {
+    for (const field of ['Name, (SELECT Id FROM Contacts)', 'Owner.Name', '', '1st']) expect(() => salesforceCrm({ fields: { deals: [field] } })).toThrow(new TypeError('fields_invalid: deals'));
+  });
+
+  test('a record is kept as Salesforce sent it, with its id under `id`, without `attributes` and without its empty fields', async () => {
+    const { raw } = await read(fakeSalesforce({ ...org, Contact: [row(1, { FirstName: 'Ada', Title: null, DoNotCall: false, MailingAddress: { city: 'Lisbon', street: null } })] }));
+    expect(raw).toEqual([{ id: id(1), Id: id(1), SystemModstamp: '2026-01-01T09:58:00.000+0000', FirstName: 'Ada', DoNotCall: false, MailingAddress: { city: 'Lisbon', street: null } }]);
+  });
+
+  test.each([
+    ['says more is to come and not where', { done: false, records: [row(1)] }],
+    ['sends the rest to another address', { done: false, nextRecordsUrl: 'https://evil.test/services/data/v67.0/query/01g-1', records: [row(1)] }],
+    ['sends the rest to another path', { done: false, nextRecordsUrl: '/services/data/v67.0/sobjects/Contact', records: [row(1)] }],
+    ['says more is to come after no record', { done: false, nextRecordsUrl: '/services/data/v67.0/query/01g-0', records: [] }],
+    ['has a record with no usable id', { done: true, records: [{ Id: "1' OR Id != '" }] }],
+    ['is not a list of records', { done: true }],
+  ])('an answer that %s ends the pass with an error, so that nothing is deleted for it', async (_, body) => {
+    await expect(read(answering(body))).rejects.toThrow(ProviderHttpError);
+  });
+
+  test('an answer that ends on the id it was asked to go on from is an error, not a pass that never ends', async () => {
+    await expect(read(answering({ done: true, records: [row(5)] }), { from: { page: id(5), started: '2026-01-01T11:00:00Z' } })).rejects.toThrow(ProviderHttpError);
+  });
+
+  test.each([[{ page: "1' OR Id != '", started: '2026-01-01T11:00:00Z' }], [{ page: null, since: 'soon' }]])('a bookmark that would change the query is refused before anything is asked: %j', async from => {
+    const fake = fakeFetch([]);
+    const pages = salesforceCrm().streams.contacts?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('from_invalid'));
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+describe('the fake org', () => {
+  test('the entry\'s own `query` follows a split answer to its end, and another token is refused', async () => {
+    const { fetch } = fakeFetch(fakeSalesforce({ ...org, batch: 2, Account: rows(1, 5) }));
+    const ids: (string | undefined)[] = [];
+    for await (const { Id } of api(fetch).query({ q: 'SELECT Id FROM Account ORDER BY Id LIMIT 2000' })) ids.push(Id);
+    expect(ids).toEqual(rows(1, 5).map(({ Id }) => Id));
+    await expect(api(fetch, 'other').query({ q: 'SELECT Id FROM Account ORDER BY Id LIMIT 2000' }).next()).rejects.toThrow(ProviderHttpError);
+  });
+
+  test('a query it does not know is refused as Salesforce refuses a malformed one', async () => {
+    const { fetch } = fakeFetch(fakeSalesforce(org));
+    await expect(api(fetch).query({ q: 'SELECT Id FROM Lead' }).next()).rejects.toMatchObject({ status: 400, detail: 'MALFORMED_QUERY' });
+  });
+});

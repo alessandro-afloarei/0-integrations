@@ -1,0 +1,32 @@
+# Salesforce
+
+`salesforceCrm()` (`0-integrations/salesforce`) is a source for [`syncWorker`](sync.md#syncworker), with the streams `contacts`, `companies` and `deals`: Salesforce's contacts, accounts and opportunities.
+
+```ts
+const worker = syncWorker({ app, store, query, sources: [salesforceCrm()], onChanges });
+await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
+```
+
+- **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as HubSpot's and Pipedrive's.
+- **Fields:** Every field of the org, custom ones too, 200 records a request. `salesforceCrm({ fields: { contacts: ['FirstName', 'LastName', 'Email'] } })` reads only the fields you name, up to 2,000 records a request, and so uses fewer of the org's API requests.
+- **A stored record** is the one Salesforce sent, with its id also under `id`, without `attributes` and without the fields that are empty.
+- **Changes:** Between full passes, each stream asks Salesforce only for what changed (`SystemModstamp`).
+- **Deletions:** A record is marked deleted when two full passes in a row do not find it. One in the recycle bin is not found.
+- **Arguments:** The three streams take none. One that is enabled with `args` asks Salesforce for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. The `enable` call has already started the stream over, with no bookmark and no `freshAsOf`, so call `enable` again without them.
+- **Requests:** Salesforce sets no pace per second. It counts an org's API requests over 24 hours: 15,000 in a Developer Edition org, 100,000 plus an amount per licence in Enterprise Edition. When they are used up it answers `REQUEST_LIMIT_EXCEEDED`, which the client reports as `rate_limited`. A pass that finds nothing costs one request per stream.
+- **Sign-in:** OAuth 2 with PKCE at `login.salesforce.com`, with the scopes `api` and `refresh_token`. You register the app as an external client app in an org of your own. The answer names the address of the person's org, and requests go there, to a host under `salesforce.com` only. An access token states no lifetime, so it is renewed when Salesforce refuses it.
+
+Every other Salesforce operation is on the [catalogue entry](../providers/salesforce.md): `query` for any SOQL, the list and the description of the org's objects, a record of any object by id, and creating and updating contacts, accounts and opportunities.
+
+## Limits to know
+
+- **Not run against a real org yet.** The entry, the source and the common shape follow Salesforce's documentation, read 2026-12-28.
+- **No sandbox.** A sandbox signs in at `test.salesforce.com`, which the entry does not reach.
+- **Named fields are plain names:** `Email` or `Tier__c`, not `Owner.Name`. The names travel in the address of the request, which Salesforce limits to 16,384 bytes together with the headers.
+- **A deal's `currency`** is `null` in an org with one currency, which has no `CurrencyIsoCode`.
+- **A deal's `stageId`** is the stage's name, `pipelineId` is absent, and so is `contactId`: an opportunity's contacts are roles in a list of their own.
+- **A deal's `status`** needs `IsClosed` and `IsWon` when you name the fields.
+
+## Fake (`0-integrations/salesforce/fake`)
+
+`fakeSalesforce({ domain, token, batch?, Contact?, Account?, Opportunity? })` (or a function that returns it, to change the org between requests) is an org at `https://<domain>.my.salesforce.com` reached with an access token. It answers who is signed in and the queries the source sends, by id, with their fields, `SystemModstamp >=`, `Id >` and `LIMIT`, and refuses another token with a `401`. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. Each record needs an `Id` of 18 letters and digits, and a `SystemModstamp` to be found by a changes pass. It has no OAuth sign-in: [`fakeProvider`](testing.md) answers that for the entry.

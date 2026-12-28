@@ -58,6 +58,9 @@
 - `0-integrations/mcp-auth-server` has [`mcpAuthServer`](docs/modules/mcp-auth-server.md): that authorization server, inside
   your app, for apps whose identity provider does not speak OAuth. A person signs in with your app's own login, is asked
   whether to let the assistant in, and the assistant gets a token the endpoint accepts.
+- [Salesforce](docs/modules/salesforce.md) is in the catalogue, with OAuth sign-in, `query` for any SOQL and typed writes for contacts, accounts and opportunities.
+  `salesforceCrm`, from the new `0-integrations/salesforce`, is its source for `syncWorker`, and `crmRecord` reads its records in the common shape.
+  It follows Salesforce's documentation: no real org has answered yet.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
   and `open()` takes a fourth argument, `{ minIntervalMs }`.
