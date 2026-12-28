@@ -204,6 +204,45 @@ test('a stage says whether its deals are open, won or lost where the provider do
     active: false, createdAt: null, updatedAt: null, raw: { id: 4, is_deleted: true, deal_probability: 35, order_nr: 0 } });
 });
 
+// A HubSpot note as `hubspotCrm` stores it, a Pipedrive note as its reference describes it, and a classic Salesforce note as `salesforceCrm` stores it:
+// no real account has listed them yet.
+const notes = {
+  hubspot: { id: '8001', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z', archived: false,
+    properties: { hs_note_body: '<p>Ana wants the offer by Friday</p>', hs_timestamp: '2026-03-02T09:30:00.000Z', hubspot_owner_id: '77', hs_lastmodifieddate: '2026-03-02T11:00:00.000Z' } },
+  pipedrive: { id: 81, active_flag: true, add_time: '2026-03-02 10:00:00', update_time: '2026-03-02 11:00:00', content: '<p>Ana wants the offer by Friday</p>', deal_id: 3, lead_id: null,
+    org_id: 9, person_id: 12, user_id: 77, last_update_user_id: null, pinned_to_deal_flag: false, deal: { title: 'Lumen renewal' } },
+  salesforce: { id: '002000000000000081', Id: '002000000000000081', Title: 'Offer', Body: 'Ana wants the offer by Friday', ParentId: '006000000000000003', OwnerId: '005000000000000077',
+    IsPrivate: false, IsDeleted: false, CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-02T11:00:00.000+0000' },
+};
+
+test('a note reads the same from all three: its text, who wrote it and when, and what it is on where the record says so', () => {
+  const note = { ownerId: '77', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z' };
+  // What a HubSpot note is on are associations, so it names no contact, company or deal.
+  const inHubspot = crmRecord('hubspot', 'notes', notes.hubspot);
+  expect(inHubspot).toEqual({ ...note, id: '8001', body: '<p>Ana wants the offer by Friday</p>', raw: notes.hubspot });
+  for (const absent of ['contactId', 'companyId', 'dealId']) expect(inHubspot).not.toHaveProperty(absent);
+  vi.stubEnv('TZ', 'Asia/Tokyo');
+  try {
+    expect(crmRecord('pipedrive', 'notes', notes.pipedrive)).toEqual({ ...note, id: '81', body: '<p>Ana wants the offer by Friday</p>', contactId: '12', companyId: '9', dealId: '3',
+      raw: notes.pipedrive });
+  } finally { vi.unstubAllEnvs(); }
+  // A classic Salesforce note is on one record, here an opportunity.
+  expect(crmRecord('salesforce', 'notes', notes.salesforce)).toEqual({ ...note, id: '002000000000000081', ownerId: '005000000000000077', body: 'Ana wants the offer by Friday',
+    contactId: null, companyId: null, dealId: '006000000000000003', raw: notes.salesforce });
+  expect(crmRecord('salesforcesandbox', 'notes', notes.salesforce)).toEqual(crmRecord('salesforce', 'notes', notes.salesforce));
+});
+
+test('a Salesforce note names the contact, the company or the deal it is on, and a note that says nothing reads as empty', () => {
+  const on = (ParentId: unknown) => crmRecord('salesforce', 'notes', { id: '002000000000000081', ParentId });
+  expect(on('003000000000000012')).toMatchObject({ contactId: '003000000000000012', companyId: null, dealId: null });
+  expect(on('001000000000000009')).toMatchObject({ contactId: null, companyId: '001000000000000009', dealId: null });
+  // A lead, or no parent at all, is none of the three.
+  for (const other of ['00Q000000000000001', undefined]) expect(on(other)).toMatchObject({ contactId: null, companyId: null, dealId: null, body: null, ownerId: null });
+  expect(crmRecord('pipedrive', 'notes', { id: 81, person_id: null, org_id: null, deal_id: null })).toEqual({ id: '81', body: null, contactId: null, companyId: null, dealId: null,
+    ownerId: null, createdAt: null, updatedAt: null, raw: { id: 81, person_id: null, org_id: null, deal_id: null } });
+  expect(crmRecord('hubspot', 'notes', { id: '1', properties: {} })).toEqual({ id: '1', body: null, ownerId: null, createdAt: null, updatedAt: null, raw: { id: '1', properties: {} } });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));

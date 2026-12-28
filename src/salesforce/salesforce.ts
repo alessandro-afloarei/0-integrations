@@ -13,7 +13,7 @@ import type { Source } from '../sync-source.js';
 // A deal names its stage by `ApiName`, so that is the id a stage is stored under. The stages are few and their reference states no time of change, so every pass
 // reads them all: https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunitystage.htm, read 2026-12-28.
 const STREAMS: Record<CrmStream, { object: string; id?: 'ApiName' }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' }, deals: { object: 'Opportunity' },
-  owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' } };
+  owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' }, notes: { object: 'Note' } };
 const QUERY = salesforce.operations.query.path;
 // `FIELDS(ALL)` is answered only with a limit of at most 200 rows, and a query of named fields with up to 2,000 a request:
 // https://developer.salesforce.com/docs/atlas.en-us.soql_sosl.meta/soql_sosl/sforce_api_calls_soql_select_fields.htm and
@@ -29,8 +29,8 @@ const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
   ({ id: row[id], ...Object.fromEntries(Object.entries(row).filter(([name, value]) => name !== 'attributes' && value !== null)) });
 
 /**
- * Contacts, accounts, opportunities, users and opportunity stages for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
- * `owners` and `stages`.
+ * Contacts, accounts, opportunities, users, opportunity stages and notes for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`,
+ * `deals`, `owners`, `stages` and `notes`.
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
@@ -78,11 +78,16 @@ Source<typeof salesforce | typeof salesforcesandbox> {
       }
     } };
   };
-  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages') } };
+  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes') } };
 }
 
 const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
   region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
+// A note is on one record, and the first three characters of an id name its object: 001 an account, 003 a contact, 006 an opportunity.
+const parent = (raw: CrmRaw, prefix: string) => {
+  const id = text(raw.ParentId);
+  return id?.startsWith(prefix) === true ? id : null;
+};
 // An opportunity and a stage say it the same way.
 const status = (raw: CrmRaw) => (raw.IsWon === true ? 'won' : raw.IsClosed === true ? 'lost' : raw.IsClosed === false ? 'open' : null);
 const dated = (raw: CrmRaw) => ({ createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });
@@ -104,4 +109,6 @@ export const salesforceCrmShape: CrmShape = {
   // No pipeline: the stages are one list for the org.
   stages: raw => ({ name: text(raw.MasterLabel), order: number(raw.SortOrder), probability: percent(raw.DefaultProbability),
     status: status(raw), active: flag(raw.IsActive), ...dated(raw) }),
+  // The classic notes, `Note`. The ones written in Lightning are `ContentNote`, and are not read.
+  notes: raw => ({ body: text(raw.Body), contactId: parent(raw, '003'), companyId: parent(raw, '001'), dealId: parent(raw, '006'), ...shared(raw) }),
 };

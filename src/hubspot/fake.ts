@@ -8,7 +8,7 @@ type DealCompanies = Readonly<Record<string, string | readonly { id: string; pri
 export type HubSpotFakeData = {
   client: { clientId: string; clientSecret: string }; redirectUri: string; hubId: number;
   grantedScopes?: readonly string[] | null;
-  companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[]; deals: readonly HubSpotRecord[];
+  companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[]; deals: readonly HubSpotRecord[]; notes?: readonly HubSpotRecord[];
   dealCompanies: DealCompanies; dealContacts?: Readonly<Record<string, readonly string[]>>;
   dealStageHistory?: Readonly<Record<string, readonly HubSpotStageRevision[]>>;
   activities?: Partial<Record<HubSpotActivityType, {
@@ -18,7 +18,7 @@ export type HubSpotFakeData = {
   pipelines: readonly (Readonly<Record<string, unknown>> & { id: string; label: string; stages: readonly (Readonly<Record<string, unknown>> & { id: string; label: string })[] })[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
-  properties?: Partial<Record<HubSpotObject, readonly string[]>>;
+  properties?: Partial<Record<HubSpotObject | 'notes', readonly string[]>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };
@@ -27,6 +27,8 @@ const filterSchema = z.object({ propertyName: z.string(), operator: z.string(), 
 const searchBodySchema = z.object({ filterGroups: z.array(z.object({ filters: z.array(filterSchema) })).optional(), limit: z.number(), after: z.string().optional() });
 const batchSchema = z.object({ inputs: z.array(z.object({ id: z.string(), after: z.string().optional() })), propertiesWithHistory: z.array(z.string()).optional() });
 const OBJECTS: readonly HubSpotObject[] = ['companies', 'contacts', 'deals'];
+// What is searched, read in batches and has a property list.
+const SEARCHED = [...OBJECTS, 'notes'] as const;
 const ACTIVITIES: readonly HubSpotActivityType[] = ['emails', 'communications', 'meetings', 'calls', 'tasks'];
 
 export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): Route[] {
@@ -101,7 +103,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       return new Response(null, { status: 200 });
     }),
     route('GET', '/account-info/2026-09/details', () => Response.json({ portalId: data.hubId })),
-    ...OBJECTS.map(object => route('POST', `/crm/objects/2026-09/${object}/search`, async request => {
+    ...SEARCHED.map(object => route('POST', `/crm/objects/2026-09/${object}/search`, async request => {
       const data = readData();
       const search = searchBodySchema.parse(await request.json());
       const filters = search.filterGroups?.[0]?.filters ?? [];
@@ -110,7 +112,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
         const closed = (data.cohort?.deals ?? []).filter(d => Date.parse(d.properties.closedate ?? '') >= since).sort((a, b) => Date.parse(b.properties.closedate ?? '') - Date.parse(a.properties.closedate ?? ''));
         return Response.json({ total: closed.length, results: closed.slice(0, search.limit) });
       }
-      const matching = data[object].filter(r => filters.every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
+      const matching = (data[object] ?? []).filter(r => filters.every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
         .sort((a, b) => Number(a.id) - Number(b.id));
       const offset = Number(search.after ?? 0), end = offset + search.limit;
       if (end > 10_000) return Response.json({ status: 'error', category: 'VALIDATION_ERROR' }, { status: 400 });
@@ -152,20 +154,20 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
       const ids = new Set(await idsIn(request));
       return batch(readData().activities?.[kind]?.records.filter(row => ids.has(row.id)) ?? []);
     })),
-    ...OBJECTS.map(object => route('POST', `/crm/objects/2026-09/${object}/batch/read`, async request => {
+    ...SEARCHED.map(object => route('POST', `/crm/objects/2026-09/${object}/batch/read`, async request => {
       const data = readData(), body = batchSchema.parse(await request.json());
       if (body.propertiesWithHistory?.length && body.inputs.length > 50) {
         return Response.json({ status: 'error', category: 'VALIDATION_ERROR',
           message: 'The maximum number of inputs supported in a batch request for property histories is 50. Please reduce the number of items and try again.' }, { status: 400 });
       }
       const ids = new Set(body.inputs.map(i => i.id));
-      const records = [...data[object], ...data.cohort?.[object] ?? []].filter(r => ids.has(r.id));
+      const records = [...data[object] ?? [], ...(object === 'notes' ? [] : data.cohort?.[object] ?? [])].filter(r => ids.has(r.id));
       if (object !== 'deals' || !body.propertiesWithHistory?.includes('dealstage')) return results(records);
       return results(records.map(r => ({ ...r, propertiesWithHistory: { dealstage: data.dealStageHistory?.[r.id] ?? [] } })));
     })),
-    ...OBJECTS.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
+    ...SEARCHED.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
       const data = readData();
-      return results((data.properties?.[object] ?? [...new Set(data[object].flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
+      return results((data.properties?.[object] ?? [...new Set((data[object] ?? []).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
     // The live owners, or with `archived=true` only the archived ones, a page at a time: `after` is how many came before.

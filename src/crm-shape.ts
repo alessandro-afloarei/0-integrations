@@ -11,7 +11,9 @@ export type CrmOwner = Dated & { name?: string | null; email?: string | null; ac
 /** A step of a deal on its way, which `stageId` names. `probability` is from 0 to 1, and `status` says whether a deal in the stage is open, won or lost. */
 export type CrmStage = Dated & { name?: string | null; pipelineId?: string | null; order?: number | null; probability?: number | null;
   status?: 'open' | 'won' | 'lost' | null; active?: boolean | null };
-export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage };
+/** What a person wrote on a contact, a company or a deal. `body` is as the provider keeps it, which may be HTML. */
+export type CrmNote = Shared & { body?: string | null; contactId?: string | null; companyId?: string | null; dealId?: string | null };
+export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage; notes: CrmNote };
 export type CrmStream = keyof CrmRecords;
 
 export type CrmRaw = Readonly<Record<string, unknown>>;
