@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
 import { address, day, flag, not, number, percent, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
@@ -35,19 +36,23 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   notes: { changes: true, stable: false, async *pages(client, { args, from, lookbackMs, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: notes');
     const since = from?.since, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
-    let start = Number(from?.page ?? 0), started = from?.started ?? '';
+    let start = Number(from?.page ?? 0), started = typeof from?.page === 'string' ? from.started ?? '' : undefined;
     if (!Number.isSafeInteger(start) || start < 0 || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
     for (let more = true; more;) {
       const before = Date.now(), sending = performance.now();
       const response = await client.request('/v1/notes', { signal, query: { start: String(start), limit: String(NOTES_LIMIT), sort: 'id ASC',
         ...(changedFrom === null ? {} : { updated_since: instant(changedFrom) }) } });
       // As in a walk of the catalogue, the first answer's own date bounds when the pass began: a clock that runs ahead would skip changes.
-      started ||= instant(Math.min(before, (httpDate(response.headers.get('date') ?? '', before) ?? Infinity) - (performance.now() - sending)) - 1000);
+      // With no date, the time to read changes from stays where it was.
+      const date = httpDate(response.headers.get('date') ?? '', before);
+      started ??= date === null ? since ?? '' : instant(Math.min(before, date - (performance.now() - sending)) - 1000);
       const { data, additional_data: paged } = parseAnswer(notesSchema, responseJson(pipedrive, response)), notes = data ?? [];
-      // More to come after no note would never end.
-      more = paged?.pagination?.more_items_in_collection === true && notes.length > 0;
+      more = paged?.pagination?.more_items_in_collection === true;
+      // More to come after no note: going on would never end, and ending here would delete the notes not read.
+      if (more && notes.length === 0) throw new ProviderHttpError('invalid_response', response.status);
       start += notes.length;
-      yield { raw: notes, done: !more, next: more ? { page: String(start), started, ...(since === undefined ? {} : { since }) } : { page: null, since: started } };
+      yield { raw: notes, done: !more, next: more ? { page: String(start), ...(started && { started }), ...(since === undefined ? {} : { since }) }
+        : started ? { page: null, since: started } : null };
     }
   } } } };
 }
