@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
+import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
 import { day, number, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { HttpClient } from '../http.js';
@@ -25,9 +26,10 @@ const stored = (row: { Id: string } & CrmRaw) => ({ id: row.Id, ...Object.fromEn
 
 /**
  * Contacts, accounts and opportunities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies` and `deals`.
- * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request.
+ * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
-export function salesforceCrm({ fields = {} }: { fields?: Partial<Record<CrmStream, readonly string[]>> } = {}): Source<typeof salesforce> {
+export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
+Source<typeof salesforce | typeof salesforcesandbox> {
   const stream = (name: CrmStream): Source<typeof salesforce>['streams'][string] => {
     const named = fields[name];
     if (named?.some(field => !FIELD.test(field))) throw new TypeError(`fields_invalid: ${name}`);
@@ -70,7 +72,7 @@ export function salesforceCrm({ fields = {} }: { fields?: Partial<Record<CrmStre
       }
     } };
   };
-  return { entry: salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
+  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals') } };
 }
 
 const shared = (raw: CrmRaw) => ({ ownerId: text(raw.OwnerId), createdAt: time(raw.CreatedDate), updatedAt: time(raw.LastModifiedDate) });

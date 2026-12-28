@@ -1,6 +1,6 @@
 # Providers
 
-Generated from `src/catalogue/` by `pnpm providers`. Declares 363 providers and 1986 operations (66 untyped).
+Generated from `src/catalogue/` by `pnpm providers`. Declares 364 providers and 1997 operations (70 untyped).
 Links to 19 typed modules appear beside catalogue operations. A `(since)` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).
 In operation signatures, `integer` means a safe whole `number` in TypeScript.
 All entries are declared from official provider docs (no live test-account replays yet; see [tiers](../ROADMAP.md#tiers)).
@@ -283,6 +283,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, 
 | [Saleor](providers/saleor.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, warehouses.list | jwt |
 | [Salesflare](providers/salesflare.md) | crm | key | contacts.list, contacts.get, contacts.create, contacts.update, accounts.list, opportunities.list | — |
 | [Salesforce](providers/salesforce.md) | crm | OAuth 2 | query, objects.list, objects.describe, records.get, records.delete, contacts.create, contacts.update, accounts.create, accounts.update, opportunities.create, opportunities.update, [typed module](modules/salesforce.md) | — |
+| [Salesforce Sandbox](providers/salesforcesandbox.md) | crm | OAuth 2 | query, objects.list, objects.describe, records.get, records.delete, contacts.create, contacts.update, accounts.create, accounts.update, opportunities.create, opportunities.update | — |
 | [Salesloft](providers/salesloft.md) | sales | OAuth 2, key | cadences.list, people.list, people.get, people.create, people.update, cadenceMemberships.create | hmac |
 | [SavvyCal](providers/savvycal.md) | calendar | OAuth 2, key | links.list, events.list, events.get, events.create | — |
 | [Scaleway Object Storage](providers/scaleway.md) | storage | key | objects.list, objects.get, objects.download | — |

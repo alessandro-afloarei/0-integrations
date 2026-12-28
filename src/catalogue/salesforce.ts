@@ -15,7 +15,7 @@ export const salesforce = defineProvider({
   id: 'salesforce', name: 'Salesforce', docs: 'https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_web_server_flow.htm', categories: ['crm'],
   // The answer to the code has the address of the person's org and no lifetime: a token is renewed when Salesforce refuses it.
   auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.salesforce.com/services/oauth2/authorize', tokenUrl: 'https://login.salesforce.com/services/oauth2/token', authorizeParams: { response_type: 'code' },
-    help: 'Production and Developer Edition orgs. A sandbox signs in at test.salesforce.com, which this entry does not reach.' }],
+    help: 'Production and Developer Edition orgs. A sandbox signs in with the Salesforce Sandbox entry.' }],
   // Every scope includes the identity service: https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_tokens_scopes.htm, read 2026-12-28.
   scopes: { default: ['api', 'refresh_token'] },
   revoke: { url: 'https://login.salesforce.com/services/oauth2/revoke', token: ['refresh'] },

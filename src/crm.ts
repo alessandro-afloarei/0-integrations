@@ -7,7 +7,7 @@ import { salesforceCrmShape } from './salesforce/salesforce.js';
 export type { CrmCompany, CrmContact, CrmDeal, CrmRecords, CrmStream } from './crm-shape.js';
 
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
-const SHAPES: Readonly<Record<string, CrmShape>> = { hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape };
+const SHAPES: Readonly<Record<string, CrmShape>> = { hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
 
 /**
  * One shape for a contact, a company and a deal, whichever CRM the record came from: `provider` and `stream` as a change or a stored row has them.

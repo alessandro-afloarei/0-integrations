@@ -60,6 +60,7 @@
   whether to let the assistant in, and the assistant gets a token the endpoint accepts.
 - [Salesforce](docs/modules/salesforce.md) is in the catalogue, with OAuth sign-in, `query` for any SOQL and typed writes for contacts, accounts and opportunities.
   `salesforceCrm`, from the new `0-integrations/salesforce`, is its source for `syncWorker`, and `crmRecord` reads its records in the common shape.
+  A sandbox org signs in through the entry `salesforcesandbox`, with `salesforceCrm({ sandbox: true })` as its source.
   It follows Salesforce's documentation: no real org has answered yet.
 - `walk` takes `lookbackMs`, to read again from a little before the stored time when a provider shows a change late.
 - `Keys` has an optional `pace`, the shared request interval. `memoryKeys`, `postgresKeys` and `redisKeys` have it,
