@@ -15,13 +15,13 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 - **Arguments:** The three streams take none. One that is enabled with `args` asks Salesforce for nothing: each turn fails with `args_unsupported`, which reaches `onError`, and the stream shows `internal_error`. The `enable` call has already started the stream over, with no bookmark and no `freshAsOf`, so call `enable` again without them.
 - **Requests:** Salesforce sets no pace per second. It counts an org's API requests over 24 hours: 15,000 in a Developer Edition org, 100,000 plus an amount per licence in Enterprise Edition. When they are used up it answers `REQUEST_LIMIT_EXCEEDED`, which the client reports as `rate_limited`. A pass that finds nothing costs one request per stream.
 - **Sign-in:** OAuth 2 with PKCE at `login.salesforce.com`, with the scopes `api` and `refresh_token`. You register the app as an external client app in an org of your own. The answer names the address of the person's org, and requests go there, to a host under `salesforce.com` only. An access token states no lifetime, so it is renewed when Salesforce refuses it.
+- **Sandboxes:** A sandbox signs in at `test.salesforce.com`, so it has an entry of its own, [`salesforcesandbox`](../providers/salesforcesandbox.md), with the same operations. `salesforceCrm({ sandbox: true })` is its source, and `crmRecord` reads its records under the provider `salesforcesandbox`. Give the handler both entries to let a customer connect either.
 
 Every other Salesforce operation is on the [catalogue entry](../providers/salesforce.md): `query` for any SOQL, the list and the description of the org's objects, a record of any object by id, and creating and updating contacts, accounts and opportunities.
 
 ## Limits to know
 
 - **Not run against a real org yet.** The entry, the source and the common shape follow Salesforce's documentation, read 2026-12-28.
-- **No sandbox.** A sandbox signs in at `test.salesforce.com`, which the entry does not reach.
 - **Named fields are plain names:** `Email` or `Tier__c`, not `Owner.Name`. The names travel in the address of the request, which Salesforce limits to 16,384 bytes together with the headers.
 - **A deal's `currency`** is `null` in an org with one currency, which has no `CurrencyIsoCode`.
 - **A deal's `stageId`** is the stage's name, `pipelineId` is absent, and so is `contactId`: an opportunity's contacts are roles in a list of their own.

@@ -19,7 +19,7 @@ The user consents at `https://login.salesforce.com/services/oauth2/authorize`; t
 
 - `{instanceUrl}`: kept at sign-in from the token answer's `instance_url`.
 
-Before consenting, the user reads: “Production and Developer Edition orgs. A sandbox signs in at test.salesforce.com, which this entry does not reach.”
+Before consenting, the user reads: “Production and Developer Edition orgs. A sandbox signs in with the Salesforce Sandbox entry.”
 
 - Redirect URI: `<baseUrl>/callback/salesforce`.
 - Scopes: `api`, `refresh_token`.

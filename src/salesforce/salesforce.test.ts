@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { salesforce } from '../catalogue/salesforce.js';
+import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
 import { client } from '../client.js';
 import type { CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
@@ -29,6 +30,7 @@ describe('the Salesforce source', () => {
   test('it has the three common streams, each able to read only what changed and none stated stable, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
+    expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false]]);
   });
 

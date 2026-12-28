@@ -71,7 +71,7 @@ The shape is computed when you read, not stored. A field added to it later is th
 
 ## Limits to know
 
-- **Three providers:** HubSpot, Pipedrive and Salesforce. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the three.
+- **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the three.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.

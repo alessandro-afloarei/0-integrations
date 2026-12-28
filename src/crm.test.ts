@@ -86,6 +86,8 @@ test('a Salesforce contact, account and opportunity read in the same shape, with
   expect(deal).toEqual({ ...common, id: '006000000000000003', name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', status: 'open', stageId: 'Negotiation/Review', closeDate: '2026-04-30',
     companyId: '001000000000000009', createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-09T00:00:00.000Z', raw: salesforce.opportunity });
   for (const absent of ['pipelineId', 'contactId']) expect(deal).not.toHaveProperty(absent);
+  // A sandbox is a copy of an org, under an entry of its own.
+  expect(crmRecord('salesforcesandbox', 'deals', salesforce.opportunity)).toEqual(deal);
 });
 
 test('a Salesforce opportunity is open, won or lost, and a field `salesforceCrm` left out as empty reads as empty', () => {
