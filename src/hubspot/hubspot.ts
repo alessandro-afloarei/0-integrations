@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, number, text, texts, time, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -55,6 +55,7 @@ const accountSchema = z.object({ portalId: z.union([z.number().int().positive(),
 const pipelinesSchema = z.object({ results: z.array(z.object({ stages: z.array(z.object({ id: z.string(), label: z.string() })) })) });
 const ownersSchema = z.object({ results: z.array(z.unknown()) });
 const ownerSchema = z.object({ id: z.string(), email: z.string().nullish(), firstName: z.string().optional(), lastName: z.string().optional() });
+const stagePipelinesSchema = z.object({ results: z.array(z.object({ id: z.string().min(1), stages: z.array(z.object({ id: z.string().min(1) }).loose()) }).loose()) });
 const ownerPageSchema = z.object({ results: z.array(z.object({ id: z.string().min(1) }).loose()), paging: z.object({ next: z.object({ after: z.string().min(1) }).optional() }).optional() });
 
 function emailAddress(person: unknown): string | null {
@@ -250,7 +251,7 @@ const SEARCH_INTERVAL_MS = 200;
 // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 
-/** Contacts, companies and deals for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners. */
+/** Contacts, companies and deals for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners and deal stages. */
 export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<HubSpotObject, readonly string[]>> } = {}): Source<typeof hubspot> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   const stream = (object: HubSpotObject): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
@@ -318,7 +319,17 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Hu
     };
     for await (const { items, cursor } of paginate(load, from?.page ?? undefined)) yield { raw: items, done: cursor === null, next: cursor === null ? null : { page: cursor } };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners } };
+  // One answer has every deal pipeline with its stages inside, and no filter for what changed, so one pass is enough to know that a stage is gone:
+  // https://developers.hubspot.com/docs/api-reference/latest/crm/pipelines/get-pipelines, read 2026-12-28.
+  const stages: Source<typeof hubspot>['streams'][string] = { changes: false, stable: true, async *pages(client, { args, signal }) {
+    if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: stages');
+    const { results } = await caller(client, signal)('/crm/pipelines/2026-09/deals', stagePipelinesSchema);
+    const raw = results.flatMap(({ stages: inside, ...pipeline }) => inside.map(stage => ({ ...stage, pipeline })));
+    // A deal names its stage with one property, so an id is taken to be one of the whole account. Two stages with one id would be stored as one.
+    if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
+    yield { raw, next: null, done: true };
+  } };
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners, stages } };
 }
 
 // A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
@@ -342,6 +353,14 @@ export const hubspotCrmShape: CrmShape = {
     status: p.hs_is_closed_won === 'true' ? 'won' : p.hs_is_closed === 'true' ? 'lost' : p.hs_is_closed === 'false' ? 'open' : null,
     stageId: text(p.dealstage), pipelineId: text(p.pipeline), closeDate: day(p.closedate), companyId: text(p.hs_primary_associated_company) })),
   // An owner's fields are on the record itself. A queue has no name.
-  owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: typeof raw.archived === 'boolean' ? !raw.archived : null,
+  owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: not(raw.archived),
     createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) }),
+  // A stage is stored with its pipeline beside it. Its probability is 0 for closed lost and 1 for closed won:
+  // https://developers.hubspot.com/docs/api-reference/latest/crm/pipelines/guide, read 2026-12-28.
+  stages: raw => {
+    const probability = number(isRecord(raw.metadata) ? raw.metadata.probability : null);
+    return { name: text(raw.label), pipelineId: text(isRecord(raw.pipeline) ? raw.pipeline.id : null), order: number(raw.displayOrder), probability,
+      status: probability === null ? null : probability === 1 ? 'won' : probability === 0 ? 'lost' : 'open', active: not(raw.archived),
+      createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
+  },
 };

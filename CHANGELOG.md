@@ -10,6 +10,10 @@
   `updatedAt`, under the `id` that a contact, a company and a deal have as `ownerId`. HubSpot and Pipedrive read all their owners on every pass.
   It follows each provider's documentation: no real account has listed its owners yet.
   `enable` without `streams` starts the new stream too, for a connection it is called for. With Pipedrive's OAuth the app needs the scope `users:read`.
+- **Deal stages in the common CRM shape.** The three sources have a fifth stream, `stages`, and `crmRecord(provider, 'stages', raw)` reads one as `CrmStage`:
+  `name`, `pipelineId`, `order`, `probability` from 0 to 1, `status` and `active`, under the `id` a deal has as `stageId`. All three read their stages in full
+  on every pass. A Salesforce stage is stored under its `ApiName`. Pipedrive gains the operation `stages.list`.
+  It follows each provider's documentation: no real account has listed its stages yet.
 
 ## 0.20.0
 

@@ -15,7 +15,7 @@ export type HubSpotFakeData = {
     records: readonly HubSpotActivity[];
     associations: Partial<Record<HubSpotObject, Readonly<Record<string, readonly string[]>>>>;
   }>>;
-  pipelines: readonly { id: string; label: string; stages: readonly { id: string; label: string }[] }[];
+  pipelines: readonly (Readonly<Record<string, unknown>> & { id: string; label: string; stages: readonly (Readonly<Record<string, unknown>> & { id: string; label: string })[] })[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
   properties?: Partial<Record<HubSpotObject, readonly string[]>>;

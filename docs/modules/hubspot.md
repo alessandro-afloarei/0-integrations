@@ -22,7 +22,7 @@ Sign in with `startConnect(hubspot, ...)` and `finishConnect(hubspot, ...)`:
 
 ## Sync
 
-`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies`, `deals` and `owners`:
+`hubspotCrm()` is a source for `syncWorker` (`0-integrations/sync`), with the streams `contacts`, `companies`, `deals`, `owners` and `stages`:
 
 ```ts
 const worker = syncWorker({ app, store, query, sources: [hubspotCrm()], onChanges });
@@ -34,6 +34,7 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 - **Empty values:** A property that is `null` or `''` is left out of the record, so adding a property to the account does not make every record a changed one.
 - **Changes:** Between full passes, `contacts`, `companies` and `deals` read only what changed.
 - **Owners:** HubSpot has no way to ask only for the owners that changed, so every pass reads them all, a hundred a request: the live ones, then the archived ones, whom a record may still name. With the default schedule that is every hour. An owner is stored as HubSpot sent it, and one missing from two passes in a row is marked deleted.
+- **Stages:** One request has every deal pipeline with its stages, so every pass reads them all, every hour with the default schedule. A stage is stored as HubSpot sent it, with its pipeline beside it under `pipeline`, and one missing from a pass is marked deleted. An answer with one stage id in two pipelines is refused: a deal names its stage with one property, so an id is taken to be one of the whole account.
 - **Deletions:** A record is marked deleted when two full passes in a row do not find it, so with the default schedule that takes up to about two days. HubSpot says that a new or updated record may take a few moments to appear in its search, so missing from one pass does not prove that a record is gone.
 - **Requests:** A page is up to 200 records: one search finds their ids, and a batch read for each 100 of them has their properties. A record deleted between the two is left out. If HubSpot leaves one out without saying that it was not found, the page fails and is read again later.
 - **Pace:** One request every 200 ms, for HubSpot's limit of five searches a second. The streams of a connection share that interval only when the app's `keys` have `pace`. Without it each stream paces itself, and together they can exceed the limit. A first sync takes three requests per 200 records, so about 5 minutes per 100,000 records at best. When HubSpot refuses or fails a request, the turn ends, and a later one goes on from the last saved page. At the third failure in a row, unless HubSpot was only down or busy, the pass [starts over](sync.md#when-something-goes-wrong).

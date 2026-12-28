@@ -27,12 +27,30 @@ const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where
 const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
 
 describe('the Salesforce source', () => {
-  test('it has the four common streams, each able to read only what changed and none stated stable, with no pace of its own', () => {
+  test('it has the five common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false]]);
+  });
+
+  test('the stages are read in full on every pass, and stored under the name a deal has for its stage', async () => {
+    const stages = Array.from({ length: 250 }, (_, at) => ({ Id: `01J${String(at + 1).padStart(15, '0')}`, ApiName: `Stage ${String(at + 1)}`, IsClosed: false }));
+    const routes = fakeSalesforce({ ...org, OpportunityStage: stages }), second = `SELECT FIELDS(ALL) FROM OpportunityStage WHERE Id > '${stages[199]?.Id ?? ''}' ORDER BY Id LIMIT 200`;
+    // A bookmark with a time, as another stream leaves, asks for no changes here.
+    for (const from of [null, { page: null, since: '2026-01-01T10:00:00Z' }]) {
+      const { pages, asked, raw } = await read(routes, { stream: 'stages', from });
+      expect(asked).toEqual(['SELECT FIELDS(ALL) FROM OpportunityStage ORDER BY Id LIMIT 200', second]);
+      expect(raw).toEqual(stages.map(stage => ({ id: stage.ApiName, ...stage })));
+      expect(pages.map(({ next, done }) => [next?.page, next?.since, done])).toEqual([[stages[199]?.Id, undefined, false], [undefined, undefined, true]]);
+      expect(pages.at(-1)?.next).toBeNull();
+    }
+    expect((await read(routes, { stream: 'stages', from: { page: stages[199]?.Id ?? '', started: '2026-01-01T11:00:00Z' } })).asked).toEqual([second]);
+    // The name is always read, as the id is.
+    expect((await read(routes, { stream: 'stages', fields: { stages: ['MasterLabel', 'apiname', 'ID'] } })).asked[0]).toBe('SELECT Id, ApiName, MasterLabel FROM OpportunityStage ORDER BY Id LIMIT 2000');
+    // A stage with no name has no id to be stored under.
+    expect((await read(fakeSalesforce({ ...org, OpportunityStage: [{ Id: stages[0]?.Id ?? '', MasterLabel: 'New' }] }), { stream: 'stages' })).raw).toEqual([{ Id: stages[0]?.Id, MasterLabel: 'New' }]);
   });
 
   test('the users of the org are its owners, read as the other three are: every field or the named ones, and later only the changed ones', async () => {
