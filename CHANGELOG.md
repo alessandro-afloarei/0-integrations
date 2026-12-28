@@ -26,6 +26,11 @@
   them, `contactId`, `companyId` and `dealId`. A task is a to-do: Pipedrive's are its activities that are no call, meeting or email, read through the new
   operation `activities.list`, and Salesforce's leave out the calls and emails it logs as tasks. `hubspotCrm({ properties })` takes `tasks`.
   It follows each provider's documentation: no real account has listed its tasks yet.
+- **Activities in the common CRM shape.** The three sources have an eighth stream, `activities`: the calls, meetings and emails, which are no tasks.
+  `crmRecord(provider, 'activities', raw)` reads one as `CrmActivity`: `type` (`call`, `meeting` or `email`), `subject`, `body`, `startAt`, `endAt`,
+  `direction`, `ownerId` and, where the record names them, `contactId`, `companyId` and `dealId`. HubSpot's are its calls and meetings, Pipedrive's its
+  activities of those three types, Salesforce's its events and the calls and emails it logs as tasks. HubSpot's logged emails are not read yet.
+  It follows each provider's documentation: no real account has listed its activities yet.
 
 ## 0.20.0
 

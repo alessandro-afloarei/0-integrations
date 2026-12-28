@@ -348,7 +348,7 @@ describe('the HubSpot source', () => {
   const record = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z'): HubSpotRecord => ({ id: String(id), properties, updatedAt });
   const records = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => record(from + at));
   const read = async (routes: readonly Route[], { object = 'contacts', from = null, signal = new AbortController().signal, ...options }:
-  { object?: HubSpotObject | 'notes' | 'tasks'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
+  { object?: HubSpotObject | 'notes' | 'tasks' | 'activities'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: dated(fake.fetch) });
     for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
@@ -359,11 +359,11 @@ describe('the HubSpot source', () => {
   const after = (value: string) => ({ propertyName: 'hs_object_id', operator: 'GT', value });
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
-  test('it has five streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
+  test('it has six streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
@@ -514,6 +514,49 @@ describe('the HubSpot source', () => {
     expect(filtersOf(changed.searches)).toEqual([[changedFrom('2026-01-01T09:55:00Z', 'hs_lastmodifieddate')]]);
     expect(changed.raw.map(({ id }) => id)).toEqual(['1']);
     expect((await read(fakeHubSpot(data), { object: 'tasks' })).raw).toEqual([]);
+  });
+
+  const engagement = (id: number, properties: HubSpotRecord['properties'] = {}, updatedAt = '2026-01-01T09:58:00.000Z') => ({ ...record(id, properties, updatedAt), createdAt: '2026-01-01T08:00:00.000Z' });
+  const engagements = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => engagement(from + index));
+  const withActivities = (calls: readonly ReturnType<typeof engagement>[], meetings: readonly ReturnType<typeof engagement>[]) =>
+    fakeHubSpot({ ...data, activities: { calls: { records: calls, associations: {} }, meetings: { records: meetings, associations: {} } } });
+
+  test('the activities are the calls and then the meetings, each stored with the object it is, under a bookmark that names the object', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
+    try {
+      const calls = engagements(1, 250), meetings = [engagement(900, { hs_meeting_title: 'Kick-off' })], started = '2026-01-02T00:00:00Z';
+      const { pages, raw, paths } = await read(withActivities(calls, meetings), { object: 'activities' });
+      expect(pages.map(({ raw: records, next, done }) => [records.length, next, done])).toEqual([[200, { page: 'calls:200', started }, false], [50, { page: 'meetings:', started }, false],
+        [1, { page: null, since: started }, true]]);
+      expect(raw).toEqual([...calls.map(call => ({ ...call, object: 'calls' })), { ...meetings[0], object: 'meetings' }]);
+      expect(paths.filter(path => path.endsWith('/search'))).toEqual(['POST /crm/objects/2026-09/calls/search', 'POST /crm/objects/2026-09/calls/search', 'POST /crm/objects/2026-09/meetings/search']);
+      expect(paths.filter(path => path.startsWith('GET'))).toEqual(['GET /crm/properties/2026-09/calls', 'GET /crm/properties/2026-09/meetings']);
+      // An account with neither has two empty pages, one for each object.
+      expect((await read(fakeHubSpot(data), { object: 'activities' })).pages).toEqual([{ raw: [], done: false, next: { page: 'meetings:', started } }, { raw: [], done: true, next: { page: null, since: started } }]);
+    } finally { clock.mockRestore(); }
+  });
+
+  test('a pass over the activities goes on from its bookmark in either object with the time it began, and a changes pass filters both by their time of change', async () => {
+    const routes = withActivities([...engagements(1, 250), engagement(251, {}, '2026-01-01T09:54:59.000Z')], [engagement(900), engagement(901, {}, '2026-01-01T09:54:59.000Z')]);
+    const from = { started: '2026-01-01T11:00:00Z', since: '2026-01-01T10:00:00Z' }, changed = changedFrom('2026-01-01T09:55:00Z', 'hs_lastmodifieddate');
+    const inCalls = await read(routes, { object: 'activities', from: { ...from, page: 'calls:200' } });
+    expect(filtersOf(inCalls.searches)).toEqual([[changed, after('200')], [changed]]);
+    expect(inCalls.pages.map(({ raw: records, next }) => [(records as HubSpotRecord[]).map(({ id }) => id), next])).toEqual([[engagements(201, 250).map(({ id }) => id), { ...from, page: 'meetings:' }],
+      [['900'], { page: null, since: from.started }]]);
+    const inMeetings = await read(routes, { object: 'activities', from: { ...from, page: 'meetings:' } });
+    expect(inMeetings.paths.filter(path => path.endsWith('/search'))).toEqual(['POST /crm/objects/2026-09/meetings/search']);
+    expect(inMeetings.raw.map(({ id }) => id)).toEqual(['900']);
+    // The properties to read can be named for each object.
+    const named = await read(routes, { object: 'activities', properties: { calls: ['hs_call_title'], meetings: ['hs_meeting_title'] } });
+    expect([named.paths.filter(path => path.startsWith('GET')), named.reads.map(({ properties }) => properties)]).toEqual([[], [['hs_call_title'], ['hs_call_title'], ['hs_call_title'], ['hs_meeting_title']]]);
+  });
+
+  test('the activities take no arguments, and refuse a bookmark that names no object of theirs', async () => {
+    const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
+    const pages = hubspotCrm().streams.activities?.pages(api, { args: { type: 'call' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: activities'));
+    for (const page of ['200', 'emails:', 'calls:x', 'calls', 'not calls:1', '']) await expect(read([], { object: 'activities', from: { page } })).rejects.toThrow(new TypeError('from_invalid'));
+    expect(fake.calls).toEqual([]);
   });
 
   test('an answer with no usable date leaves the time to read changes from where it was, and a first pass with none leaves no such time', async () => {

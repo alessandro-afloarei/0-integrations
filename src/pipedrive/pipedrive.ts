@@ -28,7 +28,7 @@ const notesSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).
 
 /**
  * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
- * `owners`, `stages`, `notes` and `tasks`.
+ * `owners`, `stages`, `notes`, `tasks` and `activities`.
  */
 export function pipedriveCrm(): Source<typeof pipedrive> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
@@ -38,7 +38,7 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
   const { activities, ...lists } = source.streams;
   if (!activities) throw new TypeError('stream_unknown: activities');
-  return { ...source, streams: { ...lists, tasks: only(activities, toDo), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
+  return { ...source, streams: { ...lists, tasks: only(activities, toDo), activities: only(activities, activity => !toDo(activity)), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');
     yield { raw: parseAnswer(usersSchema, await client.json('/v1/users', { signal })).data, next: null, done: true };
   } },
@@ -77,6 +77,12 @@ const located = (found: unknown) => {
 // A user's and a note's times are "YYYY-MM-DD HH:MM:SS" with no zone. The other lists of that version state the same format as UTC, the page of the users does not.
 const utc = (value: unknown) => time(typeof value === 'string' ? value.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/u, '$1T$2Z') : value);
 
+// A time of day or a length, as `15:00:00`, `15:00` or `1:30`, in milliseconds.
+const clock = (value: unknown) => {
+  const [, hours, minutes, seconds = '0'] = typeof value === 'string' ? /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/u.exec(value) ?? [] : [];
+  return hours === undefined || minutes === undefined ? null : ((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000;
+};
+
 /** @internal Read through `crmRecord`. The fields are those a real account listed on 2026-12-27, and for a user those of Pipedrive's reference: no real account has listed its users yet. */
 export const pipedriveCrmShape: CrmShape = {
   // No job title and no address: a person's list record has neither.
@@ -96,6 +102,14 @@ export const pipedriveCrmShape: CrmShape = {
   // An activity that is no call, meeting or email. No priority: it is the number of an option of the account.
   tasks: raw => ({ subject: text(raw.subject), body: text(raw.note), status: raw.done === true ? 'done' : raw.done === false ? 'open' : null, dueDate: day(raw.due_date),
     completedAt: utc(raw.marked_as_done_time), type: text(raw.type), contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) }),
+  // A call, a meeting or an email. Its day and time of day are read as UTC, which the reference does not state, and one with no time of day starts at
+  // midnight. It ends after its `duration` when it has a time of day. No direction.
+  activities: raw => {
+    const day0 = time(raw.due_date), from = clock(raw.due_time), length = clock(raw.duration), start = day0 === null ? null : Date.parse(day0) + (from ?? 0);
+    return { type: raw.type === 'call' || raw.type === 'meeting' || raw.type === 'email' ? raw.type : null, subject: text(raw.subject), body: text(raw.note),
+      startAt: start === null ? null : new Date(start).toISOString(), endAt: start === null || from === null || length === null ? null : new Date(start + length).toISOString(),
+      contactId: text(raw.person_id), companyId: text(raw.org_id), dealId: text(raw.deal_id), ...shared(raw) };
+  },
   // No status: a deal is won or lost in any stage.
   stages: raw => ({ name: text(raw.name), pipelineId: text(raw.pipeline_id), order: number(raw.order_nr), probability: percent(raw.deal_probability),
     active: not(raw.is_deleted), createdAt: time(raw.add_time), updatedAt: time(raw.update_time) }),

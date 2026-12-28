@@ -33,12 +33,12 @@ const all = (where = '', limit = 200) => `SELECT FIELDS(ALL) FROM Contact${where
 const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
 
 describe('the Salesforce source', () => {
-  test('it has the seven common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
+  test('it has the eight common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
     expect(source).toEqual({ entry: salesforce });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
-      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false], ['tasks', true, false]]);
+      .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);
   });
 
   test('the tasks are the to-dos: a call or an email that was logged, which Salesforce keeps as a task too, is asked to be left out', async () => {
@@ -54,6 +54,48 @@ describe('the Salesforce source', () => {
     expect(changed.raw.map(task => task.id)).toEqual([tasks[4], tasks[5]].map(task => task?.Id));
     const resumed = await read(routes, { stream: 'tasks', from: { page: tasks[0]?.Id ?? '', started: '2026-01-01T11:00:00Z' } });
     expect(resumed.asked).toEqual([`SELECT FIELDS(ALL) FROM Task WHERE ${toDos} AND Id > '${tasks[0]?.Id ?? ''}' ORDER BY Id LIMIT 200`]);
+  });
+
+  const event = (n: number, fields: Record<string, unknown> = {}) => ({ Id: `00U${String(n).padStart(15, '0')}`, IsChild: false, SystemModstamp: '2026-01-01T09:58:00.000+0000', ...fields });
+  const logged = (n: number, TaskSubtype: string, fields: Record<string, unknown> = {}) => ({ Id: `00T${String(n).padStart(15, '0')}`, TaskSubtype, SystemModstamp: '2026-01-01T09:58:00.000+0000', ...fields });
+  const events = 'SELECT FIELDS(ALL) FROM Event WHERE IsChild = false', calls = "SELECT FIELDS(ALL) FROM Task WHERE TaskSubtype IN ('Call', 'Email', 'ListEmail')", tail = ' ORDER BY Id LIMIT 200';
+
+  test('the activities are the events, without the copies for the people invited, and then the logged calls and emails, under a bookmark that names the object', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-02T00:00:01.900Z'));
+    try {
+      const meetings = Array.from({ length: 250 }, (_, at) => event(at + 1)), started = '2026-01-02T00:00:00Z';
+      const tasks = [logged(1, 'Call'), logged(2, 'Task'), logged(3, 'Email'), logged(4, 'ListEmail'), { Id: '00T000000000000005', SystemModstamp: '2026-01-01T09:58:00.000+0000' }];
+      const { pages, asked, raw } = await read(fakeSalesforce({ ...org, Event: [...meetings, event(900, { IsChild: true })], Task: tasks }), { stream: 'activities' });
+      expect(asked).toEqual([events + tail, `${events} AND Id > '${meetings[199]?.Id ?? ''}'${tail}`, calls + tail]);
+      expect(pages.map(({ raw: records, next, done }) => [records.length, next, done])).toEqual([[200, { page: `Event:${meetings[199]?.Id ?? ''}`, started }, false],
+        [50, { page: 'Task:', started }, false], [3, { page: null, since: started }, true]]);
+      expect(raw.map(record => record.id)).toEqual([...meetings, tasks[0], tasks[2], tasks[3]].map(record => record?.Id));
+      // An org with neither is asked for both.
+      const none = await read(fakeSalesforce(org), { stream: 'activities' });
+      expect([none.asked, none.pages.map(({ next, done }) => [next, done])]).toEqual([[events + tail, calls + tail], [[{ page: 'Task:', started }, false], [{ page: null, since: started }, true]]]);
+    } finally { clock.mockRestore(); }
+  });
+
+  test('a pass over the activities goes on from its bookmark in either object with the time it began, and a changes pass asks both for what changed', async () => {
+    const routes = fakeSalesforce({ ...org, Event: [event(1), event(2, { SystemModstamp: '2026-01-01T09:54:59.000+0000' })], Task: [logged(1, 'Call'), logged(2, 'Email')] });
+    const from = { started: '2026-01-01T11:00:00Z', since: '2026-01-01T10:00:00Z' }, changed = ' AND SystemModstamp >= 2026-01-01T09:55:00Z';
+    const whole = await read(routes, { stream: 'activities', from: { page: null, since: from.since } });
+    expect(whole.asked).toEqual([events + changed + tail, calls + changed + tail]);
+    expect(whole.raw.map(record => record.id)).toEqual([event(1).Id, logged(1, 'Call').Id, logged(2, 'Email').Id]);
+    const inEvents = await read(routes, { stream: 'activities', from: { ...from, page: `Event:${event(1).Id}` } });
+    expect(inEvents.asked).toEqual([`${events}${changed} AND Id > '${event(1).Id}'${tail}`, calls + changed + tail]);
+    expect(inEvents.pages.map(({ next }) => next)).toEqual([{ ...from, page: 'Task:' }, { page: null, since: from.started }]);
+    const inTasks = await read(routes, { stream: 'activities', from: { ...from, page: `Task:${logged(1, 'Call').Id}` } });
+    expect(inTasks.asked).toEqual([`${calls}${changed} AND Id > '${logged(1, 'Call').Id}'${tail}`]);
+    expect(inTasks.raw.map(record => record.id)).toEqual([logged(2, 'Email').Id]);
+    expect((await read(routes, { stream: 'activities', from: { ...from, page: 'Task:' } })).asked).toEqual([calls + changed + tail]);
+  });
+
+  test('the activities refuse named fields, since the two objects do not have the same ones, and a bookmark that names no object of theirs', async () => {
+    expect(() => salesforceCrm({ fields: { activities: ['Subject'] } })).toThrow(new TypeError('fields_invalid: activities'));
+    for (const page of [event(1).Id, 'Note:', 'Event:x', `Opportunity:${event(1).Id}`, 'Event', 'not Event:', '']) {
+      await expect(read([], { stream: 'activities', from: { page } })).rejects.toThrow(new TypeError('from_invalid'));
+    }
   });
 
   test('the stages are read in full on every pass, and stored under the name a deal has for its stage', async () => {

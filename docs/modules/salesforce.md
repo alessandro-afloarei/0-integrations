@@ -1,6 +1,6 @@
 # Salesforce
 
-`salesforceCrm()` (`0-integrations/salesforce`) is a source for [`syncWorker`](sync.md#syncworker), with the streams `contacts`, `companies`, `deals`, `notes`, `tasks`, `owners` and `stages`: Salesforce's contacts, accounts, opportunities, classic notes, tasks, users and opportunity stages.
+`salesforceCrm()` (`0-integrations/salesforce`) is a source for [`syncWorker`](sync.md#syncworker), with the streams `contacts`, `companies`, `deals`, `notes`, `tasks`, `activities`, `owners` and `stages`: Salesforce's contacts, accounts, opportunities, classic notes, tasks, events and logged calls and emails, users and opportunity stages.
 
 ```ts
 const worker = syncWorker({ app, store, query, sources: [salesforceCrm()], onChanges });
@@ -29,8 +29,9 @@ Every other Salesforce operation is on the [catalogue entry](../providers/salesf
 - **A deal's `status`** needs `IsClosed` and `IsWon` when you name the fields, and an owner's `active` needs `IsActive`.
 - **Notes are the classic ones,** the object `Note`. Notes written in Lightning are `ContentNote`, whose text is a file of its own for each note, and are not read. A private note is read only when the connected person owns it or may see all data.
 - **Tasks leave out the calls and emails that Salesforce logs as tasks,** whose `TaskSubtype` is `Call`, `Email` or `ListEmail`. Salesforce archives a closed task after about a year, and a plain query no longer lists it, so it is then marked deleted. A task's `status` needs `IsClosed` when you name the fields.
+- **Activities are two objects,** read one after the other: the events, without the copies an event has for each person invited, and then the calls and emails Salesforce logs as tasks. The stream takes no named fields, since the two do not have the same ones: `fields: { activities }` throws `fields_invalid`. Salesforce archives an event about a year after it ended, and it is then marked deleted.
 - **Owners are every user of the org,** also one of a portal or of Chatter only: `UserType` in `raw` tells them apart. Salesforce never deletes a user, it makes one inactive.
 
 ## Fake (`0-integrations/salesforce/fake`)
 
-`fakeSalesforce({ domain, token, batch?, Contact?, Account?, Opportunity?, User?, OpportunityStage?, Note?, Task? })` (or a function that returns it, to change the org between requests) is an org at `https://<domain>.my.salesforce.com` reached with an access token. It answers who is signed in and the queries the source sends, by id, with their fields, `SystemModstamp >=`, `Id >` and `LIMIT`, and refuses another token with a `401`. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. Each record needs an `Id` of 18 letters and digits, and a `SystemModstamp` to be found by a changes pass. It has no OAuth sign-in: [`fakeProvider`](testing.md) answers that for the entry.
+`fakeSalesforce({ domain, token, batch?, Contact?, Account?, Opportunity?, User?, OpportunityStage?, Note?, Task?, Event? })` (or a function that returns it, to change the org between requests) is an org at `https://<domain>.my.salesforce.com` reached with an access token. It answers who is signed in and the queries the source sends, by id, with their fields, `SystemModstamp >=`, `Id >` and `LIMIT`, and refuses another token with a `401`. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. Each record needs an `Id` of 18 letters and digits, and a `SystemModstamp` to be found by a changes pass. It has no OAuth sign-in: [`fakeProvider`](testing.md) answers that for the entry.
