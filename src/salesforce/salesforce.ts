@@ -13,9 +13,13 @@ import { passStart, type Source } from '../sync-source.js';
 // A call or an email that was logged is a `Task` too, told apart by `TaskSubtype`, which cannot be changed. A to-do is every other one, also one with no subtype:
 // https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_task.htm, read 2026-12-28.
 const LOGGED = "'Call', 'Email', 'ListEmail'";
-const STREAMS: Record<CrmStream, { object: string; id?: 'ApiName'; only?: string }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' },
+// The activities are two objects read one after the other: the events, without the copies an event has for each person invited, and the logged calls and emails:
+// https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_event.htm, read 2026-12-28.
+type Part = { object: string; only?: string };
+const STREAMS: Record<CrmStream, Part & { id?: 'ApiName'; then?: Part }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' },
   deals: { object: 'Opportunity' }, owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' }, notes: { object: 'Note' },
-  tasks: { object: 'Task', only: `(TaskSubtype NOT IN (${LOGGED}) OR TaskSubtype = null)` } };
+  tasks: { object: 'Task', only: `(TaskSubtype NOT IN (${LOGGED}) OR TaskSubtype = null)` },
+  activities: { object: 'Event', only: 'IsChild = false', then: { object: 'Task', only: `TaskSubtype IN (${LOGGED})` } } };
 const QUERY = salesforce.operations.query.path;
 // `FIELDS(ALL)` is answered only with a limit of at most 200 rows, and a query of named fields with up to 2,000 a request:
 // https://developer.salesforce.com/docs/atlas.en-us.soql_sosl.meta/soql_sosl/sforce_api_calls_soql_select_fields.htm and
@@ -31,16 +35,17 @@ const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
   ({ id: row[id], ...Object.fromEntries(Object.entries(row).filter(([name, value]) => name !== 'attributes' && value !== null)) });
 
 /**
- * Contacts, accounts, opportunities, users, opportunity stages, notes and tasks for `syncWorker`, under the stream names `crmRecord` reads: `contacts`,
- * `companies`, `deals`, `owners`, `stages`, `notes` and `tasks`.
+ * Contacts, accounts, opportunities, users, opportunity stages, notes, tasks and activities (events and logged calls and emails) for `syncWorker`, under the
+ * stream names `crmRecord` reads: `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`.
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
 Source<typeof salesforce | typeof salesforcesandbox> {
   const stream = (name: CrmStream): Source<typeof salesforce>['streams'][string] => {
     // Only a stream stored under `Id` reads changes: the stages are read in full.
-    const named = fields[name], { object, id = 'Id', only } = STREAMS[name], changes = id === 'Id', always = [...new Set(['Id', id])];
-    if (named?.some(field => !FIELD.test(field))) throw new TypeError(`fields_invalid: ${name}`);
+    const named = fields[name], { id = 'Id', then, ...first } = STREAMS[name], parts = then ? [first, then] : [first], changes = id === 'Id', always = [...new Set(['Id', id])];
+    // Two objects do not have the same fields.
+    if (named?.some(field => !FIELD.test(field)) === true || (named !== undefined && then !== undefined)) throw new TypeError(`fields_invalid: ${name}`);
     // Salesforce refuses a field named twice, in any case, and the id is always read.
     const select = named === undefined ? 'FIELDS(ALL)' : [...always, ...named.filter(field => !always.some(read => read.toLowerCase() === field.toLowerCase()))].join(', ');
     const limit = named === undefined ? ALL_LIMIT : NAMED_LIMIT;
@@ -49,38 +54,45 @@ Source<typeof salesforce | typeof salesforcesandbox> {
       // Ignored, a filter would copy the records it was meant to keep out.
       if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${name}`);
       const pass = passStart(from, changes), { since } = pass, changedFrom = since === undefined ? null : Date.parse(since) - lookbackMs;
-      let after = from?.page ?? null;
-      if ((after !== null && !ID.test(after)) || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
+      // A bookmark is the last id read, and for a stream of two objects the object before it: `Task:` is the start of the tasks.
+      const [, at, last = null] = then === undefined ? [null, first.object, from?.page] : /^(\w+):(\w*)$/u.exec(from?.page ?? `${first.object}:`) ?? [];
+      // Only the bookmark of two objects may have no id, at the start of an object.
+      const resumed = then !== undefined && last === '' ? null : last;
+      let part = parts.findIndex(({ object }) => object === at);
+      if (part < 0 || (resumed !== null && !ID.test(resumed)) || Number.isNaN(changedFrom)) throw new TypeError('from_invalid');
 
-      // Each query reads on from the last id, so a pass can go on from any answer, however long ago. One that filled its limit may have left more.
-      for (let read = limit; read === limit;) {
-        const asked = after, where = [...(only === undefined ? [] : [only]), ...(changedFrom === null ? [] : [`SystemModstamp >= ${instant(changedFrom)}`]),
-          ...(asked === null ? [] : [`Id > '${asked}'`])];
-        const q = `SELECT ${select} FROM ${object}${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY Id LIMIT ${String(limit)}`;
-        read = 0;
-        // Salesforce may split one answer: the rest is at `nextRecordsUrl`.
-        for (let path: string | undefined = QUERY; path !== undefined;) {
-          const at: string = path, response = await pass.timed(() => client.request(at, { ...(at === QUERY && { query: { q } }), signal }));
-          const { done, nextRecordsUrl, records } = parseAnswer(answerSchema, responseJson(salesforce, response));
-          path = done ? undefined : REST.exec(nextRecordsUrl ?? '')?.[1];
-          const last = records.at(-1)?.Id;
-          // More to come from nowhere or after no record, or an answer that does not move on: going on would delete the records not read, or never end.
-          if ((!done && (path === undefined || last === undefined)) || last === asked) throw new ProviderHttpError('invalid_response', response.status);
-          read += records.length;
-          after = last ?? after;
-          const ended = done && read < limit;
-          yield { raw: records.map(stored(id)), done: ended, next: pass.next(ended ? null : after) };
+      for (let after = resumed; part < parts.length; part += 1, after = null) {
+        const { object, only } = parts[part] ?? first, following = parts[part + 1]?.object;
+        // Each query reads on from the last id, so a pass can go on from any answer, however long ago. One that filled its limit may have left more.
+        for (let read = limit; read === limit;) {
+          const asked: string | null = after, where = [...(only === undefined ? [] : [only]), ...(changedFrom === null ? [] : [`SystemModstamp >= ${instant(changedFrom)}`]),
+            ...(asked === null ? [] : [`Id > '${asked}'`])];
+          const q = `SELECT ${select} FROM ${object}${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY Id LIMIT ${String(limit)}`;
+          read = 0;
+          // Salesforce may split one answer: the rest is at `nextRecordsUrl`.
+          for (let path: string | undefined = QUERY; path !== undefined;) {
+            const sent: string = path, response = await pass.timed(() => client.request(sent, { ...(sent === QUERY && { query: { q } }), signal }));
+            const { done, nextRecordsUrl, records } = parseAnswer(answerSchema, responseJson(salesforce, response));
+            path = done ? undefined : REST.exec(nextRecordsUrl ?? '')?.[1];
+            const reached = records.at(-1)?.Id;
+            // More to come from nowhere or after no record, or an answer that does not move on: going on would delete the records not read, or never end.
+            if ((!done && (path === undefined || reached === undefined)) || reached === asked) throw new ProviderHttpError('invalid_response', response.status);
+            read += records.length;
+            after = reached ?? after;
+            const ended = done && read < limit, here = then === undefined ? after : `${object}:${after ?? ''}`;
+            yield { raw: records.map(stored(id)), done: ended && following === undefined, next: pass.next(ended ? following === undefined ? null : `${following}:` : here) };
+          }
         }
       }
     } };
   };
-  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes'), tasks: stream('tasks') } };
+  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes'), tasks: stream('tasks'), activities: stream('activities') } };
 }
 
 const postal = (raw: CrmRaw, kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
   region: raw[`${kind}State`], postalCode: raw[`${kind}PostalCode`], country: raw[`${kind}Country`] });
 // A note or a task may be on a record of several kinds, and the first three characters of an id name its object: 001 an account, 003 a contact,
-// 006 an opportunity.
+// 006 an opportunity, 00U an event.
 const of = (value: unknown, prefix: string) => {
   const id = text(value);
   return id?.startsWith(prefix) === true ? id : null;
@@ -112,4 +124,13 @@ export const salesforceCrmShape: CrmShape = {
   tasks: raw => ({ subject: text(raw.Subject), body: text(raw.Description), status: raw.IsClosed === true ? 'done' : raw.IsClosed === false ? 'open' : null,
     dueDate: day(raw.ActivityDate), completedAt: time(raw.CompletedDateTime), priority: text(raw.Priority), type: text(raw.TaskSubtype),
     contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'), ...shared(raw) }),
+  // An event is a meeting, from its start to its end, with no direction. A logged call or email is a `Task`: it has no time of its own, so it starts when it
+  // was saved as done, or else on its day, and has no end. A call's direction is its `CallType`.
+  activities: raw => {
+    const common = { subject: text(raw.Subject), body: text(raw.Description), contactId: of(raw.WhoId, '003'), companyId: text(raw.AccountId), dealId: of(raw.WhatId, '006'),
+      ...shared(raw) };
+    if (of(raw.id, '00U') !== null) return { type: 'meeting', startAt: time(raw.StartDateTime), endAt: time(raw.EndDateTime), ...common };
+    return { type: raw.TaskSubtype === 'Call' ? 'call' : raw.TaskSubtype === 'Email' || raw.TaskSubtype === 'ListEmail' ? 'email' : null,
+      startAt: time(raw.CompletedDateTime) ?? time(raw.ActivityDate), direction: raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null, ...common };
+  },
 };

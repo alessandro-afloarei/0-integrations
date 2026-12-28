@@ -295,6 +295,84 @@ test('a task is done or open in all three, with the time it was done where the p
   expect(salesforceTask({ WhoId: '00Q000000000000001', WhatId: '701000000000000001' })).toMatchObject({ contactId: null, companyId: null, dealId: null, status: null, priority: null });
 });
 
+// A HubSpot call and meeting as `hubspotCrm` stores them, with the object each is, a Pipedrive activity as its reference describes it, and a Salesforce event
+// and logged call as `salesforceCrm` stores them: no real account has listed them yet.
+const activities = {
+  hubspotCall: { id: '7001', object: 'calls', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z',
+    properties: { hs_call_title: 'Intro call', hs_call_body: 'Ana asked for the offer', hs_timestamp: '2026-03-02T09:30:00.000Z', hs_call_duration: '900000', hs_call_direction: 'OUTBOUND',
+      hubspot_owner_id: '77' } },
+  hubspotMeeting: { id: '7002', object: 'meetings', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z',
+    properties: { hs_meeting_title: 'Kick-off', hs_meeting_body: 'Agenda', hs_meeting_start_time: '2026-03-06T09:00:00.000Z', hs_meeting_end_time: '2026-03-06T10:00:00.000Z',
+      hs_timestamp: '2026-03-02T10:00:00.000Z', hubspot_owner_id: '77' } },
+  pipedrive: { id: 71, subject: 'Kick-off', note: 'Agenda', type: 'meeting', done: false, due_date: '2026-03-06', due_time: '09:00:00', duration: '01:00:00', owner_id: 77,
+    person_id: 12, org_id: 9, deal_id: 3, add_time: '2026-03-02T10:00:00Z', update_time: '2026-03-02T11:00:00Z' },
+  salesforceEvent: { id: '00U000000000000071', Id: '00U000000000000071', Subject: 'Kick-off', Description: 'Agenda', StartDateTime: '2026-03-06T09:00:00.000+0000',
+    EndDateTime: '2026-03-06T10:00:00.000+0000', IsChild: false, WhoId: '003000000000000012', WhatId: '006000000000000003', AccountId: '001000000000000009',
+    OwnerId: '005000000000000077', CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-02T11:00:00.000+0000' },
+  salesforceCall: { id: '00T000000000000072', Id: '00T000000000000072', Subject: 'Intro call', Description: 'Ana asked for the offer', TaskSubtype: 'Call', CallType: 'Outbound',
+    CallDurationInSeconds: 900, ActivityDate: '2026-03-02', CompletedDateTime: '2026-03-02T09:45:00.000+0000', WhoId: '003000000000000012', AccountId: '001000000000000009',
+    OwnerId: '005000000000000077', CreatedDate: '2026-03-02T10:00:00.000+0000', LastModifiedDate: '2026-03-02T11:00:00.000+0000' },
+};
+
+test('a meeting reads the same from all three: its kind, title, text, start and end, and who and what it is with where the record says so', () => {
+  const meeting = { type: 'meeting', subject: 'Kick-off', body: 'Agenda', startAt: '2026-03-06T09:00:00.000Z', endAt: '2026-03-06T10:00:00.000Z', ownerId: '77',
+    createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z' };
+  // What a HubSpot activity is with are associations. A meeting has no place for a direction, in any of the three.
+  const inHubspot = crmRecord('hubspot', 'activities', activities.hubspotMeeting);
+  expect(inHubspot).toEqual({ ...meeting, id: '7002', raw: activities.hubspotMeeting });
+  for (const absent of ['contactId', 'companyId', 'dealId', 'direction']) expect(inHubspot).not.toHaveProperty(absent);
+  vi.stubEnv('TZ', 'Asia/Tokyo');
+  try {
+    // Pipedrive has a day, a time of day and a length, read as UTC wherever the app runs, and no direction.
+    const inPipedrive = crmRecord('pipedrive', 'activities', activities.pipedrive);
+    expect(inPipedrive).toEqual({ ...meeting, id: '71', contactId: '12', companyId: '9', dealId: '3', raw: activities.pipedrive });
+    expect(inPipedrive).not.toHaveProperty('direction');
+  } finally { vi.unstubAllEnvs(); }
+  const inSalesforce = crmRecord('salesforce', 'activities', activities.salesforceEvent);
+  expect(inSalesforce).toEqual({ ...meeting, id: '00U000000000000071', ownerId: '005000000000000077',
+    contactId: '003000000000000012', companyId: '001000000000000009', dealId: '006000000000000003', raw: activities.salesforceEvent });
+  expect(inSalesforce).not.toHaveProperty('direction');
+  expect(crmRecord('salesforcesandbox', 'activities', activities.salesforceEvent)).toEqual(crmRecord('salesforce', 'activities', activities.salesforceEvent));
+});
+
+test('a call has its direction where the provider keeps it, an email is told apart, and an activity that says nothing reads as empty', () => {
+  // A HubSpot call has no place for an end, and a Salesforce call or email that was logged has none either.
+  const called = crmRecord('hubspot', 'activities', activities.hubspotCall);
+  expect(called).toEqual({ id: '7001', type: 'call', subject: 'Intro call', body: 'Ana asked for the offer', startAt: '2026-03-02T09:30:00.000Z', direction: 'outbound', ownerId: '77',
+    createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z', raw: activities.hubspotCall });
+  expect(called).not.toHaveProperty('endAt');
+  const hubspotCall = (properties: Record<string, string>) => crmRecord('hubspot', 'activities', { id: '1', object: 'calls', properties });
+  expect(hubspotCall({ hs_call_direction: 'INBOUND' })).toMatchObject({ direction: 'inbound' });
+  expect(hubspotCall({})).toMatchObject({ direction: null, subject: null, startAt: null });
+  // A meeting with no start of its own starts at its time on the timeline, and a record with no object is of no kind.
+  expect(crmRecord('hubspot', 'activities', { id: '1', object: 'meetings', properties: { hs_timestamp: '2026-03-06T09:00:00.000Z' } })).toMatchObject({ type: 'meeting',
+    startAt: '2026-03-06T09:00:00.000Z', endAt: null });
+  expect(crmRecord('hubspot', 'activities', { id: '1', properties: {} })).toEqual({ id: '1', type: null, subject: null, body: null, startAt: null, endAt: null,
+    ownerId: null, createdAt: null, updatedAt: null, raw: { id: '1', properties: {} } });
+
+  // A logged Salesforce call or email is a task there: it starts when it was saved as done, or else on its day, and has no end.
+  const loggedCall = crmRecord('salesforce', 'activities', activities.salesforceCall);
+  expect(loggedCall).toMatchObject({ type: 'call', subject: 'Intro call', body: 'Ana asked for the offer', startAt: '2026-03-02T09:45:00.000Z',
+    direction: 'outbound', contactId: '003000000000000012', companyId: '001000000000000009', dealId: null, ownerId: '005000000000000077' });
+  expect(loggedCall).not.toHaveProperty('endAt');
+  // An event with nothing in it is a meeting still, with an empty start and end.
+  expect(crmRecord('salesforce', 'activities', { id: '00U000000000000071' })).toMatchObject({ type: 'meeting', startAt: null, endAt: null, subject: null });
+  const logged = (fields: Record<string, unknown>) => crmRecord('salesforce', 'activities', { id: '00T000000000000072', ...fields });
+  expect(logged({ TaskSubtype: 'Email', ActivityDate: '2026-03-02' })).toMatchObject({ type: 'email', startAt: '2026-03-02T00:00:00.000Z', direction: null });
+  expect(logged({ TaskSubtype: 'ListEmail', CallType: 'Inbound' })).toMatchObject({ type: 'email', direction: 'inbound', startAt: null });
+  // One about an account is about no deal, and one about a lead with no contact.
+  expect(logged({ TaskSubtype: 'Call', WhatId: '001000000000000009', WhoId: '00Q000000000000001' })).toMatchObject({ dealId: null, contactId: null });
+  expect(logged({ CallType: 'Internal' })).toMatchObject({ type: null, direction: null, subject: null, contactId: null });
+
+  // A Pipedrive activity with no time of day starts at midnight and has no end, and one with no day has no start.
+  const inPipedrive = (fields: Record<string, unknown>) => crmRecord('pipedrive', 'activities', { id: 71, ...fields });
+  expect(inPipedrive({ type: 'call', due_date: '2026-03-06', due_time: null, duration: '00:15' })).toMatchObject({ type: 'call', startAt: '2026-03-06T00:00:00.000Z', endAt: null });
+  expect(inPipedrive({ type: 'email', due_date: '2026-03-06', due_time: '9:05', duration: '1:30' })).toMatchObject({ type: 'email', startAt: '2026-03-06T09:05:00.000Z',
+    endAt: '2026-03-06T10:35:00.000Z' });
+  expect(inPipedrive({ type: 'call', due_date: '2026-03-06', due_time: '09:00:30', duration: null })).toMatchObject({ startAt: '2026-03-06T09:00:30.000Z', endAt: null });
+  expect(inPipedrive({ type: 'lunch', due_time: '09:00' })).toMatchObject({ type: null, startAt: null, endAt: null, subject: null, body: null });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));

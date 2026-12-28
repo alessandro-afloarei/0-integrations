@@ -1,6 +1,6 @@
 # Pipedrive
 
-`pipedriveCrm()` (`0-integrations/pipedrive`) is a source for [`syncWorker`](sync.md#syncworker), with the streams `contacts`, `companies`, `deals`, `notes`, `tasks`, `owners` and `stages`: Pipedrive's persons, organizations, deals, notes, activities, users and stages.
+`pipedriveCrm()` (`0-integrations/pipedrive`) is a source for [`syncWorker`](sync.md#syncworker), with the streams `contacts`, `companies`, `deals`, `notes`, `tasks`, `activities`, `owners` and `stages`: Pipedrive's persons, organizations, deals, notes, activities, users and stages.
 
 ```ts
 const worker = syncWorker({ app, store, query, sources: [pipedriveCrm()], onChanges });
@@ -8,13 +8,13 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 ```
 
 - **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as HubSpot's and Salesforce's.
-- **Changes:** Between full passes, `contacts`, `companies`, `deals` and `tasks` ask Pipedrive only for what changed (`updated_since`).
-- **Tasks:** Pipedrive's activities that are no call, meeting or email, each with its own type in `type`. The list has no filter by type, so every activity is read and those three types are left out. The stream takes `owner_id`, `deal_id`, `person_id`, `org_id`, `done` and `limit`. With OAuth, the app needs the scope `activities:read`.
+- **Changes:** Between full passes, `contacts`, `companies`, `deals`, `tasks` and `activities` ask Pipedrive only for what changed (`updated_since`).
+- **Tasks:** Pipedrive's activities that are no call, meeting or email, each with its own type in `type`. The list has no filter by type, so every activity is read and those three types are left out. They are the stream `activities`, read from the same list the same way. Both streams take `owner_id`, `deal_id`, `person_id`, `org_id`, `done` and `limit`. With OAuth, the app needs the scope `activities:read`.
 - **Owners:** One request has every user of the company, with no way to ask only for the ones that changed, so every pass reads them all: every hour with the default schedule. A user missing from one pass is marked deleted. With OAuth, the app needs the scope `users:read`.
 - **Stages:** The stages of every pipeline, read in full on every pass, every hour with the default schedule. A stage is marked deleted when two passes in a row do not find it. The stream takes `pipeline_id` and `limit`.
 - **Notes:** Read 500 a request, by position in the order of their ids, and between full passes only the ones that changed (`updated_since`). A note is marked deleted when two full passes in a row do not find it. With OAuth, the app needs one of the scopes `deals:read` and `contacts:read`.
 - **Deletions:** A record is marked deleted when two full passes in a row do not find it.
-- **Arguments:** `contacts`, `companies`, `deals` and `tasks` take those of their list, such as `limit`: `enable(connectionId, owner, { args: { contacts: { limit: 500 } } })`. A filter such as `org_id` makes the stream hold only what it lists, and [narrowing it deletes the rest](sync.md#limits-to-know). `owners` and `notes` take none, and fail each turn with `args_unsupported` if they are given any.
+- **Arguments:** `contacts`, `companies`, `deals`, `tasks` and `activities` take those of their list, such as `limit`: `enable(connectionId, owner, { args: { contacts: { limit: 500 } } })`. A filter such as `org_id` makes the stream hold only what it lists, and [narrowing it deletes the rest](sync.md#limits-to-know). `owners` and `notes` take none, and fail each turn with `args_unsupported` if they are given any.
 - **Pace:** One request every 150 ms. The least Pipedrive allows an API token is 20 requests in 2 seconds, and it answers the next one with a `429`. The streams of a connection share that interval only when the app's `keys` have `pace`.
 - **Sign-in:** The entry signs in with OAuth 2, or with a company domain and an API token: [`signInWith(pipedrive, 'key')`](connect.md#an-entry-with-two-sign-ins). The source works with both.
 

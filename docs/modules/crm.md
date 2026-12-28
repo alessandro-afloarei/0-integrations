@@ -1,6 +1,6 @@
 # `crm`
 
-`crmRecord` (`0-integrations/crm`) reads a contact, a company, a deal, an owner, a deal stage, a note or a task in one shape, whichever CRM it came from. It works on the records a [`syncWorker`](sync.md#syncworker) stores and hands to `onChanges`.
+`crmRecord` (`0-integrations/crm`) reads a contact, a company, a deal, an owner, a deal stage, a note, a task or an activity in one shape, whichever CRM it came from. It works on the records a [`syncWorker`](sync.md#syncworker) stores and hands to `onChanges`.
 
 ```ts
 import { crmRecord } from '0-integrations/crm';
@@ -15,7 +15,7 @@ const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), pipedrive
   } });
 ```
 
-The three sources name their streams `contacts`, `companies`, `deals`, `owners`, `stages`, `notes` and `tasks`, so the same `enable`, `status` and SQL work for any of the providers.
+The three sources name their streams `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`, so the same `enable`, `status` and SQL work for any of the providers.
 
 ## The shape
 
@@ -30,6 +30,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | `CrmStage` | `name`, `pipelineId`, `order`, `probability`, `status`, `active`, `createdAt`, `updatedAt` |
 | `CrmNote` | `body`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
 | `CrmTask` | `subject`, `body`, `status`, `dueDate`, `completedAt`, `priority`, `type`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
+| `CrmActivity` | `type`, `subject`, `body`, `startAt`, `endAt`, `direction`, `contactId`, `companyId`, `dealId`, `ownerId`, `createdAt`, `updatedAt` |
 
 - **Why a field is empty:** a field the CRM has no place for is absent from the record. A field it has and left empty is `null`, or `[]` for `emails` and `phones`.
 - **Ids** are text, also where the provider sends numbers. `companyId`, `contactId` and `ownerId` are ids of the same provider: `ownerId` is the `id` of a record of the `owners` stream.
@@ -43,6 +44,7 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **A stage** is a step of a deal on its way. `order` is its place among the stages of its pipeline, `probability` goes from 0 to 1, and `status` says whether a deal in that stage is open, won or lost. `active` is `false` for a stage that is archived, deleted or no longer offered.
 - **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive and may be in HubSpot. `ownerId` is who wrote it.
 - **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Task` in Salesforce, and `task` in Pipedrive. `ownerId` is who is to do it.
+- **An activity** is a call, a meeting or an email with a contact, a company or a deal: `type` is `call`, `meeting` or `email`. `startAt` and `endAt` are times, and `direction` is `inbound` or `outbound`, seen from the people of the CRM account. A meeting has no `direction`, and a call or an email that has no place for an end has no `endAt`. A task and an activity are two lists in every CRM: something to do is a task, something that takes place is an activity.
 
 ## What each provider fills
 
@@ -84,6 +86,12 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 | Task `priority` | `hs_task_priority` | absent | `Priority` |
 | Task `type` | `hs_task_type` | `type` | `TaskSubtype` |
 | Task `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity |
+| Activity `type` | `call` or `meeting`, by the object | `type` | `meeting` for an event, `call` or `email` by `TaskSubtype` |
+| Activity `subject`, `body` | `hs_call_title`, `hs_call_body`, or `hs_meeting_title`, `hs_meeting_body` | `subject`, `note` | `Subject`, `Description` |
+| Activity `startAt` | `hs_timestamp` of a call, `hs_meeting_start_time` | `due_date` and `due_time` | `StartDateTime` of an event; `CompletedDateTime`, or else `ActivityDate`, of a logged call or email |
+| Activity `endAt` | `hs_meeting_end_time`; absent for a call | the start plus `duration` | `EndDateTime` of an event; absent for a logged call or email |
+| Activity `direction` | `hs_call_direction`; absent for a meeting | absent | `CallType`; absent for an event |
+| Activity `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity |
 | `ownerId` | `hubspot_owner_id` | `owner_id`, and for a note `user_id` | `OwnerId` |
 | `createdAt`, `updatedAt` | the record's own `createdAt` and `updatedAt`, beside `properties` | `add_time`, `update_time`, and for an owner `created`, `modified` | `CreatedDate`, `LastModifiedDate` |
 
@@ -102,7 +110,7 @@ The shape is computed when you read, not stored. A field added to it later is th
 
 ## Limits to know
 
-- **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the seven.
+- **Three providers:** HubSpot, Pipedrive and Salesforce, whose sandboxes are the provider `salesforcesandbox`. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.
@@ -115,13 +123,17 @@ The shape is computed when you read, not stored. A field added to it later is th
 - **A Pipedrive stage has no `status`:** a deal there is won or lost in any stage. A Salesforce stage has no `pipelineId`: the stages are one list for the org.
 - **A Salesforce stage's `id`** is its `ApiName`, which is what a deal has as `StageName`. Its 18-character id is `Id` in `raw`.
 - **Salesforce notes are the classic ones,** the object `Note`. Notes written in Lightning are another object, `ContentNote`, and are not read. A classic note is on one record, so at most one of `contactId`, `companyId` and `dealId` is set, and a private one is read only when the connected person may see it.
+- **Where each CRM keeps its activities:** HubSpot has calls and meetings as objects of their own, read one after the other. Pipedrive has one list, where the types `call`, `meeting` and `email` are activities and every other type is a task. Salesforce has events, which are the meetings, and keeps a logged call or email as a task, which is read as an activity here.
+- **HubSpot's logged emails are not read:** they need a scope the entry does not ask for. A HubSpot call has no stated end, so its `endAt` is absent.
+- **A Pipedrive activity's day and time of day** are read as UTC, which its reference does not state. One with no time of day starts at midnight UTC and has no end.
+- **A logged Salesforce call or email** has no time of its own: it starts when it was saved as done, or else on its day, and has no end. The copies an event has for each person invited are left out.
 - **Pipedrive's tasks are its activities that are no call, meeting or email.** Any other type, one the account added too, is a task with its own `type`. An activity turned into a call, a meeting or an email stays a task here until two full passes have missed it. Its `priority` is the number of an option of the account, so the common field is absent.
 - **Salesforce's tasks leave out the calls and emails it logs as tasks,** which it tells apart by `TaskSubtype`. A closed task is archived by Salesforce after about a year and is then no longer listed, so it is marked deleted here.
 - **HubSpot's `dueDate`** is the UTC day of `hs_timestamp`, as with a deal's `closeDate`. HubSpot's guide names no property for when a task was completed, so `completedAt` is absent.
-- **A HubSpot note or task names no record:** what it is on are associations, so the three ids are absent. [`hubspotClient`](hubspot.md) reads associations.
+- **A HubSpot note, task or activity names no record:** what it is on are associations, so the three ids are absent. [`hubspotClient`](hubspot.md) reads associations.
 - **An owner who signs in can count as changed:** a Pipedrive user's record has `last_login`, and a Salesforce user's `LastLoginDate`.
 - **A Pipedrive owner's and note's times** come with no time zone and are read as UTC, which Pipedrive states for its other lists in that format and not for this one.
 - **A HubSpot queue** is an owner with no name. Its `type` in `raw` is `QUEUE`.
-- **No real account has listed its owners, its stages, its notes or its tasks yet:** they follow each provider's documentation, read 2026-12-28.
-- **A connection enabled before `owners`, `stages`, `notes` and `tasks` existed** has none of them until you call `enable` for it again.
+- **No real account has listed its owners, its stages, its notes, its tasks or its activities yet:** they follow each provider's documentation, read 2026-12-28.
+- **A connection enabled before `owners`, `stages`, `notes`, `tasks` and `activities` existed** has none of them until you call `enable` for it again.
 - **Salesforce** has [its own limits](salesforce.md#limits-to-know): no real org has answered yet, a deal's `currency` is `null` in an org with one currency, and its `stageId` is the stage's `ApiName`.

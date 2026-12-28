@@ -18,7 +18,7 @@ export type HubSpotFakeData = {
   pipelines: readonly (Readonly<Record<string, unknown>> & { id: string; label: string; stages: readonly (Readonly<Record<string, unknown>> & { id: string; label: string })[] })[];
   owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
-  properties?: Partial<Record<HubSpotObject | 'notes' | 'tasks', readonly string[]>>;
+  properties?: Partial<Record<HubSpotObject | 'notes' | 'tasks' | 'calls' | 'meetings', readonly string[]>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };
@@ -27,10 +27,11 @@ const filterSchema = z.object({ propertyName: z.string(), operator: z.string(), 
 const searchBodySchema = z.object({ filterGroups: z.array(z.object({ filters: z.array(filterSchema) })).optional(), limit: z.number(), after: z.string().optional() });
 const batchSchema = z.object({ inputs: z.array(z.object({ id: z.string(), after: z.string().optional() })), propertiesWithHistory: z.array(z.string()).optional() });
 const OBJECTS: readonly HubSpotObject[] = ['companies', 'contacts', 'deals'];
-// What is searched and has a property list. The tasks are the records of the `tasks` activities, whose batch read is with the other activities'.
-const SEARCHED = [...OBJECTS, 'notes', 'tasks'] as const;
+// What is searched and has a property list. The tasks, calls and meetings are the records of those activities, whose batch read is with the other activities'.
+const SEARCHED = [...OBJECTS, 'notes', 'tasks', 'calls', 'meetings'] as const;
 const READ = [...OBJECTS, 'notes'] as const;
-const searched = (data: HubSpotFakeData, object: typeof SEARCHED[number]): readonly HubSpotRecord[] => (object === 'tasks' ? data.activities?.tasks?.records : data[object]) ?? [];
+const searched = (data: HubSpotFakeData, object: typeof SEARCHED[number]): readonly HubSpotRecord[] =>
+  (object === 'tasks' || object === 'calls' || object === 'meetings' ? data.activities?.[object]?.records : data[object]) ?? [];
 const ACTIVITIES: readonly HubSpotActivityType[] = ['emails', 'communications', 'meetings', 'calls', 'tasks'];
 
 export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): Route[] {

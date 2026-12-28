@@ -25,10 +25,11 @@ export type HubSpotOwner = { id: string; email: string; name: string };
 export type HubSpotClient = ReturnType<typeof hubspotClient>;
 
 const DATE_PROPERTY: Record<HubSpotObject, string> = { companies: 'hs_lastmodifieddate', contacts: 'lastmodifieddate', deals: 'hs_lastmodifieddate' };
-// What `hubspotCrm` reads by search. A note and a task are objects like the three, under the same paths:
-// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/notes/get-notes and .../tasks/get-tasks, read 2026-12-28.
-type Searched = HubSpotObject | 'notes' | 'tasks';
-const CHANGED: Record<Searched, string> = { ...DATE_PROPERTY, notes: 'hs_lastmodifieddate', tasks: 'hs_lastmodifieddate' };
+// What `hubspotCrm` reads by search. A note, a task, a call and a meeting are objects like the three, under the same paths:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/notes/get-notes and .../tasks, .../calls and .../meetings, read 2026-12-28.
+type Searched = HubSpotObject | 'notes' | 'tasks' | 'calls' | 'meetings';
+const CHANGED: Record<Searched, string> = { ...DATE_PROPERTY, notes: 'hs_lastmodifieddate', tasks: 'hs_lastmodifieddate', calls: 'hs_lastmodifieddate',
+  meetings: 'hs_lastmodifieddate' };
 type BatchInput = { id: string; after?: string };
 const PAGE_SIZE = 200, ASSOCIATION_BATCH = 1_000, READ_BATCH = 100, HISTORY_BATCH = 50, PRIMARY_COMPANY_TYPE = 5;
 
@@ -254,51 +255,66 @@ const SEARCH_INTERVAL_MS = 200;
 // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 
-/** Contacts, companies, deals, notes and tasks for `syncWorker`, with every property of the account, or only the ones named here, and the account's owners and deal stages. */
+/**
+ * Contacts, companies, deals, notes, tasks and activities (calls and meetings) for `syncWorker`, with every property of the account, or only the ones named here,
+ * and the account's owners and deal stages.
+ */
 export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): Source<typeof hubspot> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
-  const stream = (object: Searched): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
+  // A stream of several objects reads them one after the other, and stores each record with the object it is.
+  const stream = (name: string, first: Searched, ...others: readonly Searched[]): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
     async *pages(client, { args, from, lookbackMs, signal }) {
       // Ignored, a filter would copy the records it was meant to keep out.
-      if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${object}`);
-      const pass = passStart(from), { since } = pass;
+      if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${name}`);
+      const pass = passStart(from), { since } = pass, objects = [first, ...others], several = others.length > 0;
       const request: HttpClient['request'] = (path, options) => pass.timed(() => client.request(path, options));
       const call = caller({ request }, signal);
       const changedFrom = since === undefined ? null : instant(Date.parse(since) - lookbackMs);
-      // Asked for by the first page that has records, so an idle changes pass is one request.
-      let names = properties[object];
+      // A bookmark is the last id read, and for a stream of several objects the object before it: `meetings:` is the start of the meetings.
+      const [, at, last] = several ? /^(\w+):(\d*)$/u.exec(from?.page ?? `${first}:`) ?? [] : [null, first, from?.page ?? undefined];
+      let part = objects.findIndex(object => object === at);
+      if (part < 0) throw new TypeError('from_invalid');
 
-      // At most 100 ids. A limit on the properties or the length of the body is not stated, on the page of the batch read or on
-      // https://developers.hubspot.com/docs/api-reference/latest/crm/using-object-apis#limits, read 2026-12-25.
-      const read = async (ids: readonly string[]) => {
-        // Any one of the read scopes the entry asks for is enough: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-25.
-        names ??= (await call(`/crm/properties/2026-09/${object}`, propertiesSchema)).results.map(({ name }) => name).filter(name => name !== MOVING_PROPERTY);
-        const response = await request(`/crm/objects/2026-09/${object}/batch/read`, { method: 'POST', json: { inputs: ids.map(id => ({ id })), properties: names }, idempotent: true, signal });
-        const { results, errors } = parseAnswer(syncReadSchema, responseJson(hubspot, response));
-        const found = new Map(results.map(record => [record.id, record])), gone = new Set(errors.flatMap(({ context }) => context.ids));
-        // Left out in silence, a live record would be deleted. A merged one is answered under the id of the record that remains, which counts as left out.
-        if (ids.some(id => !found.has(id) && !gone.has(id))) throw new ProviderHttpError('invalid_response', response.status);
-        return ids.flatMap(id => found.get(id) ?? []);
-      };
+      // Only the bookmark of several objects may have no id, at the start of an object.
+      for (let start = several && last === '' ? undefined : last; part < objects.length; part += 1, start = undefined) {
+        const object = objects[part] ?? first, following = objects[part + 1];
+        // Asked for by the first page that has records, so an idle changes pass is one request an object.
+        let names = properties[object];
 
-      // A search body of more than 3,000 characters is refused (the page of SEARCH_INTERVAL_MS), and the names of an account's properties can be more than that:
-      // so a search finds the ids, and a batch read has the records.
-      const load = async (afterId?: string) => {
-        const { total, results, paging } = await call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, changedFrom, [], PAGE_SIZE, afterId));
-        const ids = results.map(({ id }) => id), cursor = paging?.next ? ids.at(-1) : null;
-        // More to come after no record, an end with records still to come, or ids that do not rise: going on would delete the records not read.
-        if (cursor === undefined || (cursor === null && total > ids.length) || ids.some((id, at) => at > 0 && !(Number(id) > Number(ids[at - 1])))) {
-          throw new ProviderHttpError('invalid_response', null);
+        // At most 100 ids. A limit on the properties or the length of the body is not stated, on the page of the batch read or on
+        // https://developers.hubspot.com/docs/api-reference/latest/crm/using-object-apis#limits, read 2026-12-25.
+        const read = async (ids: readonly string[]) => {
+          // Any one of the read scopes the entry asks for is enough: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-25.
+          names ??= (await call(`/crm/properties/2026-09/${object}`, propertiesSchema)).results.map(({ name: property }) => property).filter(property => property !== MOVING_PROPERTY);
+          const response = await request(`/crm/objects/2026-09/${object}/batch/read`, { method: 'POST', json: { inputs: ids.map(id => ({ id })), properties: names }, idempotent: true, signal });
+          const { results, errors } = parseAnswer(syncReadSchema, responseJson(hubspot, response));
+          const found = new Map(results.map(record => [record.id, record])), gone = new Set(errors.flatMap(({ context }) => context.ids));
+          // Left out in silence, a live record would be deleted. A merged one is answered under the id of the record that remains, which counts as left out.
+          if (ids.some(id => !found.has(id) && !gone.has(id))) throw new ProviderHttpError('invalid_response', response.status);
+          return ids.flatMap(id => found.get(id) ?? []);
+        };
+
+        // A search body of more than 3,000 characters is refused (the page of SEARCH_INTERVAL_MS), and the names of an account's properties can be more than that:
+        // so a search finds the ids, and a batch read has the records.
+        const load = async (afterId?: string) => {
+          const { total, results, paging } = await call(`/crm/objects/2026-09/${object}/search`, searchSchema, searchBody(object, changedFrom, [], PAGE_SIZE, afterId));
+          const ids = results.map(({ id }) => id), cursor = paging?.next ? ids.at(-1) : null;
+          // More to come after no record, an end with records still to come, or ids that do not rise: going on would delete the records not read.
+          if (cursor === undefined || (cursor === null && total > ids.length) || ids.some((id, index) => index > 0 && !(Number(id) > Number(ids[index - 1])))) {
+            throw new ProviderHttpError('invalid_response', null);
+          }
+          const items = [];
+          for (let from100 = 0; from100 < ids.length; from100 += READ_BATCH) items.push(...await read(ids.slice(from100, from100 + READ_BATCH)));
+          return { items, skipped: [], cursor };
+        };
+
+        for await (const { items, cursor } of paginate(load, start)) {
+          // A property the account adds is empty at first, and must not make every record a changed one.
+          const raw = items.map(record => ({ ...record, properties: Object.fromEntries(Object.entries(record.properties).filter(([, value]) => value !== null && value !== '')),
+            ...(several && { object }) }));
+          const here = !several ? cursor : cursor !== null ? `${object}:${cursor}` : following === undefined ? null : `${following}:`;
+          yield { raw, done: here === null, next: pass.next(here) };
         }
-        const items = [];
-        for (let start = 0; start < ids.length; start += READ_BATCH) items.push(...await read(ids.slice(start, start + READ_BATCH)));
-        return { items, skipped: [], cursor };
-      };
-
-      for await (const { items, cursor } of paginate(load, from?.page ?? undefined)) {
-        // A property the account adds is empty at first, and must not make every record a changed one.
-        const raw = items.map(record => ({ ...record, properties: Object.fromEntries(Object.entries(record.properties).filter(([, value]) => value !== null && value !== '')) }));
-        yield { raw, done: cursor === null, next: pass.next(cursor) };
       }
     } });
   // Owners have no filter for what changed, so every pass reads them all: the live ones, then the archived ones, whom a record may still name.
@@ -326,7 +342,10 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
     yield { raw, next: null, done: true };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners, stages, notes: stream('notes'), tasks: stream('tasks') } };
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts', 'contacts'), companies: stream('companies', 'companies'),
+    deals: stream('deals', 'deals'), owners, stages, notes: stream('notes', 'notes'), tasks: stream('tasks', 'tasks'),
+    // The emails need a scope the entry does not ask for, and are not read. A call and a meeting are both engagements, whose ids are of one sequence.
+    activities: stream('activities', 'calls', 'meetings') } };
 }
 
 // A record has its fields under `properties`, and `hubspotCrm` leaves the empty ones out, so a missing one is empty.
@@ -356,6 +375,17 @@ export const hubspotCrmShape: CrmShape = {
   tasks: crmFields<'tasks'>(p => ({ subject: text(p.hs_task_subject), body: text(p.hs_task_body),
     status: p.hs_task_status === 'COMPLETED' ? 'done' : text(p.hs_task_status) === null ? null : 'open', dueDate: day(p.hs_timestamp),
     priority: text(p.hs_task_priority), type: text(p.hs_task_type) })),
+  // A call or a meeting, stored with the object it is. No contact, company or deal: those are associations. A call has a direction and no stated end,
+  // a meeting an end and no direction.
+  activities: raw => {
+    const p = isRecord(raw.properties) ? raw.properties : {}, dated = { ownerId: text(p.hubspot_owner_id), createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) };
+    if (raw.object === 'calls') {
+      return { type: 'call', subject: text(p.hs_call_title), body: text(p.hs_call_body), startAt: time(p.hs_timestamp),
+        direction: p.hs_call_direction === 'INBOUND' ? 'inbound' : p.hs_call_direction === 'OUTBOUND' ? 'outbound' : null, ...dated };
+    }
+    return { type: raw.object === 'meetings' ? 'meeting' : null, subject: text(p.hs_meeting_title), body: text(p.hs_meeting_body),
+      startAt: time(p.hs_meeting_start_time ?? p.hs_timestamp), endAt: time(p.hs_meeting_end_time), ...dated };
+  },
   // An owner's fields are on the record itself. A queue has no name.
   owners: raw => ({ name: text(texts([raw.firstName, raw.lastName]).join(' ')), email: text(raw.email), active: not(raw.archived),
     createdAt: time(raw.createdAt), updatedAt: time(raw.updatedAt) }),
