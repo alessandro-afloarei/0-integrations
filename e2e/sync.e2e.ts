@@ -174,8 +174,8 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     const other = await world.connect();
     await worker.enable(other.connectionId, owner);
     const account = (await world.store.connections.get(connectionId))?.account?.id ?? '';
-    const woken = world.worker({ sources: [{ ...world.source, wakes: body => [{ account: String(body), streams: ['contacts'] }] }] });
-    const deliver = (body: string) => woken.onDelivery({ entry: world.entry,
+    const sources = [{ ...world.source, wakes: (body: unknown) => [{ account: String(body), streams: ['contacts'] }] }], woken = world.worker({ sources });
+    const deliver = (body: string, to = woken) => to.onDelivery({ entry: world.entry,
       request: { method: 'POST', url: 'https://kit.test/integrations/webhooks/crm', headers: new Headers(), rawBody: new TextEncoder().encode(JSON.stringify(body)) } });
     const dueWithin = (seconds: number) => world.sql`select connection_id, stream from integrations.syncs where next_run_at <= now() + ${seconds} * interval '1 second'`;
     await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = null`;
@@ -196,6 +196,14 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     await deliver(account);
     expect(await dueWithin(60)).toEqual([]);
     expect(await worker.syncNow(connectionId, owner, ['contacts'])).toBe(1);
+    // The five seconds count from the delivery, whenever the transaction it is part of began.
+    await inAnHour();
+    await world.sql.begin(async tx => {
+      await tx`select pg_sleep(2)`;
+      await deliver(account, world.worker({ sources, query: queryOf(tx) }));
+    });
+    expect(await dueWithin(4)).toEqual([]);
+    expect(await dueWithin(6)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
     await inAnHour();
     await worker.remove(other.connectionId, owner);
   });
