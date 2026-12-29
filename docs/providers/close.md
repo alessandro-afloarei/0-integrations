@@ -6,6 +6,7 @@ Generated from [`src/catalogue/close.ts`](../../src/catalogue/close.ts) by `pnpm
 - Import: `import { close } from '0-integrations/catalogue/close'`
 - Categories: crm
 - Tier: declared ([tiers](../../ROADMAP.md#tiers))
+- Typed module: [`0-integrations/close`](../modules/close.md)
 - Base URL: `https://api.close.com/api/v1`
 - Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.close` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
 - Client: [`client()`](../modules/client.md#operations) — methods below on `api` (paged ops use `for await`).

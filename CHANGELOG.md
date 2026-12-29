@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+- **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
+  contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.
+  `crmRecord('close', stream, raw)` reads each in the common shape. Close stops a list read by position at 15,000 contacts and at 35,000 leads for some
+  organisations, so the source reads by the time of the records and an organisation of any size is read in full. Contacts, leads, opportunities and tasks
+  are read by change between full passes; notes and activities are read in full each time. `0-integrations/close/fake` has `fakeClose`.
+  It follows Close's reference: no real organisation has been read through the source yet.
 - **Attio in the common CRM shape.** `attioCrm()`, in `0-integrations/attio`, is a source for `syncWorker` with the same eight streams as the other three:
   Attio's people, companies, deals, workspace members, deal stages, notes, tasks, and its meetings and phone calls as `activities`.
   `crmRecord('attio', stream, raw)` reads each in the common shape, and `crmGaps` says why a field has no value. Attio keeps no time of a record's last

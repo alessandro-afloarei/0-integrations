@@ -4,9 +4,12 @@ import { attioCrm } from '0-integrations/attio';
 import { fakeAttio } from '0-integrations/attio/fake';
 import { signInWith } from '0-integrations/catalogue';
 import { attio } from '0-integrations/catalogue/attio';
+import { close } from '0-integrations/catalogue/close';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
+import { closeCrm } from '0-integrations/close';
+import { fakeClose } from '0-integrations/close/fake';
 import { crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
@@ -22,10 +25,10 @@ import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
 
-test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce org and an Attio workspace are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
+test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce org, an Attio workspace and a Close organisation are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
   const { url: databaseUrl, drop } = await testDatabase(url);
-  const pipedriveKey = signInWith(pipedrive, 'key'), attioKey = signInWith(attio, 'key');
-  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce, attioKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  const pipedriveKey = signInWith(pipedrive, 'key'), attioKey = signInWith(attio, 'key'), closeKey = signInWith(close, 'key');
+  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce, attioKey, closeKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
 
   // The same contact, company, deal, owner, deal stage, note, task and meeting, as each CRM keeps them.
@@ -109,22 +112,39 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
         name: [{ attribute_type: 'text', active_until: null, value: 'Lumen renewal' }], value: [{ attribute_type: 'currency', active_until: null, currency_value: 1500.5, currency_code: 'EUR' }],
         stage: [{ attribute_type: 'status', active_until: null, status: { id: { status_id: 'sta-4' }, title: 'Contract sent' } }],
         owner: [{ attribute_type: 'actor-reference', active_until: null, referenced_actor_type: 'workspace-member', referenced_actor_id: 'mem-77' }],
-        associated_company: [{ attribute_type: 'record-reference', active_until: null, target_object: 'companies', target_record_id: 'com-9' }] } }] } } : null) })]);
+        associated_company: [{ attribute_type: 'record-reference', active_until: null, target_object: 'companies', target_record_id: 'com-9' }] } }] } } : null) }),
+  // In the organisation the company is a lead, and the note, the task and the meeting are on it.
+  ...fakeClose({ apiKey: 'close-kit', customFields: { contact: ['cf_tier'] },
+    users: [{ id: 'user_77', first_name: 'Sam', last_name: 'Lee', email: 'sam@lumen.test', date_created: '2025-06-01T08:00:00+00:00', date_updated: '2026-01-05T00:00:00+00:00' }],
+    statuses: [{ id: 'stat_4', label: 'Contract sent', type: 'active', pipeline_id: 'pipe_1' }],
+    meetings: [{ _type: 'Meeting', id: 'acti_71', title: 'Kick-off', note: '', starts_at: '2026-03-06T09:00:00+00:00', ends_at: '2026-03-06T10:00:00+00:00', lead_id: 'lead_9',
+      contact_id: 'cont_12', user_id: 'user_77', date_created: '2026-03-02T10:00:00+00:00', date_updated: '2026-03-02T11:00:00+00:00' }],
+    tasks: [{ _type: 'lead', id: 'task_91', text: 'Send the offer', date: '2026-03-06', is_complete: false, priority: 'medium', assigned_to: 'user_77', lead_id: 'lead_9',
+      contact_id: 'cont_12', date_created: '2026-03-02T10:00:00+00:00', date_updated: '2026-03-03T11:00:00+00:00' }],
+    notes: [{ _type: 'Note', id: 'acti_81', note: 'Ana wants the offer by Friday', note_html: '', lead_id: 'lead_9', contact_id: null, user_id: 'user_77',
+      date_created: '2026-03-02T10:00:00+00:00', date_updated: '2026-03-02T11:00:00+00:00' }],
+    contacts: [{ id: 'cont_12', lead_id: 'lead_9', name: 'Ana Lima', title: 'Buyer', emails: [{ email: 'ana@lumen.test', type: 'office' }], phones: [{ phone: '+351210000000', type: 'office' }],
+      'custom.cf_tier': 'gold', timezone: 'Europe/Lisbon', date_created: '2026-01-02T03:04:05+00:00', date_updated: '2026-02-03T04:05:06+00:00' }],
+    leads: [{ id: 'lead_9', name: 'Lumen', url: 'https://lumen.test', addresses: [{ address_1: null, address_2: null, city: 'Lisboa', state: null, zipcode: null, country: 'PT' }],
+      date_created: '2026-01-01T00:00:00+00:00', date_updated: '2026-01-05T00:00:00+00:00' }],
+    opportunities: [{ id: 'oppo_3', lead_id: 'lead_9', contact_id: 'cont_12', user_id: 'user_77', status_id: 'stat_4', status_type: 'active', pipeline_id: 'pipe_1', value: 150050,
+      value_currency: 'EUR', date_won: '2026-04-30', date_created: '2026-03-01T00:00:00+00:00', date_updated: '2026-03-09T00:00:00+00:00' }] })]);
   const { connection: onHubspot = '' } = await outcome((await connectOAuth(app, world, hubspot)).done, hubspot);
   const { connection: onPipedrive = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
   const { connection: onSalesforce = '' } = await outcome((await connectOAuth(app, world, salesforce)).done, salesforce);
   const { connection: onAttio = '' } = await keyConnect(app, attioKey, { apiKey: GOOD_KEY });
-  expect([onHubspot, onPipedrive, onSalesforce, onAttio]).not.toContain('');
+  const { connection: onClose = '' } = await keyConnect(app, closeKey, { apiKey: 'close-kit' });
+  expect([onHubspot, onPipedrive, onSalesforce, onAttio, onClose]).not.toContain('');
 
   const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote | CrmTask | CrmActivity> = {}, errors: unknown[] = [];
   const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'].includes(stream);
-  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm()], onError: error => { errors.push(error); },
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm(), closeCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
       if (!common(stream)) throw new Error(`unexpected stream ${stream}`);
       for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw);
       return Promise.resolve();
     } });
-  for (const connection of [onHubspot, onPipedrive, onSalesforce, onAttio]) expect(await worker.enable(connection, app.owner)).toBe(true);
+  for (const connection of [onHubspot, onPipedrive, onSalesforce, onAttio, onClose]) expect(await worker.enable(connection, app.owner)).toBe(true);
   await worker.tick({ until: Date.now() + 30_000 });
   expect(errors).toEqual([]);
 
@@ -202,7 +222,27 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
   expect(handed['attio activities']).toEqual({ ...inAttio, id: 'mee-71', type: 'meeting', subject: 'Kick-off', body: null, startAt: '2026-03-06T09:00:00.000Z',
     endAt: '2026-03-06T10:00:00.000Z', ownerId: 'mem-77', contactId: 'per-12', companyId: null, dealId: 'dea-3', createdAt: '2026-03-02T10:00:00.000Z' });
 
+  // The Close organisation has the same eight. A contact has one name, an opportunity none, its value is in cents, and what a record is on is the lead, which is the company.
+  const inClose = { raw: expect.anything() as unknown };
+  expect(handed['close contacts']).toEqual({ ...inClose, id: 'cont_12', emails: ['ana@lumen.test'], phones: ['+351210000000'], jobTitle: 'Buyer', companyId: 'lead_9',
+    createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z' });
+  expect(handed['close companies']).toEqual({ ...inClose, id: 'lead_9', name: 'Lumen', website: 'https://lumen.test', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z',
+    addresses: [{ street: null, city: 'Lisboa', region: null, postalCode: null, country: 'PT' }] });
+  expect(handed['close deals']).toEqual({ ...inClose, id: 'oppo_3', amount: 1500.5, currency: 'EUR', status: 'open', stageId: 'stat_4', pipelineId: 'pipe_1', closeDate: '2026-04-30',
+    companyId: 'lead_9', contactId: 'cont_12', ownerId: 'user_77', createdAt: '2026-03-01T00:00:00.000Z', updatedAt: '2026-03-09T00:00:00.000Z' });
+  expect(handed['close owners']).toEqual({ ...inClose, id: 'user_77', name: 'Sam Lee', email: 'sam@lumen.test', createdAt: '2025-06-01T08:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z' });
+  expect(handed['close stages']).toEqual({ ...inClose, id: 'stat_4', name: 'Contract sent', pipelineId: 'pipe_1', status: 'open' });
+  expect(handed['close notes']).toEqual({ ...inClose, id: 'acti_81', body: 'Ana wants the offer by Friday', ownerId: 'user_77', contactId: null, companyId: 'lead_9',
+    createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z' });
+  expect(handed['close tasks']).toEqual({ ...inClose, id: 'task_91', subject: 'Send the offer', status: 'open', dueDate: '2026-03-06', priority: 'medium', ownerId: 'user_77',
+    contactId: 'cont_12', companyId: 'lead_9', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-03T11:00:00.000Z' });
+  expect(handed['close activities']).toEqual({ ...inClose, id: 'acti_71', type: 'meeting', subject: 'Kick-off', body: null, startAt: '2026-03-06T09:00:00.000Z',
+    endAt: '2026-03-06T10:00:00.000Z', ownerId: 'user_77', contactId: 'cont_12', companyId: 'lead_9', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z' });
+
   // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property or Salesforce field is left out.
+  // A searched Close contact has the fields the source names, its custom ones among them, and not the rest.
+  expect(handed['close contacts']?.raw).toMatchObject({ name: 'Ana Lima', 'custom.cf_tier': 'gold' });
+  expect(handed['close contacts']?.raw).not.toHaveProperty('timezone');
   expect(handed['attio contacts']?.raw).toMatchObject({ id: 'per-12', values: { my_tier: [{ value: 'gold' }] } });
   expect(handed['hubspot contacts']?.raw).toMatchObject({ properties: { my_tier: 'gold' } });
   expect(handed['hubspot contacts']?.raw).not.toHaveProperty('properties.fax');
@@ -221,5 +261,6 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
   expect(crmGaps('salesforce', 'deals', stored('salesforce deals'))).toEqual({ pipelineId: 'unsupported', contactId: 'unmapped' });
   expect(crmGaps('hubspot', 'contacts', stored('hubspot contacts'), ['firstname', 'lastname', 'email', 'phone', 'jobtitle', 'associatedcompanyid', 'hubspot_owner_id']))
     .toEqual({ addresses: 'unread', createdAt: 'empty' });
+  expect(crmGaps('close', 'contacts', stored('close contacts'))).toEqual({ firstName: 'unmapped', lastName: 'unmapped', addresses: 'unsupported', ownerId: 'unsupported' });
   expect(crmGaps('attio', 'deals', stored('attio deals'))).toEqual({ status: 'unsupported', pipelineId: 'unsupported', closeDate: 'unsupported', contactId: 'unmapped', updatedAt: 'unsupported' });
 });

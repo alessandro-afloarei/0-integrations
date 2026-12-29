@@ -479,6 +479,92 @@ test('an Attio meeting and a phone call read as activities: a meeting has no dir
   expect(crmGaps('attio', 'activities', attio.call)).toEqual({ body: 'unsupported', dealId: 'empty', updatedAt: 'unsupported' });
 });
 
+// Close's records as `closeCrm` stores them: a searched lead or contact with the kind of object it is, the others as their lists answer.
+const stamped = { created_by: 'user_1', updated_by: 'user_2', date_created: '2026-03-02T10:00:00.123456+00:00', date_updated: '2026-03-03T11:00:00.654321+00:00' };
+const onLumen = { lead_id: 'lead_9', contact_id: 'cont_12', user_id: 'user_77' };
+const close = {
+  contact: { __object_type: 'contact', id: 'cont_12', lead_id: 'lead_9', name: 'Ana Lima', display_name: 'Ana Lima', title: 'Buyer', urls: [], 'custom.cf_tier': 'gold', ...stamped,
+    emails: [{ email: 'ana@lumen.test', type: 'office', is_unsubscribed: false }, { email: 'ana@home.test', type: 'home', is_unsubscribed: false }],
+    phones: [{ phone: '+351210000000', type: 'office', phone_formatted: '+351 21 000 0000', country: 'PT' }] },
+  lead: { __object_type: 'lead', id: 'lead_9', name: 'Lumen', display_name: 'Lumen Lda', description: null, url: 'https://lumen.test', status_id: 'stat_l1', status_label: 'Potential', ...stamped,
+    addresses: [{ label: 'business', address_1: 'Rua do Ouro 1', address_2: '2.º', city: 'Lisboa', state: 'Estremadura', zipcode: '1100-060', country: 'PT' },
+      { label: 'mailing', address_1: null, address_2: null, city: null, state: null, zipcode: null, country: null },
+      { label: 'other', address_1: null, address_2: null, city: 'Porto', state: null, zipcode: null, country: 'PT' }] },
+  opportunity: { id: 'oppo_3', ...onLumen, status_id: 'stat_4', status_type: 'active', status_label: 'Contract sent', pipeline_id: 'pipe_1', value: 150050, value_currency: 'EUR',
+    value_period: 'one_time', confidence: 90, date_won: '2026-04-30', date_lost: null, note: 'Renewal', ...stamped },
+  user: { id: 'user_77', email: 'sam@lumen.test', first_name: 'Sam', last_name: 'Lee', image: null, organizations: ['orga_1'], date_created: '2025-06-01T08:00:00+00:00',
+    date_updated: '2026-01-05T00:00:00+00:00' },
+  status: { id: 'stat_4', label: 'Contract sent', type: 'active', pipeline_id: 'pipe_1', organization_id: 'orga_1' },
+  note: { _type: 'Note', id: 'acti_81', ...onLumen, contact_id: null, title: null, note: 'Ana wants the offer by Friday', note_html: '<p>Ana wants the offer by <b>Friday</b></p>', ...stamped },
+  task: { _type: 'lead', id: 'task_91', text: 'Send the offer', date: '2026-03-06', is_complete: false, priority: 'high', assigned_to: 'user_77', lead_id: 'lead_9', contact_id: 'cont_12',
+    ...stamped },
+  call: { _type: 'Call', id: 'acti_72', ...onLumen, direction: 'outbound', status: 'completed', duration: 1200, note: 'Went well', activity_at: '2026-03-04T11:00:00+00:00', ...stamped },
+  meeting: { _type: 'Meeting', id: 'acti_71', ...onLumen, contact_id: null, title: 'Kick-off', note: 'The plan for March', starts_at: '2026-03-06T09:00:00+00:00',
+    ends_at: '2026-03-06T10:00:00+00:00', duration: 3600, activity_at: null, ...stamped },
+  email: { _type: 'Email', id: 'acti_73', ...onLumen, subject: 'Offer', direction: 'incoming', status: 'inbox', date_sent: '2026-03-05T08:00:00+00:00', body_text: 'Thanks', activity_at: null,
+    ...stamped },
+};
+const inClose = { createdAt: '2026-03-02T10:00:00.123Z', updatedAt: '2026-03-03T11:00:00.654Z' };
+
+test('a Close contact, lead and opportunity read in the same shape: a lead is the company, and an opportunity has its value in cents and no name', () => {
+  // A contact has one name, which the shape does not split in two.
+  expect(crmRecord('close', 'contacts', close.contact)).toEqual({ id: 'cont_12', emails: ['ana@lumen.test', 'ana@home.test'], phones: ['+351210000000'], jobTitle: 'Buyer', companyId: 'lead_9',
+    ...inClose, raw: close.contact });
+  expect(crmGaps('close', 'contacts', close.contact)).toEqual({ firstName: 'unmapped', lastName: 'unmapped', addresses: 'unsupported', ownerId: 'unsupported' });
+  // Every address that has a part, in the order Close has them.
+  expect(crmRecord('close', 'companies', close.lead)).toEqual({ id: 'lead_9', name: 'Lumen', website: 'https://lumen.test', ...inClose, raw: close.lead,
+    addresses: [{ street: 'Rua do Ouro 1\n2.º', city: 'Lisboa', region: 'Estremadura', postalCode: '1100-060', country: 'PT' },
+      { street: null, city: 'Porto', region: null, postalCode: null, country: 'PT' }] });
+  expect(crmGaps('close', 'companies', close.lead)).toEqual({ employees: 'unsupported', industry: 'unsupported', ownerId: 'unsupported' });
+  expect(crmRecord('close', 'companies', { id: 'lead_1', addresses: 'none' })).toMatchObject({ name: null, website: null, addresses: [] });
+  expect(crmRecord('close', 'deals', close.opportunity)).toEqual({ id: 'oppo_3', amount: 1500.5, currency: 'EUR', status: 'open', stageId: 'stat_4', pipelineId: 'pipe_1', closeDate: '2026-04-30',
+    companyId: 'lead_9', contactId: 'cont_12', ownerId: 'user_77', ...inClose, raw: close.opportunity });
+  expect(crmGaps('close', 'deals', close.opportunity)).toEqual({ name: 'unsupported' });
+  const state = (type: unknown) => crmRecord('close', 'deals', { id: 'oppo_1', status_type: type, value: null }).status;
+  expect(['active', 'won', 'lost', 'paused', undefined].map(state)).toEqual(['open', 'won', 'lost', null, null]);
+  expect(crmRecord('close', 'deals', { id: 'oppo_1', value: null })).toMatchObject({ amount: null, currency: null, closeDate: null, contactId: null });
+  expect(crmRecord('close', 'deals', { id: 'oppo_1', value: 0 }).amount).toBe(0);
+});
+
+test('a Close user, status, note and task read in the same shape, with the lead as the company they are on', () => {
+  expect(crmRecord('close', 'owners', close.user)).toEqual({ id: 'user_77', name: 'Sam Lee', email: 'sam@lumen.test', createdAt: '2025-06-01T08:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z',
+    raw: close.user });
+  expect(crmGaps('close', 'owners', close.user)).toEqual({ active: 'unmapped' });
+  expect(crmRecord('close', 'stages', close.status)).toEqual({ id: 'stat_4', name: 'Contract sent', pipelineId: 'pipe_1', status: 'open', raw: close.status });
+  expect(crmRecord('close', 'stages', { ...close.status, type: 'lost' }).status).toBe('lost');
+  expect(crmGaps('close', 'stages', close.status)).toEqual({ order: 'unmapped', probability: 'unsupported', active: 'unsupported', createdAt: 'unsupported', updatedAt: 'unsupported' });
+  // The body is the HTML, or the plain text of a note that has none.
+  expect(crmRecord('close', 'notes', close.note)).toEqual({ id: 'acti_81', body: '<p>Ana wants the offer by <b>Friday</b></p>', contactId: null, companyId: 'lead_9', ownerId: 'user_77',
+    ...inClose, raw: close.note });
+  expect(crmRecord('close', 'notes', { ...close.note, note_html: '', contact_id: 'cont_12' })).toMatchObject({ body: 'Ana wants the offer by Friday', contactId: 'cont_12' });
+  expect(crmGaps('close', 'notes', close.note)).toEqual({ contactId: 'empty', dealId: 'unsupported' });
+  expect(crmRecord('close', 'tasks', close.task)).toEqual({ id: 'task_91', subject: 'Send the offer', status: 'open', dueDate: '2026-03-06', priority: 'high', contactId: 'cont_12',
+    companyId: 'lead_9', ownerId: 'user_77', ...inClose, raw: close.task });
+  // A task due at a time has the UTC day of it.
+  expect(crmRecord('close', 'tasks', { ...close.task, is_complete: true, date: '2026-03-06T23:30:00-05:00', assigned_to: null })).toMatchObject({ status: 'done', dueDate: '2026-03-07', ownerId: null });
+  expect(crmRecord('close', 'tasks', { id: 'task_1' })).toMatchObject({ subject: null, status: null, dueDate: null, priority: null });
+  expect(crmGaps('close', 'tasks', close.task)).toEqual({ body: 'unsupported', completedAt: 'unmapped', type: 'unsupported', dealId: 'unsupported' });
+});
+
+test('a Close call, meeting and email read as activities: only a meeting has an end, and a call has no title', () => {
+  const on = { contactId: 'cont_12', companyId: 'lead_9', ownerId: 'user_77', ...inClose };
+  expect(crmRecord('close', 'activities', close.call)).toEqual({ id: 'acti_72', type: 'call', body: 'Went well', startAt: '2026-03-04T11:00:00.000Z', direction: 'outbound', ...on, raw: close.call });
+  expect(crmGaps('close', 'activities', close.call)).toEqual({ subject: 'unsupported', endAt: 'unsupported', dealId: 'unsupported' });
+  expect(crmRecord('close', 'activities', close.meeting)).toEqual({ id: 'acti_71', type: 'meeting', subject: 'Kick-off', body: 'The plan for March', startAt: '2026-03-06T09:00:00.000Z',
+    endAt: '2026-03-06T10:00:00.000Z', ...on, contactId: null, raw: close.meeting });
+  expect(crmGaps('close', 'activities', close.meeting)).toEqual({ direction: 'unsupported', contactId: 'empty', dealId: 'unsupported' });
+  // An email is seen from the organisation: one that came in is inbound.
+  expect(crmRecord('close', 'activities', close.email)).toEqual({ id: 'acti_73', type: 'email', subject: 'Offer', body: 'Thanks', startAt: '2026-03-05T08:00:00.000Z', direction: 'inbound', ...on,
+    raw: close.email });
+  expect(crmGaps('close', 'activities', close.email)).toEqual({ endAt: 'unsupported', dealId: 'unsupported' });
+  const towards = (kind: string, direction: unknown) => crmRecord('close', 'activities', { id: 'acti_1', _type: kind, direction }).direction;
+  expect([towards('Call', 'inbound'), towards('Call', 'outbound'), towards('Email', 'incoming'), towards('Email', 'outgoing'), towards('Email', null), towards('Call', 'sideways')])
+    .toEqual(['inbound', 'outbound', 'inbound', 'outbound', null, null]);
+  // A draft has no time it was sent, and an activity of another kind has no type.
+  expect(crmRecord('close', 'activities', { ...close.email, status: 'draft', date_sent: null, activity_at: '2026-03-05T08:00:00+00:00' })).toMatchObject({ startAt: null });
+  expect(crmRecord('close', 'activities', { id: 'acti_1', _type: 'SMS', title: 'x' })).toMatchObject({ type: null, subject: 'x', startAt: null });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));
@@ -552,7 +638,9 @@ test('the fields with a value and the fields with a reason are all the common fi
     ['salesforce', 'activities', activities.salesforceEvent], ['salesforce', 'activities', activities.salesforceCall],
     ['attio', 'contacts', attio.person], ['attio', 'companies', attio.company], ['attio', 'deals', attio.deal], ['attio', 'owners', attio.member], ['attio', 'stages', attio.stage],
     ['attio', 'notes', attio.note], ['attio', 'tasks', attio.task], ['attio', 'activities', attio.meeting], ['attio', 'activities', attio.call],
-    ['hubspot', 'contacts', { id: '1', properties: {} }], ['pipedrive', 'tasks', { id: 1 }], ['salesforce', 'activities', { id: '00T000000000000072' }], ['attio', 'activities', { id: 'x' }]];
+    ['hubspot', 'contacts', { id: '1', properties: {} }], ['pipedrive', 'tasks', { id: 1 }], ['salesforce', 'activities', { id: '00T000000000000072' }], ['attio', 'activities', { id: 'x' }],
+    ['close', 'contacts', close.contact], ['close', 'companies', close.lead], ['close', 'deals', close.opportunity], ['close', 'owners', close.user], ['close', 'stages', close.status],
+    ['close', 'notes', close.note], ['close', 'tasks', close.task], ['close', 'activities', close.call], ['close', 'activities', close.meeting], ['close', 'activities', close.email]];
   // The common fields of each kind, from the CRM that has them all or says why not.
   const all = (stream: CrmStream) => Object.keys({ ...crmRecord('pipedrive', stream, { id: 1 }), ...crmGaps('pipedrive', stream, { id: 1 }) }).filter(name => name !== 'id' && name !== 'raw').sort();
   for (const [provider, stream, raw] of records) {

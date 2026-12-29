@@ -93,6 +93,14 @@
       "types": "./dist/crm.d.ts",
       "default": "./dist/crm.js"
     },
+    "./close": {
+      "types": "./dist/close/close.d.ts",
+      "default": "./dist/close/close.js"
+    },
+    "./close/fake": {
+      "types": "./dist/close/fake.d.ts",
+      "default": "./dist/close/fake.js"
+    },
     "./pipedrive": {
       "types": "./dist/pipedrive/pipedrive.d.ts",
       "default": "./dist/pipedrive/pipedrive.js"
