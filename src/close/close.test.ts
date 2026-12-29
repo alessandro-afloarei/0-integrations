@@ -23,15 +23,18 @@ const dated = (routes: readonly Route[]): Route[] => routes.map(route => ({ ...r
   return new Response(response.body, { status: response.status, headers: { ...Object.fromEntries(response.headers), date: 'Fri, 02 Jan 2026 00:00:01 GMT' } });
 } }));
 const readStream = async (stream: string, routes: readonly Route[], { args = {}, from = null, token = 'close-key' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
-  const fake = fakeFetch(dated(routes)), pages: StreamPage[] = [];
+  const fake = fakeFetch(dated(routes)), pages: StreamPage[] = [], requests: number[] = [];
   const asked = () => fake.calls.map(({ method, url, body }) => (method === 'GET' ? decodeURIComponent(url.slice(BASE.length)) : JSON.parse(body) as unknown));
   const api = client(signInWith(close, 'key'), { token, fetch: fake.fetch });
   try {
-    for await (const page of closeCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+    for await (const page of closeCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) {
+      pages.push(page);
+      requests.push(fake.calls.length);
+    }
   } catch (error) {
-    return { pages, asked: asked(), error };
+    return { pages, asked: asked(), requests, error };
   }
-  return { pages, asked: asked(), error: undefined };
+  return { pages, asked: asked(), requests, error: undefined };
 };
 // Records a second apart from the start of 2026, each changed a day after it was made, with the finer time Close keeps.
 const at = (seconds: number) => `${new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString().slice(0, 23)}456+00:00`;
@@ -73,18 +76,18 @@ test('the opportunities are read by the time they were made and not by position:
   expect(later.pages.at(-1)?.next).toEqual({ page: null, since: '2026-01-02T00:00:00Z' });
 });
 
-test('records of one time that fill a page are read further down the same request, by position, and a list is refused before it is deep enough for Close to stop it', async () => {
+test('records of one time that fill a page are read further down the same request, by position, and handed over together, and a list is refused before it is deep enough for Close to stop it', async () => {
   // 300 made in the same millisecond, then 10 more.
   const opportunities = made('oppo', 310, n => (n <= 300 ? 5 : n));
   const { asked, pages } = await readStream('deals', organization({ opportunities }));
   expect(asked).toEqual(['/opportunity/?_limit=250&_order_by=date_created', `/opportunity/?_limit=250&_order_by=date_created&date_created__gte=${edge(5)}`,
     `/opportunity/?_limit=250&_order_by=date_created&date_created__gte=${edge(5)}&_skip=250`]);
-  expect(summary(pages)).toEqual([[250, `0:${edge(5)}`, false], [250, `0:${edge(5)}`, false], [60, null, true]]);
-  expect(new Set(pages.flatMap(({ raw }) => raw.map(record => (record as { id: string }).id))).size).toBe(310);
+  expect(summary(pages)).toEqual([[250, `0:${edge(5)}`, false], [310, null, true]]);
+  expect(pages[1]?.raw).toEqual(opportunities);
   // 5,000 at one time: a search would stop at 10,000 with nothing to tell it from the end, so the pass fails with the list unfinished.
   const stuck = await readStream('deals', organization({ opportunities: made('oppo', 5300, () => 5) }));
   expect(stuck.error).toEqual(new ProviderHttpError('invalid_response', null));
-  expect([stuck.pages.length, stuck.pages.some(({ done }) => done), stuck.asked.at(-1)]).toEqual([20, false, `/opportunity/?_limit=250&_order_by=date_created&date_created__gte=${edge(5)}&_skip=4750`]);
+  expect([stuck.pages.length, stuck.pages.some(({ done }) => done), stuck.asked.at(-1)]).toEqual([1, false, `/opportunity/?_limit=250&_order_by=date_created&date_created__gte=${edge(5)}&_skip=4750`]);
 });
 
 test('an answer that says more is to come after no record, or after a record with no time, has no place to go on from', async () => {
@@ -124,10 +127,12 @@ test('leads are searched the same way, and a page of leads of one time is follow
   const names = ['id', 'name', 'display_name', 'description', 'url', 'status_id', 'status_label', 'addresses', 'html_url', 'organization_id', 'created_by', 'updated_by',
     'date_created', 'date_updated', 'custom.cf_size'];
   const leads = made('lead', 250, () => 7).map(lead => ({ ...lead, name: 'Lumen' }));
-  const { asked, pages } = await readStream('companies', organization({ leads, customFields: { lead: ['cf_size'] } }));
+  const { asked, pages, requests } = await readStream('companies', organization({ leads, customFields: { lead: ['cf_size'] } }));
   expect(asked).toEqual(['/custom_field/lead/', search('lead', names, 'date_created'), search('lead', names, 'date_created', edge(7)), search('lead', names, 'date_created', edge(7), '200')]);
-  expect(summary(pages)).toEqual([[200, `0:${edge(7)}`, false], [200, `0:${edge(7)}`, false], [50, null, true]]);
-  expect(new Set(pages.flatMap(({ raw }) => raw.map(lead => (lead as { id: string }).id))).size).toBe(250);
+  expect(summary(pages)).toEqual([[200, `0:${edge(7)}`, false], [250, null, true]]);
+  expect(pages[1]?.raw.map(lead => (lead as { id: string }).id)).toEqual(leads.map(({ id }) => id));
+  // A cursor lasts 30 seconds, and what takes a page may take longer: the request with the cursor is made before the page it continues is handed over.
+  expect(requests).toEqual([2, 4]);
   // A search is a read, though it is a POST: one that Close answers with "slow down" is asked again.
   let refusals = 1;
   const slow: Route = { method: 'POST', url: `${BASE}/data/search/`, respond: () => (refusals-- > 0 ? new Response(null, { status: 429, headers: { 'retry-after': '0' } })
@@ -137,7 +142,7 @@ test('leads are searched the same way, and a page of leads of one time is follow
   // A cursor that comes back as it was sent would be asked for with no end.
   const same: Route[] = [...organization({}), { method: 'POST', url: `${BASE}/data/search/`, respond: () => Response.json({ data: [leads[0]], cursor: 'same' }) }].reverse();
   const stuck = await readStream('companies', same);
-  expect([stuck.pages.length, stuck.asked.length, stuck.error]).toEqual([2, 4, new ProviderHttpError('invalid_response', null)]);
+  expect([stuck.pages.length, stuck.asked.length, stuck.error]).toEqual([1, 4, new ProviderHttpError('invalid_response', null)]);
 });
 
 test('the notes are read from the newest down, by the time they were made, and all of them on every pass', async () => {

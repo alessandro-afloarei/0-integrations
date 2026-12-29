@@ -174,6 +174,7 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 - **In Close the company is the lead.** A contact, an opportunity, a note, a task and an activity are on a lead, so `companyId` is its id, and none of them names a deal. A lead has no owner, and its size and industry are custom fields where an organisation keeps them.
 - **A Close opportunity's `amount`** is its `value`, which Close keeps in cents, in the one currency of the organisation. Its `closeDate` is the day it was won, or the day it is expected to close while it is open.
 - **A searched Close lead or contact** has the fields the source asks for: the standard ones and the organisation's custom fields, as `custom.<id>` in `raw`. [The Close guide](close.md) has the rest of what its sync does not read.
+- **A Close task with no due day** has no `dueDate`, though Close keeps a `date` on it.
 - **A Close task has no time it was done,** which Close keeps on another record, and a user does not say whether the person is still a member: both are absent. A call has no subject and no stated end.
 - **Close's emails include drafts and scheduled ones,** which have no `startAt`.
 - **No real account has listed its owners, its stages, its notes, its tasks or its activities yet:** they follow each provider's documentation, read 2026-12-28. No real Attio workspace has been read through `attioCrm` at all, and no real Close organisation through `closeCrm`.

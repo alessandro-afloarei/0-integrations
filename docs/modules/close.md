@@ -8,7 +8,7 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'companies'] })
 ```
 
 - **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as the other CRMs'. In Close the company is the lead, and a contact, an opportunity, a note, a task and an activity are on one.
-- **Read by time, not by position.** Close stops a list read by position at a number that differs by list: 15,000 contacts, and 250,000 leads or 35,000 for some organisations. So each request starts at the time of the last record read, and goes deeper by position only among records of that one time. An organisation of any size is read in full.
+- **Read by time, not by position.** Close stops a list read by position at a number that differs by list: 15,000 contacts, and 250,000 leads or 35,000 for some organisations. So each request starts at the time of the last record read, and goes deeper by position only among records of that one time, which are handed over together. An organisation of any size is read in full.
 - **Changes:** Between full passes, `contacts`, `companies`, `deals` and `tasks` ask only for what changed, by the time of the change.
 - **Notes and activities are read in full on every pass:** their lists filter by the time a record was made and not by the time it changed. That is every hour with the default schedule, 100 a request. Give them a longer interval where an organisation has many emails.
 - **Contacts and leads are searched,** 200 a request, since their lists have no filter by time. A search returns only the fields it is asked for: the standard ones of Close's reference and the custom fields of the organisation, which cost one more request a pass. A field outside both, such as a contact's `timezone`, is not stored.

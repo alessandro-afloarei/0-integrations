@@ -543,6 +543,8 @@ test('a Close user, status, note and task read in the same shape, with the lead 
   // A task due at a time has the UTC day of it.
   expect(crmRecord('close', 'tasks', { ...close.task, is_complete: true, date: '2026-03-06T23:30:00-05:00', assigned_to: null })).toMatchObject({ status: 'done', dueDate: '2026-03-07', ownerId: null });
   expect(crmRecord('close', 'tasks', { id: 'task_1' })).toMatchObject({ subject: null, status: null, dueDate: null, priority: null });
+  // A task with no due day still has a `date`, which is then not its due day.
+  expect([true, false, null].map(dateless => crmRecord('close', 'tasks', { ...close.task, is_dateless: dateless }).dueDate)).toEqual([null, '2026-03-06', '2026-03-06']);
   expect(crmGaps('close', 'tasks', close.task)).toEqual({ body: 'unsupported', completedAt: 'unmapped', type: 'unsupported', dealId: 'unsupported' });
 });
 

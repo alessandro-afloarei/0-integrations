@@ -73,7 +73,7 @@ const whole = (path: string, limit?: number): List => ask => async () => {
 /**
  * Each stream reads its lists one after the other. A list that can be long is read by the time of its records and not by position, which Close stops at a number
  * that differs by list: a request starts at the time of the last record read, and goes deeper by position or cursor only while a whole page has that one time.
- * A bookmark is the list's place among them and that time: `1:` is the start of the second list.
+ * The records of that one time are handed over together. A bookmark is the list's place among them and that time: `1:` is the start of the second list.
  */
 const stream = (changes: boolean, stable: boolean, lists: readonly List[], newest = false): Stream<Close> => ({ changes, stable, async *pages(client, { args, from, lookbackMs, signal }) {
   if (Object.keys(args).length > 0) throw new TypeError('args_unsupported');
@@ -94,21 +94,24 @@ const stream = (changes: boolean, stable: boolean, lists: readonly List[], newes
   for (const [at, list] of lists.entries()) {
     if (at < Number(index)) continue;
     const read = list(ask), last = at === lists.length - 1;
-    let boundary = at === Number(index) && start !== '' ? start : floor, deeper: string | undefined, ties = 0;
+    let boundary = at === Number(index) && start !== '' ? start : floor, deeper: string | undefined, held: unknown[] = [];
     for (let more = true; more;) {
       const { records, next } = await read(field, boundary, deeper);
       more = next !== null;
+      held.push(...records);
       if (next !== null) {
         const reached = edge(records.at(-1));
-        if (reached !== boundary) [boundary, deeper, ties] = [reached, undefined, 0];
-        else {
+        if (reached === boundary) {
           // A whole page at one time: the rest of that time is further down the same request. The same place again would be asked for with no end.
-          ties += records.length;
-          if (ties >= TIES_LIMIT || next === deeper) throw new ProviderHttpError('invalid_response', null);
+          if (held.length >= TIES_LIMIT || next === deeper) throw new ProviderHttpError('invalid_response', null);
           deeper = next;
+          // Read on before handing anything over: the cursor of a search lasts 30 seconds, and what takes the records may take longer.
+          continue;
         }
+        [boundary, deeper] = [reached, undefined];
       }
-      yield { raw: records, done: last && !more, next: pass.next(more ? `${String(at)}:${boundary ?? ''}` : last ? null : `${String(at + 1)}:`) };
+      yield { raw: held, done: last && !more, next: pass.next(more ? `${String(at)}:${boundary ?? ''}` : last ? null : `${String(at + 1)}:`) };
+      held = [];
     }
   }
 } });
@@ -162,8 +165,8 @@ export const closeCrmShape: CrmShape = { streams: {
     createdAt: 'unsupported', updatedAt: 'unsupported' },
   // The body is HTML, or the plain text where a note has none.
   notes: { body: raw => text(raw.note_html) ?? text(raw.note), ...about, ownerId: raw => text(raw.user_id), ...made },
-  // A task is one text. When it was done is on another record, the activity that its completion logs.
-  tasks: { subject: raw => text(raw.text), body: 'unsupported', status: raw => (raw.is_complete === true ? 'done' : raw.is_complete === false ? 'open' : null), dueDate: raw => day(raw.date),
+  // A task is one text, and one with no due day still has a `date`. When it was done is on another record, the activity that its completion logs.
+  tasks: { subject: raw => text(raw.text), body: 'unsupported', status: raw => (raw.is_complete === true ? 'done' : raw.is_complete === false ? 'open' : null), dueDate: raw => (raw.is_dateless === true ? null : day(raw.date)),
     completedAt: 'unmapped', priority: raw => text(raw.priority), type: 'unsupported', ...about, ownerId: raw => text(raw.assigned_to), ...made },
   // A call, a meeting or an email, by `_type`. A call has no title, only a meeting has a stated end, and an email that was not sent has no start.
   activities: { type: raw => (raw._type === 'Call' ? 'call' : raw._type === 'Meeting' ? 'meeting' : raw._type === 'Email' ? 'email' : null),
