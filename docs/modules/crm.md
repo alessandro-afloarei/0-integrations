@@ -4,19 +4,20 @@
 
 ```ts
 import { attioCrm } from '0-integrations/attio';
+import { closeCrm } from '0-integrations/close';
 import { crmRecord } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { pipedriveCrm } from '0-integrations/pipedrive';
 import { salesforceCrm } from '0-integrations/salesforce';
 
-const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm()],
+const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm(), closeCrm()],
   onChanges: async ({ provider, stream, records }) => {
     if (stream !== 'contacts') return;
     for (const { raw } of records) await saveContact(crmRecord(provider, stream, raw));
   } });
 ```
 
-The four sources name their streams `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`, so the same `enable`, `status` and SQL work for any of the providers.
+The five sources name their streams `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`, so the same `enable`, `status` and SQL work for any of the providers.
 
 ## The shape
 
@@ -41,60 +42,60 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **`industry`** is the provider's own value, such as `COMPUTER_SOFTWARE` in HubSpot and `Technology` in Salesforce. The values are not translated into one list.
 - **`status`** is `open`, `won` or `lost`. `stageId` is the `id` of a record of the `stages` stream, and `pipelineId` is the provider's own id: stages differ in every account.
 - **`amount`** is a number in `currency`, which is `null` when the record does not state one.
-- **An owner** is a person of the CRM account: a HubSpot owner, a Pipedrive user, a Salesforce user, a member of an Attio workspace. `active` is `false` for one who can no longer sign in, whom older records may still name.
+- **An owner** is a person of the CRM account: a HubSpot owner, a Pipedrive user, a Salesforce user, a member of an Attio workspace, a Close user. `active` is `false` for one who can no longer sign in, whom older records may still name.
 - **A stage** is a step of a deal on its way. `order` is its place among the stages of its pipeline, `probability` goes from 0 to 1, and `status` says whether a deal in that stage is open, won or lost. `active` is `false` for a stage that is archived, deleted or no longer offered.
-- **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive, may be in HubSpot, and is Markdown in Attio. `ownerId` is who wrote it.
+- **A note** is what a person wrote on a contact, a company or a deal. `body` is the text as the provider keeps it, which is HTML in Pipedrive and Close, may be in HubSpot, and is Markdown in Attio. `ownerId` is who wrote it.
 - **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Task` in Salesforce, and `task` in Pipedrive. `ownerId` is who is to do it.
 - **An activity** is a call, a meeting or an email with a contact, a company or a deal: `type` is `call`, `meeting` or `email`. `startAt` and `endAt` are times, and `direction` is `inbound` or `outbound`, seen from the people of the CRM account. A meeting has no `direction`, and a call or an email that has no place for an end has no `endAt`. A task and an activity are two lists in every CRM: something to do is a task, something that takes place is an activity.
 
 ## What each provider fills
 
-| Field | HubSpot | Pipedrive | Salesforce | Attio |
-|---|---|---|---|---|
-| Contact `firstName`, `lastName` | `firstname`, `lastname` | `first_name`, `last_name` | `FirstName`, `LastName` | `first_name` and `last_name` of `name` |
-| Contact `emails` | `email`, then `hs_additional_emails` | `emails`, primary first | `Email` | `email_addresses` |
-| Contact `phones` | `phone`, `mobilephone` | `phones`, primary first | `Phone`, `MobilePhone` | `phone_numbers` |
-| Contact `jobTitle` | `jobtitle` | absent | `Title` | `job_title` |
-| Contact `companyId` | `associatedcompanyid` | `org_id` | `AccountId` | `company` |
-| Contact `addresses` | `address`, `city`, `state`, `zip`, `country` | absent | `Mailing…`, then `Other…` | `primary_location` |
-| Company `name` | `name` | `name` | `Name` | `name` |
-| Company `website` | `website`, or else `domain` | `website` | `Website` | the first of `domains` |
-| Company `employees` | `numberofemployees` | `employee_count` | `NumberOfEmployees` | absent |
-| Company `industry` | `industry` | absent | `Industry` | absent |
-| Company `addresses` | `address` and `address2`, `city`, `state`, `zip`, `country` | `address` | `Billing…`, then `Shipping…` | `primary_location` |
-| Deal `name` | `dealname` | `title` | `Name` | `name` |
-| Deal `amount`, `currency` | `amount`, `deal_currency_code` | `value`, `currency` | `Amount`, `CurrencyIsoCode` | `value` |
-| Deal `status` | `hs_is_closed_won`, `hs_is_closed` | `status` | `IsWon`, `IsClosed` | absent |
-| Deal `stageId`, `pipelineId` | `dealstage`, `pipeline` | `stage_id`, `pipeline_id` | `StageName`, absent | `stage`, absent |
-| Deal `closeDate` | `closedate` | `close_time`, or else `expected_close_date` | `CloseDate` | absent |
-| Deal `companyId` | `hs_primary_associated_company` | `org_id` | `AccountId` | `associated_company` |
-| Deal `contactId` | absent | `person_id` | absent | absent |
-| Owner `name` | `firstName` and `lastName` | `name` | `Name` | `first_name` and `last_name` |
-| Owner `email` | `email` | `email` | `Email` | `email_address` |
-| Owner `active` | not `archived` | `active_flag` | `IsActive` | `access_level` is not `suspended` |
-| Stage `name` | `label` | `name` | `MasterLabel` | `title` |
-| Stage `pipelineId` | the `id` of the pipeline it is listed in | `pipeline_id` | absent | absent |
-| Stage `order` | `displayOrder` | `order_nr` | `SortOrder` | absent |
-| Stage `probability` | `metadata.probability` | `deal_probability`, as a share | `DefaultProbability`, as a share | absent |
-| Stage `status` | won at a probability of 1, lost at 0, else open | absent | `IsWon`, `IsClosed` | absent |
-| Stage `active` | not `archived` | not `is_deleted` | `IsActive` | not `is_archived` |
-| Note `body` | `hs_note_body` | `content` | `Body` | `content_markdown` |
-| Note `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `ParentId`, for the one it names | `parent_record_id`, for the one `parent_object` names |
-| Task `subject`, `body` | `hs_task_subject`, `hs_task_body` | `subject`, `note` | `Subject`, `Description` | `content_plaintext`, absent |
-| Task `status` | `hs_task_status`: done when `COMPLETED` | `done` | `IsClosed` | `is_completed` |
-| Task `dueDate` | `hs_timestamp` | `due_date` | `ActivityDate` | `deadline_at` |
-| Task `completedAt` | absent | `marked_as_done_time` | `CompletedDateTime` | `completed_at` |
-| Task `priority` | `hs_task_priority` | absent | `Priority` | absent |
-| Task `type` | `hs_task_type` | `type` | `TaskSubtype` | absent |
-| Task `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity | the first person and the first company of `linked_records`; no deal |
-| Activity `type` | `call` or `meeting`, by the object | `type` | `meeting` for an event, `call` or `email` by `TaskSubtype` | `meeting`, or `call` for a phone call |
-| Activity `subject`, `body` | `hs_call_title`, `hs_call_body`, or `hs_meeting_title`, `hs_meeting_body` | `subject`, `note` | `Subject`, `Description` | `title`, `description`; a call has no body |
-| Activity `startAt` | `hs_timestamp` of a call, `hs_meeting_start_time` | `due_date` and `due_time` | `StartDateTime` of an event; `CompletedDateTime`, or else `ActivityDate`, of a logged call or email | `start` of a meeting, `timestamp` of a call |
-| Activity `endAt` | `hs_meeting_end_time`; absent for a call | the start plus `duration` | `EndDateTime` of an event; absent for a logged call or email | `end` of a meeting, `end_timestamp` of a call |
-| Activity `direction` | `hs_call_direction`; absent for a meeting | absent | `CallType`; absent for an event | `direction` of a call; absent for a meeting |
-| Activity `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity | the first person, company and deal of `linked_records` |
-| `ownerId` | `hubspot_owner_id` | `owner_id`, and for a note `user_id` | `OwnerId` | a deal's `owner`, a task's first assignee, the member who created a note, a meeting or a call; absent for a person and a company |
-| `createdAt`, `updatedAt` | the record's own `createdAt` and `updatedAt`, beside `properties` | `add_time`, `update_time`, and for an owner `created`, `modified` | `CreatedDate`, `LastModifiedDate` | `created_at`, absent |
+| Field | HubSpot | Pipedrive | Salesforce | Attio | Close |
+|---|---|---|---|---|---|
+| Contact `firstName`, `lastName` | `firstname`, `lastname` | `first_name`, `last_name` | `FirstName`, `LastName` | `first_name` and `last_name` of `name` | absent |
+| Contact `emails` | `email`, then `hs_additional_emails` | `emails`, primary first | `Email` | `email_addresses` | `emails` |
+| Contact `phones` | `phone`, `mobilephone` | `phones`, primary first | `Phone`, `MobilePhone` | `phone_numbers` | `phones` |
+| Contact `jobTitle` | `jobtitle` | absent | `Title` | `job_title` | `title` |
+| Contact `companyId` | `associatedcompanyid` | `org_id` | `AccountId` | `company` | `lead_id` |
+| Contact `addresses` | `address`, `city`, `state`, `zip`, `country` | absent | `Mailing…`, then `Other…` | `primary_location` | absent |
+| Company `name` | `name` | `name` | `Name` | `name` | `name` of the lead |
+| Company `website` | `website`, or else `domain` | `website` | `Website` | the first of `domains` | `url` |
+| Company `employees` | `numberofemployees` | `employee_count` | `NumberOfEmployees` | absent | absent |
+| Company `industry` | `industry` | absent | `Industry` | absent | absent |
+| Company `addresses` | `address` and `address2`, `city`, `state`, `zip`, `country` | `address` | `Billing…`, then `Shipping…` | `primary_location` | `addresses` |
+| Deal `name` | `dealname` | `title` | `Name` | `name` | absent |
+| Deal `amount`, `currency` | `amount`, `deal_currency_code` | `value`, `currency` | `Amount`, `CurrencyIsoCode` | `value` | `value`, from cents, and `value_currency` |
+| Deal `status` | `hs_is_closed_won`, `hs_is_closed` | `status` | `IsWon`, `IsClosed` | absent | `status_type` |
+| Deal `stageId`, `pipelineId` | `dealstage`, `pipeline` | `stage_id`, `pipeline_id` | `StageName`, absent | `stage`, absent | `status_id`, `pipeline_id` |
+| Deal `closeDate` | `closedate` | `close_time`, or else `expected_close_date` | `CloseDate` | absent | `date_won` |
+| Deal `companyId` | `hs_primary_associated_company` | `org_id` | `AccountId` | `associated_company` | `lead_id` |
+| Deal `contactId` | absent | `person_id` | absent | absent | `contact_id` |
+| Owner `name` | `firstName` and `lastName` | `name` | `Name` | `first_name` and `last_name` | `first_name` and `last_name` |
+| Owner `email` | `email` | `email` | `Email` | `email_address` | `email` |
+| Owner `active` | not `archived` | `active_flag` | `IsActive` | `access_level` is not `suspended` | absent |
+| Stage `name` | `label` | `name` | `MasterLabel` | `title` | `label` |
+| Stage `pipelineId` | the `id` of the pipeline it is listed in | `pipeline_id` | absent | absent | `pipeline_id` |
+| Stage `order` | `displayOrder` | `order_nr` | `SortOrder` | absent | absent |
+| Stage `probability` | `metadata.probability` | `deal_probability`, as a share | `DefaultProbability`, as a share | absent | absent |
+| Stage `status` | won at a probability of 1, lost at 0, else open | absent | `IsWon`, `IsClosed` | absent | `type` |
+| Stage `active` | not `archived` | not `is_deleted` | `IsActive` | not `is_archived` | absent |
+| Note `body` | `hs_note_body` | `content` | `Body` | `content_markdown` | `note_html`, or else `note` |
+| Note `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `ParentId`, for the one it names | `parent_record_id`, for the one `parent_object` names | `contact_id`, `lead_id`; no deal |
+| Task `subject`, `body` | `hs_task_subject`, `hs_task_body` | `subject`, `note` | `Subject`, `Description` | `content_plaintext`, absent | `text`, absent |
+| Task `status` | `hs_task_status`: done when `COMPLETED` | `done` | `IsClosed` | `is_completed` | `is_complete` |
+| Task `dueDate` | `hs_timestamp` | `due_date` | `ActivityDate` | `deadline_at` | `date` |
+| Task `completedAt` | absent | `marked_as_done_time` | `CompletedDateTime` | `completed_at` | absent |
+| Task `priority` | `hs_task_priority` | absent | `Priority` | absent | `priority` |
+| Task `type` | `hs_task_type` | `type` | `TaskSubtype` | absent | absent |
+| Task `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity | the first person and the first company of `linked_records`; no deal | `contact_id`, `lead_id`; no deal |
+| Activity `type` | `call` or `meeting`, by the object | `type` | `meeting` for an event, `call` or `email` by `TaskSubtype` | `meeting`, or `call` for a phone call | `call`, `meeting` or `email`, by `_type` |
+| Activity `subject`, `body` | `hs_call_title`, `hs_call_body`, or `hs_meeting_title`, `hs_meeting_body` | `subject`, `note` | `Subject`, `Description` | `title`, `description`; a call has no body | `title` and `note` of a meeting, `subject` and `body_text` of an email, `note` of a call, which has no subject |
+| Activity `startAt` | `hs_timestamp` of a call, `hs_meeting_start_time` | `due_date` and `due_time` | `StartDateTime` of an event; `CompletedDateTime`, or else `ActivityDate`, of a logged call or email | `start` of a meeting, `timestamp` of a call | `starts_at` of a meeting, `date_sent` of an email, `activity_at` of a call |
+| Activity `endAt` | `hs_meeting_end_time`; absent for a call | the start plus `duration` | `EndDateTime` of an event; absent for a logged call or email | `end` of a meeting, `end_timestamp` of a call | `ends_at` of a meeting; absent for a call and an email |
+| Activity `direction` | `hs_call_direction`; absent for a meeting | absent | `CallType`; absent for an event | `direction` of a call; absent for a meeting | `direction` of a call and of an email; absent for a meeting |
+| Activity `contactId`, `companyId`, `dealId` | absent | `person_id`, `org_id`, `deal_id` | `WhoId` when a contact, `AccountId`, `WhatId` when an opportunity | the first person, company and deal of `linked_records` | `contact_id`, `lead_id`; no deal |
+| `ownerId` | `hubspot_owner_id` | `owner_id`, and for a note `user_id` | `OwnerId` | a deal's `owner`, a task's first assignee, the member who created a note, a meeting or a call; absent for a person and a company | `user_id`, and for a task `assigned_to`; absent for a contact and a lead |
+| `createdAt`, `updatedAt` | the record's own `createdAt` and `updatedAt`, beside `properties` | `add_time`, `update_time`, and for an owner `created`, `modified` | `CreatedDate`, `LastModifiedDate` | `created_at`, absent | `date_created`, `date_updated`; absent for a stage |
 
 ## Read stored records
 
@@ -133,12 +134,12 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 - **The names in `read`** are compared without regard to case, as Salesforce takes them.
 - **A field that reads several of the provider's fields** is `unread` only when none of them was read. A HubSpot deal's `status` reads `hs_is_closed_won` and `hs_is_closed`.
 - **The times of a HubSpot record** are beside its properties and always read, so they are never `unread`.
-- **Pipedrive's and Attio's lists have every field,** so leave `read` out for their records: a list you pass is taken at its word there too.
+- **Pipedrive's, Attio's and Close's records have every field the source reads,** so leave `read` out for them: a list you pass is taken at its word there too.
 - It throws what `crmRecord` throws, for a provider or stream with no shape and for a record with no id.
 
 ## Limits to know
 
-- **Four providers:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, and Attio. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
+- **Five providers:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, Attio and Close. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty: [`crmGaps`](#why-a-field-has-no-value) says `unread` for it when you pass that list. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.
@@ -147,7 +148,7 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 - **Pipedrive's address** has its street as the route and then the number. One that Pipedrive could not find on the map has only its text, which is then the `street`.
 - **A deal's contacts in HubSpot** are associations, not a property, so `contactId` is absent. [`hubspotClient`](hubspot.md) reads associations.
 - **Owners are read in full in HubSpot and Pipedrive**, which have no way to ask only for the ones that changed: every hour with the default schedule, in a request or a few. In Salesforce they are read like the other three streams.
-- **Stages are read in full in all four:** every hour with the default schedule, in one request for most accounts.
+- **Stages are read in full in all five:** every hour with the default schedule, in one request for most accounts.
 - **A Pipedrive stage has no `status`:** a deal there is won or lost in any stage. A Salesforce stage has no `pipelineId`: the stages are one list for the org.
 - **A Salesforce stage's `id`** is its `ApiName`, which is what a deal has as `StageName`. Its 18-character id is `Id` in `raw`.
 - **Salesforce notes are the classic ones,** the object `Note`. Notes written in Lightning are another object, `ContentNote`, and are not read. A classic note is on one record, so at most one of `contactId`, `companyId` and `dealId` is set, and a private one is read only when the connected person may see it.
@@ -169,6 +170,13 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 - **An Attio deal has no `status`, `closeDate` or `pipelineId`,** and may be with several people, so `contactId` is absent. Its stage does not say whether a deal in it is won or lost, and has no order of its own: the stages come in the order Attio lists them.
 - **An Attio task is one text,** read as its `subject`, and is linked to people and companies, not deals. A note is on one record.
 - **Attio's activities are its meetings and its phone calls,** both of which Attio marks as beta. Emails are not read: Attio lists them only for records, addresses or a domain that you name. A meeting of whole days starts and ends at midnight UTC of its dates, and a time that states no offset is read in the time zone the meeting names, or not at all when it names none.
-- **No real account has listed its owners, its stages, its notes, its tasks or its activities yet:** they follow each provider's documentation, read 2026-12-28. No real Attio workspace has been read through `attioCrm` at all.
+- **A Close contact has one name,** which the shape does not split in two, so `firstName` and `lastName` are absent: the name is `name` in `raw`. An opportunity has no name at all.
+- **In Close the company is the lead.** A contact, an opportunity, a note, a task and an activity are on a lead, so `companyId` is its id, and none of them names a deal. A lead has no owner, and its size and industry are custom fields where an organisation keeps them.
+- **A Close opportunity's `amount`** is its `value`, which Close keeps in cents, in the one currency of the organisation. Its `closeDate` is the day it was won, or the day it is expected to close while it is open.
+- **A searched Close lead or contact** has the fields the source asks for: the standard ones and the organisation's custom fields, as `custom.<id>` in `raw`. [The Close guide](close.md) has the rest of what its sync does not read.
+- **A Close task with no due day** has no `dueDate`, though Close keeps a `date` on it.
+- **A Close task has no time it was done,** which Close keeps on another record, and a user does not say whether the person is still a member: both are absent. A call has no subject and no stated end.
+- **Close's emails include drafts and scheduled ones,** which have no `startAt`.
+- **No real account has listed its owners, its stages, its notes, its tasks or its activities yet:** they follow each provider's documentation, read 2026-12-28. No real Attio workspace has been read through `attioCrm` at all, and no real Close organisation through `closeCrm`.
 - **A connection enabled before `owners`, `stages`, `notes`, `tasks` and `activities` existed** has none of them until you call `enable` for it again.
 - **Salesforce** has [its own limits](salesforce.md#limits-to-know): no real org has answered yet, a deal's `currency` is `null` in an org with one currency, and its `stageId` is the stage's `ApiName`.

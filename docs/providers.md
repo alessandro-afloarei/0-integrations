@@ -1,7 +1,7 @@
 # Providers
 
 Generated from `src/catalogue/` by `pnpm providers`. Declares 364 providers and 1999 operations (70 untyped).
-Links to 19 typed modules appear beside catalogue operations. A `(since)` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).
+Links to 20 typed modules appear beside catalogue operations. A `(since)` method [reads only what changed](modules/client.md#a-list-that-reads-only-what-changed).
 In operation signatures, `integer` means a safe whole `number` in TypeScript.
 All entries are declared from official provider docs (no live test-account replays yet; see [tiers](../ROADMAP.md#tiers)).
 
@@ -73,7 +73,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, 
 | [Clay](providers/clay.md) | sales | key | raw requests | hmac |
 | [ClickUp](providers/clickup.md) | tasks | OAuth 2, key | tasks.list, tasks.get, tasks.create, tasks.update, lists.list | hmac |
 | [Clockify](providers/clockify.md) | hr | key | workspaces.list, users.list, projects.list, clients.list, timeEntries.list, timeEntries.get, timeEntries.create, timeOffRequests.list, timeOffPolicies.list, assignments.list | — |
-| [Close](providers/close.md) | crm | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, contacts.search, leads.list, opportunities.list | hmac |
+| [Close](providers/close.md) | crm | OAuth 2, key | contacts.list, contacts.get, contacts.create, contacts.update, contacts.search, leads.list, opportunities.list, [typed module](modules/close.md) | hmac |
 | [Cloudflare R2](providers/cloudflarer2.md) | storage | key | buckets.list, objects.list, objects.download | — |
 | [Cloudinary](providers/cloudinary.md) | storage | key | resources.list, resources.get, folders.list, usage.get, folders.create | — |
 | [Clover](providers/clover.md) | ecommerce | OAuth 2 | items.list, items.get, orders.list, orders.get, customers.list, customers.get | token |
