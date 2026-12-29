@@ -94,9 +94,10 @@ export function syncStore(query: Query) {
   };
   // Makes waiting streams due in so many seconds, unless they are due sooner, and answers how many it moved. A reason is a wait the provider or a failure asked for.
   const due = async (connectionId: string, owner: Owner, streams: readonly string[] | undefined, seconds: number, waiting: string): Promise<number> => {
-    // The clock's time, not now(), which is when the transaction began: a call that waited for another one on this row would compare with a time
-    // before the one just written, and one in a transaction that has gone on for a while would count its seconds from the start of it.
-    return (await query(`update integrations.syncs set next_run_at = clock_timestamp() + $5::integer * interval '1 second'
+    // At once is now(), when the transaction began: a claim later in the same one compares with that. Seconds count from the clock, or a transaction
+    // that has gone on for a while would use them up. The comparison is with the clock too: a call that waited for another one on this row would
+    // else compare with a time before the one just written.
+    return (await query(`update integrations.syncs set next_run_at = case $5::integer when 0 then now() else clock_timestamp() + $5::integer * interval '1 second' end
       where ${OWNED} and ${NAMED} and state <> 'disabled' and ${waiting}
         and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() + $5::integer * interval '1 second' returning stream`,
     [...owned(owner, connectionId, streams), seconds])).length;

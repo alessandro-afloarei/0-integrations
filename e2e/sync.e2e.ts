@@ -224,6 +224,16 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     expect(changed).toEqual([1, 0]);
   });
 
+  test('a stream that syncNow made due is due for a claim later in the same transaction', async () => {
+    await inAnHour();
+    const due = await world.sql.begin(async tx => {
+      await tx`select pg_sleep(0.1)`;
+      expect(await world.worker({ query: queryOf(tx) }).syncNow(connectionId, owner, ['contacts'])).toBe(1);
+      return [...await tx`select stream from integrations.syncs where connection_id = ${connectionId} and next_run_at <= now()`];
+    });
+    expect(due).toEqual([{ stream: 'contacts' }]);
+  });
+
   test('remove erases the syncs and the records, and none of another connection', async () => {
     const other = await world.connect();
     await worker.enable(other.connectionId, owner);
