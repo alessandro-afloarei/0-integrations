@@ -127,7 +127,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 |---|---|---|
 | [Aircall](docs/modules/aircall.md) | Key | Calls, transcripts |
 | [Apollo](docs/modules/apollo.md) | Key | People and company enrichment |
-| [Attio](docs/modules/attio.md) | Key | Records, notes, tasks, emails, meetings, members |
+| [Attio](docs/modules/attio.md) | Key | Records, notes, tasks, emails, meetings, members. Sync source for people, companies, deals, notes, tasks, activities, members and stages |
 | [Breakcold](docs/modules/breakcold.md) | Key | Workspaces, records, notes, tasks, conversations, meetings, webhooks |
 | [Exa](docs/modules/exa.md) | Key | Web search |
 | [Fathom](docs/modules/fathom.md) | Key | Meetings, transcripts |
@@ -170,7 +170,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`mcp`](docs/modules/mcp.md) | `mcpHandler`, an MCP endpoint in your own app that serves those tools to MCP clients (optional peer dependency) |
 | [`mcp-auth`](docs/modules/mcp-auth.md) | `mcpAuth`, which lets assistants sign a person in to that endpoint with OAuth, against your own authorization server |
 | [`mcp-auth-server`](docs/modules/mcp-auth-server.md) | `mcpAuthServer`, a sign-in server for that endpoint inside your app, on the login your app already has |
-| [`crm`](docs/modules/crm.md) | One shape for a synced contact, company, deal, owner, deal stage, note, task and activity across HubSpot, Pipedrive and Salesforce, with the provider's record beside it and the reason for each field that has no value |
+| [`crm`](docs/modules/crm.md) | One shape for a synced contact, company, deal, owner, deal stage, note, task and activity across HubSpot, Pipedrive, Salesforce and Attio, with the provider's record beside it and the reason for each field that has no value |
 
 Plug in your own storage via three small seams — `ConnectionStore`, `Keys`, and `KeySource` — and verify custom adapters with `checkConnectionStore` and `checkKeys` ([`testing`](docs/modules/testing.md)).
 

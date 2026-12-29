@@ -1,6 +1,9 @@
 import postgres from 'postgres';
 import { expect, inject, onTestFinished, test } from 'vitest';
+import { attioCrm } from '0-integrations/attio';
+import { fakeAttio } from '0-integrations/attio/fake';
 import { signInWith } from '0-integrations/catalogue';
+import { attio } from '0-integrations/catalogue/attio';
 import { hubspot } from '0-integrations/catalogue/hubspot';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
@@ -19,10 +22,10 @@ import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
 
-test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce org are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
+test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce org and an Attio workspace are read as one shape, from the changes handed over and from the stored rows', { timeout: 60_000 }, async () => {
   const { url: databaseUrl, drop } = await testDatabase(url);
-  const pipedriveKey = signInWith(pipedrive, 'key');
-  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  const pipedriveKey = signInWith(pipedrive, 'key'), attioKey = signInWith(attio, 'key');
+  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce, attioKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
 
   // The same contact, company, deal, owner, deal stage, note, task and meeting, as each CRM keeps them.
@@ -77,21 +80,51 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
     Opportunity: [{ Id: '006000000000000003', Name: 'Lumen renewal', Amount: 1500.5, CurrencyIsoCode: 'EUR', StageName: 'Negotiation/Review', CloseDate: '2026-04-30', IsClosed: false,
       IsWon: false, AccountId: '001000000000000009', OwnerId: '005000000000000077', CreatedDate: '2026-03-01T00:00:00.000+0000', LastModifiedDate: '2026-03-09T00:00:00.000+0000',
       SystemModstamp: '2026-03-09T00:00:00.000+0000' }] }),
-  ...fakeProvider(salesforce, { key: GOOD_KEY, client: OAUTH_CLIENT, values: { instanceUrl: 'https://kit.my.salesforce.com' } })]);
+  ...fakeProvider(salesforce, { key: GOOD_KEY, client: OAUTH_CLIENT, values: { instanceUrl: 'https://kit.my.salesforce.com' } }),
+  // The workspace keeps a record's values by attribute, each a list, and names the object of the task by its id.
+  ...fakeAttio({ workspace: key => (key === GOOD_KEY ? { workspace_id: 'ws-1', workspace_name: 'Lumen', workspace_slug: 'lumen',
+    objects: [{ id: { object_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, api_slug: 'people' }],
+    members: [{ id: { workspace_member_id: 'mem-77' }, first_name: 'Sam', last_name: 'Lee', email_address: 'sam@lumen.test', access_level: 'member', created_at: '2025-06-01T08:00:00.000000000Z' }],
+    stages: [{ id: { status_id: 'sta-4' }, title: 'Contract sent', is_archived: false }],
+    meetings: [{ id: { workspace_id: 'ws-1', meeting_id: 'mee-71' }, title: 'Kick-off', description: '', is_all_day: false, start: { datetime: '2026-03-06T09:00:00.000Z', timezone: null },
+      end: { datetime: '2026-03-06T10:00:00.000Z', timezone: null }, participants: [], created_at: '2026-03-02T10:00:00.000000000Z', created_by_actor: { type: 'workspace-member', id: 'mem-77' },
+      linked_records: [{ object_slug: 'people', object_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', record_id: 'per-12' }, { object_slug: 'deals', object_id: 'obj-d', record_id: 'dea-3' }] }],
+    calls: [],
+    tasks: [{ id: { workspace_id: 'ws-1', task_id: 'tas-91' }, content_plaintext: 'Send the offer', deadline_at: '2026-03-06', is_completed: false, completed_at: null,
+      created_at: '2026-03-02T10:00:00.000000000Z', linked_records: [{ target_object_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', target_record_id: 'per-12' }],
+      assignees: [{ referenced_actor_type: 'workspace-member', referenced_actor_id: 'mem-77' }] }],
+    notes: [{ id: { note_id: 'not-81' }, parent_object: 'deals', parent_record_id: 'dea-3', title: 'Offer', content_plaintext: 'Ana wants the offer by Friday',
+      content_markdown: 'Ana wants the offer by Friday', created_by_actor: { type: 'workspace-member', id: 'mem-77' }, created_at: '2026-03-02T10:00:00.000000000Z' }],
+    records: {
+      people: [{ id: { record_id: 'per-12' }, created_at: '2026-01-02T03:04:05.000000000Z', web_url: 'https://app.attio.com/lumen/person/per-12', values: {
+        name: [{ attribute_type: 'personal-name', active_until: null, first_name: 'Ana', last_name: 'Lima', full_name: 'Ana Lima' }],
+        email_addresses: [{ attribute_type: 'email-address', active_until: null, email_address: 'ana@lumen.test' }],
+        phone_numbers: [{ attribute_type: 'phone-number', active_until: null, phone_number: '+351210000000' }], job_title: [{ attribute_type: 'text', active_until: null, value: 'Buyer' }],
+        company: [{ attribute_type: 'record-reference', active_until: null, target_object: 'companies', target_record_id: 'com-9' }],
+        my_tier: [{ attribute_type: 'text', active_until: null, value: 'gold' }] } }],
+      companies: [{ id: { record_id: 'com-9' }, created_at: '2026-01-01T00:00:00.000000000Z', web_url: 'https://app.attio.com/lumen/company/com-9', values: {
+        name: [{ attribute_type: 'text', active_until: null, value: 'Lumen' }], domains: [{ attribute_type: 'domain', active_until: null, domain: 'lumen.test', root_domain: 'lumen.test' }],
+        primary_location: [{ attribute_type: 'location', active_until: null, line_1: null, locality: 'Lisboa', region: null, postcode: null, country_code: 'PT' }] } }],
+      deals: [{ id: { record_id: 'dea-3' }, created_at: '2026-03-01T00:00:00.000000000Z', web_url: 'https://app.attio.com/lumen/deals/dea-3', values: {
+        name: [{ attribute_type: 'text', active_until: null, value: 'Lumen renewal' }], value: [{ attribute_type: 'currency', active_until: null, currency_value: 1500.5, currency_code: 'EUR' }],
+        stage: [{ attribute_type: 'status', active_until: null, status: { id: { status_id: 'sta-4' }, title: 'Contract sent' } }],
+        owner: [{ attribute_type: 'actor-reference', active_until: null, referenced_actor_type: 'workspace-member', referenced_actor_id: 'mem-77' }],
+        associated_company: [{ attribute_type: 'record-reference', active_until: null, target_object: 'companies', target_record_id: 'com-9' }] } }] } } : null) })]);
   const { connection: onHubspot = '' } = await outcome((await connectOAuth(app, world, hubspot)).done, hubspot);
   const { connection: onPipedrive = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
   const { connection: onSalesforce = '' } = await outcome((await connectOAuth(app, world, salesforce)).done, salesforce);
-  expect([onHubspot, onPipedrive, onSalesforce]).not.toContain('');
+  const { connection: onAttio = '' } = await keyConnect(app, attioKey, { apiKey: GOOD_KEY });
+  expect([onHubspot, onPipedrive, onSalesforce, onAttio]).not.toContain('');
 
   const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote | CrmTask | CrmActivity> = {}, errors: unknown[] = [];
   const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'].includes(stream);
-  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm()], onError: error => { errors.push(error); },
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
       if (!common(stream)) throw new Error(`unexpected stream ${stream}`);
       for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw);
       return Promise.resolve();
     } });
-  for (const connection of [onHubspot, onPipedrive, onSalesforce]) expect(await worker.enable(connection, app.owner)).toBe(true);
+  for (const connection of [onHubspot, onPipedrive, onSalesforce, onAttio]) expect(await worker.enable(connection, app.owner)).toBe(true);
   await worker.tick({ until: Date.now() + 30_000 });
   expect(errors).toEqual([]);
 
@@ -151,7 +184,26 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   expect(handed['salesforce activities']).toEqual({ ...meeting, id: '00U000000000000071', ownerId: '005000000000000077', contactId: '003000000000000012',
     companyId: '001000000000000009', dealId: '006000000000000003' });
 
+  // The Attio workspace has the same eight, under its own ids. It keeps no time of a change, a person and a company have no owner, a deal no status or day it closes,
+  // a stage only its name, and a task is one text, here about the person its link names by the id of the object.
+  const inAttio = { raw: expect.anything() as unknown };
+  expect(handed['attio contacts']).toEqual({ ...inAttio, id: 'per-12', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'], phones: ['+351210000000'], jobTitle: 'Buyer',
+    companyId: 'com-9', addresses: [], createdAt: '2026-01-02T03:04:05.000Z' });
+  expect(handed['attio companies']).toEqual({ ...inAttio, id: 'com-9', name: 'Lumen', website: 'lumen.test', createdAt: '2026-01-01T00:00:00.000Z',
+    addresses: [{ street: null, city: 'Lisboa', region: null, postalCode: null, country: 'PT' }] });
+  expect(handed['attio deals']).toEqual({ ...inAttio, id: 'dea-3', name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', stageId: 'sta-4', companyId: 'com-9', ownerId: 'mem-77',
+    createdAt: '2026-03-01T00:00:00.000Z' });
+  expect(handed['attio owners']).toEqual({ ...inAttio, id: 'mem-77', name: 'Sam Lee', email: 'sam@lumen.test', active: true, createdAt: '2025-06-01T08:00:00.000Z' });
+  expect(handed['attio stages']).toEqual({ ...inAttio, id: 'sta-4', name: 'Contract sent', active: true });
+  expect(handed['attio notes']).toEqual({ ...inAttio, id: 'not-81', body: 'Ana wants the offer by Friday', ownerId: 'mem-77', contactId: null, companyId: null, dealId: 'dea-3',
+    createdAt: '2026-03-02T10:00:00.000Z' });
+  expect(handed['attio tasks']).toEqual({ ...inAttio, id: 'tas-91', subject: 'Send the offer', status: 'open', dueDate: '2026-03-06', completedAt: null, ownerId: 'mem-77',
+    contactId: 'per-12', companyId: null, createdAt: '2026-03-02T10:00:00.000Z' });
+  expect(handed['attio activities']).toEqual({ ...inAttio, id: 'mee-71', type: 'meeting', subject: 'Kick-off', body: null, startAt: '2026-03-06T09:00:00.000Z',
+    endAt: '2026-03-06T10:00:00.000Z', ownerId: 'mem-77', contactId: 'per-12', companyId: null, dealId: 'dea-3', createdAt: '2026-03-02T10:00:00.000Z' });
+
   // The provider's own fields stay beside the common ones, a custom one too, and an empty HubSpot property or Salesforce field is left out.
+  expect(handed['attio contacts']?.raw).toMatchObject({ id: 'per-12', values: { my_tier: [{ value: 'gold' }] } });
   expect(handed['hubspot contacts']?.raw).toMatchObject({ properties: { my_tier: 'gold' } });
   expect(handed['hubspot contacts']?.raw).not.toHaveProperty('properties.fax');
   expect(handed['pipedrive contacts']?.raw).toMatchObject({ custom_fields: { tier: 'gold' }, name: 'Ana Lima' });
@@ -169,4 +221,5 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account and a Salesforce
   expect(crmGaps('salesforce', 'deals', stored('salesforce deals'))).toEqual({ pipelineId: 'unsupported', contactId: 'unmapped' });
   expect(crmGaps('hubspot', 'contacts', stored('hubspot contacts'), ['firstname', 'lastname', 'email', 'phone', 'jobtitle', 'associatedcompanyid', 'hubspot_owner_id']))
     .toEqual({ addresses: 'unread', createdAt: 'empty' });
+  expect(crmGaps('attio', 'deals', stored('attio deals'))).toEqual({ status: 'unsupported', pipelineId: 'unsupported', closeDate: 'unsupported', contactId: 'unmapped', updatedAt: 'unsupported' });
 });

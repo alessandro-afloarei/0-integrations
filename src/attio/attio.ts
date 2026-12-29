@@ -1,12 +1,15 @@
 import { z } from 'zod';
+import type { Client } from '../client.js';
+import { address, day, not, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
-import { readPath } from '../rules.js';
+import { isRecord, readPath } from '../rules.js';
 import { signInWith } from '../catalogue.js';
 import { attio } from '../catalogue/attio.js';
 import { datetime, pageSize, pathSegment } from '../shapes.js';
+import type { Source, Stream } from '../sync-source.js';
 import { sameId, taskObjectMatches } from './identity.js';
 
 export type AttioWorkspace = { workspace_id: string; workspace_name: string; workspace_slug: string; scope: string };
@@ -127,3 +130,195 @@ export function attioClient(input: { apiKey: string; fetch: typeof fetch; minInt
     members: async () => parseEntries(memberSchema, parseAnswer(listSchema, await http.json('/workspace_members')).data).items,
   };
 }
+
+// The least Attio states for a list is 10 requests a second, for the notes: https://docs.attio.com/rest-api/endpoint-reference/notes/list-notes.
+// The others allow 100 a second: https://docs.attio.com/rest-api/guides/rate-limiting. Both read 2026-12-28.
+const INTERVAL_MS = 120;
+// What a query of records returns by default, with no larger number stated: https://docs.attio.com/rest-api/endpoint-reference/records/list-records, read 2026-12-28.
+const QUERY_LIMIT = 500;
+type Attio = Client<typeof attio>;
+/** One list of the workspace, opened for a pass: a page from a place in it, and from its start with none. */
+type List = (client: Attio, signal: AbortSignal) => (place: string | undefined) => Promise<{ records: unknown[]; next: string | null }>;
+const objectsSchema = z.object({ data: z.array(z.object({ id: z.object({ object_id: z.string() }), api_slug: z.string().nullable() })) });
+
+// A record is stored under the one id that names it in its list. Beside it, `id` has the workspace's and the object's, the same for every record of the list.
+const named = (key: string) => (record: unknown) => (isRecord(record) && isRecord(record.id) ? { ...record, id: record.id[key] } : record);
+
+// A list by position ends at a page shorter than was asked for: https://docs.attio.com/rest-api/guides/pagination, read 2026-12-28.
+const positioned = (key: string, limit: number, send: (offset: number, client: Attio, signal: AbortSignal) => Promise<unknown>): List => (client, signal) => async place => {
+  const offset = Number(place ?? 0);
+  if (!/^\d*$/u.test(place ?? '') || !Number.isSafeInteger(offset)) throw new TypeError('from_invalid');
+  const { data } = parseAnswer(listSchema, await send(offset, client, signal));
+  return { records: data.map(named(key)), next: data.length < limit ? null : String(offset + limit) };
+};
+// Records have no stated order, so one is asked for: every object has `created_at` and `record_id` (https://docs.attio.com/docs/standard-objects/standard-objects),
+// and a call the first of the two (https://docs.attio.com/docs/activities). Both read 2026-12-28.
+const queried = (path: string, ...sorts: readonly string[]) => positioned('record_id', QUERY_LIMIT, (offset, client, signal) => client.json(path, { method: 'POST', idempotent: true, signal,
+  json: { sorts: sorts.map(attribute => ({ direction: 'asc', attribute })), limit: QUERY_LIMIT, offset } }));
+const listed = (path: string, key: string, limit: number, query?: Readonly<Record<string, string>>) => positioned(key, limit, (offset, client, signal) =>
+  client.json(path, { signal, query: { ...query, limit: String(limit), offset: String(offset) } }));
+// One answer has the whole list: neither request takes a page.
+const whole = (path: string, key: string, query?: Record<string, string>): List => (client, signal) => async () =>
+  ({ records: parseAnswer(listSchema, await client.json(path, { signal, ...(query && { query }) })).data.map(named(key)), next: null });
+// In the order of their start, 200 at a time, which is the most: https://docs.attio.com/rest-api/endpoint-reference/meetings/list-meetings, read 2026-12-28.
+const meetings: List = (client, signal) => async cursor => {
+  const { data, pagination } = parseAnswer(cursorSchema, await client.json('/meetings', { signal, query: { limit: '200', sort: 'start_asc', ...(cursor !== undefined && { cursor }) } }));
+  return { records: data.map(named('meeting_id')), next: pagination.next_cursor };
+};
+
+// A note and a task may name the object of a record by its id, which differs from one workspace to the next. They are stored with its slug, such as `people`,
+// which is what the reference shows for both. The objects are asked for once a pass, and only when a page has a record.
+const withSlugs = (list: List, stored: (record: CrmRaw, slug: (object: unknown) => unknown) => CrmRaw): List => (client, signal) => {
+  const read = list(client, signal);
+  let slug: ((object: unknown) => unknown) | undefined;
+  return async place => {
+    const page = await read(place);
+    if (page.records.length === 0) return page;
+    if (slug === undefined) {
+      const slugs = new Map(parseAnswer(objectsSchema, await client.json('/objects', { signal })).data.map(({ id, api_slug: name }) => [id.object_id, name]));
+      slug = object => (typeof object === 'string' ? slugs.get(object) ?? object : object);
+    }
+    const known = slug;
+    return { ...page, records: page.records.map(record => (isRecord(record) ? stored(record, known) : record)) };
+  };
+};
+
+// Each stream reads its lists one after the other, all of them on every pass: Attio keeps no time of a record's last change, and no list takes one.
+// A bookmark is the list's place among them and a place in it: `1:` is the start of the second list.
+const stream = (stable: boolean, ...lists: readonly List[]): Stream<Attio> => ({ changes: false, stable, async *pages(client, { args, from, signal }) {
+  if (Object.keys(args).length > 0) throw new TypeError('args_unsupported');
+  const [, index, start] = /^(\d):(.*)$/su.exec(from?.page ?? '0:') ?? [];
+  if (index === undefined || Number(index) >= lists.length) throw new TypeError('from_invalid');
+  let place = start === '' ? undefined : start;
+  for (const [at, list] of lists.entries()) {
+    if (at < Number(index)) continue;
+    const read = list(client, signal), last = at === lists.length - 1;
+    for (let more = true; more;) {
+      const { records, next } = await read(place);
+      // The same place again: going on would ask for the same page with no end.
+      if (next !== null && next === place) throw new ProviderHttpError('invalid_response', null);
+      yield { raw: records, done: last && next === null, next: next !== null ? { page: `${String(at)}:${next}` } : last ? null : { page: `${String(at + 1)}:` } };
+      more = next !== null;
+      place = next ?? undefined;
+    }
+  }
+} });
+
+/**
+ * People, companies, deals, workspace members, deal stages, notes, tasks, meetings and phone calls for `syncWorker`, under the stream names `crmRecord` reads:
+ * `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`. Every pass reads the whole list.
+ */
+export function attioCrm(): Source<typeof attio> {
+  const records = (object: string) => stream(false, queried(`/objects/${object}/records/query`, 'created_at', 'record_id'));
+  return { entry: attio, minIntervalMs: INTERVAL_MS, streams: {
+    contacts: records('people'), companies: records('companies'), deals: records('deals'),
+    // A member who left stays in the list, suspended: https://docs.attio.com/rest-api/endpoint-reference/workspace-members/list-workspace-members, read 2026-12-28.
+    owners: stream(true, whole('/workspace_members', 'workspace_member_id')),
+    // The stages of a deal are the statuses of its `stage` attribute, the archived ones too:
+    // https://docs.attio.com/rest-api/endpoint-reference/attributes/list-statuses, read 2026-12-28.
+    stages: stream(true, whole('/objects/deals/attributes/stage/statuses', 'status_id', { show_archived: 'true' })),
+    // 50 notes at a time is the most, and their order is not stated: https://docs.attio.com/rest-api/endpoint-reference/notes/list-notes, read 2026-12-28.
+    notes: stream(false, withSlugs(listed('/notes', 'note_id', 50), (note, slug) => ({ ...note, parent_object: slug(note.parent_object) }))),
+    // From the oldest, 500 at a time, which is the default: https://docs.attio.com/rest-api/endpoint-reference/tasks/list-tasks, read 2026-12-28.
+    tasks: stream(false, withSlugs(listed('/tasks', 'task_id', 500, { sort: 'created_at:asc' }), (task, slug) => ({ ...task, linked_records: Array.isArray(task.linked_records)
+      ? task.linked_records.map((link: unknown) => (isRecord(link) ? { ...link, target_object_id: slug(link.target_object_id) } : link)) : task.linked_records }))),
+    // The meetings, then the phone calls logged as activity records. Emails are not read: Attio lists them only for records, addresses or a domain that are named
+    // (https://docs.attio.com/rest-api/endpoint-reference/emails/list-emails, read 2026-12-28).
+    activities: stream(false, meetings, queried('/activities/phone_calls/records/query', 'created_at')),
+  } };
+}
+
+// A record has its values by the slug of the attribute, each a list: the first is the one read.
+const first = (values: unknown): CrmRaw => (Array.isArray(values) && isRecord(values[0]) ? values[0] : {});
+const each = (values: unknown, field: string) => texts((Array.isArray(values) ? values.filter(isRecord) : []).map(value => value[field]));
+const located = (values: CrmRaw) => {
+  const { line_1: line1, line_2: line2, line_3: line3, line_4: line4, locality, region, postcode, country_code: country } = first(values.primary_location);
+  return address({ street: texts([line1, line2, line3, line4]).join('\n'), city: locality, region, postalCode: postcode, country });
+};
+// An owner is a member of the workspace. A token, an app or Attio itself may also be the one named.
+const member = (type: unknown, id: unknown) => (type === 'workspace-member' ? text(id) : null);
+const referenced = (value: CrmRaw) => member(value.referenced_actor_type, value.referenced_actor_id);
+// Who wrote a note or set up a meeting.
+const author = (raw: CrmRaw) => {
+  const { type, id }: CrmRaw = isRecord(raw.created_by_actor) ? raw.created_by_actor : {};
+  return member(type, id);
+};
+// Attio keeps when a record was made, and no time of its last change.
+const made = { createdAt: (_fields: CrmRaw, raw: CrmRaw) => time(raw.created_at), updatedAt: 'unsupported' } as const;
+// The first record of an object among those a task, a meeting or a call is linked to. Each of the three names the object and the record its own way.
+const about = (object: string) => (fields: CrmRaw) => {
+  const links = Array.isArray(fields.linked_records) ? fields.linked_records.filter(isRecord) : [];
+  const found = links.find(link => (link.object_slug ?? link.target_object ?? link.target_object_id) === object);
+  return found ? text(found.record_id ?? found.target_record_id) : null;
+};
+const on = (object: string) => (raw: CrmRaw) => (raw.parent_object === object ? text(raw.parent_record_id) : null);
+// A phone call is a record with values, a meeting is not.
+const call = (raw: CrmRaw) => isRecord(raw.values);
+// The instant of a wall time in a zone, by what the zone's clocks are ahead of UTC a day before and a day after it: the one of the two that shows that time.
+// As in iCalendar, a time the clocks show twice is its first, and one they skip is read with the offset from before the change.
+const inZone = (local: string, zone: string) => {
+  const wall = Date.parse(`${local}Z`), DAY = 86_400_000;
+  try {
+    const shown = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' });
+    const ahead = (instant: number) => Date.parse(`${shown.format(instant).replace(' ', 'T')}Z`) - Math.floor(instant / 1000) * 1000;
+    const before = wall - ahead(wall - DAY), after = wall - ahead(wall + DAY);
+    const fits = [before, after].filter(instant => instant + ahead(instant) === wall);
+    return new Date(fits.length > 0 ? Math.min(...fits) : before).toISOString();
+  } catch (error) {
+    // A zone this Node does not know, or a text that is no time: there is no instant to give.
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+};
+// A meeting of whole days has a date in place of a time, read as the start of the day in UTC. Its end is the day after its last.
+// The reference shows an offset on every time and says of the end that it has none: one without is a wall time in the meeting's zone, and not read when it names none.
+const moment = (at: unknown) => {
+  if (!isRecord(at) || !('datetime' in at)) return isRecord(at) ? at.date : null;
+  const { datetime, timezone } = at;
+  if (typeof datetime !== 'string' || /(?:Z|[+-]\d\d:\d\d)$/u.test(datetime)) return datetime;
+  return typeof timezone === 'string' ? inZone(datetime, timezone) : null;
+};
+const towards = (direction: CrmRaw) => {
+  const title = isRecord(direction.option) ? direction.option.title : null;
+  return title === 'Inbound' ? 'inbound' : title === 'Outbound' ? 'outbound' : null;
+};
+
+/**
+ * @internal Read through `crmRecord`. The attributes are those of Attio's reference for its standard objects, read 2026-12-28: no real workspace has been read
+ * through this yet. A workspace may have archived one of them or added its own.
+ */
+export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.values : raw), streams: {
+  // A person has no owner.
+  contacts: { firstName: values => text(first(values.name).first_name), lastName: values => text(first(values.name).last_name),
+    emails: values => each(values.email_addresses, 'email_address'), phones: values => each(values.phone_numbers, 'phone_number'),
+    jobTitle: values => text(first(values.job_title).value), companyId: values => text(first(values.company).target_record_id), addresses: located,
+    ownerId: 'unsupported', ...made },
+  // The website is the company's first domain, with no scheme. The number of employees is a range and the industry several categories, each an option of the workspace.
+  companies: { name: values => text(first(values.name).value), website: values => text(first(values.domains).domain), employees: 'unmapped', industry: 'unmapped',
+    addresses: located, ownerId: 'unsupported', ...made },
+  // A stage does not say whether its deals are won or lost, a deal has no day it closes, and it may be with several people.
+  deals: { name: values => text(first(values.name).value), amount: values => number(first(values.value).currency_value),
+    currency: values => text(first(values.value).currency_code), status: 'unsupported', stageId: values => text(readPath(first(values.stage), 'status.id.status_id')),
+    pipelineId: 'unsupported', closeDate: 'unsupported', companyId: values => text(first(values.associated_company).target_record_id), contactId: 'unmapped',
+    ownerId: values => referenced(first(values.owner)), ...made },
+  owners: { name: raw => text(texts([raw.first_name, raw.last_name]).join(' ')), email: raw => text(raw.email_address),
+    active: raw => (typeof raw.access_level === 'string' ? raw.access_level !== 'suspended' : null), ...made },
+  // The deals of a workspace have one list of stages. Their order is the one of the answer, which no field has.
+  stages: { name: raw => text(raw.title), pipelineId: 'unsupported', order: 'unmapped', probability: 'unsupported', status: 'unsupported', active: raw => not(raw.is_archived),
+    createdAt: 'unsupported', updatedAt: 'unsupported' },
+  // The body is Markdown. A note is on one record.
+  notes: { body: raw => text(raw.content_markdown), contactId: on('people'), companyId: on('companies'), dealId: on('deals'), ownerId: author, ...made },
+  // A task is one text, read as its subject, and is linked to people and companies only. Its owner is the first member it is assigned to.
+  tasks: { subject: raw => text(raw.content_plaintext), body: 'unsupported', status: raw => (raw.is_completed === true ? 'done' : raw.is_completed === false ? 'open' : null),
+    dueDate: raw => day(raw.deadline_at), completedAt: raw => time(raw.completed_at), priority: 'unsupported', type: 'unsupported',
+    contactId: about('people'), companyId: about('companies'), dealId: 'unsupported',
+    ownerId: raw => (Array.isArray(raw.assignees) ? raw.assignees.filter(isRecord).map(referenced).find(id => id !== null) ?? null : null), ...made },
+  // A meeting or a phone call. A call has no description, a meeting no direction, and a call between colleagues or of unknown direction has none either.
+  activities: { type: (_fields, raw) => (call(raw) ? 'call' : 'meeting'), subject: (fields, raw) => text(call(raw) ? first(fields.title).value : fields.title),
+    body: (fields, raw) => (call(raw) ? undefined : text(fields.description)),
+    startAt: (fields, raw) => time(call(raw) ? first(fields.timestamp).value : moment(fields.start)),
+    endAt: (fields, raw) => time(call(raw) ? first(fields.end_timestamp).value : moment(fields.end)),
+    direction: (fields, raw) => (call(raw) ? towards(first(fields.direction)) : undefined),
+    contactId: about('people'), companyId: about('companies'), dealId: about('deals'),
+    ownerId: (fields, raw) => (call(raw) ? referenced(first(fields.created_by)) : author(raw)), ...made },
+} };

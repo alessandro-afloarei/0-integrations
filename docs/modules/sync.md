@@ -97,7 +97,7 @@ await worker.run(signal);                                      // in a long-runn
 Always pass `onError`: when `run` cannot claim a stream, as without `postgres-005.sql`, it keeps trying and reports the error only there.
 
 - **`app`, `store`, `query`:** the [`handler`](handler.md) that has the provider in its `entries`, the `ConnectionStore` it uses, and the [`Query`](postgres.md#setup) for the database with the two tables.
-- **`sources`:** one source per provider. `catalogueSource(entry, streams, { minIntervalMs? })` builds one from paged operations of a [catalogue entry](catalogue.md). A stream takes `args`, which win over the ones given to `enable`, and `stable: true` (see [Deletions](#deletions)). An operation that is not paged throws `stream_unpaged`. [`hubspotCrm()`](hubspot.md#sync) and [`pipedriveCrm()`](pipedrive.md) are ready sources, and [`crmRecord`](crm.md) reads their records in one shape.
+- **`sources`:** one source per provider. `catalogueSource(entry, streams, { minIntervalMs? })` builds one from paged operations of a [catalogue entry](catalogue.md). A stream takes `args`, which win over the ones given to `enable`, and `stable: true` (see [Deletions](#deletions)). An operation that is not paged throws `stream_unpaged`. [`hubspotCrm()`](hubspot.md#sync), [`pipedriveCrm()`](pipedrive.md), [`salesforceCrm()`](salesforce.md) and [`attioCrm()`](attio.md#crm-sync) are ready sources, and [`crmRecord`](crm.md) reads their records in one shape.
 - **A source of your own:** `Source` is its type. Yield `done: true` only after the whole list was read, and throw otherwise: whatever a full pass did not yield counts as gone.
 - **`run(signal)`:** on abort it claims nothing more, saves the page each running turn is on, and resolves. A page whose request is waiting for a retry finishes that wait first: up to the entry's `retry.maxWaitMs`, 60 seconds by default.
 - **Record ids:** each item must have its id in `id`, at its top level: a whole number, or text of 1 to 512 characters.
@@ -304,7 +304,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 - **Partial passes:** a pass that did not reach the end deletes nothing.
 - **A hold belongs to its full pass:** nothing can be confirmed while a later full pass runs, and the hold of that pass has its own count. Only the number is compared: the same count confirms a later hold, even one of different records. Show the person the current hold again. Changing the stream's arguments drops the hold.
 - **Restored records:** a pending deletion acts on what the last complete full pass saw. A record restored at the provider in between, and not read since, is deleted. It comes back as `new` with the next pass that reads it.
-- **Not stated stable:** every catalogue stream without `stable: true`, and HubSpot's and Salesforce's apart from HubSpot's stages, need two full passes in a row to mark a record.
+- **Not stated stable:** every catalogue stream without `stable: true`, HubSpot's and Salesforce's apart from HubSpot's stages, and Attio's apart from its owners and stages, need two full passes in a row to mark a record.
 - **`incomplete: true`:** since the last full pass started, an item had no usable id. Such an item is neither stored nor handed to `onChanges`. A full pass that reads one checks no deletions. No event is sent for it, so watch it in `status()`.
 - **A hold with such an item:** the stream stays `held`, and cannot be confirmed after a later full pass, until a full pass finds a usable id on every item.
 

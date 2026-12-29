@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+- **Attio in the common CRM shape.** `attioCrm()`, in `0-integrations/attio`, is a source for `syncWorker` with the same eight streams as the other three:
+  Attio's people, companies, deals, workspace members, deal stages, notes, tasks, and its meetings and phone calls as `activities`.
+  `crmRecord('attio', stream, raw)` reads each in the common shape, and `crmGaps` says why a field has no value. Attio keeps no time of a record's last
+  change, so every pass reads every list and `updatedAt` is absent. A record is stored under its own id, and a note or a task with the slug of the object
+  it names. Emails are not read: Attio lists them only for named records. `fakeAttio` now lists every task and every meeting when no record is named, and
+  takes `objects`, `stages` and `calls`. It follows Attio's reference: no real workspace has been read through the source yet.
 - **A common CRM field with no value says why.** `crmGaps(provider, stream, raw, read?)`, in `0-integrations/crm`, names the reason for each one:
   `unsupported` (the CRM has no place for it), `unmapped` (it keeps the thing in a form the field does not read), `unread` (none of the fields it
   reads from were read, by the list you pass as `read`) or `empty`. `crmRecord` reads every record as before.

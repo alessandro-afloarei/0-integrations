@@ -373,6 +373,112 @@ test('a call has its direction where the provider keeps it, an email is told apa
   expect(inPipedrive({ type: 'lunch', due_time: '09:00' })).toMatchObject({ type: null, startAt: null, endAt: null, subject: null, body: null });
 });
 
+// Attio's records as `attioCrm` stores them: under the one id that names each in its list.
+const value = { active_from: '2026-01-02T03:04:05.000000000Z', active_until: null, created_by_actor: { type: 'workspace-member', id: 'mem-77' } };
+const sam = { referenced_actor_type: 'workspace-member', referenced_actor_id: 'mem-77' };
+const attio = {
+  person: { id: 'per-12', created_at: '2026-01-02T03:04:05.061281000Z', web_url: 'https://app.attio.com/lumen/person/per-12', values: {
+    name: [{ ...value, first_name: 'Ana', last_name: 'Lima', full_name: 'Ana Lima', attribute_type: 'personal-name' }],
+    email_addresses: [{ ...value, email_address: 'ana@lumen.test', original_email_address: 'Ana@Lumen.test' }, { ...value, email_address: 'ana@home.test' }],
+    phone_numbers: [{ ...value, phone_number: '+351210000000', original_phone_number: '+351 21 000 0000', country_code: 'PT' }],
+    job_title: [{ ...value, value: 'Buyer' }], company: [{ ...value, target_object: 'companies', target_record_id: 'com-9' }], my_tier: [{ ...value, value: 'gold' }],
+    primary_location: [{ ...value, line_1: 'Rua do Ouro 1', line_2: '2.º', line_3: null, line_4: null, locality: 'Lisboa', region: 'Estremadura', postcode: '1100-060', country_code: 'PT' }] } },
+  company: { id: 'com-9', created_at: '2026-01-01T00:00:00.000000000Z', values: { name: [{ ...value, value: 'Lumen' }],
+    domains: [{ ...value, domain: 'lumen.test', root_domain: 'lumen.test' }, { ...value, domain: 'lumen.example', root_domain: 'lumen.example' }],
+    employee_range: [{ ...value, option: { title: '251-1K' } }], categories: [{ ...value, option: { title: 'SaaS' } }], primary_location: [] } },
+  deal: { id: 'dea-3', created_at: '2026-03-01T00:00:00.000000000Z', values: { name: [{ ...value, value: 'Lumen renewal' }],
+    value: [{ ...value, currency_value: 1500.5, currency_code: 'EUR' }], owner: [{ ...value, ...sam }],
+    stage: [{ ...value, status: { id: { workspace_id: 'ws-1', object_id: 'obj-1', attribute_id: 'att-1', status_id: 'sta-4' }, title: 'Contract sent', is_archived: false } }],
+    associated_company: [{ ...value, target_object: 'companies', target_record_id: 'com-9' }], associated_people: [{ ...value, target_object: 'people', target_record_id: 'per-12' }] } },
+  member: { id: 'mem-77', first_name: 'Sam', last_name: 'Lee', email_address: 'sam@lumen.test', avatar_url: null, created_at: '2025-06-01T08:00:00.000000000Z', access_level: 'member' },
+  stage: { id: 'sta-4', title: 'Contract sent', is_archived: false, celebration_enabled: false, target_time_in_status: null },
+  note: { id: 'not-81', parent_object: 'deals', parent_record_id: 'dea-3', title: 'Offer', meeting_id: null, content_plaintext: 'Ana wants the offer by Friday',
+    content_markdown: 'Ana wants the offer by **Friday**', tags: [], created_by_actor: { type: 'workspace-member', id: 'mem-77' }, created_at: '2026-03-02T10:00:00.000000000Z' },
+  task: { id: 'tas-91', content_plaintext: 'Send the offer', deadline_at: '2026-03-06T00:00:00.000000000Z', is_completed: false, completed_at: null,
+    linked_records: [{ target_object_id: 'companies', target_record_id: 'com-9' }, { target_object_id: 'people', target_record_id: 'per-12' }, { target_object_id: 'people', target_record_id: 'per-13' }],
+    assignees: [{ referenced_actor_type: 'app', referenced_actor_id: 'app-1' }, sam], created_by_actor: { type: 'api-token', id: 'tok-1' }, created_at: '2026-03-02T10:00:00.000000000Z' },
+  meeting: { id: 'mee-71', title: 'Kick-off', description: 'The plan for March', is_all_day: false, start: { datetime: '2026-03-06T10:00:00.000+01:00', timezone: 'Europe/Paris' },
+    end: { datetime: '2026-03-06T11:00:00.000+01:00', timezone: 'Europe/Paris' }, participants: [],
+    linked_records: [{ object_slug: 'people', object_id: 'obj-p', record_id: 'per-12' }, { object_slug: 'deals', object_id: 'obj-d', record_id: 'dea-3' }],
+    created_at: '2026-03-02T10:00:00.000000000Z', created_by_actor: { type: 'workspace-member', id: 'mem-77' } },
+  call: { id: 'cal-72', created_at: '2026-03-04T12:00:00.000000000Z', values: { title: [{ ...value, value: 'Renewal call' }], timestamp: [{ ...value, value: '2026-03-04T11:00:00.000000000Z' }],
+    end_timestamp: [{ ...value, value: '2026-03-04T11:20:00.000000000Z' }], direction: [{ ...value, option: { title: 'Outbound' } }], created_by: [{ ...value, ...sam }],
+    linked_records: [{ ...value, target_object: 'companies', target_record_id: 'com-9' }, { ...value, target_object: 'people', target_record_id: 'per-12' }] } },
+};
+
+test('an Attio person, company and deal read in the same shape from their values, with what Attio has no place for left out', () => {
+  expect(crmRecord('attio', 'contacts', attio.person)).toEqual({ id: 'per-12', firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test', 'ana@home.test'], phones: ['+351210000000'],
+    jobTitle: 'Buyer', companyId: 'com-9', addresses: [{ street: 'Rua do Ouro 1\n2.º', city: 'Lisboa', region: 'Estremadura', postalCode: '1100-060', country: 'PT' }],
+    createdAt: '2026-01-02T03:04:05.061Z', raw: attio.person });
+  // The website is the first domain. The range of employees and the categories are options of the workspace.
+  expect(crmRecord('attio', 'companies', attio.company)).toEqual({ id: 'com-9', name: 'Lumen', website: 'lumen.test', addresses: [], createdAt: '2026-01-01T00:00:00.000Z', raw: attio.company });
+  expect(crmRecord('attio', 'deals', attio.deal)).toEqual({ id: 'dea-3', name: 'Lumen renewal', amount: 1500.5, currency: 'EUR', stageId: 'sta-4', companyId: 'com-9', ownerId: 'mem-77',
+    createdAt: '2026-03-01T00:00:00.000Z', raw: attio.deal });
+  expect(crmGaps('attio', 'contacts', attio.person)).toEqual({ ownerId: 'unsupported', updatedAt: 'unsupported' });
+  expect(crmGaps('attio', 'companies', attio.company)).toEqual({ employees: 'unmapped', industry: 'unmapped', addresses: 'empty', ownerId: 'unsupported', updatedAt: 'unsupported' });
+  expect(crmGaps('attio', 'deals', attio.deal)).toEqual({ status: 'unsupported', pipelineId: 'unsupported', closeDate: 'unsupported', contactId: 'unmapped', updatedAt: 'unsupported' });
+  // A record with no value for an attribute, an attribute with an empty list, and a deal owned by a token and worth a text.
+  expect(crmRecord('attio', 'contacts', { id: 'per-1', values: { name: [], email_addresses: 'x', primary_location: [{ line_1: null, locality: null }] } })).toEqual({ id: 'per-1', firstName: null,
+    lastName: null, emails: [], phones: [], jobTitle: null, companyId: null, addresses: [], createdAt: null, raw: expect.anything() as unknown });
+  expect(crmRecord('attio', 'deals', { id: 'dea-1', values: { owner: [{ referenced_actor_type: 'api-token', referenced_actor_id: 'tok-1' }], value: [{ currency_value: 'twelve', currency_code: null }],
+    stage: [{ status: null }] } })).toMatchObject({ ownerId: null, amount: null, currency: null, stageId: null });
+});
+
+test('an Attio member, stage, note and task read in the same shape, with the member a note or a task belongs to as its owner', () => {
+  expect(crmRecord('attio', 'owners', attio.member)).toEqual({ id: 'mem-77', name: 'Sam Lee', email: 'sam@lumen.test', active: true, createdAt: '2025-06-01T08:00:00.000Z', raw: attio.member });
+  expect(crmRecord('attio', 'owners', { ...attio.member, access_level: 'suspended', last_name: '' })).toMatchObject({ name: 'Sam', active: false });
+  expect(crmRecord('attio', 'owners', { ...attio.member, access_level: 'admin' })).toMatchObject({ active: true });
+  expect(crmRecord('attio', 'owners', { id: 'mem-1' })).toEqual({ id: 'mem-1', name: null, email: null, active: null, createdAt: null, raw: { id: 'mem-1' } });
+  expect(crmRecord('attio', 'stages', attio.stage)).toEqual({ id: 'sta-4', name: 'Contract sent', active: true, raw: attio.stage });
+  expect(crmRecord('attio', 'stages', { ...attio.stage, is_archived: true })).toMatchObject({ active: false });
+  expect(crmGaps('attio', 'stages', attio.stage)).toEqual({ pipelineId: 'unsupported', order: 'unmapped', probability: 'unsupported', status: 'unsupported', createdAt: 'unsupported',
+    updatedAt: 'unsupported' });
+  // The body is the Markdown, and a note is on one record: a person, a company or a deal.
+  const note = { id: 'not-81', body: 'Ana wants the offer by **Friday**', ownerId: 'mem-77', createdAt: '2026-03-02T10:00:00.000Z' };
+  expect(crmRecord('attio', 'notes', attio.note)).toEqual({ ...note, contactId: null, companyId: null, dealId: 'dea-3', raw: attio.note });
+  expect(crmRecord('attio', 'notes', { ...attio.note, parent_object: 'people', created_by_actor: { type: 'system', id: null } })).toMatchObject({ contactId: 'dea-3', dealId: null, ownerId: null });
+  expect(crmRecord('attio', 'notes', { ...attio.note, parent_object: 'companies', created_by_actor: null })).toMatchObject({ companyId: 'dea-3', contactId: null, ownerId: null });
+  expect(crmRecord('attio', 'notes', { ...attio.note, parent_object: 'projects', created_by_actor: { type: 'api-token', id: 'tok-1' } })).toMatchObject({ contactId: null, companyId: null, dealId: null, ownerId: null });
+  // A task's one text is its subject, its owner the first member it is assigned to, and it is about the first person and the first company it is linked to.
+  expect(crmRecord('attio', 'tasks', attio.task)).toEqual({ id: 'tas-91', subject: 'Send the offer', status: 'open', dueDate: '2026-03-06', completedAt: null, contactId: 'per-12',
+    companyId: 'com-9', ownerId: 'mem-77', createdAt: '2026-03-02T10:00:00.000Z', raw: attio.task });
+  expect(crmRecord('attio', 'tasks', { ...attio.task, is_completed: true, completed_at: '2026-03-05T09:30:00.000000000Z', deadline_at: null, assignees: [], linked_records: [] }))
+    .toMatchObject({ status: 'done', completedAt: '2026-03-05T09:30:00.000Z', dueDate: null, ownerId: null, contactId: null, companyId: null });
+  expect(crmRecord('attio', 'tasks', { id: 'tas-1' })).toMatchObject({ subject: null, status: null, ownerId: null, contactId: null });
+  expect(crmGaps('attio', 'tasks', attio.task)).toEqual({ body: 'unsupported', completedAt: 'empty', priority: 'unsupported', type: 'unsupported', dealId: 'unsupported', updatedAt: 'unsupported' });
+});
+
+test('an Attio meeting and a phone call read as activities: a meeting has no direction and a call no description', () => {
+  expect(crmRecord('attio', 'activities', attio.meeting)).toEqual({ id: 'mee-71', type: 'meeting', subject: 'Kick-off', body: 'The plan for March', startAt: '2026-03-06T09:00:00.000Z',
+    endAt: '2026-03-06T10:00:00.000Z', contactId: 'per-12', companyId: null, dealId: 'dea-3', ownerId: 'mem-77', createdAt: '2026-03-02T10:00:00.000Z', raw: attio.meeting });
+  // A meeting of whole days has dates, and one that Attio took from a calendar has no member who set it up.
+  expect(crmRecord('attio', 'activities', { ...attio.meeting, is_all_day: true, start: { date: '2026-03-06' }, end: { date: '2026-03-08' }, created_by_actor: { type: 'system', id: null },
+    linked_records: [] })).toMatchObject({ startAt: '2026-03-06T00:00:00.000Z', endAt: '2026-03-08T00:00:00.000Z', ownerId: null, contactId: null, dealId: null });
+  expect(crmRecord('attio', 'activities', { id: 'mee-1', start: 'soon' })).toMatchObject({ type: 'meeting', subject: null, body: null, startAt: null, endAt: null });
+  // A time in UTC is read as it is, and one that states no offset is a wall time in the meeting's zone: an hour ahead of UTC in Paris in winter, two in summer.
+  const at = (datetime: unknown, timezone: unknown) => crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: '2026-03-06T09:00:00.000Z', timezone: null }, end: { datetime, timezone } });
+  expect(at('2026-03-06T11:00:00.000', 'Europe/Paris')).toMatchObject({ startAt: '2026-03-06T09:00:00.000Z', endAt: '2026-03-06T10:00:00.000Z' });
+  expect([at('2026-07-06T11:00:00.250', 'Europe/Paris').endAt, at('2027-11-27T15:00:00', 'America/New_York').endAt, at('2026-03-06T11:00:00.000', 'UTC').endAt])
+    .toEqual(['2026-07-06T09:00:00.250Z', '2027-11-27T20:00:00.000Z', '2026-03-06T11:00:00.000Z']);
+  // The hour after the clocks go forward in Paris, and the hour before. The half hour they skip is read with the offset from before the change.
+  expect(['2026-03-29T03:30:00', '2026-03-29T01:30:00', '2026-03-29T02:30:00'].map(time => at(time, 'Europe/Paris').endAt))
+    .toEqual(['2026-03-29T01:30:00.000Z', '2026-03-29T00:30:00.000Z', '2026-03-29T01:30:00.000Z']);
+  // A time the clocks show twice is its first: when they go back in Paris, and by half an hour on Lord Howe Island. The hours around it are as they are.
+  expect(['2026-10-25T02:30:00', '2026-10-25T01:30:00', '2026-10-25T03:30:00'].map(time => at(time, 'Europe/Paris').endAt))
+    .toEqual(['2026-10-25T00:30:00.000Z', '2026-10-24T23:30:00.000Z', '2026-10-25T02:30:00.000Z']);
+  expect(at('2026-04-05T01:45:00', 'Australia/Lord_Howe').endAt).toBe('2026-04-04T14:45:00.000Z');
+  // With no zone, a zone Node does not know or a text that is no time, there is no instant: it is not read in the zone of this machine.
+  expect([at('2026-03-06T11:00:00.000', null).endAt, at('2026-03-06T11:00:00.000', 'Mars/Olympus').endAt, at('eleven', 'Europe/Paris').endAt]).toEqual([null, null, null]);
+  expect(crmRecord('attio', 'activities', { id: 'mee-1', start: { datetime: 20260306, date: '2026-03-06' } })).toMatchObject({ startAt: null });
+  expect(crmGaps('attio', 'activities', attio.meeting)).toEqual({ direction: 'unsupported', companyId: 'empty', updatedAt: 'unsupported' });
+  expect(crmRecord('attio', 'activities', attio.call)).toEqual({ id: 'cal-72', type: 'call', subject: 'Renewal call', startAt: '2026-03-04T11:00:00.000Z', endAt: '2026-03-04T11:20:00.000Z',
+    direction: 'outbound', contactId: 'per-12', companyId: 'com-9', dealId: null, ownerId: 'mem-77', createdAt: '2026-03-04T12:00:00.000Z', raw: attio.call });
+  const towards = (title: unknown) => crmRecord('attio', 'activities', { id: 'cal-1', values: { direction: [{ option: { title } }] } }).direction;
+  expect(['Inbound', 'Outbound', 'Internal', 'Unknown', null].map(towards)).toEqual(['inbound', 'outbound', null, null, null]);
+  expect(crmRecord('attio', 'activities', { id: 'cal-1', values: {} })).toMatchObject({ type: 'call', subject: null, startAt: null, endAt: null, direction: null, ownerId: null });
+  expect(crmGaps('attio', 'activities', attio.call)).toEqual({ body: 'unsupported', dealId: 'empty', updatedAt: 'unsupported' });
+});
+
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
   expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
   expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));
@@ -444,7 +550,9 @@ test('the fields with a value and the fields with a reason are all the common fi
       [provider, 'stages', stages[provider]], [provider, 'notes', notes[provider]], [provider, 'tasks', tasks[provider]]]),
     ['hubspot', 'activities', activities.hubspotCall], ['hubspot', 'activities', activities.hubspotMeeting], ['pipedrive', 'activities', activities.pipedrive],
     ['salesforce', 'activities', activities.salesforceEvent], ['salesforce', 'activities', activities.salesforceCall],
-    ['hubspot', 'contacts', { id: '1', properties: {} }], ['pipedrive', 'tasks', { id: 1 }], ['salesforce', 'activities', { id: '00T000000000000072' }]];
+    ['attio', 'contacts', attio.person], ['attio', 'companies', attio.company], ['attio', 'deals', attio.deal], ['attio', 'owners', attio.member], ['attio', 'stages', attio.stage],
+    ['attio', 'notes', attio.note], ['attio', 'tasks', attio.task], ['attio', 'activities', attio.meeting], ['attio', 'activities', attio.call],
+    ['hubspot', 'contacts', { id: '1', properties: {} }], ['pipedrive', 'tasks', { id: 1 }], ['salesforce', 'activities', { id: '00T000000000000072' }], ['attio', 'activities', { id: 'x' }]];
   // The common fields of each kind, from the CRM that has them all or says why not.
   const all = (stream: CrmStream) => Object.keys({ ...crmRecord('pipedrive', stream, { id: 1 }), ...crmGaps('pipedrive', stream, { id: 1 }) }).filter(name => name !== 'id' && name !== 'raw').sort();
   for (const [provider, stream, raw] of records) {

@@ -1,7 +1,13 @@
 import { expect, test } from 'vitest';
+import { signInWith } from '../catalogue.js';
+import { attio } from '../catalogue/attio.js';
+import { client as open } from '../client.js';
+import { ProviderHttpError } from '../errors.js';
 import { GOOD_KEY, providerKit, type Recording } from '../kit.test-support.js';
-import { fakeFetch } from '../testing.js';
-import { attioClient, type AttioRecord } from './attio.js';
+import type { Checkpoint } from '../paging.js';
+import type { StreamPage } from '../sync-source.js';
+import { fakeFetch, type Route } from '../testing.js';
+import { attioClient, attioCrm, type AttioMeeting, type AttioRecord } from './attio.js';
 import { fakeAttio, type FakeAttioWorkspace } from './fake.js';
 import recording from '../catalogue/attio.recording.json' with { type: 'json' };
 import { attioScenario } from './scenario.test-support.js';
@@ -174,4 +180,141 @@ test('Attio reports malformed or unrelated activity by its own ID and refuses ba
   await expect(api.tasks({ ...linked, cursor: '-1' })).rejects.toThrow('cursor_invalid');
   const denied = client(fakeFetch(fakeAttio({ workspace: () => null })).fetch);
   await expect(denied.emails(linked)).rejects.toMatchObject({ code: 'rejected' });
+});
+
+test('the Attio source has eight streams that read their whole list on every pass, the members and the stages in one answer, at a pace under the least Attio allows', () => {
+  const source = attioCrm();
+  expect(source.entry).toBe(attio);
+  expect(Object.entries(source.streams).map(([name, { changes, stable }]) => [name, changes, stable])).toEqual([['contacts', false, false], ['companies', false, false],
+    ['deals', false, false], ['owners', false, true], ['stages', false, true], ['notes', false, false], ['tasks', false, false], ['activities', false, false]]);
+  // 10 requests a second is one every 100 ms.
+  expect(source.minIntervalMs).toBeGreaterThan(100);
+});
+
+const readStream = async (stream: string, routes: readonly Route[], { args = {}, from = null, token = 'att_k' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
+  const fake = fakeFetch(routes), pages: StreamPage[] = [];
+  const asked = () => fake.calls.map(({ method, url, body }) => `${method} ${url.slice(BASE.length)}${body && ` ${body}`}`);
+  const api = open(signInWith(attio, 'key'), { token, fetch: fake.fetch });
+  try {
+    for await (const page of attioCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+  } catch (error) {
+    return { pages, asked: asked(), error };
+  }
+  return { pages, asked: asked(), error: undefined };
+};
+const record = (n: number): AttioRecord => ({ id: { record_id: `rec_${String(n)}` }, created_at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+  web_url: `https://app.attio.com/lumen/person/rec_${String(n)}`, values: {} });
+const many = (count: number) => Array.from({ length: count }, (_, at) => record(at + 1));
+const sorts = [{ direction: 'asc', attribute: 'created_at' }, { direction: 'asc', attribute: 'record_id' }];
+const query = (object: string, offset: number) => `POST /objects/${object}/records/query ${JSON.stringify({ sorts, limit: 500, offset })}`;
+const filled = (records: FakeAttioWorkspace['records'], more: Partial<FakeAttioWorkspace> = {}) =>
+  fakeAttio({ workspace: key => (key === 'att_k' ? { ...workspace, records, notes: [], ...more } : null) });
+
+test('people, companies and deals are read oldest first, 500 at a time by position, each stored under its record id, up to a page that is not full', async () => {
+  const routes = filled({ people: many(501), companies: many(500), deals: [] });
+  const people = await readStream('contacts', routes);
+  expect(people.asked).toEqual([query('people', 0), query('people', 500)]);
+  expect(people.pages.map(({ raw, next, done }) => [raw.length, next, done])).toEqual([[500, { page: '0:500' }, false], [1, null, true]]);
+  expect(people.pages[0]?.raw[0]).toEqual({ ...record(1), id: 'rec_1' });
+  expect(people.pages[1]?.raw).toEqual([{ ...record(501), id: 'rec_501' }]);
+  // A full page may be the last one: only the next, with nothing in it, says so.
+  const companies = await readStream('companies', routes);
+  expect(companies.asked).toEqual([query('companies', 0), query('companies', 500)]);
+  expect(companies.pages.map(({ raw, next, done }) => [raw.length, next, done])).toEqual([[500, { page: '0:500' }, false], [0, null, true]]);
+  const deals = await readStream('deals', routes);
+  expect([deals.asked, deals.pages]).toEqual([[query('deals', 0)], [{ raw: [], next: null, done: true }]]);
+  // A query is a read, though it is a POST: one that Attio answers with "slow down" is asked again.
+  let refusals = 1;
+  const slow: Route = { method: 'POST', url: `${BASE}/objects/deals/records/query`, respond: () => (refusals-- > 0
+    ? Response.json({ status_code: 429, type: 'rate_limit_error', code: 'rate_limit_exceeded' }, { status: 429, headers: { 'retry-after': new Date().toUTCString() } }) : Response.json({ data: [] })) };
+  expect(await readStream('deals', [slow])).toMatchObject({ asked: [query('deals', 0), query('deals', 0)], pages: [{ raw: [], done: true }], error: undefined });
+  // A pass that stopped goes on from its bookmark.
+  const resumed = await readStream('contacts', routes, { from: { page: '0:500' } });
+  expect([resumed.asked, resumed.pages.map(({ raw, done }) => [raw.length, done])]).toEqual([[query('people', 500)], [[1, true]]]);
+});
+
+test('the members and the stages of a deal come in one answer, the suspended and the archived too, each under its own id', async () => {
+  const members = [{ id: { workspace_id: 'ws_1', workspace_member_id: 'mem_1' }, first_name: 'Ana', last_name: 'Reis', email_address: 'ana@lumen.test', access_level: 'suspended' }];
+  const stages = [{ id: { workspace_id: 'ws_1', status_id: 'sta_1' }, title: 'Lead', is_archived: false }, { id: { workspace_id: 'ws_1', status_id: 'sta_2' }, title: 'Old', is_archived: true }];
+  const routes = filled({}, { members, stages });
+  const owners = await readStream('owners', routes);
+  expect([owners.asked, owners.pages]).toEqual([['GET /workspace_members'], [{ raw: [{ ...members[0], id: 'mem_1' }], next: null, done: true }]]);
+  const read = await readStream('stages', routes);
+  expect(read.asked).toEqual(['GET /objects/deals/attributes/stage/statuses?show_archived=true']);
+  expect(read.pages).toEqual([{ raw: [{ ...stages[0], id: 'sta_1' }, { ...stages[1], id: 'sta_2' }], next: null, done: true }]);
+  // A record whose id is no object is handed over as it is, for the worker to count as one it cannot store.
+  const odd = await readStream('owners', [{ url: `${BASE}/workspace_members`, respond: () => Response.json({ data: [{ id: 'mem_1' }, { first_name: 'No id' }, 'text'] }) }]);
+  expect(odd.pages[0]?.raw).toEqual([{ id: 'mem_1' }, { first_name: 'No id' }, 'text']);
+});
+
+const OBJECTS = [{ id: { workspace_id: 'ws_1', object_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, api_slug: 'people' },
+  { id: { workspace_id: 'ws_1', object_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }, api_slug: 'companies' }];
+
+test('the notes are read 50 at a time by position, and one that names its object by id is stored with the slug, from the objects asked for once', async () => {
+  const notes = Array.from({ length: 51 }, (_, at) => ({ id: { note_id: `note_${String(at + 1)}` }, parent_object: at === 0 ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' : at === 1 ? 'deals' : 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    parent_record_id: 'rec_1', title: 'Call', content_plaintext: 'Text', created_at: '2026-11-02T10:00:00Z' }));
+  const { asked, pages } = await readStream('notes', filled({}, { notes, objects: OBJECTS }));
+  expect(asked).toEqual(['GET /notes?limit=50&offset=0', 'GET /objects', 'GET /notes?limit=50&offset=50']);
+  expect(pages.map(({ raw, next, done }) => [raw.length, next, done])).toEqual([[50, { page: '0:50' }, false], [1, null, true]]);
+  // The slug of an object the workspace has, the slug a note already has, and an id of no object as it came.
+  expect(pages[0]?.raw.slice(0, 3)).toEqual([{ ...notes[0], id: 'note_1', parent_object: 'people' }, { ...notes[1], id: 'note_2' }, { ...notes[2], id: 'note_3' }]);
+  expect(pages[1]?.raw).toEqual([{ ...notes[50], id: 'note_51' }]);
+  // With no note there is nothing to name, and the objects are not asked for.
+  expect((await readStream('notes', filled({}, { objects: OBJECTS }))).asked).toEqual(['GET /notes?limit=50&offset=0']);
+});
+
+test('the tasks are read oldest first, 500 at a time, each link stored with the slug of its object', async () => {
+  const task = { id: { workspace_id: 'ws_1', task_id: 'task_1' }, content_plaintext: 'Send the offer', created_at: '2026-10-22T13:22:00Z', deadline_at: null, is_completed: false,
+    completed_at: null, assignees: [], linked_records: [{ target_object_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', target_record_id: 'rec_1' }, { target_object_id: 'people', target_record_id: 'rec_2' }] };
+  const { asked, pages } = await readStream('tasks', filled({}, { tasks: [task, { ...task, id: { workspace_id: 'ws_1', task_id: 'task_2' }, linked_records: [] }], objects: OBJECTS }));
+  expect(asked).toEqual(['GET /tasks?sort=created_at%3Aasc&limit=500&offset=0', 'GET /objects']);
+  expect(pages).toEqual([{ done: true, next: null, raw: [
+    { ...task, id: 'task_1', linked_records: [{ target_object_id: 'companies', target_record_id: 'rec_1' }, { target_object_id: 'people', target_record_id: 'rec_2' }] },
+    { ...task, id: 'task_2', linked_records: [] }] }]);
+});
+
+const held = (n: number): AttioMeeting => ({ id: { workspace_id: 'ws_1', meeting_id: `meet_${String(n)}` }, title: `Meeting ${String(n)}`, description: '', created_at: '2026-10-22T13:22:00Z',
+  is_all_day: false, start: { datetime: '2026-10-23T09:00:00.000Z', timezone: null }, end: { datetime: '2026-10-23T10:00:00.000Z', timezone: null }, linked_records: [], participants: [] });
+const calls = [{ id: { workspace_id: 'ws_1', activity_id: 'act_1', record_id: 'call_1' }, created_at: '2026-10-24T09:00:00Z', values: {} }];
+// Two pages of meetings by cursor, as the cursor is Attio's own text.
+const byCursor: Route = { method: 'GET', url: `${BASE}/meetings`, respond: request => (new URL(request.url).searchParams.get('cursor') === 'c:2'
+  ? Response.json({ data: [held(2)], pagination: { next_cursor: null } }) : Response.json({ data: [held(1)], pagination: { next_cursor: 'c:2' } })) };
+const callQuery = `POST /activities/phone_calls/records/query ${JSON.stringify({ sorts: [{ direction: 'asc', attribute: 'created_at' }], limit: 500, offset: 0 })}`;
+
+test('the activities are the meetings, by cursor in the order of their start, and then the phone calls, with a bookmark that says which of the two lists it is in', async () => {
+  const routes = [byCursor, ...filled({}, { calls })];
+  const { asked, pages } = await readStream('activities', routes);
+  expect(asked).toEqual(['GET /meetings?limit=200&sort=start_asc', 'GET /meetings?limit=200&sort=start_asc&cursor=c%3A2', callQuery]);
+  expect(pages).toEqual([{ raw: [{ ...held(1), id: 'meet_1' }], next: { page: '0:c:2' }, done: false }, { raw: [{ ...held(2), id: 'meet_2' }], next: { page: '1:' }, done: false },
+    { raw: [{ ...calls[0], id: 'call_1' }], next: null, done: true }]);
+  // From the middle of the meetings, and from the start of the calls.
+  const midway = await readStream('activities', routes, { from: { page: '0:c:2' } });
+  expect([midway.asked, midway.pages.map(({ raw }) => raw.length)]).toEqual([['GET /meetings?limit=200&sort=start_asc&cursor=c%3A2', callQuery], [1, 1]]);
+  const second = await readStream('activities', routes, { from: { page: '1:' } });
+  expect([second.asked, second.pages.map(({ done }) => done)]).toEqual([[callQuery], [true]]);
+  // The calls have pages too, and a bookmark among them says so.
+  const long = [byCursor, ...filled({}, { calls: Array.from({ length: 501 }, () => calls[0] ?? {}) })];
+  expect((await readStream('activities', long, { from: { page: '1:' } })).pages.map(({ raw, next, done }) => [raw.length, next, done])).toEqual([[500, { page: '1:500' }, false], [1, null, true]]);
+  expect((await readStream('activities', long, { from: { page: '1:500' } })).asked).toEqual([callQuery.replace('"offset":0', '"offset":500')]);
+  // The fake lists every meeting when no record is named, 200 at a time.
+  const all = await readStream('activities', filled({}, { meetings: [held(1), held(2)], calls: [] }));
+  expect(all.pages.map(({ raw, next }) => [raw.length, next])).toEqual([[2, { page: '1:' }], [0, null]]);
+});
+
+test('a stream refuses arguments and a bookmark it did not write before any request, and a refusal by Attio ends the pass as a failure', async () => {
+  const routes = [byCursor, ...filled({ people: many(1) })];
+  expect(await readStream('contacts', routes, { args: { limit: 1 } })).toMatchObject({ asked: [], pages: [], error: new TypeError('args_unsupported') });
+  for (const page of ['500', '1:', '0:-1', '0:1.5', '0:x', '0:0x10', '0:1e2', '0: 5', '0:99999999999999999999', ':0', '00:0']) {
+    expect([page, await readStream('contacts', routes, { from: { page } })]).toMatchObject([page, { asked: [], pages: [], error: new TypeError('from_invalid') }]);
+  }
+  expect(await readStream('activities', routes, { from: { page: '2:' } })).toMatchObject({ asked: [], error: new TypeError('from_invalid') });
+  expect(await readStream('owners', routes, { from: { page: '1:' } })).toMatchObject({ asked: [], error: new TypeError('from_invalid') });
+  // The workspace may not read phone calls: the meetings were handed over, and the pass has no end.
+  const refused = await readStream('activities', routes);
+  expect(refused.pages.map(({ done }) => done)).toEqual([false, false]);
+  expect(refused.error).toBeInstanceOf(ProviderHttpError);
+  expect((await readStream('contacts', routes, { token: 'other' })).error).toBeInstanceOf(ProviderHttpError);
+  // A cursor that comes back as it was sent would be asked for with no end.
+  const stuck = await readStream('activities', [{ url: `${BASE}/meetings`, respond: () => Response.json({ data: [held(1)], pagination: { next_cursor: 'same' } }) }]);
+  expect([stuck.asked.length, stuck.pages.length, stuck.error]).toEqual([2, 1, new ProviderHttpError('invalid_response', null)]);
 });
