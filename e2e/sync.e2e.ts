@@ -170,6 +170,36 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     await worker.enable(connectionId, owner);
   });
 
+  test('a delivery makes the streams it names due in five seconds, for the connections to its account and no other, and a hundred make one run', async () => {
+    const other = await world.connect();
+    await worker.enable(other.connectionId, owner);
+    const account = (await world.store.connections.get(connectionId))?.account?.id ?? '';
+    const woken = world.worker({ sources: [{ ...world.source, wakes: body => [{ account: String(body), streams: ['contacts'] }] }] });
+    const deliver = (body: string) => woken.onDelivery({ entry: world.entry,
+      request: { method: 'POST', url: 'https://kit.test/integrations/webhooks/crm', headers: new Headers(), rawBody: new TextEncoder().encode(JSON.stringify(body)) } });
+    const dueWithin = (seconds: number) => world.sql`select connection_id, stream from integrations.syncs where next_run_at <= now() + ${seconds} * interval '1 second'`;
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = null`;
+    await deliver('an account nobody connected');
+    expect(await dueWithin(60)).toEqual([]);
+    await Promise.all(Array.from({ length: 100 }, () => deliver(account)));
+    expect(await dueWithin(3)).toEqual([]);
+    expect(await dueWithin(6)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
+    // One that is due sooner is left as it is, as is one that a worker is reading.
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '2 seconds' where connection_id = ${connectionId} and stream = 'contacts'`;
+    await world.sql`update integrations.syncs set claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${other.connectionId}`;
+    await deliver(account);
+    await deliver((await world.store.connections.get(other.connectionId))?.account?.id ?? '');
+    expect(await dueWithin(3)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
+    expect(await dueWithin(60)).toHaveLength(1);
+    // And one that waits for a person, which only a call of syncNow moves.
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = 'reconnect_needed' where connection_id = ${connectionId}`;
+    await deliver(account);
+    expect(await dueWithin(60)).toEqual([]);
+    expect(await worker.syncNow(connectionId, owner, ['contacts'])).toBe(1);
+    await inAnHour();
+    await worker.remove(other.connectionId, owner);
+  });
+
   test('a hundred syncNow calls leave one row due once', async () => {
     await inAnHour();
     const changed = await Promise.all(Array.from({ length: 100 }, () => worker.syncNow(connectionId, owner, ['contacts'])));

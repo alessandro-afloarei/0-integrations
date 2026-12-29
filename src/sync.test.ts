@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { defineProvider } from './catalogue.js';
+import { defineProvider, type Entry } from './catalogue.js';
 import { linear } from './catalogue/linear.js';
 import { client } from './client.js';
 import { GrantRevoked, ProviderHttpError, RefreshBusy } from './errors.js';
@@ -7,6 +7,7 @@ import { catalogueSource, syncWorker, type Source } from './sync.js';
 import { recordHash, storedPayload } from './sync-records.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import { memoryStore } from './testing.js';
+import type { Connection } from './vault.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
@@ -58,6 +59,37 @@ test('a worker that keeps no payload needs somewhere to send the records', () =>
 
 test('two sources of one provider are refused', () => {
   expect(() => syncWorker({ ...config, sources: [source, catalogueSource(linear, {}), source] })).toThrow(new TypeError('source_duplicate: crm'));
+});
+
+const delivery = (entry: Entry, body: string) => ({ entry, request: { method: 'POST', url: 'https://app.test/integrations/webhooks/crm', headers: new Headers(), rawBody: new TextEncoder().encode(body) } });
+
+test('a delivery makes the streams it names due in five seconds, for every connection to each account it names', async () => {
+  const looked: string[][] = [], asked: unknown[][] = [], { connections, tenantKeys } = memoryStore();
+  const connected = (id: string, tenantId: string): Connection => ({ id, tenantId, ownerId: `owner of ${id}`, provider: 'crm', kind: 'key', account: { id: 'a1', name: 'Acme' }, values: {} });
+  connections.withAccount = (provider, account) => {
+    looked.push([provider, account]);
+    return Promise.resolve(account === 'a1' ? [connected('c1', 't1'), connected('c2', 't2')] : []);
+  };
+  const worker = syncWorker({ ...config, store: { connections, tenantKeys }, query: (_, params) => { asked.push(params); return Promise.resolve([]); },
+    sources: [{ ...source, wakes: body => (Array.isArray(body) ? body.map(account => ({ account: String(account), streams: ['contacts', 'notes'] })) : []) }] });
+  await worker.onDelivery(delivery(crm, '["a1","a2"]'));
+  expect(looked).toEqual([['crm', 'a1'], ['crm', 'a2']]);
+  expect(asked).toEqual([['c1', 't1', 'owner of c1', '["contacts","notes"]', 5], ['c2', 't2', 'owner of c2', '["contacts","notes"]', 5]]);
+});
+
+test('a delivery that is no JSON, that names nothing, or of a provider whose source reads no deliveries, asks the database nothing', async () => {
+  const bodies: unknown[] = [];
+  const worker = syncWorker({ ...config, sources: [{ ...source, wakes: body => { bodies.push(body); return []; } }, catalogueSource(linear, {})] });
+  for (const [entry, body] of [[crm, 'no json'], [crm, '{"a":1}'], [linear, '{}']] as const) await worker.onDelivery(delivery(entry, body));
+  expect(bodies).toEqual([undefined, { a: 1 }]);
+});
+
+test('a delivery is refused when the store cannot find the connections to an account, and only for a source that reads deliveries', async () => {
+  const { connections, tenantKeys } = memoryStore();
+  delete connections.withAccount;
+  const worker = syncWorker({ ...config, store: { connections, tenantKeys }, sources: [{ ...source, wakes: () => [] }, catalogueSource(linear, {})] });
+  await expect(worker.onDelivery(delivery(crm, '{}'))).rejects.toThrow(new TypeError('store_account_lookup_missing: crm'));
+  await worker.onDelivery(delivery(linear, '{}'));
 });
 
 test.each([0, -1, 1.5, NaN, Infinity])('a concurrency of %d is refused', concurrency => {

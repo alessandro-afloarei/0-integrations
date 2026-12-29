@@ -20,6 +20,30 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 
 Every other Pipedrive operation is on the [catalogue entry](../providers/pipedrive.md).
 
+## Webhooks
+
+With a webhook, a change in Pipedrive is stored seconds after it was made. The schedule stays, and reads what a lost webhook missed.
+
+1. Give the handler the HTTP basic auth that Pipedrive will send, as `user:password`, and its deliveries to the worker's [`onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery):
+
+   ```ts
+   webhooks: { secrets: { pipedrive: env.PIPEDRIVE_WEBHOOK_AUTH }, onDelivery: delivery => worker.onDelivery(delivery) },
+   ```
+
+2. Create one webhook for each connected account, as the user who connected it: in that user's Pipedrive settings, or with the connection's own client.
+
+   ```ts
+   const api = await app.open(pipedrive, connectionId, owner);
+   await api?.json('/v1/webhooks', { method: 'POST', json: { name: 'Sync', subscription_url: `${baseUrl}/webhooks/pipedrive`, event_action: '*', event_object: '*',
+     version: '2.0', http_auth_user: user, http_auth_password: password } });
+   ```
+
+- **Whose webhook:** a delivery wakes the connection of the user who owns the webhook, in the company it names. Leave `user_id` out when you create it, so that it is its creator's. One user's webhook does not wake another user's connection to the same company.
+- **Which streams:** a person wakes `contacts`, an organization `companies`, a deal `deals`, a stage `stages`, a note `notes`, an activity `tasks` and `activities`, and a user `owners`. Other kinds of record wake nothing, and neither does a webhook of version 1.0.
+- **Deletions:** a deleted record is marked deleted by the full passes, as without a webhook.
+- **A webhook that fails:** Pipedrive stops one for 30 minutes after 10 failed deliveries and drops the events of that time, and deletes one that had no success for 3 days. Create it again then.
+- **OAuth:** the app needs a scope that may create webhooks. Pipedrive's API reference names `admin`, and its page of scopes also `webhooks:full`.
+
 ## Fake (`0-integrations/pipedrive/fake`)
 
 `fakePipedrive({ companyDomain, apiToken, persons?, organizations?, deals?, stages?, activities?, notes?, users? })` (or a function that returns it, to change the account between requests) is an account reached with a company domain and an API token. It answers the sign-in check, the five lists the source reads, by id, with `limit`, `cursor` and `updated_since`, the notes by position, with `start`, `limit` and `updated_since`, and the users in one answer, and refuses another token with a `401`. Each record needs a numeric `id`, and an `update_time` to be found by `updated_since`. It has no OAuth sign-in.

@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- **A provider's webhook wakes the sync.** `syncWorker` has `onDelivery`, to give the handler's deliveries to: it finds the connections to the account a
+  delivery names and makes the streams that read that kind of record due 5 seconds later, so a change is stored seconds after it was made, not at the next
+  scheduled pass. The deliveries of one bulk edit make one run, and the schedule still reads what a lost webhook missed. `pipedriveCrm()` reads Pipedrive's
+  webhooks of version 2.0, and a source of your own says what a delivery is about with `wakes`. You still create the webhook at Pipedrive, one per connected
+  account: the [Pipedrive guide](docs/modules/pipedrive.md#webhooks) has the call.
 - **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
   contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.
   `crmRecord('close', stream, raw)` reads each in the common shape. Close stops a list read by position at 15,000 contacts and at 35,000 leads for some

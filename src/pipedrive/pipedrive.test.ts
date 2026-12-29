@@ -169,3 +169,19 @@ test('the notes take no arguments, and refuse a bookmark that is no position, a 
   // With no word on whether there is more, there is none.
   expect((await readStream('notes', answering({ success: true, data: [note(1)] }))).pages.map(({ raw, done }) => [raw.length, done])).toEqual([[1, true]]);
 });
+
+test('a webhook wakes the streams that read its kind of record, for the account of the webhook\'s owner in its company', () => {
+  const { wakes } = pipedriveCrm();
+  // The `meta` of Pipedrive's own example of a version 2.0 delivery, where the user who made the change is not the one who owns the webhook.
+  const about = (meta: Record<string, unknown>) => wakes?.({ meta: { action: 'change', company_id: '8087566', entity_id: '2', id: 'e8d1b7c2', timestamp: '2026-12-29T10:00:00.000Z',
+    type: 'general', user_id: '12415231', version: '2.0', webhook_id: '4', webhook_owner_id: '12094821', attempt: 1, host: 'acme.pipedrive.com', ...meta }, data: { id: 2 }, previous: {} });
+  const woken = (...streams: string[]) => [{ account: '8087566:12094821', streams }];
+  expect(Object.fromEntries(['person', 'organization', 'deal', 'stage', 'note', 'activity', 'user'].map(entity => [entity, about({ entity })]))).toEqual({
+    person: woken('contacts'), organization: woken('companies'), deal: woken('deals'), stage: woken('stages'), note: woken('notes'), activity: woken('tasks', 'activities'),
+    user: woken('owners') });
+  expect(about({ entity: 'deal', action: 'delete', company_id: 8_087_566, webhook_owner_id: 12_094_821 })).toEqual(woken('deals'));
+  // A kind of record no stream reads, a word that is no kind, and a delivery that does not say whose it is.
+  for (const meta of [{ entity: 'pipeline' }, { entity: 'constructor' }, { entity: 7 }, { entity: 'deal', webhook_owner_id: undefined }, { entity: 'deal', company_id: '' }]) expect(about(meta)).toEqual([]);
+  // Version 1.0 names the kind in `object` and has no owner; and a body may be anything.
+  for (const body of [{ meta: { v: 1, object: 'deal', action: 'updated', company_id: 8_087_566, user_id: 12_415_231 } }, { meta: [] }, {}, [], 'deal', null, undefined]) expect(wakes?.(body)).toEqual([]);
+});

@@ -38,7 +38,7 @@ const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => (
   live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions, incomplete: row.incomplete });
 
 // A stream that has started over this often is stuck, and one that has failed this often in a row is failing.
-const STUCK_RESTARTS = 2, FAILING_ATTEMPTS = 5;
+const STUCK_RESTARTS = 2, FAILING_ATTEMPTS = 5, WAKE_SECONDS = 5;
 const OWNED = 'connection_id = $1 and tenant_id = $2 and owner_id = $3';
 const NAMED = '($4::text is null or stream in (select jsonb_array_elements_text($4::text::jsonb)))';
 const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and claimed_by = $4';
@@ -92,6 +92,14 @@ export function syncStore(query: Query) {
   const disable = async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
     await query(`update integrations.syncs set state = 'disabled', ${EVICTED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
   };
+  // Makes waiting streams due in so many seconds, unless they are due sooner, and answers how many it moved. A reason is a wait the provider or a failure asked for.
+  const due = async (connectionId: string, owner: Owner, streams: readonly string[] | undefined, seconds: number, waiting: string): Promise<number> => {
+    // Not now(): a call that waited for another one on this row would compare with a time before the one just written.
+    return (await query(`update integrations.syncs set next_run_at = now() + $5::integer * interval '1 second'
+      where ${OWNED} and ${NAMED} and state <> 'disabled' and ${waiting}
+        and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() + $5::integer * interval '1 second' returning stream`,
+    [...owned(owner, connectionId, streams), seconds])).length;
+  };
   return {
     disable,
     enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
@@ -131,13 +139,12 @@ export function syncStore(query: Query) {
         found as materialized (select s.* from integrations.syncs s join mine using (connection_id) where s.stream = $2 or s.state = 'disabled'),
         ${ERASE_FOUND}`, fence(claim));
     },
-    syncNow: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<number> => {
-      // A reason is a wait the provider or a failure asked for. Only these two wait for a person, who may just have acted.
-      // Not now(): a call that waited for another one on this row would compare with a time before the one just written.
-      return (await query(`update integrations.syncs set next_run_at = now() where ${OWNED} and ${NAMED} and state <> 'disabled' and (reason is null or reason in ('reconnect_needed', 'stream_unknown'))
-        and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() returning stream`,
-      owned(owner, connectionId, streams))).length;
-    },
+    // Only these two reasons wait for a person, who may just have acted.
+    syncNow: (connectionId: string, owner: Owner, streams?: readonly string[]) =>
+      due(connectionId, owner, streams, 0, "(reason is null or reason in ('reconnect_needed', 'stream_unknown'))"),
+    // What a webhook says has changed is read a little later, so that the many deliveries of one edit make one run.
+    // It says nothing about what a stream waits for, so every reason stands: a stream the provider refuses would else be refused again at each delivery.
+    wake: (connectionId: string, owner: Owner, streams: readonly string[]) => due(connectionId, owner, streams, WAKE_SECONDS, 'reason is null'),
     // Evicting stops a worker that is mid-pass, which would otherwise finish the old pass over this one.
     restart: async (connectionId: string, owner: Owner, stream: string): Promise<boolean> => {
       return await one(`update integrations.syncs set pass = null, bookmark = null, last_full_at = null, restarts = 0, next_run_at = now(), ${EVICTED}
