@@ -94,7 +94,7 @@ test("raw Basic client credentials: a token server that reads the pair as given 
   await expect(finishConnect(oauth, { client: pair, get code() { reads += 1; return 'the-code'; }, redirectUri: 'https://app.mech.test/cb', fetch: world.fetch,
     onRevokeFailed: () => undefined })).rejects.toMatchObject({ code: 'rejected', status: 401, detail: 'invalid_client' });
   expect([reads, world.seen.filter(isToken).map(call => call.headers.authorization)]).toEqual([1, [raw, raw,
-    `Basic ${Buffer.from('kit%2Bclient%2D1:s%2Be%2Fc%3D').toString('base64')}`]]);
+    `Basic ${Buffer.from('kit%2Bclient-1:s%2Be%2Fc%3D').toString('base64')}`]]);
 });
 
 test('a refresh answered 429 with `invalid_grant` is `rate_limited` with its wait, after one request, and the grant stands', async () => {

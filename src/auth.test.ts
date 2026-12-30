@@ -322,6 +322,32 @@ describe('oauth, connect & account', () => {
     expect(() => authorizeUrl(ctrl, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'ch' })).toThrow('header_value_invalid');
   });
 
+  test("Notion's code exchange, refresh and revoke each send the client's id and secret in HTTP Basic as they are", async () => {
+    const client = { clientId: '1f2e3d4c-0000-4000-8000-00000000abcd', clientSecret: 'secret_Ab1+c/D.2' };
+    const sent: [string, string | null][] = [];
+    const fetch: typeof globalThis.fetch = (url, init) => {
+      const request = new Request(url, init);
+      sent.push([request.url, request.headers.get('authorization')]);
+      return Promise.resolve(Response.json({ access_token: 'ntok', token_type: 'bearer', refresh_token: 'nref' }));
+    };
+    await exchangeCode(notion, client, { code: 'c', redirectUri: 'https://app.test/cb', fetch });
+    await refreshGrant(notion, client, 'nref', { fetch });
+    await revokeGrant(notion, { client, accessToken: 'ntok', refreshToken: 'nref', fetch });
+    const plain = `Basic ${btoa('1f2e3d4c-0000-4000-8000-00000000abcd:secret_Ab1+c/D.2')}`;
+    expect(sent).toEqual([['https://api.notion.com/v1/oauth/token', plain], ['https://api.notion.com/v1/oauth/token', plain],
+      ['https://api.notion.com/v1/oauth/revoke', plain]]);
+  });
+
+  test("`clientAuth: 'basic'` form-encodes the client's id and secret as the URL Standard serializes a form", async () => {
+    const sent: (string | null)[] = [];
+    const client = { clientId: 'Az09*-._', clientSecret: "Az09*-._ !'()~+/=:%&é" };
+    await refreshGrant(acme, client, 'r', { values: { region: 'us' }, fetch: (url, init) => {
+      sent.push(new Request(url, init).headers.get('authorization'));
+      return Promise.resolve(Response.json({ access_token: 't', token_type: 'bearer' }));
+    } });
+    expect(sent.map(header => atob(header?.slice('Basic '.length) ?? ''))).toEqual(['Az09*-._:Az09*-._+%21%27%28%29%7E%2B%2F%3D%3A%25%26%C3%A9']);
+  });
+
   test('withScopes merges and deduplicates named scope sets, preserves entry immutability, and enforces requireGranted', async () => {
     const expanded = withScopes(hubspot, ['tickets']);
     expect(expanded.scopes.default).toEqual([...hubspot.scopes.default, 'crm.objects.tickets.read']);

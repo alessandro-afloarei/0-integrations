@@ -15,7 +15,7 @@ OAuth 2 and token exchange use the sign-in rules in each [catalogue entry](catal
 
 ## Key behaviors
 
-- **Client auth (`clientAuth`):** Default sends `client_id` + `client_secret` in body; `'basic'` uses RFC 6749 §2.3.1 form-encoded HTTP Basic; `'basicRaw'` uses raw HTTP Basic (rejects `:` in `clientId`); `'none'` is public client (`{ clientId }` + required PKCE).
+- **Client auth (`clientAuth`):** Default sends `client_id` + `client_secret` in body; `'basic'` uses RFC 6749 §2.3.1 form-encoded HTTP Basic (letters, digits and `*-._` stay as they are, a space is `+`, everything else is percent-encoded); `'basicRaw'` uses raw HTTP Basic (rejects `:` in `clientId`); `'none'` is public client (`{ clientId }` + required PKCE).
 - **Encoding & headers:** `json: true` sends JSON instead of form bodies. `exchangeParams` apply to code exchange only. `headers` apply to exchange, refresh, and RFC 7009 revoke (rejecting auth/cookie/host/content-type/framing headers).
 - **Host safety:** All URLs validate against `http.host`; user-typed hosts default to [`guardedFetch`](client.md#the-address-guard). Exchange, refresh, and RFC 7009 revoke never follow redirects and cap response bodies at 10 MiB.
 - **Errors:** Exchange `400`/`401`/`403` → `ProviderHttpError('rejected')` (never `GrantRevoked`). Refresh/revoke `429` → `rate_limited`, `5xx` → `unavailable` (neither retried). `revokeGrant` treats `2xx`, `invalid_grant`, `goneErrors`, RFC 7009 `404`, and entries without `revoke` as success. Secrets and codes are never echoed.

@@ -22,7 +22,7 @@ const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/u; // RFC 6749 §3.3
 const RFC6749_ERRORS = ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope'];
 const rawBasic = (entry: Entry) => entry.auth[0].kind === 'oauth2' && entry.auth[0].clientAuth === 'basicRaw';
 const basic = (user: string, password: string) => Buffer.from(`${user}:${password}`).toString('base64');
-const formEncode = (text: string) => encodeURIComponent(text).replace(/[!'()*~_.-]/gu, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/gu, '+');
+const formEncode = (text: string) => encodeURIComponent(text).replace(/[!'()~]/gu, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/gu, '+');
 /** @internal */
 export const formBasic = (clientId: string, secret: string) => basic(formEncode(clientId), formEncode(secret));
 const askedScope = (entry: Entry, separator = ' ') => (entry.scopes?.default ?? []).join(separator);
