@@ -7,7 +7,8 @@
 
 - **Fixed: connecting Notion with OAuth 2 no longer fails with `rejected`.** Notion's authorization guide gives the header as the base64 of the
   plain `CLIENT_ID:CLIENT_SECRET`; the library encoded the dashes of the ID and the underscore of the secret first, and Notion answered `invalid_client`.
-  The code exchange, the refresh and the revoke now send the pair as it is. No real workspace has been connected through the new header yet.
+  The code exchange, the refresh and the revoke now send the pair as it is. An app connected
+  a real Notion account with this header on 2026-12-30; the refresh and the revoke have not been run on one yet.
 - **Fixed: `clientAuth: 'basic'` leaves `*`, `-`, `_` and `.` as they are** in the client ID and secret, as the URL Standard serializes a form. Before, they
   were percent-encoded too, which a token server that does not decode the pair refuses. This changes the header 23 entries sign in with, and
   the one 5 more send with their revoke. A server that decodes the pair reads the same values; no real account has signed in with the new header yet.
