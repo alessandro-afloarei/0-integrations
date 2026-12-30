@@ -53,7 +53,8 @@ export type Webhook = (
     bodyHash?: never; issuer?: never; toleranceSeconds?: never; keyId?: true }
   | { kind: 'jwt'; algorithm: 'hs256' | 'rs256' | 'es256'; header: string; prefix?: string; detached?: never;
     bodyHash: { claim: Path }; issuer?: string; toleranceSeconds?: number; keyId?: true }
-  | { kind: 'token'; header: string } | { kind: 'standard' } | { kind: 'basic' }
+  // `account`: the fields of a delivery's body that name the account it is from, which joined with `:` are the id the entry's `identify` gives it.
+  | { kind: 'token'; header: string } | { kind: 'standard' } | { kind: 'basic'; account?: readonly Path[] }
 ) & { deliveryId?: { header: string } | { body: readonly Path[]; each?: Path | true };
   challenge?: { unsigned?: true } & ({ when: When; echo: Path; text?: true; hmac?: never }
     | { when: When; echo: Path; text?: never; hmac: string }

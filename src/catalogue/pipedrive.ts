@@ -20,7 +20,11 @@ export const pipedrive = defineProvider({
   identify: { request: { path: '/v1/users/me' }, id: '{data.company_id}:{data.id}', name: ['data.name', 'data.email'] },
   errors: { detail: 'code' },
   paging: { cursor: { kind: 'cursor', next: 'additional_data.next_cursor', send: { query: 'cursor' } } },
-  webhook: { kind: 'basic', deliveryId: { body: ['meta.version', 'meta.id'] } },
+  // A webhook is its owner's: "ID of the company where the webhook was triggered in" and "ID of the user who owns the webhook",
+  // https://pipedrive.readme.io/docs/guide-for-webhooks-v2, read 2026-12-29.
+  // The id of a delivery begins with its account: an account that named another's delivery first would else have that one counted as seen.
+  webhook: { kind: 'basic', account: ['meta.company_id', 'meta.webhook_owner_id'],
+    deliveryId: { body: ['meta.company_id', 'meta.webhook_owner_id', 'meta.version', 'meta.id'] } },
   operations: {
     'persons.list': { docs: `${ref}/Persons#getPersons`, path: '/v2/persons', paging: 'cursor', records: 'data', params: { org_id: queryInt, ...limit, ...updatedSince }, since: { param: 'updated_since' }, result: { data: [person] } },
     'persons.search': { docs: `${ref}/Persons#searchPersons`, path: '/v2/persons/search', paging: 'cursor', records: 'data.items', params: { term: { in: 'query', type: 'string', required: true, description: 'At least 2 characters (or 1 with exact_match).' }, fields: { in: 'query', type: 'string', description: 'Comma-separated fields to search, such as email; all of them by default.' }, exact_match: queryBool, organization_id: queryInt, limit: { in: 'query', type: 'integer', description: '100 by default, at most 100.' } }, result: { data: { items: [{ 'result_score?': 'number', item: { id: 'integer', 'name?': 'string', 'emails?': ['string'], 'organization?': { 'id?': 'integer', 'name?': 'string' }, 'owner?': { 'id?': 'integer' } } }] } } },

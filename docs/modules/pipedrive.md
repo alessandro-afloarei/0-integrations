@@ -24,26 +24,25 @@ Every other Pipedrive operation is on the [catalogue entry](../providers/pipedri
 
 With a webhook, a change in Pipedrive is stored seconds after it was made. The schedule stays, and reads what a lost webhook missed.
 
-1. Give the handler the HTTP basic auth that Pipedrive will send, as `user:password`, and its deliveries to the worker's [`onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery):
+Give the handler the HTTP basic auth that Pipedrive will send, as `user:password`, and its deliveries to the worker's [`onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery). Give the worker the same address and secrets, and it creates the webhook at Pipedrive itself:
 
-   ```ts
-   webhooks: { secrets: { pipedrive: env.PIPEDRIVE_WEBHOOK_AUTH }, onDelivery: delivery => worker.onDelivery(delivery) },
-   ```
+```ts
+const hooks = { pipedrive: env.PIPEDRIVE_WEBHOOK_AUTH };
+const app = integrations({ /* ... */ baseUrl, webhooks: { secrets: hooks, onDelivery: delivery => worker.onDelivery(delivery) } });
+const worker = syncWorker({ app, store, query, sources: [pipedriveCrm()], webhooks: { baseUrl, secrets: hooks } });
+```
 
-2. Create one webhook for each connected account, as the user who connected it: in that user's Pipedrive settings, or with the connection's own client.
-
-   ```ts
-   const api = await app.open(pipedrive, connectionId, owner);
-   await api?.json('/v1/webhooks', { method: 'POST', json: { name: 'Sync', subscription_url: `${baseUrl}/webhooks/pipedrive`, event_action: '*', event_object: '*',
-     version: '2.0', http_auth_user: user, http_auth_password: password } });
-   ```
-
-- **Whose webhook:** a delivery wakes the connection of the user who owns the webhook, in the company it names. Leave `user_id` out when you create it, so that it is its creator's. One user's webhook does not wake another user's connection to the same company.
+- **One webhook per account:** before each full pass, the worker looks for the account's webhook to the handler and creates it when it is not there: one webhook for every event, of version 2.0, named `0-integrations`. Two passes that create one at the same moment leave one.
+- **A password of its own:** Pipedrive shows a webhook's password to the account it is in. So the worker gives each account a password made for it from your secret, and the handler lets that one in only for deliveries that name that account: a customer who reads it cannot send your app a delivery about another customer. Your secret itself is let in for every account, so do not create a webhook with it by hand in a customer's account.
+- **Kept right:** a webhook to the handler's address that has another user or password, only some events, or version 1.0, or that was made for another user of the company, is deleted and a new one created. A user who has all 40 webhooks taken keeps the place. So is one you created by hand with your secret itself. After you change the secret, each account's webhook is replaced before its next full pass: within the hour with the default schedule. With several secrets, the first is the one Pipedrive is given.
+- **Taken back:** [`remove`](sync.md#operating-it) erases the records and then deletes the webhook, once no other connection to the same Pipedrive user is synced: they are woken by the same webhook. Call it before `disconnect`: with an API token, a webhook left behind keeps sending.
+- **Refused:** when Pipedrive refuses to list or create the webhook, as for an OAuth app without the scope, the error goes to `onError` before each full pass and the stream is read on its schedule.
+- **Whose webhook:** a delivery wakes the connection of the user who owns the webhook, in the company it names. One user's webhook does not wake another user's connection to the same company, so each connection has its own.
 - **Which streams:** a person wakes `contacts`, an organization `companies`, a deal `deals`, a stage `stages`, a note `notes`, an activity `tasks` and `activities`, and a user `owners`. Other kinds of record wake nothing, and neither does a webhook of version 1.0.
 - **Deletions:** a deleted record is marked deleted by the full passes, as without a webhook.
-- **A webhook that fails:** Pipedrive stops one for 30 minutes after 10 failed deliveries and drops the events of that time, and deletes one that had no success for 3 days. Create it again then.
+- **A webhook that fails:** Pipedrive stops one for 30 minutes after 10 failed deliveries and drops the events of that time, and deletes one that had no success for 3 days. The worker creates it again before the next full pass.
 - **OAuth:** the app needs a scope that may create webhooks. Pipedrive's API reference names `admin`, and its page of scopes also `webhooks:full`.
 
 ## Fake (`0-integrations/pipedrive/fake`)
 
-`fakePipedrive({ companyDomain, apiToken, persons?, organizations?, deals?, stages?, activities?, notes?, users? })` (or a function that returns it, to change the account between requests) is an account reached with a company domain and an API token. It answers the sign-in check, the five lists the source reads, by id, with `limit`, `cursor` and `updated_since`, the notes by position, with `start`, `limit` and `updated_since`, and the users in one answer, and refuses another token with a `401`. Each record needs a numeric `id`, and an `update_time` to be found by `updated_since`. It has no OAuth sign-in.
+`fakePipedrive({ companyDomain, apiToken, persons?, organizations?, deals?, stages?, activities?, notes?, users?, webhooks? })` (or a function that returns it, to change the account between requests) is an account reached with a company domain and an API token. It answers the sign-in check, the five lists the source reads, by id, with `limit`, `cursor` and `updated_since`, the notes by position, with `start`, `limit` and `updated_since`, and the users in one answer, and refuses another token with a `401`. Each record needs a numeric `id`, and an `update_time` to be found by `updated_since`. It has no OAuth sign-in.

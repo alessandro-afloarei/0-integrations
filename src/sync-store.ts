@@ -45,6 +45,8 @@ const FENCED = 'connection_id = $1 and stream = $2 and revision = $3::bigint and
 const RELEASED = 'claimed_by = null, claimed_until = null';
 // By the claim's id alone: a turn that was evicted still holds the stream until its onChanges has returned.
 const HOLDER = 'connection_id = $1 and stream = $2 and claimed_by = $3';
+// The stream was asked to run after its pass began, so the pass may be past what changed.
+const WOKEN = 'woken_at >= pass_started_at';
 // Stops the turn that holds the stream, whose next fenced statement finds no row, and leaves it the claim: freed here, the stream would go to a second turn
 // while the first one's onChanges still runs, and the app would keep whichever of the two it applied last. A disabled stream has no turn left to stop,
 // and a remove that waits on its row would take a raised revision for a stream that came and went.
@@ -92,14 +94,18 @@ export function syncStore(query: Query) {
   const disable = async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
     await query(`update integrations.syncs set state = 'disabled', ${EVICTED} where ${OWNED} and ${NAMED}`, owned(owner, connectionId, streams));
   };
-  // Makes waiting streams due in so many seconds, unless they are due sooner, and answers how many it moved. A reason is a wait the provider or a failure asked for.
+  // Makes waiting streams due in so many seconds, unless they are due sooner, and answers how many it moved or noted. A reason is a wait the provider or a failure asked for.
   const due = async (connectionId: string, owner: Owner, streams: readonly string[] | undefined, seconds: number, waiting: string): Promise<number> => {
     // At once is now(), when the transaction began: a claim later in the same one compares with that. Seconds count from the clock, or a transaction
     // that has gone on for a while would use them up. The comparison is with the clock too: a call that waited for another one on this row would
     // else compare with a time before the one just written.
-    return (await query(`update integrations.syncs set next_run_at = case $5::integer when 0 then now() else clock_timestamp() + $5::integer * interval '1 second' end
-      where ${OWNED} and ${NAMED} and state <> 'disabled' and ${waiting}
-        and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() + $5::integer * interval '1 second' returning stream`,
+    const movable = `(${waiting} and (claimed_until is null or claimed_until < clock_timestamp()) and next_run_at > clock_timestamp() + $5::integer * interval '1 second')`;
+    // A pass that is under way is not moved by this, whoever holds it and whatever it waits for. The first call since it began is noted, and finishPass
+    // has the stream read again. A claim with no pass yet starts one after this call, which reads what the call is about. The time of a stream
+    // that is moved is written too, and says nothing to the pass that begins after it.
+    return (await query(`update integrations.syncs set woken_at = clock_timestamp(),
+        next_run_at = case when not ${movable} then next_run_at when $5::integer = 0 then now() else clock_timestamp() + $5::integer * interval '1 second' end
+      where ${OWNED} and ${NAMED} and state <> 'disabled' and (${movable} or pass is not null and (${WOKEN}) is not true) returning stream`,
     [...owned(owner, connectionId, streams), seconds])).length;
   };
   return {
@@ -141,6 +147,9 @@ export function syncStore(query: Query) {
         found as materialized (select s.* from integrations.syncs s join mine using (connection_id) where s.stream = $2 or s.state = 'disabled'),
         ${ERASE_FOUND}`, fence(claim));
     },
+    // Whether any stream of these connections is still read.
+    syncing: async (connectionIds: readonly string[]): Promise<boolean> => (await query(`select 1 from integrations.syncs
+      where connection_id in (select jsonb_array_elements_text($1::text::jsonb)) and state <> 'disabled' limit 1`, [JSON.stringify(connectionIds)])).length > 0,
     // Only these two reasons wait for a person, who may just have acted.
     syncNow: (connectionId: string, owner: Owner, streams?: readonly string[]) =>
       due(connectionId, owner, streams, 0, "(reason is null or reason in ('reconnect_needed', 'stream_unknown'))"),
@@ -255,7 +264,9 @@ export function syncStore(query: Query) {
     markDeleted: (claim: Claim, ids: readonly string[]) => fencedRecords(claim, 'deleted_at = now(), changed_at = now(), payload = null',
       'r.id in (select jsonb_array_elements_text($5::text::jsonb))', JSON.stringify(ids)),
     // An incomplete full pass counts as one, or a stream with one item that never has an id would read everything on every run.
+    // A stream that was asked to run during the pass is read again in a moment, as one that was asked while it waited.
     // A confirmed sweep has read nothing: the full pass that held it has set both times already, and pass_started_at may be a later pass that was dropped.
+    // It took the place of the run that was due, or that a call had asked for and left no note of, so the stream is read in a moment after it too.
     // Only a held stream is confirmed, so any other trouble it has came from the sweep's own turns, and is over once the sweep is.
     // A stuck stream stays failing over a hold: it is held, and can be confirmed, once a pass proves that it is not stuck any more.
     finishPass: (claim: Claim, held: number) => fenced(claim, `pass = null, fresh_as_of = case when ${CONFIRMED_SWEEP} then fresh_as_of else pass_started_at end,
@@ -265,7 +276,7 @@ export function syncStore(query: Query) {
       held_generation = case when ${UNSURE} then held_generation when $5::integer > 0 then generation end,
       state = case when ${UNPROVEN} and ${STUCK} then 'failing'
         when (case when ${UNSURE} then held_deletions else $5::integer end) > 0 then 'held' else 'idle' end,
-      next_run_at = now() + every_seconds * interval '1 second', ${RELEASED}`, held),
+      next_run_at = now() + case when ${WOKEN} or ${CONFIRMED_SWEEP} then ${String(WAKE_SECONDS)} else every_seconds end * interval '1 second', ${RELEASED}`, held),
     // A blocked stream that fails for a reason no person can act on waits for no person any more, and has read nothing yet either: it is failing.
     fail: (claim: Claim, { state, reason, retryMs, counted, restart }: Outcome) => fenced(claim, `reason = $5::text,
       next_run_at = now() + $6::double precision * interval '1 millisecond', attempts = attempts + $7::integer, restarts = restarts + $9::integer,
