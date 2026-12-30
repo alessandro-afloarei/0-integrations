@@ -61,5 +61,6 @@ webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
 
 - **An event is saved just after what it reports.** The handler and the worker call `onEvent` once the thing has happened and do not wait for it. A process that dies in that moment, or a database that refuses the insert, loses the event: the second goes to `onError`. The connection's status and the worker's [`status`](sync.md#states-and-reasons) stay the place to read what is true now.
 - **Receivers are your own services,** set in code. There is no receiver per customer.
+- **A wrong address looks like a receiver that is down.** A host that does not resolve, an address nothing listens at, or a port that `fetch` refuses to call (6000, for one): each try is kept as `unreachable` in `last_error`, and `onError` hears of it only when the event is given up, a day later. When you add a receiver, check that an event arrives, and watch `integrations.outbox` for rows with `attempts` above 0.
 - **A receiver's address is called as you give it.** The outbox follows no redirect and does not check where an address leads.
 - **Nothing here has run against a receiver in production yet.** The tests check the signature with this library's own verifier and with one made by hand from the specification.
