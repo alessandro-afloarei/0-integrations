@@ -8,7 +8,7 @@ Generated from [`src/catalogue/hubspot.ts`](../../src/catalogue/hubspot.ts) by `
 - Tier: declared ([tiers](../../ROADMAP.md#tiers))
 - Typed module: [`0-integrations/hubspot`](../modules/hubspot.md)
 - Base URL: `https://api.hubapi.com`
-- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.hubspot` holds OAuth client + pinned `values`.
+- Handler: [`integrations()`](../modules/handler.md#the-config) — `entries` includes it; `oauth.hubspot` holds OAuth client + pinned `values`; `webhooks` holds `secrets` + `onDelivery`.
 
 ## Sign-in
 
@@ -37,3 +37,10 @@ The user enters a key, sent on every call as a Bearer token in `authorization`; 
 See the [typed module](../modules/hubspot.md) for its methods.
 
 Use [the client](../modules/client.md) for raw requests via `api.json(path)`.
+
+## Webhook
+
+HMAC-SHA256 of `{method}{url}{body}{timestamp}` (base64) in `x-hubspot-signature-v3`.
+Timestamp in `x-hubspot-request-timestamp` (checked for age).
+
+Webhook endpoint: `<baseUrl>/webhooks/hubspot`.

@@ -3,6 +3,13 @@
 > [!NOTE]
 > Release history, newest first, with upgrade notes for breaking changes.
 
+## Unreleased
+
+- **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret
+  as `webhooks.secrets.hubspot`), and `hubspotCrm()` has `wakes`: a delivery wakes the streams of the objects its events are about, for every connection to
+  the account each event names. HubSpot's webhooks belong to your app, so you set them there once, with `<baseUrl>/webhooks/hubspot` as the target URL, and
+  the worker creates none. It follows HubSpot's pages: no delivery of a real app has been verified yet. See the [HubSpot guide](docs/modules/hubspot.md#webhooks).
+
 ## 0.21.0
 
 ### Upgrade

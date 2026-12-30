@@ -180,7 +180,7 @@ A catalogue stream reads changes when its operation declares [`since`](client.md
 
 ### Follow a provider's webhooks: `onDelivery`
 
-With a source that reads its provider's webhooks, as [`pipedriveCrm()`](pipedrive.md#webhooks) does, a change is stored seconds after it was made, not at the next scheduled pass. Give the handler's deliveries to the worker:
+With a source that reads its provider's webhooks, as [`pipedriveCrm()`](pipedrive.md#webhooks) and [`hubspotCrm()`](hubspot.md#webhooks) do, a change is stored seconds after it was made, not at the next scheduled pass. Give the handler's deliveries to the worker:
 
 ```ts
 const app = integrations({ entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed,

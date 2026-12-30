@@ -8,5 +8,7 @@ export const hubspot = defineProvider({
   http: { baseUrl: 'https://api.hubapi.com', retry: { defaultWaitMs: 10000, unless: [{ status: 429, path: 'policyName', equals: 'DAILY' }] } },
   errors: { detail: 'category', allow: ['MISSING_SCOPES', 'VALIDATION_ERROR'] },
   identify: { request: { path: '/account-info/2026-09/details' }, id: ['tokenAnswer.hub_id', 'portalId'], name: 'Portal {id}' },
+  // The secret is the app's client secret. No id for a delivery: an event's `eventId` "is not guaranteed to be unique".
+  webhook: { kind: 'hmac', header: 'x-hubspot-signature-v3', signed: '{method}{url}{body}{timestamp}', encoding: 'base64', timestamp: { header: 'x-hubspot-request-timestamp', unit: 'epochMs' } },
   paging: { after: { kind: 'cursor', next: 'paging.next.after', send: { query: 'after' } } },
 });

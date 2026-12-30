@@ -43,6 +43,28 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'] });
 - **Scopes:** The default ones are enough, for the property list too. The owners need `crm.objects.owners.read`, which is one of them: a token without it fails that stream only.
 - **One shape:** [`crmRecord`](crm.md) reads these records in the same shape as Pipedrive's and Salesforce's.
 
+## Webhooks
+
+With a webhook, a change in HubSpot is stored seconds after it was made. The schedule stays, and reads what a webhook did not say.
+
+HubSpot's webhooks belong to your app, not to each account: every account that installs the app is subscribed to what the app subscribes to. So the worker creates nothing at HubSpot. You set the app's webhooks once, and give the handler the app's client secret and its deliveries to the worker's [`onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery):
+
+```ts
+const app = integrations({ /* ... */ baseUrl, webhooks: { secrets: { hubspot: env.HUBSPOT_CLIENT_SECRET }, onDelivery: delivery => worker.onDelivery(delivery) } });
+const worker = syncWorker({ app, store, query, sources: [hubspotCrm()] });
+```
+
+- **In your HubSpot app:** set the target URL to `<baseUrl>/webhooks/hubspot`, exactly as the handler has it and with no query, and subscribe to the events of the objects you sync.
+- **A `baseUrl` with escapes:** before it signs, HubSpot decodes twelve percent-encoded characters in the address (`%3A`, `%2F`, `%3F`, `%40`, `%21`, `%24`, `%27`, `%28`, `%29`, `%2A`, `%2C` and `%3B`). The handler checks the address as it is, so a delivery to a `baseUrl` whose path has one of them is refused. Keep them out of it.
+- **Signature:** the handler checks `X-HubSpot-Signature-v3`, which HubSpot makes from the method, the address, the body and the time with the app's client secret, and refuses a delivery that is more than 5 minutes old. The address is taken from the handler's `baseUrl`, whatever host a proxy passes on, with the path and query of the request.
+- **Which account:** each event names its account in `portalId`. The worker wakes every connection to that account and no other.
+- **Which streams:** an event of a contact wakes `contacts`, of a company `companies`, of a deal `deals`. A generic subscription (`object.*`, which HubSpot marks as beta) wakes by its object type: those three, a note `notes`, a task `tasks`, and a call or a meeting `activities`. A generic change of an association wakes the streams of both its sides. Other objects wake nothing, and no event wakes `owners` or `stages`.
+- **Property changes:** HubSpot sends a property's change only when the app subscribes to that property, one subscription each. A change to another property waits for the schedule.
+- **A moment too early:** HubSpot says that a new or updated record may take a few moments to appear in its search, which the streams read by. A woken pass that comes before it finds the record at the next scheduled pass.
+- **Deletions:** a deleted record is marked deleted by the full passes, as without a webhook.
+- **Repeats:** HubSpot may send an event more than once and says that an event's id is not guaranteed to be unique, so the handler keeps no record of deliveries seen. A repeat wakes the stream again.
+- **Not yet proven:** this follows HubSpot's pages on webhooks and on validating requests. No delivery of a real HubSpot app has been verified yet.
+
 ## Fake (`0-integrations/hubspot/fake`)
 
 `fakeHubSpot({ client, redirectUri, ...portalData })` (or callback form) simulates OAuth consent, single-use codes, refresh, revoke, and portal reads (enforcing the 50-ID history cap). Keep one instance per process across auth and API calls. Supports optional `dealStageHistory`, `dealContacts`, `dealCompanies`, `grantedScopes`, `activities`, and `properties` (the names on the property list; by default those its records have). An owner with `archived: true` is listed only when the request asks for the archived ones, and the owners come a page at a time. The tasks, calls and meetings the source reads are the records of those activities.

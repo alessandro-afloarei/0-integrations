@@ -360,10 +360,40 @@ describe('the HubSpot source', () => {
   const changedFrom = (time: string, propertyName = 'lastmodifieddate') => ({ propertyName, operator: 'GTE', value: String(Date.parse(time)) });
 
   test('it has six streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
-    const { streams, ...source } = hubspotCrm();
+    const { streams, wakes, ...source } = hubspotCrm();
     expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
+    expect(wakes).toBeTypeOf('function');
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
       .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);
+  });
+
+  const woken = (...events: unknown[]) => hubspotCrm().wakes?.(events);
+
+  test('a webhook wakes, for each account it names, the streams of the objects its events are about', () => {
+    // As HubSpot's webhooks page has an event, and one of each object a subscription can name before the dot.
+    expect(woken({ objectId: 1246965, propertyName: 'lifecyclestage', propertyValue: 'subscriber', changeSource: 'ACADEMY', eventId: 3816279340, subscriptionId: 25,
+      portalId: 33, appId: 1160452, occurredAt: 1462216307945, subscriptionType: 'contact.propertyChange', attemptNumber: 0 })).toEqual([{ account: '33', streams: ['contacts'] }]);
+    expect(woken({ portalId: 33, subscriptionType: 'company.creation' }, { portalId: 44, subscriptionType: 'deal.deletion' }, { portalId: 33, subscriptionType: 'deal.merge' },
+      { portalId: 33, subscriptionType: 'company.associationChange' })).toEqual([{ account: '33', streams: ['companies', 'deals'] }, { account: '44', streams: ['deals'] }]);
+    // A generic subscription names the object by its type id. A call and a meeting are both activities.
+    for (const [objectTypeId, stream] of [['0-1', 'contacts'], ['0-2', 'companies'], ['0-3', 'deals'], ['0-46', 'notes'], ['0-27', 'tasks'], ['0-48', 'activities'], ['0-47', 'activities']]) {
+      expect(woken({ portalId: 33, subscriptionType: 'object.propertyChange', objectTypeId }), objectTypeId).toEqual([{ account: '33', streams: [stream] }]);
+    }
+    // A generic change of an association has the types of its two sides, as when a deal is put on a contact, and wakes both.
+    expect(woken({ portalId: 33, subscriptionType: 'object.associationChange', fromObjectTypeId: '0-3', toObjectTypeId: '0-1', associationTypeId: 3, associationCategory: 'HUBSPOT_DEFINED' }))
+      .toEqual([{ account: '33', streams: ['deals', 'contacts'] }]);
+    expect(woken({ portalId: 33, subscriptionType: 'object.associationChange', fromObjectTypeId: '0-5', toObjectTypeId: '0-2' })).toEqual([{ account: '33', streams: ['companies'] }]);
+    // The example on the same page names the kind `eventType`, and an account read from text is the same account.
+    expect(woken({ portalId: '33', eventType: 'contact.creation' })).toEqual([{ account: '33', streams: ['contacts'] }]);
+  });
+
+  test('a webhook about what no stream reads, or with no account, wakes nothing', () => {
+    expect(woken({ portalId: 33, subscriptionType: 'ticket.creation' }, { portalId: 33, subscriptionType: 'object.creation', objectTypeId: '0-49' },
+      { portalId: 33, subscriptionType: 'object.creation' }, { portalId: 33, subscriptionType: 'ticket.creation', objectTypeId: '0-3' },
+      { portalId: 33, subscriptionType: 'ticket.associationChange', fromObjectTypeId: '0-3', toObjectTypeId: '0-1' },
+      { portalId: 33, subscriptionType: 'conversation.newMessage' }, { portalId: 33, subscriptionType: 'constructor.creation' }, { portalId: 33, subscriptionType: 'contacts' },
+      { portalId: 33 }, { subscriptionType: 'contact.creation' }, { portalId: null, subscriptionType: 'contact.creation' }, 'contact.creation', null)).toEqual([]);
+    for (const body of [undefined, null, 'text', { portalId: 33, subscriptionType: 'contact.creation' }]) expect(hubspotCrm().wakes?.(body)).toEqual([]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });
