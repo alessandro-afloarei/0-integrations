@@ -70,13 +70,15 @@ describe('webhooks', () => {
     // The password made from any of the entry's secrets, as while one is replaced by another.
     expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next', 'kit:shared'])).toBe(true);
     expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next'])).toBe(false);
-    // Not where an event of a list has an id of its own, or a deauthorization names its account: those are read elsewhere than the account that was let in.
-    const listed: Webhook = { ...scheme, deliveryId: { body: ['id'], each: 'events' } }, revoking: Webhook = { ...scheme, deauthorize: { when: { path: 'event', equals: 'gone' }, account: 'target' } };
-    for (const apart of [listed, revoking]) {
-      const body = { meta: { company: '7', owner: '12' }, events: [{ id: 'another account\'s' }], event: 'gone', target: '8:1' };
-      expect([sent(mine, body, apart), sent('kit:shared', body, apart), webhookAccount(apart, body)]).toEqual([false, true, null]);
+    // Not where the delivery could act as another account's: a deauthorization names its account elsewhere, and an id that does not begin with the account
+    // (one of each event of a list, one in a header, one of the body with the account left out or not first) could be the id of another account's delivery.
+    const paths = ['meta.company', 'meta.owner'], body = { meta: { company: '7', owner: '12' }, id: 'x', events: [{ id: 'another account\'s' }], event: 'gone', target: '8:1' };
+    const apart: Webhook[] = [{ ...scheme, deauthorize: { when: { path: 'event', equals: 'gone' }, account: 'target' } }, { ...scheme, deliveryId: { body: [...paths], each: 'events' } },
+      { ...scheme, deliveryId: { header: 'x-id' } }, { ...scheme, deliveryId: { body: ['id'] } }, { ...scheme, deliveryId: { body: ['id', ...paths] } }, { ...scheme, deliveryId: { body: ['meta.company', 'id'] } }];
+    for (const given of apart) expect([sent(mine, body, given), sent('kit:shared', body, given), webhookAccount(given, body)]).toEqual([false, true, null]);
+    for (const given of [scheme, { ...scheme, deliveryId: { body: [...paths, 'id'] } }, { ...scheme, deliveryId: { body: [...paths] } }] satisfies Webhook[]) {
+      expect([sent(mine, body, given), webhookAccount(given, body)]).toEqual([true, '7:12']);
     }
-    expect(sent(mine, { meta: { company: '7', owner: '12' } }, { ...scheme, deliveryId: { header: 'x-id' } })).toBe(true);
     expect(webhookAccount(scheme, { meta: { company: '7', owner: 12 } })).toBe('7:12');
     expect([webhookAccount({ kind: 'basic' }, { meta: { company: '7', owner: 12 } }), webhookAccount(scheme, null)]).toEqual([null, null]);
   });

@@ -276,12 +276,12 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const due = () => world.sql`update integrations.syncs set next_run_at = now()`;
   // A worker whose source can have the provider send webhooks, with what it was asked, and the errors it reported.
   const HOOKS = { baseUrl: 'https://app.test/integrations', secrets: { crm: ['kit:new', 'kit:old'] } };
-  // `during` runs while the source is asked to follow.
-  const followed = (config: Config = {}, fails?: Error, during?: () => Promise<unknown>) => {
+  // `during` runs while the source is asked to follow, and `after` once it has taken the webhook back.
+  const followed = (config: Config = {}, fails?: Error, during?: () => Promise<unknown>, after?: () => Promise<unknown>) => {
     const asked: unknown[][] = [], errors: unknown[][] = [];
     const act = (name: string) => async (_: unknown, to: object) => {
       asked.push([name, to]);
-      if (name === 'follow') await during?.();
+      await (name === 'follow' ? during : after)?.();
       if (fails) throw fails;
     };
     worker = watching({ sources: [{ ...world.source, follow: act('follow'), unfollow: act('unfollow') }], webhooks: HOOKS, onError: (...given) => { errors.push(given); }, ...config });
@@ -341,6 +341,30 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await worker.remove(one, owner);
     expect(asked.slice(2)).toEqual([['unfollow', { url: 'https://app.test/integrations/webhooks/crm', account }]]);
     expect(errors).toEqual([]);
+  });
+
+  test('a webhook that is taken back while another connection to the account starts to be synced is made again, and a failed lookup of the connection keeps no records', async () => {
+    const key = randomUUID(), second = { ...owner, ownerId: 'second' };
+    const [{ connectionId: one }, { connectionId: two }] = [await world.connect(key), await world.connect(key, second)];
+    // The other connection is enabled after `remove` saw the account unused, and found the webhook there before it went.
+    const { asked, errors } = followed({}, undefined, undefined, () => worker.enable(two, second, { streams: ['contacts'] }));
+    put('contacts', 1);
+    await worker.enable(one, owner, { streams: ['contacts'] });
+    await drain();
+    await worker.remove(one, owner);
+    const hook = { url: 'https://app.test/integrations/webhooks/crm', account: (await world.store.connections.get(one))?.account?.id };
+    expect(asked.slice(1)).toEqual([['unfollow', hook], ['follow', { ...hook, secret: 'kit:new' }]]);
+    expect(errors).toEqual([]);
+
+    const down = new Error('store down'), { connections } = world.store;
+    let broken = false;
+    const failing = followed({ store: { ...world.store, connections: { ...connections, get: id => (broken ? Promise.reject(down) : connections.get(id)),
+      withAccount: (...by) => connections.withAccount?.(...by) ?? Promise.resolve([]) } } });
+    await drain();
+    expect((await world.rows(two, 'contacts')).map(({ id }) => id)).toEqual(['1']);
+    broken = true;
+    await worker.remove(two, second);
+    expect([failing.errors.at(-1), await worker.status(two, second), await world.rows(two, 'contacts')]).toEqual([[down], [], []]);
   });
 
   test('a turn that makes the webhook while the connection is removed takes it back itself, and one whose stream was only started over leaves it', async () => {

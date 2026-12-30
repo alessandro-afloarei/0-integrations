@@ -114,10 +114,18 @@ export function syncWorker(config: {
   const unfollowUnused = async (source: Source, connection: Connection, opened: () => Promise<Parameters<NonNullable<Source['unfollow']>>[0] | null>) => {
     const hook = hookOf(source.entry, connection.account?.id);
     if (!source.unfollow || !hook || connection.status === 'needs_reauth') return;
-    const same = await connections.withAccount?.(connection.provider, hook.account);
-    if (!same || await store.syncing(same.map(({ id }) => id))) return;
+    const { url, account } = hook;
+    // Asked anew each time: a connection to the account may be made, or its streams started, at any moment.
+    const used = async () => {
+      const same = await connections.withAccount?.(connection.provider, account);
+      return !same || store.syncing(same.map(({ id }) => id));
+    };
+    if (await used()) return;
     const client = await opened();
-    if (client) await source.unfollow(client, { url: hook.url, account: hook.account });
+    if (!client) return;
+    await source.unfollow(client, { url, account });
+    // A connection that was enabled meanwhile may have found the webhook there just before it went: it is made again, which finds one that is there already.
+    if (await used()) await source.follow?.(client, hook);
   };
 
   const claimNext = async () => {
@@ -310,13 +318,15 @@ export function syncWorker(config: {
     disable, syncNow, restart, confirmDeletions, status,
     async remove(connectionId: string, owner: Owner): Promise<void> {
       // The streams stop first: a turn that makes the webhook after this finds its stream stopped, and takes the webhook back itself.
-      if (webhooks) await disable(connectionId, owner);
-      const connection = webhooks && await connections.get(connectionId), source = connection && byProvider.get(connection.provider);
-      // A failure is reported, and the records are erased all the same.
-      if (source) {
-        const { entry, minIntervalMs } = source;
-        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }))
-          .catch((error: unknown) => { observe(() => onError?.(error)); });
+      if (webhooks) {
+        await disable(connectionId, owner);
+        // A failure is reported, and the records are erased all the same.
+        await connections.get(connectionId).then(async connection => {
+          const source = connection && byProvider.get(connection.provider);
+          if (!source) return;
+          const { entry, minIntervalMs } = source;
+          await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }));
+        }).catch((error: unknown) => { observe(() => onError?.(error)); });
       }
       await remove(connectionId, owner);
     },

@@ -171,7 +171,7 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
   if (scheme.kind === 'token') return anySecret(candidate => timingSafeEqual(sha256(received), sha256(candidate)));
   if (scheme.kind === 'basic') {
     // The entry's own pair, or the one made from it for the account the delivery names.
-    const bytes = bodyBytes(request.rawBody), account = bytes && webhookAccount(scheme, parseJson(bytes.toString('utf8')));
+    const account = webhookAccount(scheme, parseJson(rawBody.toString('utf8')));
     return /^basic /iu.test(received) && anySecret(candidate => /^[^:]*:./su.test(candidate) && [candidate, ...account === null ? [] : [accountSecret(candidate, account)]]
       .some(pair => timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(pair).toString('base64')))));
   }
@@ -242,12 +242,15 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
 
 /**
  * The account a delivery's body names, as the entry's `identify` names it. `null` when the entry's webhook does not say where, or the body does not have it.
- * Also `null` for a webhook with `deliveryId.each` or `deauthorize`: the id of each event of a list, and the account a deauthorization is about, are read
- * in another place than this one, so a delivery let in as one account's could name another's there.
+ * Also `null` unless the whole delivery is that account's, or one let in as one account's could act as another's: with a `deauthorize`, whose account is read
+ * in another place, and with a `deliveryId` that does not begin with the account, as one in a header or one of each event of a list, which could be the id of
+ * another account's delivery and have that one counted as seen.
  */
 export function webhookAccount(webhook: Webhook, body: unknown): string | null {
-  const { deliveryId: id, deauthorize } = webhook, whole = deauthorize === undefined && (id === undefined || 'header' in id || id.each === undefined);
-  return webhook.kind === 'basic' && webhook.account !== undefined && whole ? idOf(webhook.account, body) : null;
+  if (webhook.kind !== 'basic' || webhook.account === undefined) return null;
+  const { account, deliveryId: id, deauthorize } = webhook;
+  const whole = deauthorize === undefined && (id === undefined || ('body' in id && id.each === undefined && account.every((path, at) => id.body[at] === path)));
+  return whole ? idOf(account, body) : null;
 }
 
 /**
