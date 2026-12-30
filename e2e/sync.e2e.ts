@@ -525,7 +525,9 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     const noted = async () => (await world.sql<{ noted: boolean | null }[]>`select woken_at >= pass_started_at as noted from integrations.syncs`)[0]?.noted;
     const set = (to: string) => world.sql.unsafe(`update integrations.syncs set next_run_at = now() + interval '1 hour', ${to}`);
     const HELD = "claimed_by = 'w', claimed_until = now() + interval '1 hour'";
+    // A full pass that nothing was asked of during it ends on its schedule, sweep and all.
     expect(await noted()).toBeNull();
+    await between(290, 300);
     // Between two turns of a pass that waits for the provider: the wait stands.
     await set("pass = 'changes', reason = 'rate_limited'");
     await tell();
@@ -1480,12 +1482,13 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(heldEvents()).toEqual([30]);
   });
 
-  test('a delivery that made a held stream due is read five seconds after the sweep that a person confirmed before the stream ran', async () => {
+  test('a confirmed sweep took the place of the run that was due, or that a delivery asked for: the stream is read five seconds after it, and then on its schedule', async () => {
     await holdThirty();
     worker = watching({ sources: [{ ...world.source, wakes: WAKES }] });
-    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour'`;
+    // Due in a moment already, so the delivery moves nothing and leaves no note.
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '2 seconds'`;
     await tell();
-    await between(3, 5);
+    expect((await row()).woken_at).toBeNull();
     expect(await confirm(30)).toBe(true);
     expect(await drain()).toEqual({ turns: 1 });
     expect(await status()).toMatchObject({ state: 'idle', live: 70, deleted: 30 });

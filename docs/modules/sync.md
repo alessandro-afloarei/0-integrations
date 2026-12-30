@@ -233,7 +233,7 @@ Later, when they agree, pass back the count they saw:
 const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', countShown);
 ```
 
-`confirmDeletions` returns `false` when the count is another one now, and while a pass is under way: read `status` and ask again. If more records turn out to be gone than were confirmed, nothing is deleted and the new count is held.
+`confirmDeletions` returns `false` when the count is another one now, and while a pass is under way: read `status` and ask again. If more records turn out to be gone than were confirmed, nothing is deleted and the new count is held. The stream is read again 5 seconds after the confirmed deletion is done.
 
 ### States and reasons
 
