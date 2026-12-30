@@ -6,7 +6,7 @@ const event: OutgoingEvent = { type: 'sync.recovered', connectionId: 'c1', tenan
 const outbox = (receivers: readonly Receiver[], query = vi.fn(() => Promise.resolve([])), onError = vi.fn()) => ({ query, onError, events: eventOutbox({ query, receivers, onError }) });
 
 test('a receiver needs an http or https address, given once, and a secret as Standard Webhooks has them', () => {
-  for (const url of ['ops.example.com/events', '/events', 'ftp://ops.example.com/events', '']) expect(() => outbox([{ url, secret: SECRET }]), url).toThrow(new TypeError('receiver_url_invalid'));
+  for (const url of ['ops.example.com/events', '/events', 'ftp://ops.example.com/events', '', 'https://user@ops.example.com/events', 'https://:pass@ops.example.com/events']) expect(() => outbox([{ url, secret: SECRET }]), url).toThrow(new TypeError('receiver_url_invalid'));
   const url = 'https://ops.example.com/events';
   expect(() => outbox([{ url, secret: SECRET }, { url, secret: SECRET }])).toThrow(new TypeError(`receiver_duplicate: ${url}`));
   // The last two are ones the library's own check of a Standard Webhook refuses: bits past the last byte, and a key of zeros.
@@ -17,9 +17,9 @@ test('a receiver needs an http or https address, given once, and a secret as Sta
   for (const fine of [url, 'http://localhost:3000/events']) expect(() => outbox([{ url: fine, secret: SECRET }, { url: `${fine}/2`, secret: 'whsec_YQ==' }, { url: `${fine}/3`, secret: 'whsec_YQ' }])).not.toThrow();
 });
 
-test('a time limit and a poll are a time that a timer can wait', () => {
+test('a time limit and a poll are whole milliseconds that a timer can wait', () => {
   const receivers = [{ url: 'https://ops.example.com/events', secret: SECRET }], query = vi.fn(() => Promise.resolve([]));
-  for (const ms of [-1, 0, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+  for (const ms of [-1, 0, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
     expect(() => eventOutbox({ query, receivers, onError: vi.fn(), timeoutMs: ms }), String(ms)).toThrow(new TypeError('timeout_invalid'));
     expect(() => eventOutbox({ query, receivers, onError: vi.fn(), pollMs: ms }), String(ms)).toThrow(new TypeError('poll_invalid'));
   }

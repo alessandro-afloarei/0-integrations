@@ -14,9 +14,9 @@ const FIRST_WAIT_S = 5, MAX_WAIT_S = 14_400, WINDOW_S = 86_400;
 // While a receiver fails, its other events wait with it, this long at a time: tried one by one, each would take a turn that another receiver's event waits for.
 const HOLD_S = 60;
 const TIMEOUT_MS = 15_000, POLL_MS = 1000, CONCURRENCY = 4, PREFIX = 'whsec_';
-// The longest a timer waits. Past it, or below a millisecond, a request's time limit ends or throws before the request, and a poll comes round at once.
+// Whole milliseconds, up to the longest a timer waits. With another number a request's time limit throws before the request, and a poll comes round at once.
 const MAX_TIMER_MS = 2_147_483_647;
-const timed = (ms: number) => ms >= 1 && ms <= MAX_TIMER_MS;
+const timed = (ms: number) => Number.isInteger(ms) && ms >= 1 && ms <= MAX_TIMER_MS;
 
 /**
  * Keeps the events of the handler and of the sync worker in `integrations.outbox` and sends each to your receivers, signed as Standard Webhooks
@@ -29,7 +29,9 @@ export function eventOutbox(config: { query: Query; receivers: readonly Receiver
   if (!timed(pollMs)) throw new TypeError('poll_invalid');
   const keys = new Map<string, Buffer>();
   for (const { url, secret } of receivers) {
-    if (!URL.canParse(url) || !/^https?:$/u.test(new URL(url).protocol)) throw new TypeError('receiver_url_invalid');
+    // Also one with a user or a password, which `fetch` refuses before it sends.
+    const to = URL.canParse(url) ? new URL(url) : null;
+    if (!to || !/^https?:$/u.test(to.protocol) || to.username !== '' || to.password !== '') throw new TypeError('receiver_url_invalid');
     if (keys.has(url)) throw new TypeError(`receiver_duplicate: ${url}`);
     // As `verifyWebhook` reads one, so that every secret taken here is one a receiver can check with: base64 that is exactly its bytes, and not all zeros.
     const text = secret.slice(PREFIX.length).replace(/=+$/u, ''), key = Buffer.from(text, 'base64');
