@@ -18,7 +18,7 @@ import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
 import { createVault, keySource } from './vault.js';
-import { challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook } from './webhooks.js';
+import { accountSecret, challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook, webhookAccount } from './webhooks.js';
 
 const keyB64 = () => randomBytes(32).toString('base64');
 
@@ -51,6 +51,28 @@ describe('webhooks', () => {
     ['token', { kind: 'token', header: 'x-tok' }],
     ['basic', { kind: 'basic' }],
   ];
+
+  test('a basic webhook whose entry says where a delivery names its account lets that account\'s own password in for its deliveries only', () => {
+    const scheme: Webhook = { kind: 'basic', account: ['meta.company', 'meta.owner'] }, mine = accountSecret('kit:shared', '7:12');
+    const sent = (pair: string, body: unknown, given: Webhook = scheme, secret: string | string[] = 'kit:shared') => verifyWebhook(given, { method: 'POST', url: 'https://app.test/wh',
+      headers: new Headers({ authorization: `Basic ${btoa(pair)}` }), rawBody: new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body)) }, secret);
+    // The same user, another password, which is not the entry's and differs by account.
+    expect(mine).toMatch(/^kit:[\w-]{43}$/u);
+    expect(new Set([mine, 'kit:shared', accountSecret('kit:shared', '7:13'), accountSecret('kit:other', '7:12')]).size).toBe(4);
+    // The user is up to the first colon, and the rest is the key.
+    expect(accountSecret('kit:pass:word', '7:12')).toBe(`kit:${createHmac('sha256', 'pass:word').update('7:12').digest('base64url')}`);
+    expect([sent(mine, { meta: { company: '7', owner: '12' } }), sent(mine, { meta: { company: 7, owner: 12 } })]).toEqual([true, true]);
+    // Read from account 7:12 at the provider, it lets in no delivery that names another account, or none, and none of an entry that names no account.
+    for (const body of [{ meta: { company: '7', owner: '13' } }, { meta: { company: '8', owner: '12' } }, { meta: { company: '7' } }, { meta: { company: '7:12' } }, {}, 'no json']) {
+      expect([sent(mine, body), sent('kit:shared', body)]).toEqual([false, true]);
+    }
+    expect(sent(mine, { meta: { company: '7', owner: '12' } }, { kind: 'basic' })).toBe(false);
+    // The password made from any of the entry's secrets, as while one is replaced by another.
+    expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next', 'kit:shared'])).toBe(true);
+    expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next'])).toBe(false);
+    expect(webhookAccount(scheme, { meta: { company: '7', owner: 12 } })).toBe('7:12');
+    expect([webhookAccount({ kind: 'basic' }, { meta: { company: '7', owner: 12 } }), webhookAccount(scheme, null)]).toEqual([null, null]);
+  });
 
   test.each(schemes)('verifies valid %s delivery and rejects tampering / replay', async (_name, scheme) => {
     const now = Date.now();

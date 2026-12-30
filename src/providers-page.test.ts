@@ -169,7 +169,9 @@ function webhook(entry: Entry, hook: Webhook): string[] {
           ? 'SPKI PEM public key' : `JWKS JSON (${code('{ "keys": [...] }')}) matched by ${code('kid')} from ${code(hook.keyId)}`}.`
           : hook.kind === 'jwt' ? `JWT (${hook.algorithm.toUpperCase()}${hook.detached ? ', detached payload' : ''}): ${hook.header === undefined ? 'raw body is the signed JWT' : `${code(hook.header)}${hook.prefix === undefined ? '' : ` after ${code(hook.prefix)}`} holds the signed JWT`}${hook.bodyHash === undefined ? '' : ` with SHA-256 hex digest in ${code(hook.bodyHash.claim)}`}${hook.issuer === undefined ? '' : ` and issuer ${code(hook.issuer)}`}; secret is ${hook.algorithm === 'hs256' ? 'the shared secret' : hook.keyId ? `JWKS JSON (${code('{ "keys": [...] }')})` : 'SPKI PEM public key'}.`
           : hook.kind === 'token' ? `Header ${code(hook.header)} matches the shared secret.`
-            : hook.kind === 'basic' ? 'HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).' : 'Standard Webhooks: base64 secret (optional `whsec_` prefix).',
+            : hook.kind === 'basic' ? `HTTP Basic: \`authorization\` is \`Basic \` + base64(\`user:password\`).${hook.account === undefined ? ''
+              : ` A delivery that names its account (${hook.account.map(code).join(', ')}) is also let in with that account's own password: ${code('accountSecret')}.`}`
+              : 'Standard Webhooks: base64 secret (optional `whsec_` prefix).',
     ...stamp ? [`Timestamp in ${'header' in stamp ? code(stamp.header) : 'part' in stamp
       ? `${code(stamp.part)} piece` : `body ${code(stamp.path)}`} (${stamp.unchecked ? 'signed, age unchecked' : 'checked for age'}).`] : [],
     ...delivery ? [`Deduped on ${'header' in delivery ? code(delivery.header) : `body ${delivery.body.map(code).join(', ')}${

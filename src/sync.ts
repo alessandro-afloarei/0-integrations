@@ -10,9 +10,10 @@ import type { Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import type { ConnectionStore } from './vault.js';
+import { accountSecret, type WebhookSecret } from './webhooks.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
-export { catalogueSource, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
+export { catalogueSource, type Followed, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
@@ -76,9 +77,11 @@ export function syncWorker(config: {
    * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may.
    */
   onError?: (error: unknown, at?: { connectionId: string; stream: string }) => void;
+  /** The handler's `baseUrl` and its `webhooks.secrets`: with them, a source that can has its provider send each synced account's webhooks to the handler. */
+  webhooks?: { baseUrl: string; secrets: Readonly<Record<string, WebhookSecret>> };
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, webhooks, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
     pollMs = POLL_MS, concurrency = CONCURRENCY } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
@@ -96,6 +99,13 @@ export function syncWorker(config: {
     try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
   };
   const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
+  // Where an account's webhooks go and what they sign in with: the first secret, where the handler takes several. The provider shows it to the account,
+  // so where the entry says which account a delivery names, it is the one made for this account, which lets in no delivery of another.
+  const hookOf = ({ id, webhook }: Source['entry'], account: string | undefined) => {
+    const given = webhooks && Object.hasOwn(webhooks.secrets, id) ? webhooks.secrets[id] : undefined, secret = typeof given === 'string' ? given : given?.[0];
+    return webhooks && secret !== undefined && account !== undefined ? { url: `${webhooks.baseUrl}/webhooks/${id}`, account,
+      secret: webhook?.kind === 'basic' && webhook.account ? accountSecret(secret, account) : secret } : undefined;
+  };
 
   const claimNext = async () => {
     // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
@@ -205,7 +215,13 @@ export function syncWorker(config: {
       if (stop?.aborted) return;
       if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
       if (claim.pass === null) {
-        const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
+        const pass = passOf(claim, stream.changes, Date.now()), hook = hookOf(entry, connection.account?.id);
+        // Before every full pass, so each hour or each day: a provider drops a webhook that kept failing, and a person can delete one.
+        // A failure leaves the stream to its schedule.
+        if (pass === 'full' && source.follow && hook) {
+          await source.follow(client, { ...hook, signal: lost.signal }).catch((error: unknown) => { if (!lost.signal.aborted) report(error); });
+        }
+        const started = await store.startPass(claim, pass);
         if (!started) return;
         proceed(started);
       }
@@ -275,7 +291,18 @@ export function syncWorker(config: {
       for (const row of rows) await enable(row);
       return true;
     },
-    disable, remove, syncNow, restart, confirmDeletions, status,
+    disable, syncNow, restart, confirmDeletions, status,
+    async remove(connectionId: string, owner: Owner): Promise<void> {
+      const connection = await connections.get(connectionId), source = connection && byProvider.get(connection.provider), hook = source && hookOf(source.entry, connection.account?.id);
+      // First, while the connection can still be opened, which it cannot for another owner, and not for one that waits for a person: the provider is asked nothing then.
+      // A failure is reported, and the records are erased all the same.
+      if (source?.unfollow && hook && connection.status !== 'needs_reauth') {
+        const { entry, minIntervalMs } = source, { url, account } = hook;
+        await app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } })
+          .then(client => client && source.unfollow?.(client, { url, account })).catch((error: unknown) => { observe(() => onError?.(error)); });
+      }
+      await remove(connectionId, owner);
+    },
     /**
      * For the handler's `onDelivery`: what a provider's webhook says has changed is read within seconds, for every connection to the account it names.
      * It changes nothing for a provider whose source has no `wakes`.

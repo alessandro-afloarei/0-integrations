@@ -12,7 +12,7 @@ const MAX_HEADER_BYTES = 8 * 1024;
 const B64URL = /^[A-Za-z0-9_-]+$/u;
 const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u;
 const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
-const WEBHOOK_KEYS = ['kind', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId', 'detached', 'issuer', 'bodyHash', 'toleranceSeconds'];
+const WEBHOOK_KEYS = ['kind', 'account', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId', 'detached', 'issuer', 'bodyHash', 'toleranceSeconds'];
 const TIMESTAMP_KEYS = ['header', 'part', 'path', 'unit', 'toleranceSeconds', 'unchecked'];
 
 const pemPublicKey = (pem: string) => createPublicKey({
@@ -169,8 +169,12 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
   const received = headers.get(scheme.kind === 'basic' ? 'authorization' : scheme.header);
   if (!received || received.length > MAX_HEADER_BYTES) return false;
   if (scheme.kind === 'token') return anySecret(candidate => timingSafeEqual(sha256(received), sha256(candidate)));
-  if (scheme.kind === 'basic') return /^basic /iu.test(received) && anySecret(candidate => /^[^:]*:./su.test(candidate)
-    && timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(candidate).toString('base64'))));
+  if (scheme.kind === 'basic') {
+    // The entry's own pair, or the one made from it for the account the delivery names.
+    const bytes = bodyBytes(request.rawBody), account = bytes && webhookAccount(scheme, parseJson(bytes.toString('utf8')));
+    return /^basic /iu.test(received) && anySecret(candidate => /^[^:]*:./su.test(candidate) && [candidate, ...account === null ? [] : [accountSecret(candidate, account)]]
+      .some(pair => timingSafeEqual(sha256(received.slice(6)), sha256(Buffer.from(pair).toString('base64')))));
+  }
   const [between, assign] = standard ? [' ', ','] : [scheme.kind === 'hmac' ? scheme.between ?? ',' : ',', '='];
   const pieces = received.split(between);
   const named = (name: string) => pieces.filter(piece => piece.startsWith(name + assign)).map(piece => piece.slice(name.length + 1));
@@ -234,6 +238,20 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
     const expected = Buffer.from((scheme.prefix ?? '') + createHmac(scheme.hash ?? 'sha256', key).update(content).digest(scheme.encoding ?? 'hex'));
     return receivedCandidates.some(actual => actual.length === expected.length && timingSafeEqual(actual, expected));
   }) && bodyTime();
+}
+
+/** The account a delivery's body names, as the entry's `identify` names it. `null` when the entry's webhook does not say where, or the body does not have it. */
+export function webhookAccount(webhook: Webhook, body: unknown): string | null {
+  return webhook.kind === 'basic' && webhook.account !== undefined ? idOf(webhook.account, body) : null;
+}
+
+/**
+ * The `user:password` for the webhooks of one account, made from the entry's `user:password`. A provider shows a webhook's password to the account it is in,
+ * so each account is given its own: it lets in the deliveries that name that account, and none of another's.
+ */
+export function accountSecret(secret: string, account: string): string {
+  const colon = secret.indexOf(':');
+  return `${secret.slice(0, colon + 1)}${createHmac('sha256', secret.slice(colon + 1)).update(account).digest('base64url')}`;
 }
 
 export function deliveryId(webhook: Webhook, request: WebhookRequest): string | null {

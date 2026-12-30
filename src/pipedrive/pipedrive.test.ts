@@ -185,3 +185,94 @@ test('a webhook wakes the streams that read its kind of record, for the account 
   // Version 1.0 names the kind in `object` and has no owner; and a body may be anything.
   for (const body of [{ meta: { v: 1, object: 'deal', action: 'updated', company_id: 8_087_566, user_id: 12_415_231 } }, { meta: [] }, {}, [], 'deal', null, undefined]) expect(wakes?.(body)).toEqual([]);
 });
+
+const TO = { url: 'https://app.test/integrations/webhooks/pipedrive', secret: 'kit:pass:word', account: '1:1' };
+const every = { event_action: '*', event_object: '*', version: '2.0', http_auth_user: 'kit', http_auth_password: 'pass:word' };
+const hooked = (id: number, changed: Record<string, unknown> = {}) => ({ id, company_id: 1, owner_id: 1, user_id: 1, subscription_url: TO.url, ...every, is_active: 1, remove_time: null, ...changed });
+// A fake account with these webhooks, the source's two functions on a client of it, and the requests made, without the query.
+const following = (webhooks: ReturnType<typeof hooked>[], ...more: Route[]) => {
+  const { fetch, calls } = fakeFetch([...more, ...fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', webhooks })]);
+  const api = client(signInWith(pipedrive, 'key'), { token: 'kit-token', values: { companyDomain: 'acme' }, fetch }), source = pipedriveCrm();
+  return { follow: (to = TO) => source.follow?.(api, to), unfollow: () => source.unfollow?.(api, { url: TO.url, account: TO.account }), webhooks,
+    asked: () => calls.splice(0).map(({ method, url }) => `${method} ${new URL(url).pathname.slice('/api/v1'.length)}`), calls };
+};
+
+test('following an account makes one webhook for every event, to the app, with the user and the password the handler checks, and finds it there the next time', async () => {
+  const account = following([]);
+  await account.follow();
+  expect(account.webhooks).toEqual([expect.objectContaining({ id: 1, name: '0-integrations', subscription_url: TO.url, ...every })]);
+  expect(JSON.parse(account.calls[1]?.body ?? '')).toEqual({ name: '0-integrations', subscription_url: TO.url, ...every });
+  expect(account.asked()).toEqual(['GET /webhooks', 'POST /webhooks', 'GET /webhooks']);
+  await account.follow();
+  expect(account.asked()).toEqual(['GET /webhooks']);
+  expect(account.webhooks).toHaveLength(1);
+});
+
+test('a webhook to the app that is not the whole one is replaced: another password or user, some events only, the older version', async () => {
+  for (const changed of [{ http_auth_password: 'old' }, { http_auth_user: 'other' }, { http_auth_user: null, http_auth_password: null }, { event_action: 'change' }, { event_object: 'deal' }, { version: '1.0' }]) {
+    const account = following([hooked(7, changed)]);
+    await account.follow();
+    expect(account.webhooks).toEqual([expect.objectContaining({ id: 8, ...every })]);
+    expect(account.asked()).toEqual(['GET /webhooks', 'POST /webhooks', 'GET /webhooks', 'DELETE /webhooks/7']);
+  }
+});
+
+test('a webhook to another address, one of another user of the company, and one that was removed are not the app\'s: they stay, and one is made beside them', async () => {
+  const others = [hooked(2, { subscription_url: 'https://other.test/hook' }), hooked(3, { owner_id: 2 }), hooked(4, { remove_time: '2026-12-01T00:00:00.000Z' })];
+  const account = following([...others]);
+  await account.follow();
+  expect(account.webhooks).toEqual([...others, expect.objectContaining({ id: 5, owner_id: 1 })]);
+  await account.unfollow();
+  expect(account.webhooks).toEqual(others);
+});
+
+test('of two whole webhooks, as two turns at once make them, the one with the lowest id stays, and one that is gone by the time it is deleted is no failure', async () => {
+  const account = following([hooked(9), hooked(6), hooked(8)], { method: 'DELETE', url: /\/webhooks\/8$/u, respond: () => Response.json({ success: false, error: 'Webhook not found' }, { status: 404 }) });
+  await account.follow();
+  expect(account.asked()).toEqual(['GET /webhooks', 'DELETE /webhooks/9', 'DELETE /webhooks/8']);
+  expect(account.webhooks.map(({ id }) => id)).toEqual([6, 8]);
+});
+
+test('a webhook that is listed in another form than it was asked for is taken back and refused, so that it is not made again before every pass', async () => {
+  const webhooks: ReturnType<typeof hooked>[] = [];
+  const account = following(webhooks, { method: 'GET', url: /\/v1\/webhooks$/u, respond: () => Response.json({ success: true, data: webhooks.map(found => ({ ...found, version: 2 })) }) });
+  await expect(account.follow()).rejects.toMatchObject({ code: 'invalid_response' });
+  expect(account.asked()).toEqual(['GET /webhooks', 'POST /webhooks', 'GET /webhooks', 'DELETE /webhooks/1']);
+  expect(webhooks).toEqual([]);
+});
+
+test('an account that lists `null` has no webhook, another failure of a delete is thrown, and a secret that is no user and password is refused before anything is asked', async () => {
+  const none = following([], { method: 'GET', url: /\/v1\/webhooks$/u, respond: () => Response.json({ success: true, data: null }) });
+  await none.unfollow();
+  expect(none.asked()).toEqual(['GET /webhooks']);
+  const refusing = following([hooked(1), hooked(2)], { method: 'DELETE', url: /\/webhooks\/\d+$/u, respond: () => Response.json({ success: false }, { status: 403 }) });
+  await expect(refusing.follow()).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  await expect(refusing.unfollow()).rejects.toMatchObject({ code: 'rejected', status: 403 });
+  for (const secret of ['token', 'kit:', '']) await expect(refusing.follow({ ...TO, secret })).rejects.toThrow(new TypeError('webhook_secret_invalid: pipedrive'));
+  expect(refusing.asked()).toEqual(['GET /webhooks', 'DELETE /webhooks/2', 'GET /webhooks', 'DELETE /webhooks/1']);
+});
+
+test('the user whose webhooks they are is the one after the company in the account', async () => {
+  const account = following([hooked(3, { owner_id: 12 })]);
+  await account.follow({ ...TO, account: '8087566:12' });
+  expect(account.asked()).toEqual(['GET /webhooks']);
+});
+
+test('every request ends with the signal that was given: the list, the new webhook and a deletion are each not sent once it has ended', async () => {
+  // A turn that loses its claim while the old webhook is being replaced, at each of the requests that takes.
+  const lostAt = async (method: string, act: 'follow' | 'unfollow') => {
+    const webhooks = [hooked(7, { version: '1.0' })], lost = new AbortController();
+    const { fetch, calls } = fakeFetch(fakePipedrive({ companyDomain: 'acme', apiToken: 'kit-token', webhooks }));
+    const api = client(signInWith(pipedrive, 'key'), { token: 'kit-token', values: { companyDomain: 'acme' }, fetch: input => {
+      // The client hands over a `Request`, with the signal it was given.
+      if (!(input instanceof Request)) throw new TypeError('no request');
+      if (input.method === method) lost.abort(new Error('lost'));
+      return input.signal.aborted ? Promise.reject(new Error('lost')) : fetch(input);
+    } });
+    await expect(pipedriveCrm()[act]?.(api, { ...TO, signal: lost.signal })).rejects.toThrow();
+    // The webhooks left, and how many requests were sent before the one that was not.
+    return [webhooks.map(({ id }) => id), calls.length];
+  };
+  expect([await lostAt('GET', 'follow'), await lostAt('POST', 'follow'), await lostAt('DELETE', 'follow')]).toEqual([[[7], 0], [[7], 1], [[7, 8], 3]]);
+  expect([await lostAt('GET', 'unfollow'), await lostAt('DELETE', 'unfollow')]).toEqual([[[7], 0], [[7], 1]]);
+});

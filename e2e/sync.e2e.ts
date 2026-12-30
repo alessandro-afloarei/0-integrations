@@ -274,6 +274,69 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const put = (stream: string, ...ids: number[]) => { for (const id of ids) world.crm.put(stream, { id, name: `n${String(id)}` }); };
   const sync = async (...streams: string[]) => { await worker.enable(connectionId, owner, { streams }); return drain(); };
   const due = () => world.sql`update integrations.syncs set next_run_at = now()`;
+  // A worker whose source can have the provider send webhooks, with what it was asked, and the errors it reported.
+  const HOOKS = { baseUrl: 'https://app.test/integrations', secrets: { crm: ['kit:new', 'kit:old'] } };
+  const followed = (config: Config = {}, fails?: Error) => {
+    const asked: unknown[][] = [], errors: unknown[][] = [];
+    const act = (name: string) => (_: unknown, to: object) => { asked.push([name, to]); return fails ? Promise.reject(fails) : Promise.resolve(); };
+    worker = watching({ sources: [{ ...world.source, follow: act('follow'), unfollow: act('unfollow') }], webhooks: HOOKS, onError: (...given) => { errors.push(given); }, ...config });
+    return { asked, errors };
+  };
+  const accountOf = async () => (await world.store.connections.get(connectionId))?.account?.id;
+
+  test('before each full pass, and before no changes pass, the source is asked to have the account\'s webhooks sent to the handler, with the first of its secrets', async () => {
+    const { asked, errors } = followed();
+    put('contacts', 1);
+    await sync('contacts');
+    expect(asked).toEqual([['follow', { url: 'https://app.test/integrations/webhooks/crm', secret: 'kit:new', account: await accountOf(), signal: expect.any(AbortSignal) as AbortSignal }]]);
+    await due();
+    await drain();
+    expect(events.map(event => event.type === 'sync.pass_completed' && event.pass)).toEqual(['full', 'changes']);
+    expect(asked).toHaveLength(1);
+    await worker.restart(connectionId, owner, 'contacts');
+    await drain();
+    expect(asked).toHaveLength(2);
+    expect(errors).toEqual([]);
+  });
+
+  test('a provider that refuses the webhook is reported with its stream, and the pass goes on', async () => {
+    const refused = new Error('refused'), { errors } = followed({}, refused);
+    put('contacts', 1, 2);
+    await sync('contacts');
+    expect(errors).toEqual([[refused, { connectionId, stream: 'contacts' }]]);
+    expect((await world.rows(connectionId, 'contacts')).map(({ id }) => id)).toEqual(['1', '2']);
+    expect(await world.syncRow(connectionId, 'contacts')).toMatchObject({ state: 'idle', reason: null });
+  });
+
+  test('no webhook is asked for without the handler\'s address, without a secret for the provider, or of a source that cannot', async () => {
+    put('contacts', 1);
+    for (const config of [{ webhooks: undefined }, { webhooks: { ...HOOKS, secrets: { other: 'kit:new' } } }, { webhooks: { ...HOOKS, secrets: { crm: [] } } }, { sources: [world.source] }] as Config[]) {
+      const { asked, errors } = followed(config);
+      await sync('contacts');
+      await worker.remove(connectionId, owner);
+      expect([asked, errors]).toEqual([[], []]);
+    }
+  });
+
+  test('remove takes the webhook back first, for its owner only and not for a connection that waits for a person, and erases the records even when that fails', async () => {
+    const { asked } = followed();
+    put('contacts', 1);
+    await sync('contacts');
+    await worker.remove(connectionId, { ...owner, ownerId: 'someone-else' });
+    await world.store.connections.setStatus?.(connectionId, 'needs_reauth', 'rejected');
+    await worker.remove(connectionId, owner);
+    expect(asked.map(([name]) => name)).toEqual(['follow']);
+    expect(await world.rows(connectionId, 'contacts')).toEqual([]);
+
+    await world.store.connections.setStatus?.(connectionId, 'active', null);
+    const gone = new Error('gone'), failing = followed({}, gone);
+    await sync('contacts');
+    await worker.remove(connectionId, owner);
+    expect(failing.asked.at(-1)).toEqual(['unfollow', { url: 'https://app.test/integrations/webhooks/crm', account: await accountOf() }]);
+    expect(failing.errors).toEqual([[gone, { connectionId, stream: 'contacts' }], [gone]]);
+    expect(await worker.status(connectionId, owner)).toEqual([]);
+  });
+
   const again = async () => { await due(); return drain(); };
   const ids = async (stream = 'contacts') => (await world.rows(connectionId, stream)).map(row => row.id);
   // Without the records that were handed over and whose page was never saved.

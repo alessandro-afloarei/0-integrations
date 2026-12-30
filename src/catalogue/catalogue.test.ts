@@ -222,8 +222,9 @@ const entrySchema = z.strictObject({
       .refine(item => !(item.keyId === true && item.algorithm === 'hs256'), 'a `keyId` JWKS lookup applies to rs256 or es256 only'),
     z.strictObject({ kind: z.literal('token'), header: headerName, ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys'
       ? 'a `token` webhook takes only its `header` (and `deliveryId` and `challenge`): leave the rest out' : undefined) }),
-    z.strictObject({ kind: z.literal('basic'), ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys'
-      ? 'a `basic` webhook takes only `deliveryId` and `challenge`: its header is `authorization`, leave the rest out' : undefined) }),
+    z.strictObject({ kind: z.literal('basic'), account: z.array(bodyPathOf('an `account` part is a dotted body path of keys')).min(1).optional(), ...webhookParts },
+      { error: issue => (issue.code === 'unrecognized_keys'
+        ? 'a `basic` webhook takes only `account`, `deliveryId` and `challenge`: its header is `authorization`, leave the rest out' : undefined) }),
     z.strictObject({ kind: z.literal('standard'), ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['header', 'signed', 'timestamp', 'prefix', 'secret'].includes(name))
       ? 'a `standard` webhook takes no `header`, `signed`, `timestamp`, `prefix` or `secret`: Standard Webhooks fixes them' : undefined) }),
   ]).optional(),
