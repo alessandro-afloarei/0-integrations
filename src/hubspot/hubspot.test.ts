@@ -379,6 +379,10 @@ describe('the HubSpot source', () => {
     for (const [objectTypeId, stream] of [['0-1', 'contacts'], ['0-2', 'companies'], ['0-3', 'deals'], ['0-46', 'notes'], ['0-27', 'tasks'], ['0-48', 'activities'], ['0-47', 'activities']]) {
       expect(woken({ portalId: 33, subscriptionType: 'object.propertyChange', objectTypeId }), objectTypeId).toEqual([{ account: '33', streams: [stream] }]);
     }
+    // A generic change of an association has the types of its two sides, as when a deal is put on a contact, and wakes both.
+    expect(woken({ portalId: 33, subscriptionType: 'object.associationChange', fromObjectTypeId: '0-3', toObjectTypeId: '0-1', associationTypeId: 3, associationCategory: 'HUBSPOT_DEFINED' }))
+      .toEqual([{ account: '33', streams: ['deals', 'contacts'] }]);
+    expect(woken({ portalId: 33, subscriptionType: 'object.associationChange', fromObjectTypeId: '0-5', toObjectTypeId: '0-2' })).toEqual([{ account: '33', streams: ['companies'] }]);
     // The example on the same page names the kind `eventType`, and an account read from text is the same account.
     expect(woken({ portalId: '33', eventType: 'contact.creation' })).toEqual([{ account: '33', streams: ['contacts'] }]);
   });
@@ -386,6 +390,7 @@ describe('the HubSpot source', () => {
   test('a webhook about what no stream reads, or with no account, wakes nothing', () => {
     expect(woken({ portalId: 33, subscriptionType: 'ticket.creation' }, { portalId: 33, subscriptionType: 'object.creation', objectTypeId: '0-49' },
       { portalId: 33, subscriptionType: 'object.creation' }, { portalId: 33, subscriptionType: 'ticket.creation', objectTypeId: '0-3' },
+      { portalId: 33, subscriptionType: 'ticket.associationChange', fromObjectTypeId: '0-3', toObjectTypeId: '0-1' },
       { portalId: 33, subscriptionType: 'conversation.newMessage' }, { portalId: 33, subscriptionType: 'constructor.creation' }, { portalId: 33, subscriptionType: 'contacts' },
       { portalId: 33 }, { subscriptionType: 'contact.creation' }, { portalId: null, subscriptionType: 'contact.creation' }, 'contact.creation', null)).toEqual([]);
     for (const body of [undefined, null, 'text', { portalId: 33, subscriptionType: 'contact.creation' }]) expect(hubspotCrm().wakes?.(body)).toEqual([]);

@@ -256,6 +256,7 @@ const SEARCH_INTERVAL_MS = 200;
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 // The streams a webhook's event wakes. A subscription to one kind of object names it before the dot, as in `contact.creation`, and a generic one, `object.creation`,
 // has the object's type id: https://developers.hubspot.com/docs/api-reference/latest/crm/understanding-the-crm#object-type-ids, read 2026-12-30.
+// A generic change of an association has the type ids of its two sides instead, and both are woken.
 const WOKEN = new Map(Object.entries({ contact: 'contacts', company: 'companies', deal: 'deals',
   '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-46': 'notes', '0-27': 'tasks', '0-48': 'activities', '0-47': 'activities' }));
 
@@ -354,8 +355,10 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
       for (const event of Array.isArray(body) ? body : []) {
         if (!isRecord(event)) continue;
         const account = text(event.portalId), kind = text(event.subscriptionType) ?? text(event.eventType) ?? '';
-        const stream = WOKEN.get((kind.startsWith('object.') ? text(event.objectTypeId) : kind.split('.')[0]) ?? '');
-        if (account !== null && stream !== undefined) woken.set(account, (woken.get(account) ?? new Set()).add(stream));
+        for (const object of kind.startsWith('object.') ? [event.objectTypeId, event.fromObjectTypeId, event.toObjectTypeId] : [kind.split('.')[0]]) {
+          const stream = WOKEN.get(text(object) ?? '');
+          if (account !== null && stream !== undefined) woken.set(account, (woken.get(account) ?? new Set()).add(stream));
+        }
       }
       return [...woken].map(([account, streams]) => ({ account, streams: [...streams] }));
     },
