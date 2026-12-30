@@ -321,18 +321,16 @@ export function syncWorker(config: {
     },
     disable, syncNow, restart, confirmDeletions, status,
     async remove(connectionId: string, owner: Owner): Promise<void> {
-      // The streams stop first: a turn that makes the webhook after this finds its stream stopped, and takes the webhook back itself.
-      if (webhooks) {
-        await disable(connectionId, owner);
-        // A failure is reported, and the records are erased all the same.
-        await connections.get(connectionId).then(async connection => {
-          const source = connection && byProvider.get(connection.provider);
-          if (!source) return;
-          const { entry, minIntervalMs } = source;
-          await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }));
-        }).catch((error: unknown) => { observe(() => onError?.(error)); });
-      }
       await remove(connectionId, owner);
+      if (!webhooks) return;
+      // Once the streams are gone, so that nothing done after it changes what it found: a turn that makes the webhook later finds its stream stopped and takes
+      // the webhook back itself, and a connection that is enabled again meanwhile keeps it. A failure is reported.
+      await connections.get(connectionId).then(async connection => {
+        const source = connection && byProvider.get(connection.provider);
+        if (!source) return;
+        const { entry, minIntervalMs } = source;
+        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }));
+      }).catch((error: unknown) => { observe(() => onError?.(error)); });
     },
     /**
      * For the handler's `onDelivery`: what a provider's webhook says has changed is read within seconds, for every connection to the account it names.

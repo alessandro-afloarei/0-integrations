@@ -49,9 +49,12 @@ async function follow(client: Api, { secret, ...to }: Followed): Promise<void> {
   // What the handler checks a delivery against is `user:password`.
   if (colon < 0 || colon === secret.length - 1) throw new TypeError('webhook_secret_invalid: pipedrive');
   const asked = { ...EVERY, http_auth_user: secret.slice(0, colon), http_auth_password: secret.slice(colon + 1) };
-  const whole = (found: Readonly<Record<string, unknown>>) => Object.entries(asked).every(([name, value]) => found[name] === value);
+  // And authorized with its owner: one made for another user sends only what that user may see, "the webhook will only be sent if the user has access".
+  const whole = (found: Readonly<Record<string, unknown>>) => Object.entries(asked).every(([name, value]) => found[name] === value) && found.user_id === found.owner_id;
   let ours = await hooksTo(client, to);
   if (!ours.some(whole)) {
+    // First, what none of is whole: with the 40 a user may have all taken, there would be no place for the new one.
+    for (const { id } of ours) await drop(client, id, signal);
     const made = parseAnswer(madeSchema, await client.json('/v1/webhooks', { method: 'POST', json: { name: '0-integrations', subscription_url: url, ...asked }, ...signal && { signal } })).data.id;
     ours = await hooksTo(client, to);
     // Listed in another form than it was asked for, it would be made again before every full pass, up to the 40 a user may have.

@@ -213,9 +213,29 @@ test('a webhook to the app that is not the whole one is replaced: another passwo
   for (const changed of [{ http_auth_password: 'old' }, { http_auth_user: 'other' }, { http_auth_user: null, http_auth_password: null }, { event_action: 'change' }, { event_object: 'deal' }, { version: '1.0' }]) {
     const account = following([hooked(7, changed)]);
     await account.follow();
-    expect(account.webhooks).toEqual([expect.objectContaining({ id: 8, ...every })]);
-    expect(account.asked()).toEqual(['GET /webhooks', 'POST /webhooks', 'GET /webhooks', 'DELETE /webhooks/7']);
+    expect(account.webhooks).toEqual([expect.objectContaining({ id: 1, ...every })]);
+    // The old one goes first, which frees its place.
+    expect(account.asked()).toEqual(['GET /webhooks', 'DELETE /webhooks/7', 'POST /webhooks', 'GET /webhooks']);
   }
+});
+
+test('a webhook that was made for another user of the company sends only what that user may see, so it is replaced, and one beside a whole one goes after it', async () => {
+  const account = following([hooked(7, { user_id: 2 })]);
+  await account.follow();
+  expect(account.webhooks).toEqual([expect.objectContaining({ id: 1, owner_id: 1, user_id: 1 })]);
+  const beside = following([hooked(3), hooked(5, { http_auth_password: 'old' }), hooked(2, { http_auth_password: 'old' })]);
+  await beside.follow();
+  expect(beside.asked()).toEqual(['GET /webhooks', 'DELETE /webhooks/5', 'DELETE /webhooks/2']);
+});
+
+test('a user with all 40 webhooks taken has the old one replaced: its place is freed before the new one is asked for', async () => {
+  const webhooks = [hooked(7, { http_auth_password: 'old' }), ...Array.from({ length: 39 }, (_, at) => hooked(100 + at, { subscription_url: 'https://other.test/hook' }))];
+  const full: Route = { method: 'POST', url: /\/v1\/webhooks$/u, respond: () => Response.json({ success: false, error: 'Webhook limit reached' }, { status: 400 }) };
+  const account = following(webhooks, { ...full, url: url => url.pathname === '/api/v1/webhooks' && webhooks.length >= 40 });
+  await account.follow();
+  expect(account.asked()).toEqual(['GET /webhooks', 'DELETE /webhooks/7', 'POST /webhooks', 'GET /webhooks']);
+  expect(webhooks.filter(found => found.subscription_url === TO.url)).toEqual([expect.objectContaining({ ...every, owner_id: 1 })]);
+  expect(webhooks).toHaveLength(40);
 });
 
 test('a webhook to another address, one of another user of the company, and one that was removed are not the app\'s: they stay, and one is made beside them', async () => {
@@ -254,7 +274,7 @@ test('an account that lists `null` has no webhook, another failure of a delete i
 });
 
 test('the user whose webhooks they are is the one after the company in the account', async () => {
-  const account = following([hooked(3, { owner_id: 12 })]);
+  const account = following([hooked(3, { owner_id: 12, user_id: 12 })]);
   await account.follow({ ...TO, account: '8087566:12' });
   expect(account.asked()).toEqual(['GET /webhooks']);
 });
@@ -274,7 +294,7 @@ test('every request ends with the signal that was given: the list, the new webho
     // The webhooks left, and how many requests were sent before the one that was not.
     return [webhooks.map(({ id }) => id), calls.length];
   };
-  expect([await lostAt('GET', 'follow'), await lostAt('POST', 'follow'), await lostAt('DELETE', 'follow')]).toEqual([[[7], 0], [[7], 1], [[7, 8], 3]]);
+  expect([await lostAt('GET', 'follow'), await lostAt('DELETE', 'follow'), await lostAt('POST', 'follow')]).toEqual([[[7], 0], [[7], 1], [[], 2]]);
   expect([await lostAt('GET', 'unfollow'), await lostAt('DELETE', 'unfollow')]).toEqual([[[7], 0], [[7], 1]]);
 });
 

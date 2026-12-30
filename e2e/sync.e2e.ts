@@ -401,7 +401,20 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(restarted.errors).toEqual([]);
   });
 
-  test('remove takes the webhook back first, for its owner only and not for a connection that waits for a person, and erases the records even when that fails', async () => {
+  test('a connection that is enabled again while its webhook is taken back keeps a webhook and its streams', async () => {
+    let once = true;
+    const { asked, errors } = followed({}, undefined, undefined, async () => { if (once) { once = false; await worker.enable(connectionId, owner, { streams: ['contacts'] }); } });
+    put('contacts', 1);
+    await sync('contacts');
+    await worker.remove(connectionId, owner);
+    // The streams were gone before the webhook was looked for, so nothing after it takes away what the connection was given back.
+    expect(asked.map(([name]) => name)).toEqual(['follow', 'unfollow', 'follow']);
+    expect((await worker.status(connectionId, owner)).map(({ stream, state }) => [stream, state])).toEqual([['contacts', 'idle']]);
+    await worker.remove(connectionId, owner);
+    expect([asked.at(-1)?.[0], await worker.status(connectionId, owner), errors]).toEqual(['unfollow', [], []]);
+  });
+
+  test('remove takes the webhook back, for its owner only and not for a connection that waits for a person, and a failure of that is reported with the records gone', async () => {
     const { asked } = followed();
     put('contacts', 1);
     await sync('contacts');
