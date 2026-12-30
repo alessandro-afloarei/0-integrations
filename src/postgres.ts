@@ -42,8 +42,8 @@ export function postgresStore(query: Query): ConnectionStore {
       },
       async insert(row) {
         const { id, version } = await kept(`insert into integrations.connections
-          (id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", account_key, sealed, unverified, updated_at)
-          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10::text::jsonb, $11::text::boolean, clock_timestamp())
+          (id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", account_key, sealed, unverified)
+          values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10::text::jsonb, $11::text::boolean)
           on conflict (tenant_id, owner_id, provider, account_key) where account_key is not null
           do update set tenant_id = excluded.tenant_id returning id, version`,
         [row.id, row.tenantId, row.ownerId, row.provider, row.kind, row.account?.id ?? null, row.account?.name ?? null,

@@ -13,8 +13,8 @@
   `authorized_at` a default. With the file applied and the old code still running, a person who removed the app at Zoom, the one entry with such a notice,
   and signed in again kept the time of the first sign-in, so new code that then handled the notice removed the new grant. The file sets no default now, and
   applied again it removes the one it set: do so if you applied it from 0.18.0 to 0.21.0 and older code still runs. An app that already runs 0.18.0 or
-  later everywhere has nothing to do. One case is left while both versions run: the new code refreshes a grant and the old code then replaces it. It ends
-  when the old code stops writing to the table.
+  later everywhere has nothing to do. One case is left while both versions run: the new code
+  refreshes, reconnects or flags a connection and the old code then replaces its grant. Once the old code no longer writes to the table, no new case arises.
 
 ## 0.21.0
 
