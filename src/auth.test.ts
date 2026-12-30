@@ -338,6 +338,16 @@ describe('oauth, connect & account', () => {
       ['https://api.notion.com/v1/oauth/revoke', plain]]);
   });
 
+  test("`clientAuth: 'basic'` form-encodes the client's id and secret as the URL Standard serializes a form", async () => {
+    const sent: (string | null)[] = [];
+    const client = { clientId: 'Az09*-._', clientSecret: "Az09*-._ !'()~+/=:%&é" };
+    await refreshGrant(acme, client, 'r', { values: { region: 'us' }, fetch: (url, init) => {
+      sent.push(new Request(url, init).headers.get('authorization'));
+      return Promise.resolve(Response.json({ access_token: 't', token_type: 'bearer' }));
+    } });
+    expect(sent.map(header => atob(header?.slice('Basic '.length) ?? ''))).toEqual(['Az09*-._:Az09*-._+%21%27%28%29%7E%2B%2F%3D%3A%25%26%C3%A9']);
+  });
+
   test('withScopes merges and deduplicates named scope sets, preserves entry immutability, and enforces requireGranted', async () => {
     const expanded = withScopes(hubspot, ['tickets']);
     expect(expanded.scopes.default).toEqual([...hubspot.scopes.default, 'crm.objects.tickets.read']);

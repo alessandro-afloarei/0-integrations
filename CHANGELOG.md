@@ -8,6 +8,9 @@
 - **Fixed: connecting Notion with OAuth 2 no longer fails with `rejected`.** Notion's authorization guide gives the header as the base64 of the
   plain `CLIENT_ID:CLIENT_SECRET`; the library encoded the dashes of the ID and the underscore of the secret first, and Notion answered `invalid_client`.
   The code exchange, the refresh and the revoke now send the pair as it is. No real workspace has been connected through the new header yet.
+- **Fixed: `clientAuth: 'basic'` leaves `*`, `-`, `_` and `.` as they are** in the client ID and secret, as the URL Standard serializes a form. Before, they
+  were percent-encoded too, which a token server that does not decode the pair refuses. This changes the header 23 entries sign in with, and
+  the one 5 more send with their revoke. A server that decodes the pair reads the same values; no real account has signed in with the new header yet.
 - **A provider's webhook wakes the sync.** `syncWorker` has `onDelivery`, to give the handler's deliveries to: it finds the connections to the account a
   delivery names and makes the streams that read that kind of record due 5 seconds later, so a change is stored seconds after it was made, not at the next
   scheduled pass. The deliveries of one bulk edit make one run, and the schedule still reads what a lost webhook missed. `pipedriveCrm()` reads Pipedrive's
