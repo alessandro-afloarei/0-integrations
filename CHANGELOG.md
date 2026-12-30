@@ -7,8 +7,12 @@
 
 ### Upgrade
 
-From 0.20.0 there is no SQL file to apply. From an earlier version, follow the upgrade notes of 0.20.0 and of each version in between first.
+From a version before 0.20.0, follow the upgrade notes of 0.20.0 and of each version in between first.
 
+- **`syncWorker` users must apply [postgres-006.sql](src/postgres-006.sql)** after `postgres-005.sql` and before starting the new code. It adds one column to
+  `integrations.syncs` and rewrites no row. Without it no pass can end, and `syncNow` and `onDelivery` fail.
+- **The id of a Pipedrive webhook delivery now begins with its account,** as in `8087566:12094821:2.0:<event>`. If you keep these ids, the ones from
+  before do not match the new ones.
 - **`syncWorker` users: `enable` without `streams` now starts eight streams** for a connection to HubSpot, Pipedrive or Salesforce, where it
   started three. The new ones store the text of notes, tasks, calls, meetings and emails. To keep the three, pass
   `streams: ['contacts', 'companies', 'deals']`. A connection enabled before the upgrade keeps the streams it has until you call `enable` for it again.
