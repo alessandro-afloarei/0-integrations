@@ -3,7 +3,9 @@ const ref = 'https://developer.chatwork.com/reference';
 export const chatwork = defineProvider({
   id: 'chatwork', name: 'Chatwork', docs: 'https://developer.chatwork.com/docs/endpoints', categories: ['chat'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true, help: 'For your own account: Chatwork\'s API terms forbid letting a third party use your token, so an app for other people connects with the OAuth 2 sign-in.' }],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.chatwork.com/packages/oauth2/login.php', tokenUrl: 'https://oauth.chatwork.com/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'x-chatworktoken' } }],
+  // The client's header, as https://developer.chatwork.com/docs/oauth.md gives it, read 2026-12-30:
+  // それらをコロン`:`で結合した文字列をBase64でエンコードしてください
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.chatwork.com/packages/oauth2/login.php', tokenUrl: 'https://oauth.chatwork.com/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'x-chatworktoken' } }],
   scopes: { default: ['users.profile.me:read', 'rooms.info:read', 'rooms.messages:read', 'contacts.all:read', 'rooms.messages:write', 'offline_access'] },
   http: { baseUrl: 'https://api.chatwork.com/v2', retry: { wait: { header: 'x-ratelimit-reset', unit: 'epochSeconds' } } },
   identify: { request: { path: '/me' }, id: 'account_id', name: ['name', 'login_mail'] },

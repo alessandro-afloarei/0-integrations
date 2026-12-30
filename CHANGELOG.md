@@ -11,6 +11,10 @@
 - **Fixed: `clientAuth: 'basic'` leaves `*`, `-`, `_` and `.` as they are** in the client ID and secret, as the URL Standard serializes a form. Before, they
   were percent-encoded too, which a token server that does not decode the pair refuses. This changes the header 23 entries sign in with, and
   the one 5 more send with their revoke. A server that decodes the pair reads the same values; no real account has signed in with the new header yet.
+- **Fifteen more providers get the client ID and secret plain, as their own page describes them:** Airtable, AWeber, Chatwork, Figma, Fortnox, Front, GoTo Meeting,
+  Greenhouse, Klaviyo, Mollie, Pipedrive, Pleo, QuickBooks, Ramp and Xero now declare `clientAuth: 'basicRaw'`, the plain pair in base64. This changes what is
+  sent only for an ID or secret with a character such as `+`, `/`, `=` or `~`, and a client ID with a `:` is refused. Airtable's page
+  says base64url where the library sends base64: they differ only when the base64 holds a `+` or a `/`. No real account has signed in with it yet.
 - **A provider's webhook wakes the sync.** `syncWorker` has `onDelivery`, to give the handler's deliveries to: it finds the connections to the account a
   delivery names and makes the streams that read that kind of record due 5 seconds later, so a change is stored seconds after it was made, not at the next
   scheduled pass. The deliveries of one bulk edit make one run, and the schedule still reads what a lost webhook missed. `pipedriveCrm()` reads Pipedrive's

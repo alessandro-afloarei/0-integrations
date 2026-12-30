@@ -7,7 +7,9 @@ const pageSize = { pageSize: { in: 'query', type: 'integer', description: '100 b
 const where = { where: { in: 'query', type: 'string', description: 'A filter on an element, such as Status=="ACTIVE".' } } as const;
 export const xero = defineProvider({
   id: 'xero', name: 'Xero', docs: 'https://developer.xero.com/documentation/guides/oauth2/auth-flow', categories: ['finance'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.xero.com/identity/connect/authorize', tokenUrl: 'https://identity.xero.com/connect/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' }, reusesGrant: true, help: 'Its invoice permission also lets it change, delete and void invoices and bills, email sales invoices out of Xero, and manage credit notes, quotes, purchase orders and repeating invoices; its contact permission also manages contact groups.' }],
+  // The client's header, as https://developer.xero.com/documentation/guides/oauth2/auth-flow gives it, read 2026-12-30:
+  // "Basic " + base64encode(client_id + ":" + client_secret)
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://login.xero.com/identity/connect/authorize', tokenUrl: 'https://identity.xero.com/connect/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' }, reusesGrant: true, help: 'Its invoice permission also lets it change, delete and void invoices and bills, email sales invoices out of Xero, and manage credit notes, quotes, purchase orders and repeating invoices; its contact permission also manages contact groups.' }],
   scopes: { default: ['offline_access', 'accounting.contacts', 'accounting.invoices', 'accounting.settings.read'] },
   revoke: { url: 'https://identity.xero.com/connect/revocation', token: ['refresh'] },
   http: { baseUrl: 'https://api.xero.com/api.xro/2.0', bases: { api: 'https://api.xero.com' }, headers: { accept: 'application/json', 'xero-tenant-id': '{tenantId}' }, retry: { onlyStated: true } },

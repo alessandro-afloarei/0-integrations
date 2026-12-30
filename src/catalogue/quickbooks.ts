@@ -9,7 +9,9 @@ const id = { id: { in: 'path', type: 'string', required: true, description: 'The
 const contactFields = { DisplayName: { in: 'body', type: 'string', description: 'Unique across customers, vendors and employees.' }, GivenName: bodyStr, FamilyName: bodyStr, CompanyName: bodyStr, BillAddr: { in: 'body', type: { 'Line1?': 'string', 'City?': 'string', 'Country?': 'string', 'PostalCode?': 'string' } } } as const;
 export const quickbooks = defineProvider({
   id: 'quickbooks', name: 'QuickBooks Online', docs: `${ref}/develop/authentication-and-authorization/oauth-2.0`, categories: ['finance'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://appcenter.intuit.com/connect/oauth2', tokenUrl: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+  // The client's header, as https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0 gives it, read 2026-12-30:
+  // "Basic " + base64encode(client_id + ":" + client_secret)
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://appcenter.intuit.com/connect/oauth2', tokenUrl: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['com.intuit.quickbooks.accounting'] },
   revoke: { url: 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke', token: ['refresh'] },
   save: { realmId: 'callback.realmId' },

@@ -4,7 +4,9 @@ const meetingId = { meetingId: pathInt } as const;
 const ref = 'https://developer.goto.com/GoToMeetingV1#operation';
 export const gotomeeting = defineProvider({
   id: 'gotomeeting', name: 'GoTo Meeting', docs: 'https://developer.goto.com/guides/Authentication/03_HOW_accessToken/', categories: ['meetings'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://authentication.logmeininc.com/oauth/authorize', tokenUrl: 'https://authentication.logmeininc.com/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+  // The client's header, as https://developer.goto.com/guides/Authentication/03_HOW_accessToken/ gives it, read 2026-12-30:
+  // The Authorization header needs to be the client ID and secret encoded in base64 format.
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://authentication.logmeininc.com/oauth/authorize', tokenUrl: 'https://authentication.logmeininc.com/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }],
   scopes: { default: [] },
   http: { baseUrl: 'https://api.getgo.com', retry: { defaultWaitMs: 1000 } },
   identify: { request: { path: '/identity/v1/Users/me' }, id: 'id', name: ['displayName', 'userName'] },
