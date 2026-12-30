@@ -23,6 +23,7 @@ Every other Salesforce operation is on the [catalogue entry](../providers/salesf
 ## Limits to know
 
 - **Not run against a real org yet.** The entry, the source and the common shape follow Salesforce's documentation, read 2026-12-28.
+- **No webhook wakes the sync.** Salesforce has no call that registers an address for record changes. It publishes them as Change Data Capture events, which an app pulls over a stream of its own (the Pub/Sub API, which is gRPC, or the older CometD), and the library reads neither. A change in Salesforce is stored at the next scheduled pass, or when you call [`syncNow`](sync.md#run-a-stream-now-syncnow).
 - **Named fields are plain names:** `Email` or `Tier__c`, not `Owner.Name`. The names travel in the address of the request, which Salesforce limits to 16,384 bytes together with the headers.
 - **A deal's `currency`** is `null` in an org with one currency, which has no `CurrencyIsoCode`.
 - **A deal's `stageId`** is the stage's `ApiName`, `pipelineId` is absent, and so is `contactId`: an opportunity's contacts are roles in a list of their own.
