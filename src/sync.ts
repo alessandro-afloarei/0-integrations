@@ -123,9 +123,13 @@ export function syncWorker(config: {
     if (await used()) return;
     const client = await opened();
     if (!client) return;
-    await source.unfollow(client, { url, account });
-    // A connection that was enabled meanwhile may have found the webhook there just before it went: it is made again, which finds one that is there already.
-    if (await used()) await source.follow?.(client, hook);
+    // Until what was done last fits what is synced. A connection that was enabled meanwhile may have found the webhook there just before it went, so it is
+    // made again, which finds one that is there already. And one that was removed while it was being made found none to take back, so it is taken back again.
+    do {
+      await source.unfollow(client, { url, account });
+      if (!await used()) return;
+      await source.follow?.(client, hook);
+    } while (!await used());
   };
 
   const claimNext = async () => {

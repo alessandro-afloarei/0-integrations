@@ -367,6 +367,23 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect([failing.errors.at(-1), await worker.status(two, second), await world.rows(two, 'contacts')]).toEqual([[down], [], []]);
   });
 
+  test('a webhook that is made again for a connection which is removed meanwhile is taken back again', async () => {
+    const key = randomUUID(), second = { ...owner, ownerId: 'second' };
+    const [{ connectionId: one }, { connectionId: two }] = [await world.connect(key), await world.connect(key, second)];
+    // The other connection is enabled once the webhook is gone, and removed while it is being made again: its own removal finds none to take back.
+    let step = 0;
+    const { asked, errors } = followed({}, undefined, async () => { if (step === 2) { step = 3; await worker.remove(two, second); } },
+      async () => { if (step === 1) { step = 2; await worker.enable(two, second, { streams: ['contacts'] }); } });
+    put('contacts', 1);
+    await worker.enable(one, owner, { streams: ['contacts'] });
+    await drain();
+    step = 1;
+    await worker.remove(one, owner);
+    // Taken back, made again, taken back by the other's removal, which was before it was made, and so once more at the end.
+    expect(asked.slice(1).map(([name]) => name)).toEqual(['unfollow', 'follow', 'unfollow', 'unfollow']);
+    expect([await worker.status(one, owner), await worker.status(two, second), errors]).toEqual([[], [], []]);
+  });
+
   test('a turn that makes the webhook while the connection is removed takes it back itself, and one whose stream was only started over leaves it', async () => {
     put('contacts', 1);
     // Removed in the middle: `remove` has looked for the webhook already, so the turn, whose stream is gone, looks again.
