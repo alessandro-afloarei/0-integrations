@@ -53,7 +53,7 @@ webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
 
 - **For a day:** an event whose next try would come more than 24 hours after it was saved is given up. Its row stays in `integrations.outbox` with `failed_at` and `last_error`, and `onError` is told once.
 - **Send a given-up event again** with `update integrations.outbox set failed_at = null, next_try_at = now() where id = $1 and receiver = $2`. It gets one more try. Delete the rows you have dealt with: nothing else removes them.
-- **Its other events wait with it:** while a receiver fails, the events for it that are due wait up to a minute at a time, so that another receiver's are not kept waiting behind them. Once it answers again, each goes out as it comes due.
+- **Its other events wait with it:** while a receiver fails, the events for it that are due wait up to a minute at a time, so that another receiver's are not kept waiting behind them, and never past the end of their own day, when each gets its last try. Once it answers again, each goes out as it comes due.
 - **A receiver you remove** from `receivers` has its waiting events given up at the next try, with `receiver_unknown`. To change a receiver's secret, change it in `receivers`: the next try signs with the new one.
 
 ## Limits to know

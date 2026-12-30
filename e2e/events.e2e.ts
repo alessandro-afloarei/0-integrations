@@ -156,6 +156,26 @@ describe('the events sent out, on a real Postgres', { timeout: 30_000 }, () => {
     expect(await rows()).toEqual([]);
   });
 
+  test('an event is held no later than the end of its day, so that one behind a receiver that fails at every new event still gets its last try and is given up', async () => {
+    const { errors, outbox } = world({ [OPS]: 500 }), events = outbox();
+    await events.add(completed);
+    const [{ id } = { id: '' }] = await rows();
+    // Its day ends in three seconds, and a newer event fails first: the hold of five seconds ends with the day.
+    await sql`update integrations.outbox set created_at = now() - interval '24 hours' + interval '3 seconds', next_try_at = now() + interval '1 second'`;
+    await events.add(held);
+    expect(await drain(events)).toEqual({ deliveries: 1 });
+    expect((await rows()).map(({ attempts, wait }) => [attempts, wait])).toEqual([[0, 3], [1, 5]]);
+    // Once its day is over, the next failure of a newer event does not move it: it is due, tried, and given up.
+    await sql`update integrations.outbox set created_at = now() - interval '25 hours', next_try_at = now() + interval '1 second' where id = ${id}`;
+    await sql`update integrations.outbox set next_try_at = now() where id <> ${id}`;
+    expect(await drain(events)).toEqual({ deliveries: 1 });
+    expect((await rows()).map(({ attempts, wait }) => [attempts, wait])).toEqual([[0, 1], [2, 20]]);
+    await sql`update integrations.outbox set next_try_at = now() where id = ${id}`;
+    expect(await drain(events)).toEqual({ deliveries: 1 });
+    expect((await rows())[0]).toMatchObject({ attempts: 1, failed: true });
+    expect(errors).toEqual([[new Error('event_undelivered: status_500'), { id, receiver: OPS, type: 'sync.pass_completed' }]]);
+  });
+
   test('an event whose next try would come more than a day after it is given up: it stays, is told to onError once, and is not tried again', async () => {
     const { calls, errors, outbox } = world({ [OPS]: 500 }), events = outbox();
     await events.add(completed);

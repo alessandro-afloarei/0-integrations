@@ -67,13 +67,15 @@ export function eventOutbox(config: { query: Query; receivers: readonly Receiver
     // An event for a receiver that is no longer configured has nowhere to go: it is given up at once.
     const wait = failure === 'receiver_unknown' ? WINDOW_S + 1 : Math.min(FIRST_WAIT_S * 4 ** attempts, MAX_WAIT_S);
     // The others are held only where no one else is writing to them: two failures at one receiver would else wait for each other's row, and one be ended as a deadlock.
+    // And never past the end of their day: with a new event failing every few seconds, one held each time would never be tried again, and so never given up.
+    const until = (of: string) => `least(now() + least($4::integer, ${String(HOLD_S)}) * interval '1 second', ${of}created_at + ${String(WINDOW_S)} * interval '1 second')`;
     const [tried] = await query(`with tried as (update integrations.outbox set attempts = attempts + 1, last_error = $3, claimed_by = null, claimed_until = null,
         next_try_at = now() + $4::integer * interval '1 second',
         failed_at = case when now() + $4::integer * interval '1 second' > created_at + ${String(WINDOW_S)} * interval '1 second' then now() end
       where id = $1 and receiver = $2 and claimed_by = $5 returning failed_at),
-    held as (update integrations.outbox set next_try_at = now() + least($4::integer, ${String(HOLD_S)}) * interval '1 second'
+    held as (update integrations.outbox set next_try_at = ${until('')}
       where (id, receiver) in (select o.id, o.receiver from integrations.outbox o, tried
-        where o.receiver = $2 and o.id <> $1 and o.failed_at is null and o.next_try_at < now() + least($4::integer, ${String(HOLD_S)}) * interval '1 second'
+        where o.receiver = $2 and o.id <> $1 and o.failed_at is null and o.next_try_at < ${until('o.')}
         for update of o skip locked))
     select failed_at is not null as given_up from tried`, [id, receiver, failure, wait, claim]);
     if (tried?.given_up === true) onError(new Error(`event_undelivered: ${failure}`), { id, receiver, type });
