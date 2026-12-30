@@ -17,6 +17,16 @@ test('a receiver needs an http or https address, given once, and a secret as Sta
   for (const fine of [url, 'http://localhost:3000/events']) expect(() => outbox([{ url: fine, secret: SECRET }, { url: `${fine}/2`, secret: 'whsec_YQ==' }, { url: `${fine}/3`, secret: 'whsec_YQ' }])).not.toThrow();
 });
 
+test('a time limit and a poll are a time that a timer can wait', () => {
+  const receivers = [{ url: 'https://ops.example.com/events', secret: SECRET }], query = vi.fn(() => Promise.resolve([]));
+  for (const ms of [-1, 0, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+    expect(() => eventOutbox({ query, receivers, onError: vi.fn(), timeoutMs: ms }), String(ms)).toThrow(new TypeError('timeout_invalid'));
+    expect(() => eventOutbox({ query, receivers, onError: vi.fn(), pollMs: ms }), String(ms)).toThrow(new TypeError('poll_invalid'));
+  }
+  expect(() => eventOutbox({ query, receivers, onError: vi.fn(), timeoutMs: 1, pollMs: 2_147_483_647 })).not.toThrow();
+  expect(query).not.toHaveBeenCalled();
+});
+
 test('add asks the database nothing for an event that no receiver wants, and reports a database that fails without throwing', async () => {
   const unwanted = outbox([{ url: 'https://ops.example.com/events', secret: SECRET, types: ['sync.failing'] }]);
   await unwanted.events.add(event);

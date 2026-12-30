@@ -19,6 +19,7 @@ Apply [`postgres-007.sql`](postgres.md#migrations) first. It adds `integrations.
 - **`add(event)`:** give it as `onEvent` to `integrations()`, to `syncWorker()` or to both. It saves the event once for each receiver that wants its type. The events are those of [`IntegrationEvent`](handler.md#the-config) and of [`SyncEvent`](sync.md#states-and-reasons): they name connections, streams and counts, and never hold a record or a secret.
 - **`run(signal)`** sends what is due, four at a time, until the signal aborts, then lets each request under way end. Any number of processes can call it on one database: each event goes to one of them at a time.
 - **`tick({ until })`** sends what is due, one after the other, and returns `{ deliveries }`: for cron and serverless, as the worker's [`tick`](sync.md#cron-and-serverless-tick).
+- **`timeoutMs`, `pollMs`:** how long a receiver has to answer, 15 seconds unless you say, and how long `run` waits when nothing is due, 1 second. Each is from 1 to 2,147,483,647 milliseconds, or the call throws `timeout_invalid` or `poll_invalid`.
 - **`onError(error, at?)`** gets an event that was given up, as `event_undelivered: <why>` with `at: { id, receiver, type }`, and a database error that kept an event from being saved or sent, without `at`.
 
 ## What a receiver gets
