@@ -93,15 +93,18 @@ assert.equal(consent.searchParams.get('redirect_uri'), origin + '/api/integratio
 assert.ok(consent.searchParams.get('state'));
 `);
   run('node', ['start.mjs']);
-  add(`@modelcontextprotocol/server@${version('@modelcontextprotocol/server')}`);
   write('mcp.ts', `import { mcpHandler } from '0-integrations/mcp';
 import type { AgentTool } from '0-integrations/tools';
 declare const tools: AgentTool[];
 export const answer: Promise<Response> = mcpHandler({ name: 'consumer', version: '1.0.0' })(new Request('https://app.test/mcp'), tools);
 `);
-  run('node', ['--input-type=module', '--eval', `import { mcpHandler } from '0-integrations/mcp';
+  for (const sdk of ['2.0.0', version('@modelcontextprotocol/server')]) {
+    add(`@modelcontextprotocol/server@${sdk}`);
+    run(tsc, ['-p', dir]);
+    run('node', ['--input-type=module', '--eval', `import { mcpHandler } from '0-integrations/mcp';
     const { status } = await mcpHandler({ name: 'consumer', version: '1.0.0' })(new Request('https://app.test/mcp'), []);
     if (status !== 405) throw new Error('the MCP endpoint answered a GET with ' + status);`]);
+  }
   write('screen.tsx', example('Connect UI', 'tsx'));
   for (const peers of [['react@18.2.0', '@types/react@18.2.0', '@types/scheduler@0.16.8'],
     [`react@${version('react')}`, `@types/react@${version('@types/react')}`]]) {

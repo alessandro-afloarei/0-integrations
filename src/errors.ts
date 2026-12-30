@@ -31,3 +31,10 @@ export class RefreshBusy extends Error {
     this.name = 'RefreshBusy';
   }
 }
+
+export class ConnectionChanged extends Error {
+  constructor() {
+    super('connection_changed');
+    this.name = 'ConnectionChanged';
+  }
+}

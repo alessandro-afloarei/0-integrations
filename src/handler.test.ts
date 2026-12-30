@@ -11,7 +11,7 @@ import { unipile } from './catalogue/unipile.js';
 import { saleor } from './catalogue/saleor.js';
 import { wix } from './catalogue/wix.js';
 import { zoom } from './catalogue/zoom.js';
-import { GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
+import { ConnectionChanged, GrantRevoked, ProviderHttpError, SecretUnavailable } from './errors.js';
 import type { Keys, PaceAsk } from './credentials.js';
 import { errorResponse, integrations, type IntegrationEvent } from './handler.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
@@ -1037,6 +1037,50 @@ test('overlapping batches release all claims on conflict or failure and keep eve
   expect(delivered).toEqual([['+x'], ['+y', '-x', '+z', '-z', ...ids.map(id => `+${id}`)]]);
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThan(ids.length);
+});
+
+test('disconnect answers false for a connection that is not there, and throws ConnectionChanged for one a refresh renewed meanwhile, which stays', async () => {
+  const owner = { tenantId: 't1', ownerId: 'u1' };
+  const store = memoryStore(), ks = keySource({ 1: keyB64() });
+  const entry = signInWith(acme, 'key');
+  const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: ks }).seal(owner.tenantId, 'c1', { apiKey: 'k' });
+  await store.connections.insert({ ...owner, id: 'c1', provider: entry.id, kind: 'key', account: null, accountKey: null, values: {}, sealed });
+  let renewed = false;
+  const app = integrations({
+    entries: [entry], baseUrl: 'https://app.test/api', keys: memoryKeys(), keySource: ks,
+    store: { ...store, connections: { ...store.connections, remove: async (...args) => {
+      // What a refresh does between the read and the removal: the same grant under a new version.
+      if (!renewed) renewed = await store.connections.replace('c1', sealed, 1);
+      return store.connections.remove(...args);
+    } } },
+    user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  expect(await app.disconnect('none', owner)).toBe(false);
+  expect(await app.disconnect('c1', { ...owner, ownerId: 'u2' })).toBe(false);
+  await expect(app.disconnect('c1', owner)).rejects.toBeInstanceOf(ConnectionChanged);
+  expect(await store.connections.get('c1')).not.toBeNull();
+  expect(await app.disconnect('c1', owner)).toBe(true);
+  expect(await app.disconnect('c1', owner)).toBe(false);
+});
+
+test('disconnect throws SecretUnavailable for a connection whose secret the store no longer has, and answers false once the connection is gone too', async () => {
+  const owner = { tenantId: 't1', ownerId: 'u1' };
+  const store = memoryStore(), ks = keySource({ 1: keyB64() });
+  const entry = signInWith(acme, 'key');
+  const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: ks }).seal(owner.tenantId, 'c1', { apiKey: 'k' });
+  await store.connections.insert({ ...owner, id: 'c1', provider: entry.id, kind: 'key', account: null, accountKey: null, values: {}, sealed });
+  let goneToo = false;
+  const app = integrations({
+    entries: [entry], baseUrl: 'https://app.test/api', keys: memoryKeys(), keySource: ks,
+    store: { ...store, connections: { ...store.connections, read: async id => {
+      if (goneToo) await store.connections.remove(id, owner.tenantId, owner.ownerId);
+      return null;
+    } } },
+    user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  await expect(app.disconnect('c1', owner)).rejects.toBeInstanceOf(SecretUnavailable);
+  goneToo = true;
+  expect(await app.disconnect('c1', owner)).toBe(false);
 });
 
 test('open throws SecretUnavailable when stored key or token secret has an invalid shape', async () => {
