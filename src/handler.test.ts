@@ -1063,6 +1063,26 @@ test('disconnect answers false for a connection that is not there, and throws Co
   expect(await app.disconnect('c1', owner)).toBe(false);
 });
 
+test('disconnect throws SecretUnavailable for a connection whose secret the store no longer has, and answers false once the connection is gone too', async () => {
+  const owner = { tenantId: 't1', ownerId: 'u1' };
+  const store = memoryStore(), ks = keySource({ 1: keyB64() });
+  const entry = signInWith(acme, 'key');
+  const sealed = await createVault({ tenantKeys: store.tenantKeys, keys: ks }).seal(owner.tenantId, 'c1', { apiKey: 'k' });
+  await store.connections.insert({ ...owner, id: 'c1', provider: entry.id, kind: 'key', account: null, accountKey: null, values: {}, sealed });
+  let goneToo = false;
+  const app = integrations({
+    entries: [entry], baseUrl: 'https://app.test/api', keys: memoryKeys(), keySource: ks,
+    store: { ...store, connections: { ...store.connections, read: async id => {
+      if (goneToo) await store.connections.remove(id, owner.tenantId, owner.ownerId);
+      return null;
+    } } },
+    user: () => Promise.resolve(owner), returnTo: '/settings', onRevokeFailed: () => undefined,
+  });
+  await expect(app.disconnect('c1', owner)).rejects.toBeInstanceOf(SecretUnavailable);
+  goneToo = true;
+  expect(await app.disconnect('c1', owner)).toBe(false);
+});
+
 test('open throws SecretUnavailable when stored key or token secret has an invalid shape', async () => {
   const owner = { tenantId: 't1', ownerId: 'u1' };
   const store = memoryStore(), ks = keySource({ 1: keyB64() });

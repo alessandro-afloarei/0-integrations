@@ -50,7 +50,7 @@ const gmail = client(google, {
 
 The default suits background work: a rate-limited call can wait up to 60 seconds before its retry. Where a person is waiting, choose one:
 
-- **One call:** pass `signal: AbortSignal.timeout(5_000)`. It bounds the whole call, waits included, which then fails with `unavailable`.
+- **One call:** pass `signal: AbortSignal.timeout(5_000)`. It ends the request and any wait for a retry, and the call fails with `unavailable`. Reading the stored token, and renewing one that has expired, are not bounded by it.
 - **Every call of an entry:** give [`integrations`](handler.md) or `client` the entry with a lower `retry.maxWaitMs`. When the provider asks for a longer wait, the call fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
 
 ```ts

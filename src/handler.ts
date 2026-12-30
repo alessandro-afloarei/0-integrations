@@ -499,7 +499,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const row = await owned(connectionId, owner);
     if (!row) return false;
     const kept = await connections.read(connectionId);
-    if (!kept || kept.tenantId !== owner.tenantId) return false;
+    if (kept?.tenantId !== owner.tenantId) {
+      if (await owned(connectionId, owner)) throw new SecretUnavailable();
+      return false;
+    }
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;

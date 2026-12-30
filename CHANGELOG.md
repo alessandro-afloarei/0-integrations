@@ -8,7 +8,7 @@
 - **`disconnect()` no longer answers `false` for a connection that is still there.** When a token refresh or a reconnect saves a new grant while it runs, it now throws
   `ConnectionChanged`, from `0-integrations/errors`; `false` means only that this owner has no such connection. Before, an app that took `false` for "gone" could
   tell a person so while the account was connected, or delete a user and leave the new grant unrevoked. Catch it and call `disconnect` again. The HTTP route
-  still answers `409 connection_changed`.
+  still answers `409 connection_changed`. For a connection whose secret the store no longer has, it throws `SecretUnavailable`, as `open()` does.
 - **`0-integrations/mcp` accepts `@modelcontextprotocol/server` from 2.0.0 on**, not only from 2.6.0. npm refused to install the library in an app with an
   older 2.x, although the peer is optional.
 - **The guides say how to bound a call a person waits on** ([`client`](docs/modules/client.md#calls-a-person-waits-on)), and that connections cannot be read without
