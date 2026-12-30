@@ -76,7 +76,7 @@ queue.process('sync', async job => {
 - **Bookmark:** where the next page starts, saved with each page. After a finished pass of a stream that reads changes, it is the time to read them from.
 - **Sweep:** the end of a full pass, which marks the records that are gone as deleted.
 
-Apply [`postgres-005.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
+Apply [`postgres-005.sql` and `postgres-006.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
 
 Give every process that calls `run` or `tick` on one database the same `sources`, `onChanges` and `keep`. A process without `onChanges` saves changes that are then never handed over. One that lacks a source blocks that source's streams for 15 minutes at a time.
 
@@ -94,7 +94,7 @@ await worker.enable(connectionId, owner);                      // once per conne
 await worker.run(signal);                                      // in a long-running process, until the signal aborts
 ```
 
-Always pass `onError`: when `run` cannot claim a stream, as without `postgres-005.sql`, it keeps trying and reports the error only there.
+Always pass `onError`: when `run` cannot claim a stream, as without `postgres-005.sql`, it keeps trying and reports the error only there. Without `postgres-006.sql` no pass can end, which it reports there too.
 
 - **`app`, `store`, `query`:** the [`handler`](handler.md) that has the provider in its `entries`, the `ConnectionStore` it uses, and the [`Query`](postgres.md#setup) for the database with the two tables.
 - **`sources`:** one source per provider. `catalogueSource(entry, streams, { minIntervalMs? })` builds one from paged operations of a [catalogue entry](catalogue.md). A stream takes `args`, which win over the ones given to `enable`, and `stable: true` (see [Deletions](#deletions)). An operation that is not paged throws `stream_unpaged`. [`hubspotCrm()`](hubspot.md#sync), [`pipedriveCrm()`](pipedrive.md), [`salesforceCrm()`](salesforce.md), [`attioCrm()`](attio.md#crm-sync) and [`closeCrm()`](close.md) are ready sources, and [`crmRecord`](crm.md) reads their records in one shape.
@@ -176,7 +176,7 @@ A catalogue stream reads changes when its operation declares [`since`](client.md
 
 ### Run a stream now: `syncNow`
 
-`syncNow(connectionId, owner, streams?)` makes waiting streams due at once and returns how many it moved. A hundred calls make one run. A stream that is being read at that moment is left alone, so a change that comes too late for that pass is read on the next scheduled one.
+`syncNow(connectionId, owner, streams?)` makes waiting streams due at once and returns how many it moved. A hundred calls make one run. A pass that is under way goes on as it is, and may be past what changed: the stream is read again 5 seconds after that pass ends, and counts as moved for the first call during the pass.
 
 ### Follow a provider's webhooks: `onDelivery`
 
@@ -191,7 +191,8 @@ const worker = syncWorker({ app, store, query, sources: [pipedriveCrm()] });
 `onDelivery(delivery)` finds the connections to the account the delivery names, whoever owns them, and makes their streams that read that kind of record due 5 seconds later.
 
 - **A burst is one run:** the deliveries of those 5 seconds, such as the hundreds of one bulk edit, are read by one pass.
-- **Keep the schedule:** a webhook can get lost, and one that arrives while its stream is being read moves nothing. The next scheduled pass reads what either missed.
+- **During a pass:** a delivery that arrives while a pass of its stream is under way does not interrupt it. The stream is read again 5 seconds after that pass ends, so a change the pass was already past is stored then. After a long full pass, that is when it ends.
+- **Keep the schedule:** a webhook can get lost. The next scheduled pass reads what it missed.
 - **Deletions:** a webhook about a deletion does not delete the record. On a stream that reads changes, the woken pass is a changes pass, which never marks a deletion: that waits for the [full passes](#deletions).
 - **Waits:** it does not cut short a wait that a provider or a failure asked for, nor one for a person (`reconnect_needed`, `stream_unknown`), which `syncNow` ends.
 - **Other providers:** a delivery of a provider whose source reads none changes nothing, so one `onDelivery` can take every entry's. For those, find the connection yourself and call `syncNow`.

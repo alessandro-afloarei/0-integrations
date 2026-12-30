@@ -494,6 +494,71 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await world.sql`select distinct generation, missing_since from integrations.records`).toEqual([{ generation: '1', missing_since: null }]);
   });
 
+  // A worker whose source reads a delivery as its account's contacts having changed, and such a delivery.
+  const WAKES = (body: unknown) => [{ account: String(body), streams: ['contacts'] }];
+  const tell = async (by = worker) => by.onDelivery({ entry: world.entry, request: { method: 'POST', url: 'https://kit.test/integrations/webhooks/crm', headers: new Headers(),
+    rawBody: new TextEncoder().encode(JSON.stringify(await accountOf())) } });
+
+  test('a delivery during a pass has the stream read again five seconds after the pass ends, which stores what the pass was past, and the pass after that waits for its schedule', async () => {
+    // While the first page is handed over, its first contact changes at the provider, which says so a hundred times.
+    worker = watching({ sources: [{ ...world.source, wakes: WAKES }] }, async page => {
+      if (page !== 1) return;
+      world.crm.put('contacts', { id: 1, name: 'changed' });
+      await Promise.all(Array.from({ length: 100 }, () => tell()));
+    });
+    put('contacts', 1, 2, 3);
+    expect(await sync('contacts')).toEqual({ turns: 1 });
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ name: 'n1' });
+    expect(await row()).toMatchObject({ pass: null, state: 'idle' });
+    await between(3, 5);
+    await again();
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ name: 'changed' });
+    expect(told()).toEqual(['sync.pass_completed', 'sync.pass_completed']);
+    await between(290, 300);
+  });
+
+  test('a pass that is under way is noted once and not moved, whatever it waits for; a turn that has no pass yet and a disabled stream are not noted', async () => {
+    const sources = [{ ...world.source, wakes: WAKES }];
+    worker = watching({ sources });
+    put('contacts', 1);
+    await sync('contacts');
+    const noted = async () => (await world.sql<{ noted: boolean | null }[]>`select woken_at >= pass_started_at as noted from integrations.syncs`)[0]?.noted;
+    const set = (to: string) => world.sql.unsafe(`update integrations.syncs set next_run_at = now() + interval '1 hour', ${to}`);
+    const HELD = "claimed_by = 'w', claimed_until = now() + interval '1 hour'";
+    expect(await noted()).toBeNull();
+    // Between two turns of a pass that waits for the provider: the wait stands.
+    await set("pass = 'changes', reason = 'rate_limited'");
+    await tell();
+    expect(await noted()).toBe(true);
+    await between(3590, 3600);
+    const { woken_at: first } = await row();
+    await tell();
+    expect([await worker.syncNow(connectionId, owner), (await row()).woken_at]).toEqual([0, first]);
+    // A note from before the pass began says nothing about it. Held by a worker, the pass is noted by the first call and by no second one.
+    await set(`woken_at = pass_started_at - interval '1 second', reason = null, ${HELD}`);
+    expect(await noted()).toBe(false);
+    expect([await worker.syncNow(connectionId, owner), await worker.syncNow(connectionId, owner), await noted()]).toEqual([1, 0, true]);
+    await between(3590, 3600);
+    // A pass that waits for a person is moved by syncNow, and noted with it.
+    await set("woken_at = null, reason = 'reconnect_needed', claimed_by = null, claimed_until = null");
+    expect([await worker.syncNow(connectionId, owner), await noted()]).toEqual([1, true]);
+    expect(await waits()).toBeLessThanOrEqual(0);
+    // The note has the time of the delivery, whenever the transaction it is part of began: here before the pass did.
+    await world.sql.begin(async tx => {
+      await tx`select 1`;
+      await set('woken_at = null, pass_started_at = clock_timestamp()');
+      await tell(watching({ sources, query: queryOf(tx) }));
+    });
+    expect(await noted()).toBe(true);
+    // The pass of a turn that has none yet begins after the call, and a disabled stream has nothing read.
+    await set(`woken_at = null, reason = null, pass = null, ${HELD}`);
+    await tell();
+    expect([await worker.syncNow(connectionId, owner), await noted()]).toEqual([0, null]);
+    await set("pass = 'changes', state = 'disabled'");
+    await tell();
+    expect([await worker.syncNow(connectionId, owner), await noted()]).toEqual([0, null]);
+  });
+
   test('a full pass whose worker died after the last page and before the end completes on the next turn, and delivers nothing again', async () => {
     put('contacts', 1, 2, 3);
     put('notes', 1, 2, 3);
@@ -1413,6 +1478,21 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await row()).toMatchObject({ last_full_at, fresh_as_of, held_generation: null });
     expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'full', changed: 0, deleted: 30 });
     expect(heldEvents()).toEqual([30]);
+  });
+
+  test('a delivery that made a held stream due is read five seconds after the sweep that a person confirmed before the stream ran', async () => {
+    await holdThirty();
+    worker = watching({ sources: [{ ...world.source, wakes: WAKES }] });
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour'`;
+    await tell();
+    await between(3, 5);
+    expect(await confirm(30)).toBe(true);
+    expect(await drain()).toEqual({ turns: 1 });
+    expect(await status()).toMatchObject({ state: 'idle', live: 70, deleted: 30 });
+    await between(3, 5);
+    await again();
+    expect(events.at(-1)).toMatchObject({ type: 'sync.pass_completed', pass: 'changes' });
+    await between(290, 300);
   });
 
   test.each([
