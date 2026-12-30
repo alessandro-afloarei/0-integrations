@@ -11,9 +11,10 @@
   the worker creates none. It follows HubSpot's pages: no delivery of a real app has been verified yet. See the [HubSpot guide](docs/modules/hubspot.md#webhooks).
 - **Fixed: during an upgrade from before 0.18.0, a late deauthorization notice could remove a newer sign-in.** [postgres-003.sql](src/postgres-003.sql) gave
   `authorized_at` a default. With the file applied and the old code still running, a person who removed the app at Zoom, the one entry with such a notice,
-  and signed in again kept the time of the first sign-in, so new code that then handled the notice removed the new grant. The file sets no default now;
-  with a copy from 0.18.0 to 0.21.0, leave out its `set default` line. An app that already runs 0.18.0 or later everywhere has nothing to do. One case is
-  left while both versions run: the new code refreshes a grant and the old code then replaces it. It ends when the old code stops writing to the table.
+  and signed in again kept the time of the first sign-in, so new code that then handled the notice removed the new grant. The file sets no default now, and
+  applied again it removes the one it set: do so if you applied it from 0.18.0 to 0.21.0 and older code still runs. An app that already runs 0.18.0 or
+  later everywhere has nothing to do. One case is left while both versions run: the new code refreshes a grant and the old code then replaces it. It ends
+  when the old code stops writing to the table.
 
 ## 0.21.0
 

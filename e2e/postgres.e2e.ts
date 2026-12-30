@@ -165,6 +165,29 @@ describe('the Postgres adapter on a real server', () => {
     expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: Date.now() + 1000 })).toBe(true);
   });
 
+  test('postgres-003.sql applied again removes the default its first version gave authorized_at', async () => {
+    const file = readFileSync('src/postgres-003.sql', 'utf8');
+    const standing = () => pool`select column_default from information_schema.columns
+      where table_schema = 'integrations' and table_name = 'connections' and column_name = 'authorized_at'`;
+    await pool`alter table integrations.connections alter column authorized_at set default clock_timestamp()`;
+    await pool.unsafe(file);
+    expect(await standing()).toEqual([{ column_default: null }]);
+  });
+
+  test('a connection saved late in a transaction outlives a deauthorization from after the transaction began', async () => {
+    const row = connection();
+    const notice = await pool.begin(async held => {
+      await held`select now()`;
+      await sleep(20);
+      const at = Date.now();
+      await sleep(20);
+      await postgresStore(queryOf(held)).connections.insert(row);
+      return at;
+    });
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: notice })).toBe(false);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId)).toBe(true);
+  });
+
   test('a refresh of a new connection keeps the time it was authorized', async () => {
     const row = connection();
     await store.connections.insert(row);
