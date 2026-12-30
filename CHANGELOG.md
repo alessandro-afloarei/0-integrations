@@ -3,7 +3,22 @@
 > [!NOTE]
 > Release history, newest first, with upgrade notes for breaking changes.
 
-## Unreleased
+## 0.21.0
+
+### Upgrade
+
+From 0.20.0 there is no SQL file to apply. From an earlier version, follow the upgrade notes of 0.20.0 and of each version in between first.
+
+- **`syncWorker` users: `enable` without `streams` now starts eight streams** for a connection to HubSpot, Pipedrive or Salesforce, where it
+  started three. The new ones store the text of notes, tasks, calls, meetings and emails. To keep the three, pass
+  `streams: ['contacts', 'companies', 'deals']`. A connection enabled before the upgrade keeps the streams it has until you call `enable` for it again.
+- **Pipedrive's new streams need more scopes with OAuth:** `users:read` for `owners`, `activities:read` for `tasks` and `activities`, and `deals:read` or
+  `contacts:read` for `notes`. A stream whose scope is missing fails, and the others go on.
+- **An app that overrides Notion's entry** to send the client ID and secret plain can remove the override.
+- **A client ID with a `:` is now refused** by Notion and the fifteen providers listed below, as the plain pair cannot carry one.
+- **In TypeScript, `CrmStream` has five more names.** A `switch` or a `Record` that must cover every stream needs them.
+
+### Fixes and additions
 
 - **Fixed: connecting Notion with OAuth 2 no longer fails with `rejected`.** Notion's authorization guide gives the header as the base64 of the
   plain `CLIENT_ID:CLIENT_SECRET`; the library encoded the dashes of the ID and the underscore of the secret first, and Notion answered `invalid_client`.
