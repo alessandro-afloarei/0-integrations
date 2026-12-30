@@ -51,6 +51,10 @@ From a version before 0.20.0, follow the upgrade notes of 0.20.0 and of each ver
   then, no longer waits for the next scheduled pass: the stream is read again 5 seconds after that pass ends. `syncNow` counts such a stream as moved, for
   the first call during the pass. A stream is also read 5 seconds after its confirmed deletion is done. **`syncWorker` users must apply [postgres-006.sql](src/postgres-006.sql)** after `postgres-005.sql` and before starting the
   new code. It adds one column and rewrites no row. Without it no pass can end, and `syncNow` and `onDelivery` fail.
+- **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret
+  as `webhooks.secrets.hubspot`), and `hubspotCrm()` has `wakes`: a delivery wakes the streams of the objects its events are about, for every connection to
+  the account each event names. HubSpot's webhooks belong to your app, so you set them there once, with `<baseUrl>/webhooks/hubspot` as the target URL, and
+  the worker creates none. It follows HubSpot's pages: no delivery of a real app has been verified yet. See the [HubSpot guide](docs/modules/hubspot.md#webhooks).
 - **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
   contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.
   `crmRecord('close', stream, raw)` reads each in the common shape. Close stops a list read by position at 15,000 contacts and at 35,000 leads for some

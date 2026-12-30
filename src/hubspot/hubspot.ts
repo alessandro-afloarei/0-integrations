@@ -254,6 +254,10 @@ const SEARCH_INTERVAL_MS = 200;
 // Described as the time spent in the stage so far, which would make every record a changed one on every read. `hs_v2_date_entered_current_stage`, its formula, stays:
 // https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/object-definition, read 2026-12-25.
 const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
+// The streams a webhook's event wakes. A subscription to one kind of object names it before the dot, as in `contact.creation`, and a generic one, `object.creation`,
+// has the object's type id: https://developers.hubspot.com/docs/api-reference/latest/crm/understanding-the-crm#object-type-ids, read 2026-12-30.
+const WOKEN = new Map(Object.entries({ contact: 'contacts', company: 'companies', deal: 'deals',
+  '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-46': 'notes', '0-27': 'tasks', '0-48': 'activities', '0-47': 'activities' }));
 
 /**
  * Contacts, companies, deals, notes, tasks and activities (calls and meetings) for `syncWorker`, with every property of the account, or only the ones named here,
@@ -342,7 +346,20 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
     yield { raw, next: null, done: true };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, streams: { contacts: stream('contacts', 'contacts'), companies: stream('companies', 'companies'),
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS,
+    // A delivery is a list of events, each with its account in `portalId`. HubSpot's own pages name an event's kind `subscriptionType` in the field table
+    // and `eventType` in an example, so either is read.
+    wakes: body => {
+      const woken = new Map<string, Set<string>>();
+      for (const event of Array.isArray(body) ? body : []) {
+        if (!isRecord(event)) continue;
+        const account = text(event.portalId), kind = text(event.subscriptionType) ?? text(event.eventType) ?? '';
+        const stream = WOKEN.get((kind.startsWith('object.') ? text(event.objectTypeId) : kind.split('.')[0]) ?? '');
+        if (account !== null && stream !== undefined) woken.set(account, (woken.get(account) ?? new Set()).add(stream));
+      }
+      return [...woken].map(([account, streams]) => ({ account, streams: [...streams] }));
+    },
+    streams: { contacts: stream('contacts', 'contacts'), companies: stream('companies', 'companies'),
     deals: stream('deals', 'deals'), owners, stages, notes: stream('notes', 'notes'), tasks: stream('tasks', 'tasks'),
     // The emails need a scope the entry does not ask for, and are not read. A call and a meeting are both engagements, whose ids are of one sequence.
     activities: stream('activities', 'calls', 'meetings') } };

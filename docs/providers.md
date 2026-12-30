@@ -5,7 +5,7 @@ Links to 20 typed modules appear beside catalogue operations. A `(since)` method
 In operation signatures, `integer` means a safe whole `number` in TypeScript.
 All entries are declared from official provider docs (no live test-account replays yet; see [tiers](../ROADMAP.md#tiers)).
 
-Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, token 20.
+Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, token 20.
 
 | Provider | Categories | Sign-in | Operations | Webhook |
 |---|---|---|---|---|
@@ -164,7 +164,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 114, jwt 3, publicKey 4, standard 15, 
 | [Holded](providers/holded.md) | finance | key | contacts.list, contacts.get, contacts.create, contacts.update, invoices.list, invoices.get, accounts.list, purchases.list, purchases.get, products.list, taxes.list | hmac |
 | [Homebase](providers/homebase.md) | hr | key | locations.list, employees.list, shifts.list, timecards.list, timecards.get | — |
 | [Honeybadger](providers/honeybadger.md) | monitoring | key | faults.list, faults.get, faults.update, projects.list | token |
-| [HubSpot](providers/hubspot.md) | crm | OAuth 2, key | [typed module](modules/hubspot.md) | — |
+| [HubSpot](providers/hubspot.md) | crm | OAuth 2, key | [typed module](modules/hubspot.md) | hmac |
 | [Hubstaff](providers/hubstaff.md) | hr | key | organizations.list, members.list, projects.list, clients.list, timeOffRequests.list, timeOffRequests.get, timeOffPolicies.list, attendanceShifts.list | hmac |
 | [Humaans](providers/humaans.md) | hr | key | people.list, people.get, orgUnits.list, locations.list, timeAway.list, timeAway.get, timeAwayTypes.list | standard |
 | [Hunter](providers/hunter.md) | sales | key | people.search, people.get, companies.search, companies.get | — |
