@@ -8,6 +8,7 @@ create table if not exists integrations.outbox (
   created_at    timestamptz not null default now(),
   attempts      integer not null default 0,
   next_try_at   timestamptz not null default now(),
+  claimed_by    text,
   claimed_until timestamptz,
   failed_at     timestamptz,
   last_error    text,

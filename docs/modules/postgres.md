@@ -40,5 +40,5 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 
 - **Locks:** Refresh locks use lease rows in `integrations.keys` (not advisory locks), so they work across poolers.
 - **Expired keys:** Ignored automatically via `clock_timestamp()`. Reclaim rows periodically with `await app.pruneKeys()` (or `delete from integrations.keys where expires_at <= now()` and `delete from integrations.paces where next_at <= now()`).
-- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its six tables (`connections`, `tenant_keys`, `keys`, `paces`, `syncs`, `records`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
+- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its seven tables (`connections`, `tenant_keys`, `keys`, `paces`, `syncs`, `records`, `outbox`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
 - **Testing & Redis:** Verify with `checkConnectionStore` and `checkKeys` ([`testing`](testing.md)), or pair `postgresStore` with [`redisKeys`](redis.md).

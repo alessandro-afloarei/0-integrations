@@ -207,6 +207,49 @@ describe('the events sent out, on a real Postgres', { timeout: 30_000 }, () => {
     expect(await rows()).toEqual([]);
   });
 
+  test('a try that outlived its claim writes nothing over what the process that took the event after it has written', async () => {
+    const reached = pause();
+    const { errors, outbox, answers } = world();
+    answers[OPS] = async () => { await reached.wait(); return new Response(null, { status: 500 }); };
+    await outbox().add(completed);
+    const stale = drain(outbox());
+    await reached.reached;
+    await outbox().add(held);
+    // Its claim runs out while its request is under way. Another process takes the event, fails too, and gives it up: its day is over.
+    await sql`update integrations.outbox set claimed_until = now() - interval '1 second', created_at = now() - interval '24 hours' where type = 'sync.pass_completed'`;
+    answers[OPS] = 503;
+    expect(await drain(outbox())).toEqual({ deliveries: 1 });
+    // The receiver's other event comes due in a second, which a failure written now would put off to five.
+    await sql`update integrations.outbox set next_try_at = now() + interval '1 second' where type = 'sync.deletions_held'`;
+    const after = (await rows()).map(({ wait, ...row }) => ({ ...row, soon: wait <= 1 }));
+    expect(after).toMatchObject([{ attempts: 1, failed: true, error: 'status_503' }, { attempts: 0, failed: false, soon: true }]);
+    reached.go();
+    expect(await stale).toEqual({ deliveries: 1 });
+    expect((await rows()).map(({ wait, ...row }) => ({ ...row, soon: wait <= 1 }))).toEqual(after);
+    expect(errors).toHaveLength(1);
+  });
+
+  test('a failure holds the receiver\'s other events without waiting for one that another process is writing to', async () => {
+    const { outbox } = world({ [OPS]: 500 }), events = outbox(), locked = pause(), release = pause();
+    await events.add(completed);
+    await events.add(held);
+    const [first, second] = await rows();
+    // The second is due in a moment, so the first one's failure would hold it. Another process is in the middle of writing to it.
+    await sql`update integrations.outbox set next_try_at = now() + interval '3 seconds' where id = ${second?.id ?? ''}`;
+    const other = sql.begin(async tx => {
+      await tx`select 1 from integrations.outbox where id = ${second?.id ?? ''} for update`;
+      locked.go();
+      await release.wait();
+    });
+    await locked.wait();
+    const draining = drain(events);
+    const drained = await Promise.race([draining, new Promise<string>(resolve => { setTimeout(() => { resolve('waited for the other process'); }, 2000); })]);
+    release.go();
+    await Promise.all([other, draining]);
+    expect(drained).toEqual({ deliveries: 1 });
+    expect((await rows()).map(({ id, attempts }) => [id, attempts])).toEqual([[first?.id, 1], [second?.id, 0]]);
+  });
+
   test('run sends what comes until it is stopped, lets the request under way end, and reports a database that fails without stopping', async () => {
     const reached = pause();
     const { calls, errors, outbox, answers } = world();
