@@ -28,6 +28,10 @@
   once no other connection to the account is synced. The id of a Pipedrive delivery now begins with its account, as in `8087566:12094821:2.0:<event>`:
   if you keep these ids, the ones from before do not match the new ones. A refusal goes to `onError` and the stream is read on its schedule. A source of
   your own does the same with `follow` and `unfollow`. `fakePipedrive` keeps an account's webhooks. See the [Pipedrive guide](docs/modules/pipedrive.md#webhooks).
+- **A change that comes during a pass is read right after it.** A webhook that arrives while a pass of its stream is under way, or a `syncNow` call
+  then, no longer waits for the next scheduled pass: the stream is read again 5 seconds after that pass ends. `syncNow` counts such a stream as moved, for
+  the first call during the pass. A stream is also read 5 seconds after its confirmed deletion is done. **`syncWorker` users must apply [postgres-006.sql](src/postgres-006.sql)** after `postgres-005.sql` and before starting the
+  new code. It adds one column and rewrites no row. Without it no pass can end, and `syncNow` and `onDelivery` fail.
 - **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
   contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.
   `crmRecord('close', stream, raw)` reads each in the common shape. Close stops a list read by position at 15,000 contacts and at 35,000 leads for some
