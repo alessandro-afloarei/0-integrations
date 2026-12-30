@@ -5,7 +5,9 @@ const size = { in: 'query', type: 'integer', description: 'Entries a page, 100 b
 const ref = 'https://api.aweber.com/#tag';
 export const aweber = defineProvider({
   id: 'aweber', name: 'AWeber', docs: `${ref}/Authentication-Overview`, categories: ['marketing'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.aweber.com/oauth2/authorize', tokenUrl: 'https://auth.aweber.com/oauth2/token', pkce: false, clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+  // The client's header, as https://api.aweber.com/#tag/OAuth-2.0-Reference gives it, read 2026-12-30:
+  // A base-64 encoded string for `client_id:client_secret`.
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.aweber.com/oauth2/authorize', tokenUrl: 'https://auth.aweber.com/oauth2/token', pkce: false, clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['account.read', 'list.read', 'subscriber.read', 'subscriber.write', 'email.read'] },
   revoke: { url: 'https://auth.aweber.com/oauth2/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api.aweber.com/1.0/accounts/{accountId}', bases: { api: 'https://api.aweber.com/1.0' }, retry: { defaultWaitMs: 60000 }, rateLimit: { when: [{ status: 403, path: 'error.message', equals: 'Rate Limit Error' }], defaultWaitMs: 60000 } },

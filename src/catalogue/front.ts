@@ -12,7 +12,9 @@ const ref = 'https://dev.frontapp.com/reference';
 export const front = defineProvider({
   id: 'front', name: 'Front', docs: 'https://dev.frontapp.com/docs/oauth', categories: ['support', 'mail'],
   fields: [{ name: 'apiToken', title: 'API token', secret: true, help: 'For your own Front instance: an app for every Front customer connects with the OAuth 2 sign-in, as Front requires. An admin makes the token under Settings, Developers, API Tokens, with Access resources and the read, write and send permissions on the inboxes the app uses.' }],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.frontapp.com/oauth/authorize', tokenUrl: 'https://app.frontapp.com/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' }, help: 'Only a Front admin can authorize it.' }, { kind: 'key' }],
+  // The client's header, as https://dev.frontapp.com/docs/oauth.md gives it, read 2026-12-30:
+  // your client ID and secret joined with a colon (:), then Base64 encoded
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://app.frontapp.com/oauth/authorize', tokenUrl: 'https://app.frontapp.com/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' }, help: 'Only a Front admin can authorize it.' }, { kind: 'key' }],
   scopes: { default: [] },
   revoke: { url: 'https://app.frontapp.com/oauth/revoke', token: ['refresh', 'access'] },
   http: { baseUrl: 'https://api2.frontapp.com', retry: {} },

@@ -14,7 +14,7 @@ Rules for authoring provider entries in `src/catalogue/<id>.ts`. Mechanical sche
 - **Partner-reviewed OAuth 2:** Declare only when public docs give the full flow (authorize URL, token URL, scopes, refresh). Put user-facing consent notices in `auth.help`, never developer notes.
 - **Personal keys:** Declare if terms allow using them in your own app; start `field.help` with `"For your own <provider> account"` and name the multi-account sign-in if documented. Keep `help` concise.
 - **PKCE:** On by default. Set `pkce: false` only when docs state it is refused or a real sign-in failed with it.
-- **Client auth:** Use `'basic'` (RFC 6749 §2.3.1 form-encoded). Use `'basicRaw'` only when docs explicitly require unencoded `base64(id:secret)`.
+- **Client auth:** Use `'basicRaw'` when the docs state the header as the base64 of `client_id:client_secret`, in words or as a formula, with no encoding step. Otherwise use `'basic'` (RFC 6749 §2.3.1 form-encoded): a sample command alone, such as `curl -u`, states nothing. The two differ only for an ID or secret with a character outside letters, digits and `*-._`.
 - **Revoke:** Declare whenever documented. Default to `token: ['refresh', 'access']` unless docs specify otherwise.
 
 ## Operations & shapes

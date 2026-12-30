@@ -7,7 +7,9 @@ const ref = 'https://developers.klaviyo.com/en/reference';
 export const klaviyo = defineProvider({
   id: 'klaviyo', name: 'Klaviyo', docs: 'https://developers.klaviyo.com/en/docs/set_up_oauth', categories: ['marketing'],
   fields: [{ name: 'apiKey', title: 'Private API key', secret: true, help: 'For your own Klaviyo account (an app for other accounts connects with the OAuth 2 sign-in, which Klaviyo requires of its published partners): a private key (pk_) made under Settings, API keys, by an Owner, Admin or Manager, with read access to Accounts, Campaigns, Lists and Profiles and write access to Events, Lists, Profiles and Subscriptions. A key\'s scopes cannot be changed once it is made.' }],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.klaviyo.com/oauth/authorize', tokenUrl: 'https://a.klaviyo.com/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'authorization', value: 'Klaviyo-API-Key {apiKey}' } }],
+  // The client's header, as https://developers.klaviyo.com/en/docs/set_up_oauth.md gives it, read 2026-12-30:
+  // Authorization: Basic <base64 encoded client_id:client_secret>
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://www.klaviyo.com/oauth/authorize', tokenUrl: 'https://a.klaviyo.com/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }, { kind: 'key', send: { header: 'authorization', value: 'Klaviyo-API-Key {apiKey}' } }],
   scopes: { default: ['accounts:read', 'profiles:read', 'profiles:write', 'lists:read', 'lists:write', 'campaigns:read', 'subscriptions:write', 'events:write'] },
   revoke: { url: 'https://a.klaviyo.com/oauth/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://a.klaviyo.com/api', headers: { revision: '2026-10-15', 'content-type': 'application/vnd.api+json' }, retry: { onlyStated: true } },

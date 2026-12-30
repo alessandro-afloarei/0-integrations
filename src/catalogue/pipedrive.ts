@@ -10,7 +10,9 @@ const written = { emails: { in: 'body', type: [{ 'value?': 'string', 'primary?':
 const ref = 'https://developers.pipedrive.com/docs/api/v1';
 export const pipedrive = defineProvider({
   id: 'pipedrive', name: 'Pipedrive', docs: 'https://pipedrive.readme.io/docs/marketplace-oauth-authorization', categories: ['crm'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.pipedrive.com/oauth/authorize', tokenUrl: 'https://oauth.pipedrive.com/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }, { kind: 'key', fields: [{ name: 'companyDomain', title: 'Company domain', help: 'The acme of acme.pipedrive.com.' }, { name: 'apiToken', title: 'API token', secret: true, help: 'For your own company: Personal preferences, API. It acts as you, with access to all your data.' }], http: { baseUrl: 'https://{companyDomain}.pipedrive.com/api', host: '*.pipedrive.com' }, send: { header: 'x-api-token' }, save: {} }],
+  // The client's header, as https://pipedrive.readme.io/docs/marketplace-oauth-authorization.md gives it, read 2026-12-30:
+  // Authorization: Basic <base64(client_id:client_secret)>
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://oauth.pipedrive.com/oauth/authorize', tokenUrl: 'https://oauth.pipedrive.com/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }, { kind: 'key', fields: [{ name: 'companyDomain', title: 'Company domain', help: 'The acme of acme.pipedrive.com.' }, { name: 'apiToken', title: 'API token', secret: true, help: 'For your own company: Personal preferences, API. It acts as you, with access to all your data.' }], http: { baseUrl: 'https://{companyDomain}.pipedrive.com/api', host: '*.pipedrive.com' }, send: { header: 'x-api-token' }, save: {} }],
   scopes: { default: [] },
   revoke: { url: 'https://oauth.pipedrive.com/oauth/revoke', token: ['refresh'] },
   save: { apiDomain: 'tokenAnswer.api_domain' },

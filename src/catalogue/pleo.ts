@@ -7,7 +7,9 @@ const companyId = { in: 'query', type: 'string', required: true, description: 'T
 const ref = 'https://developers.pleo.io/reference';
 export const pleo = defineProvider({
   id: 'pleo', name: 'Pleo', docs: 'https://developers.pleo.io/docs/current/integration-design/auth/oauth/getting-set-up/oauth-client-configuration', categories: ['finance'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.pleo.io/oauth/authorize', tokenUrl: 'https://auth.pleo.io/oauth/token', clientAuth: 'basic', authorizeParams: { response_type: 'code' } }],
+  // The client's header, as https://developers.pleo.io/docs/current/how-tos/oauth/how-to-handle-redirects-and-exchange-authorisation-code.md gives it, read 2026-12-30:
+  // `Basic` followed by the Base64-encoded `client_id:client_secret`
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://auth.pleo.io/oauth/authorize', tokenUrl: 'https://auth.pleo.io/oauth/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code' } }],
   scopes: { default: ['users:read', 'vendors:read', 'accounting-entries:read', 'company-balance:read'] },
   http: { baseUrl: 'https://external.pleo.io', retry: {} },
   identify: { request: { path: '/v1/introspect' } },

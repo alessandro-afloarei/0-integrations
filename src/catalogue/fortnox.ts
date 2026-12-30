@@ -12,7 +12,9 @@ const one = 'One resource-specific filter at a time; lastmodified combines with 
 const search = { in: 'query', type: 'string', description: one } as const;
 export const fortnox = defineProvider({
   id: 'fortnox', name: 'Fortnox', docs: 'https://www.fortnox.se/developer/authorization', categories: ['finance'],
-  auth: [{ kind: 'oauth2', authorizeUrl: 'https://apps.fortnox.se/oauth-v1/auth', tokenUrl: 'https://apps.fortnox.se/oauth-v1/token', clientAuth: 'basic', authorizeParams: { response_type: 'code', access_type: 'offline' }, help: 'Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, and the ones it asks cover your company information, customers, invoices, bookkeeping, supplier invoices and articles.' }],
+  // The client's header, as https://www.fortnox.se/developer/authorization/get-access-token gives it, read 2026-12-30:
+  // Credentials is the Base64 encoding of ClientId and Client-Secret, separated with a colon.
+  auth: [{ kind: 'oauth2', authorizeUrl: 'https://apps.fortnox.se/oauth-v1/auth', tokenUrl: 'https://apps.fortnox.se/oauth-v1/token', clientAuth: 'basicRaw', authorizeParams: { response_type: 'code', access_type: 'offline' }, help: 'Your Fortnox company needs an integration licence, which you order in Fortnox, and the licence of each area it reaches. Every Fortnox permission reads and writes, and the ones it asks cover your company information, customers, invoices, bookkeeping, supplier invoices and articles.' }],
   scopes: { default: ['companyinformation', 'customer', 'invoice', 'bookkeeping', 'supplierinvoice', 'article'] },
   revoke: { url: 'https://apps.fortnox.se/oauth-v1/revoke', token: ['refresh'] },
   http: { baseUrl: 'https://api.fortnox.se/3', headers: { accept: 'application/json', 'content-type': 'application/json' }, minIntervalMs: 200, retry: { defaultWaitMs: 5000 } },
