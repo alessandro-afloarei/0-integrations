@@ -103,7 +103,7 @@ export function eventOutbox(config: { query: Query; receivers: readonly Receiver
         onError(error);
       }
     },
-    /** Sends what is due, one event after the other, until nothing is or the time is up. */
+    /** Sends what is due, one event after the other, until nothing is or the time is up. A request under way then is still finished. */
     async tick({ until }: { until: number }): Promise<{ deliveries: number }> {
       if (!Number.isFinite(until)) throw new TypeError('until_invalid');
       let deliveries = 0;
