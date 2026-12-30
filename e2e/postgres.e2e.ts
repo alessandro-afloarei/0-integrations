@@ -152,6 +152,52 @@ describe('the Postgres adapter on a real server', () => {
     expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: Date.now() - 30_000 })).toBe(true);
   });
 
+  test('a grant that a version before 0.18.0 replaced after postgres-003.sql outlives a deauthorization from before it', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    await sleep(20);
+    const notice = Date.now();
+    await sleep(20);
+    // The replace of 0.17.0, which knows no `authorized_at`.
+    await pool`update integrations.connections set status = 'active', last_error = null, last_refreshed_at = now(), version = version + 1, updated_at = now()
+      where id = ${row.id} and version = 1`;
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: notice })).toBe(false);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: Date.now() + 1000 })).toBe(true);
+  });
+
+  test('postgres-003.sql applied again removes the default its first version gave authorized_at', async () => {
+    const file = readFileSync('src/postgres-003.sql', 'utf8');
+    const standing = () => pool`select column_default from information_schema.columns
+      where table_schema = 'integrations' and table_name = 'connections' and column_name = 'authorized_at'`;
+    await pool`alter table integrations.connections alter column authorized_at set default clock_timestamp()`;
+    await pool.unsafe(file);
+    expect(await standing()).toEqual([{ column_default: null }]);
+  });
+
+  test('a connection saved late in a transaction outlives a deauthorization from after the transaction began', async () => {
+    const row = connection();
+    const notice = await pool.begin(async held => {
+      await held`select now()`;
+      await sleep(20);
+      const at = Date.now();
+      await sleep(20);
+      await postgresStore(queryOf(held)).connections.insert(row);
+      return at;
+    });
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: notice })).toBe(false);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId)).toBe(true);
+  });
+
+  test('a refresh of a new connection keeps the time it was authorized', async () => {
+    const row = connection();
+    await store.connections.insert(row);
+    await sleep(20);
+    const notice = Date.now();
+    await sleep(20);
+    expect(await store.connections.replace(row.id, sealed('refreshed'), 1)).toBe(true);
+    expect(await store.connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy: notice })).toBe(true);
+  });
+
   test('a deauthorization cutoff distinguishes authorizations within the same millisecond', async () => {
     const row = connection();
     await store.connections.insert(row);
