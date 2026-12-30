@@ -170,6 +170,44 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     await worker.enable(connectionId, owner);
   });
 
+  test('a delivery makes the streams it names due in five seconds, for the connections to its account and no other, and a hundred make one run', async () => {
+    const other = await world.connect();
+    await worker.enable(other.connectionId, owner);
+    const account = (await world.store.connections.get(connectionId))?.account?.id ?? '';
+    const sources = [{ ...world.source, wakes: (body: unknown) => [{ account: String(body), streams: ['contacts'] }] }], woken = world.worker({ sources });
+    const deliver = (body: string, to = woken) => to.onDelivery({ entry: world.entry,
+      request: { method: 'POST', url: 'https://kit.test/integrations/webhooks/crm', headers: new Headers(), rawBody: new TextEncoder().encode(JSON.stringify(body)) } });
+    const dueWithin = (seconds: number) => world.sql`select connection_id, stream from integrations.syncs where next_run_at <= now() + ${seconds} * interval '1 second'`;
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = null`;
+    await deliver('an account nobody connected');
+    expect(await dueWithin(60)).toEqual([]);
+    await Promise.all(Array.from({ length: 100 }, () => deliver(account)));
+    expect(await dueWithin(3)).toEqual([]);
+    expect(await dueWithin(6)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
+    // One that is due sooner is left as it is, as is one that a worker is reading.
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '2 seconds' where connection_id = ${connectionId} and stream = 'contacts'`;
+    await world.sql`update integrations.syncs set claimed_by = 'w', claimed_until = now() + interval '1 hour' where connection_id = ${other.connectionId}`;
+    await deliver(account);
+    await deliver((await world.store.connections.get(other.connectionId))?.account?.id ?? '');
+    expect(await dueWithin(3)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
+    expect(await dueWithin(60)).toHaveLength(1);
+    // And one that waits for a person, which only a call of syncNow moves.
+    await world.sql`update integrations.syncs set next_run_at = now() + interval '1 hour', reason = 'reconnect_needed' where connection_id = ${connectionId}`;
+    await deliver(account);
+    expect(await dueWithin(60)).toEqual([]);
+    expect(await worker.syncNow(connectionId, owner, ['contacts'])).toBe(1);
+    // The five seconds count from the delivery, whenever the transaction it is part of began.
+    await inAnHour();
+    await world.sql.begin(async tx => {
+      await tx`select pg_sleep(2)`;
+      await deliver(account, world.worker({ sources, query: queryOf(tx) }));
+    });
+    expect(await dueWithin(4)).toEqual([]);
+    expect(await dueWithin(6)).toEqual([{ connection_id: connectionId, stream: 'contacts' }]);
+    await inAnHour();
+    await worker.remove(other.connectionId, owner);
+  });
+
   test('a hundred syncNow calls leave one row due once', async () => {
     await inAnHour();
     const changed = await Promise.all(Array.from({ length: 100 }, () => worker.syncNow(connectionId, owner, ['contacts'])));
@@ -184,6 +222,16 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
       return [other, await world.worker({ query: queryOf(tx) }).syncNow(connectionId, owner, ['contacts'])];
     });
     expect(changed).toEqual([1, 0]);
+  });
+
+  test('a stream that syncNow made due is due for a claim later in the same transaction', async () => {
+    await inAnHour();
+    const due = await world.sql.begin(async tx => {
+      await tx`select pg_sleep(0.1)`;
+      expect(await world.worker({ query: queryOf(tx) }).syncNow(connectionId, owner, ['contacts'])).toBe(1);
+      return [...await tx`select stream from integrations.syncs where connection_id = ${connectionId} and next_run_at <= now()`];
+    });
+    expect(due).toEqual([{ stream: 'contacts' }]);
   });
 
   test('remove erases the syncs and the records, and none of another connection', async () => {

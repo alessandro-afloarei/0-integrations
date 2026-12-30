@@ -141,7 +141,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [Lusha](docs/modules/lusha.md) | Key | Person and company lookups, credits |
 | [Microsoft](docs/modules/microsoft.md) | OAuth | Outlook mail and calendar |
 | [Notion](docs/modules/notion.md) | Key | Shared pages, page text |
-| [Pipedrive](docs/modules/pipedrive.md) | OAuth, key | Sync source for persons, organizations and deals |
+| [Pipedrive](docs/modules/pipedrive.md) | OAuth, key | Sync source for persons, organizations, deals, notes, tasks, activities, users and stages, read within seconds of a webhook |
 | [Salesforce](docs/modules/salesforce.md) | OAuth | Sync source for contacts, accounts, opportunities, notes, tasks, activities, users and stages |
 | [Slack](docs/modules/slack.md) | OAuth | Channels, post message, webhooks |
 | [Unipile](docs/modules/unipile.md) | Key + hosted | Accounts, chats, LinkedIn activity, mail, calendars, signed account events |

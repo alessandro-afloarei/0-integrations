@@ -25,10 +25,13 @@ const NOTES_LIMIT = 500;
 // The reference does not say what the list is when there is no note, so `null` is read as none.
 const notesSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()).nullable(),
   additional_data: z.object({ pagination: z.object({ more_items_in_collection: z.boolean() }).optional() }).nullish() });
+// The streams that read each kind of record a webhook of version 2.0 names in `meta.entity`: https://pipedrive.readme.io/docs/guide-for-webhooks-v2, read 2026-12-29.
+const WOKEN: Readonly<Record<string, readonly string[]>> = { person: ['contacts'], organization: ['companies'], deal: ['deals'], stage: ['stages'], note: ['notes'],
+  activity: ['tasks', 'activities'], user: ['owners'] };
 
 /**
  * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
- * `owners`, `stages`, `notes`, `tasks` and `activities`.
+ * `owners`, `stages`, `notes`, `tasks` and `activities`. Its `wakes` reads a webhook of version 2.0, for the worker's `onDelivery`.
  */
 export function pipedriveCrm(): Source<typeof pipedrive> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
@@ -38,7 +41,15 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
   const { activities, ...lists } = source.streams;
   if (!activities) throw new TypeError('stream_unknown: activities');
-  return { ...source, streams: { ...lists, tasks: only(activities, toDo), activities: only(activities, activity => !toDo(activity)), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
+  return { ...source,
+    // A webhook is its owner's: "ID of the user who owns the webhook", who is the one whose key or grant made it unless it was made for another user.
+    // With the company, that is the account as the entry's `identify` names it.
+    wakes: body => {
+      const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {}, company = text(meta.company_id), owner = text(meta.webhook_owner_id);
+      const streams = typeof meta.entity === 'string' && Object.hasOwn(WOKEN, meta.entity) ? WOKEN[meta.entity] : undefined;
+      return company === null || owner === null || !streams ? [] : [{ account: `${company}:${owner}`, streams }];
+    },
+    streams: { ...lists, tasks: only(activities, toDo), activities: only(activities, activity => !toDo(activity)), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');
     yield { raw: parseAnswer(usersSchema, await client.json('/v1/users', { signal })).data, next: null, done: true };
   } },

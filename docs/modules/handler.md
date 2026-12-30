@@ -101,6 +101,7 @@ Use `GET P/providers` to inspect start form fields (such as Shopify's `shop`). P
 `onDelivery({ entry, request, events })` receives `{ method, url, headers, rawBody }` and `events: [{ id, duplicate }]` in provider order. Skip events with `duplicate: true` and use `id` as your write idempotency key (keep work within provider timeout and the 5-minute claim lease; events without an ID remain eligible on every delivery).
 
 - **Failures:** If `onDelivery` throws, claims are released and the error rethrows — return `5xx` so the provider retries.
+- **Sync:** Give the delivery to [`syncWorker`'s `onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery) and the records it is about are read within seconds.
 - **Deauthorization:** Configured deauthorization webhooks (such as Zoom `app_deauthorized`) require `connections.withAccount` and atomic deletion guards ([`vault`](vault.md)). Matching OAuth 2 connections are removed across owners before calling `onDelivery`, emitting `connection.disconnected`, using the signed `deauthorization_time` (or first-receipt cutoff if absent) so newer reconnects survive.
 
 ## `open`, `disconnect` & lifecycle helpers

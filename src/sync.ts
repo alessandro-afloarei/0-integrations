@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { WithLock } from './credentials.js';
 import { ProviderHttpError } from './errors.js';
-import type { Integrations, Owner } from './handler.js';
+import type { Delivery, Integrations, Owner } from './handler.js';
 import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
+import { parseJson } from './rules.js';
 import type { Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
@@ -90,7 +91,7 @@ export function syncWorker(config: {
     byProvider.set(source.entry.id, source);
   }
   const store = syncStore(query);
-  const { enable, disable, remove, syncNow, restart, confirm: confirmDeletions, status } = store;
+  const { enable, disable, remove, syncNow, wake, restart, confirm: confirmDeletions, status } = store;
   const observe = (call: () => unknown) => {
     try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
   };
@@ -275,6 +276,19 @@ export function syncWorker(config: {
       return true;
     },
     disable, remove, syncNow, restart, confirmDeletions, status,
+    /**
+     * For the handler's `onDelivery`: what a provider's webhook says has changed is read within seconds, for every connection to the account it names.
+     * It changes nothing for a provider whose source has no `wakes`.
+     */
+    onDelivery: async ({ entry, request }: Pick<Delivery, 'entry' | 'request'>): Promise<void> => {
+      const wakes = byProvider.get(entry.id)?.wakes;
+      if (!wakes) return;
+      // Left out in silence, no delivery would ever wake a stream.
+      if (!connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${entry.id}`);
+      for (const { account, streams } of wakes(parseJson(new TextDecoder().decode(request.rawBody)))) {
+        for (const { id, tenantId, ownerId } of await connections.withAccount(entry.id, account)) await wake(id, { tenantId, ownerId }, streams);
+      }
+    },
     async tick({ until }: { until: number }): Promise<{ turns: number }> {
       if (!Number.isFinite(until)) throw new TypeError('until_invalid');
       let turns = 0;

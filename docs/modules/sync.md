@@ -176,21 +176,27 @@ A catalogue stream reads changes when its operation declares [`since`](client.md
 
 ### Run a stream now: `syncNow`
 
-`syncNow(connectionId, owner, streams?)` makes waiting streams due at once and returns how many it moved. Call it from [`onDelivery`](handler.md#ondelivery) to follow a provider's webhooks:
+`syncNow(connectionId, owner, streams?)` makes waiting streams due at once and returns how many it moved. A hundred calls make one run. A stream that is being read at that moment is left alone, so a change that comes too late for that pass is read on the next scheduled one.
+
+### Follow a provider's webhooks: `onDelivery`
+
+With a source that reads its provider's webhooks, as [`pipedriveCrm()`](pipedrive.md#webhooks) does, a change is stored seconds after it was made, not at the next scheduled pass. Give the handler's deliveries to the worker:
 
 ```ts
-webhooks: {
-  secrets: { pipedrive: env.PIPEDRIVE_WEBHOOK_SECRET },
-  onDelivery: async ({ entry, request }) => {
-    // connectionsFor is yours: it finds the connections that this delivery is about.
-    for (const { id, owner } of await connectionsFor(entry.id, request.rawBody)) await worker.syncNow(id, owner);
-  },
-},
+const app = integrations({ entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed,
+  webhooks: { secrets: { pipedrive: env.PIPEDRIVE_WEBHOOK_AUTH }, onDelivery: delivery => worker.onDelivery(delivery) } });
+const worker = syncWorker({ app, store, query, sources: [pipedriveCrm()] });
 ```
 
-A hundred calls make one run. A stream that is being read at that moment is left alone, so a change that comes too late for that pass is read on the next scheduled one. Keep the schedule: a webhook can get lost.
+`onDelivery(delivery)` finds the connections to the account the delivery names, whoever owns them, and makes their streams that read that kind of record due 5 seconds later.
 
-A webhook about a deletion does not delete the record. On a stream that reads changes, `syncNow` normally runs a changes pass, which never marks a deletion: that waits for the [full passes](#deletions).
+- **A burst is one run:** the deliveries of those 5 seconds, such as the hundreds of one bulk edit, are read by one pass.
+- **Keep the schedule:** a webhook can get lost, and one that arrives while its stream is being read moves nothing. The next scheduled pass reads what either missed.
+- **Deletions:** a webhook about a deletion does not delete the record. On a stream that reads changes, the woken pass is a changes pass, which never marks a deletion: that waits for the [full passes](#deletions).
+- **Waits:** it does not cut short a wait that a provider or a failure asked for, nor one for a person (`reconnect_needed`, `stream_unknown`), which `syncNow` ends.
+- **Other providers:** a delivery of a provider whose source reads none changes nothing, so one `onDelivery` can take every entry's. For those, find the connection yourself and call `syncNow`.
+- **Your own store:** it needs `connections.withAccount`, as `postgresStore` has. Without it `onDelivery` throws `store_account_lookup_missing`.
+- **A source of your own:** give it `wakes(body)`. It gets the delivery's JSON body, or `undefined` for one that is no JSON, and returns `[{ account, streams }]`: each account as the entry's `identify` names it, with the streams that may have changed.
 
 ### Cron and serverless: `tick`
 
@@ -266,7 +272,7 @@ After a reconnect, call `syncNow` to resume at once. After `disconnect` or a dea
 
 ### The worker's functions
 
-Every function but `run` and `tick` takes `connectionId` and `owner` first, and does nothing to another owner's streams.
+Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owner` first, and does nothing to another owner's streams.
 
 | Function | What it does | Returns |
 |---|---|---|
@@ -274,6 +280,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
 | `remove(connectionId, owner)` | Stops every stream and erases the connection's syncs and records. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
+| `onDelivery(delivery)` | Makes the streams a [provider's webhook](#follow-a-providers-webhooks-ondelivery) is about due in 5 seconds. | Nothing |
 | `restart(connectionId, owner, stream)` | Starts a full pass from the first page, whatever the stream was waiting for. Unchanged records are not handed over again. On a disabled stream it drops the bookmark, and nothing runs until `enable`. | `false` if there is no such stream, `true` on a disabled one too |
 | `confirmDeletions(connectionId, owner, stream, count)` | Lets a held deletion through. | `false` if it did not |
 | `status(connectionId, owner)` | Reads the health of each stream. | One entry per stream |
@@ -285,6 +292,7 @@ Every function but `run` and `tick` takes `connectionId` and `owner` first, and 
 ### What it costs
 
 - **Provider requests:** a quiet Pipedrive stream costs one request every 5 minutes and one read of the full list a day. A stream that cannot read changes reads its full list every hour.
+- **Webhooks:** each burst of deliveries about a stream costs one more pass, and each pass reads again what changed in the 5 minutes before the last one. An account whose records change all day is asked for a pass every few seconds.
 - **Pace:** when the entry or the source has a request interval and your `keys` have `pace`, each provider request costs one round trip to that store, and all streams of one connection share the interval. Without `pace`, each stream paces itself, and together they can exceed the provider's limit.
 - **Your database:** a changes pass normally writes nothing for a record that did not change. A full pass writes a small update for every record it finds.
 
