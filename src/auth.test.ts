@@ -322,6 +322,22 @@ describe('oauth, connect & account', () => {
     expect(() => authorizeUrl(ctrl, { clientId: 'cid', redirectUri: 'https://app.test/cb', scopes: [], state: 's', codeChallenge: 'ch' })).toThrow('header_value_invalid');
   });
 
+  test("Notion's code exchange, refresh and revoke each send the client's id and secret in HTTP Basic as they are", async () => {
+    const client = { clientId: '1f2e3d4c-0000-4000-8000-00000000abcd', clientSecret: 'secret_Ab1+c/D.2' };
+    const sent: [string, string | null][] = [];
+    const fetch: typeof globalThis.fetch = (url, init) => {
+      const request = new Request(url, init);
+      sent.push([request.url, request.headers.get('authorization')]);
+      return Promise.resolve(Response.json({ access_token: 'ntok', token_type: 'bearer', refresh_token: 'nref' }));
+    };
+    await exchangeCode(notion, client, { code: 'c', redirectUri: 'https://app.test/cb', fetch });
+    await refreshGrant(notion, client, 'nref', { fetch });
+    await revokeGrant(notion, { client, accessToken: 'ntok', refreshToken: 'nref', fetch });
+    const plain = `Basic ${btoa('1f2e3d4c-0000-4000-8000-00000000abcd:secret_Ab1+c/D.2')}`;
+    expect(sent).toEqual([['https://api.notion.com/v1/oauth/token', plain], ['https://api.notion.com/v1/oauth/token', plain],
+      ['https://api.notion.com/v1/oauth/revoke', plain]]);
+  });
+
   test('withScopes merges and deduplicates named scope sets, preserves entry immutability, and enforces requireGranted', async () => {
     const expanded = withScopes(hubspot, ['tickets']);
     expect(expanded.scopes.default).toEqual([...hubspot.scopes.default, 'crm.objects.tickets.read']);
