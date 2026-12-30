@@ -225,6 +225,8 @@ const entrySchema = z.strictObject({
     z.strictObject({ kind: z.literal('basic'), account: z.array(bodyPathOf('an `account` part is a dotted body path of keys')).min(1).optional(), ...webhookParts },
       { error: issue => (issue.code === 'unrecognized_keys'
         ? 'a `basic` webhook takes only `account`, `deliveryId` and `challenge`: its header is `authorization`, leave the rest out' : undefined) })
+      .refine(({ account, deliveryId: id, deauthorize }) => account === undefined || (deauthorize === undefined && (id === undefined || 'header' in id || id.each === undefined)),
+        'a webhook with `account` takes no `deliveryId.each` and no `deauthorize`: the id of each event, and the account a deauthorization is about, are read in another place than the account that was let in')
       .refine(({ account, deliveryId: id }) => account === undefined || id === undefined || ('body' in id && account.every((path, at) => id.body[at] === path)),
         'a `deliveryId` of a webhook with `account` begins with the same body paths: each account has a password of its own, and with an id that leaves the account out, one account could have another\'s delivery counted as seen'),
     z.strictObject({ kind: z.literal('standard'), ...webhookParts }, { error: issue => (issue.code === 'unrecognized_keys' && issue.keys.every(name => ['header', 'signed', 'timestamp', 'prefix', 'secret'].includes(name))
@@ -971,4 +973,20 @@ test("Discord's User-Agent names the package's own version, which Discord asks o
 test('every recording sits beside an entry', () => {
   const ids = entries.map(([id]) => id);
   expect(recordings.map(({ file }) => file).filter(file => !besideAnEntry(file, ids))).toEqual([]);
+});
+
+test('a basic webhook that names its account keeps the whole delivery to that account: its id begins with the account, and it has no list of events and no deauthorization', () => {
+  const pipedrive = entries.find(([id]) => id === 'pipedrive')?.[1];
+  const refused = (webhook: object) => entrySchema.safeParse({ ...pipedrive, webhook }).error?.issues.map(({ message }) => message.split(':')[0]) ?? [];
+  const account = ['meta.company_id', 'meta.webhook_owner_id'];
+  expect(refused({ kind: 'basic', account, deliveryId: { body: [...account, 'meta.id'] } })).toEqual([]);
+  expect(refused({ kind: 'basic', account })).toEqual([]);
+  for (const body of [['meta.id'], ['meta.id', ...account], account.slice(0, 1)]) {
+    expect(refused({ kind: 'basic', account, deliveryId: { body } })).toEqual(['a `deliveryId` of a webhook with `account` begins with the same body paths']);
+  }
+  expect(refused({ kind: 'basic', account, deliveryId: { header: 'x-id' } })).toEqual(['a `deliveryId` of a webhook with `account` begins with the same body paths']);
+  expect(refused({ kind: 'basic', account: ['account'], deliveryId: { body: ['account'], each: 'events' } })).toEqual(['a webhook with `account` takes no `deliveryId.each` and no `deauthorize`']);
+  expect(refused({ kind: 'basic', account, deauthorize: { when: { path: 'event', equals: 'removed' }, account: 'meta.company_id' } }))
+    .toEqual(['a webhook with `account` takes no `deliveryId.each` and no `deauthorize`']);
+  expect(refused({ kind: 'basic', account: [] })).not.toEqual([]);
 });

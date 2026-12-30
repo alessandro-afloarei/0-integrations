@@ -88,6 +88,8 @@ export function syncWorker(config: {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
   // A percentage such as 20 would let every deletion through.
   if (!(holdShare >= 0 && holdShare <= 1)) throw new TypeError('hold_share_invalid');
+  // Without it, a webhook would be taken back while another connection to its account is still woken by it.
+  if (webhooks && !connections.withAccount) throw new TypeError('store_account_lookup_missing');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
@@ -112,8 +114,8 @@ export function syncWorker(config: {
   const unfollowUnused = async (source: Source, connection: Connection, opened: () => Promise<Parameters<NonNullable<Source['unfollow']>>[0] | null>) => {
     const hook = hookOf(source.entry, connection.account?.id);
     if (!source.unfollow || !hook || connection.status === 'needs_reauth') return;
-    const same = await connections.withAccount?.(connection.provider, hook.account) ?? [];
-    if (await store.syncing([connection.id, ...same.map(({ id }) => id)])) return;
+    const same = await connections.withAccount?.(connection.provider, hook.account);
+    if (!same || await store.syncing(same.map(({ id }) => id))) return;
     const client = await opened();
     if (client) await source.unfollow(client, { url: hook.url, account: hook.account });
   };

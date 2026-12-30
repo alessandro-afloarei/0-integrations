@@ -70,6 +70,13 @@ describe('webhooks', () => {
     // The password made from any of the entry's secrets, as while one is replaced by another.
     expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next', 'kit:shared'])).toBe(true);
     expect(sent(mine, { meta: { company: '7', owner: '12' } }, scheme, ['kit:next'])).toBe(false);
+    // Not where an event of a list has an id of its own, or a deauthorization names its account: those are read elsewhere than the account that was let in.
+    const listed: Webhook = { ...scheme, deliveryId: { body: ['id'], each: 'events' } }, revoking: Webhook = { ...scheme, deauthorize: { when: { path: 'event', equals: 'gone' }, account: 'target' } };
+    for (const apart of [listed, revoking]) {
+      const body = { meta: { company: '7', owner: '12' }, events: [{ id: 'another account\'s' }], event: 'gone', target: '8:1' };
+      expect([sent(mine, body, apart), sent('kit:shared', body, apart), webhookAccount(apart, body)]).toEqual([false, true, null]);
+    }
+    expect(sent(mine, { meta: { company: '7', owner: '12' } }, { ...scheme, deliveryId: { header: 'x-id' } })).toBe(true);
     expect(webhookAccount(scheme, { meta: { company: '7', owner: 12 } })).toBe('7:12');
     expect([webhookAccount({ kind: 'basic' }, { meta: { company: '7', owner: 12 } }), webhookAccount(scheme, null)]).toEqual([null, null]);
   });

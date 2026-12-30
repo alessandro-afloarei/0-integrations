@@ -12,7 +12,7 @@ const MAX_HEADER_BYTES = 8 * 1024;
 const B64URL = /^[A-Za-z0-9_-]+$/u;
 const TRADES_BYTES = /\{(?:body|url|method)\}\d*\{timestamp\}|\{timestamp\}(?:\d*\{(?:url|method)\}|\d+\{body\}|\{body\}\d*\{(?:url|method)\})/u;
 const BOTH_SIDES = /\{(?:body|url|method)\}.*\{timestamp\}.*\{(?:body|url|method)\}/su;
-const WEBHOOK_KEYS = ['kind', 'account', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId', 'detached', 'issuer', 'bodyHash', 'toleranceSeconds'];
+const WEBHOOK_KEYS = ['kind', 'account', 'deauthorize', 'header', 'signed', 'prefix', 'encoding', 'hash', 'secret', 'part', 'between', 'timestamp', 'deliveryId', 'algorithm', 'keyId', 'detached', 'issuer', 'bodyHash', 'toleranceSeconds'];
 const TIMESTAMP_KEYS = ['header', 'part', 'path', 'unit', 'toleranceSeconds', 'unchecked'];
 
 const pemPublicKey = (pem: string) => createPublicKey({
@@ -240,9 +240,14 @@ export function verifyWebhook(given: Webhook, request: WebhookRequest, secret: W
   }) && bodyTime();
 }
 
-/** The account a delivery's body names, as the entry's `identify` names it. `null` when the entry's webhook does not say where, or the body does not have it. */
+/**
+ * The account a delivery's body names, as the entry's `identify` names it. `null` when the entry's webhook does not say where, or the body does not have it.
+ * Also `null` for a webhook with `deliveryId.each` or `deauthorize`: the id of each event of a list, and the account a deauthorization is about, are read
+ * in another place than this one, so a delivery let in as one account's could name another's there.
+ */
 export function webhookAccount(webhook: Webhook, body: unknown): string | null {
-  return webhook.kind === 'basic' && webhook.account !== undefined ? idOf(webhook.account, body) : null;
+  const { deliveryId: id, deauthorize } = webhook, whole = deauthorize === undefined && (id === undefined || 'header' in id || id.each === undefined);
+  return webhook.kind === 'basic' && webhook.account !== undefined && whole ? idOf(webhook.account, body) : null;
 }
 
 /**
