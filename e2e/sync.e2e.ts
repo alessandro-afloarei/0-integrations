@@ -276,9 +276,14 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const due = () => world.sql`update integrations.syncs set next_run_at = now()`;
   // A worker whose source can have the provider send webhooks, with what it was asked, and the errors it reported.
   const HOOKS = { baseUrl: 'https://app.test/integrations', secrets: { crm: ['kit:new', 'kit:old'] } };
-  const followed = (config: Config = {}, fails?: Error) => {
+  // `during` runs while the source is asked to follow.
+  const followed = (config: Config = {}, fails?: Error, during?: () => Promise<unknown>) => {
     const asked: unknown[][] = [], errors: unknown[][] = [];
-    const act = (name: string) => (_: unknown, to: object) => { asked.push([name, to]); return fails ? Promise.reject(fails) : Promise.resolve(); };
+    const act = (name: string) => async (_: unknown, to: object) => {
+      asked.push([name, to]);
+      if (name === 'follow') await during?.();
+      if (fails) throw fails;
+    };
     worker = watching({ sources: [{ ...world.source, follow: act('follow'), unfollow: act('unfollow') }], webhooks: HOOKS, onError: (...given) => { errors.push(given); }, ...config });
     return { asked, errors };
   };
@@ -316,6 +321,43 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       await worker.remove(connectionId, owner);
       expect([asked, errors]).toEqual([[], []]);
     }
+  });
+
+  test('a webhook that two connections to one account are woken by stays until the last of them is removed', async () => {
+    const { asked, errors } = followed(), key = randomUUID(), second = { ...owner, ownerId: 'second' };
+    const [{ connectionId: one }, { connectionId: two }] = [await world.connect(key), await world.connect(key, second)];
+    put('contacts', 1);
+    await worker.enable(one, owner, { streams: ['contacts'] });
+    await worker.enable(two, second, { streams: ['contacts'] });
+    await drain();
+    const account = (await world.store.connections.get(one))?.account?.id;
+    expect([(await world.store.connections.get(two))?.account?.id, asked.map(([name]) => name)]).toEqual([account, ['follow', 'follow']]);
+    await worker.remove(one, owner);
+    expect(asked).toHaveLength(2);
+    expect(await world.rows(one, 'contacts')).toEqual([]);
+    // One whose streams are all stopped counts no more.
+    await worker.disable(two, second);
+    await worker.enable(one, owner, { streams: ['contacts'] });
+    await worker.remove(one, owner);
+    expect(asked.slice(2)).toEqual([['unfollow', { url: 'https://app.test/integrations/webhooks/crm', account }]]);
+    expect(errors).toEqual([]);
+  });
+
+  test('a turn that makes the webhook while the connection is removed takes it back itself, and one whose stream was only started over leaves it', async () => {
+    put('contacts', 1);
+    // Removed in the middle: `remove` has looked for the webhook already, so the turn, whose stream is gone, looks again.
+    const removed = followed({}, undefined, () => worker.remove(connectionId, owner));
+    await sync('contacts');
+    expect(removed.asked.map(([name]) => name)).toEqual(['follow', 'unfollow', 'unfollow']);
+    expect([await worker.status(connectionId, owner), removed.errors]).toEqual([[], []]);
+
+    // Started over in the middle: the turn is stopped as well, and the stream is still read.
+    let once = true;
+    const restarted = followed({}, undefined, async () => { if (once) { once = false; await worker.restart(connectionId, owner, 'contacts'); } });
+    await sync('contacts');
+    expect(restarted.asked.map(([name]) => name)).toEqual(['follow', 'follow']);
+    expect((await world.rows(connectionId, 'contacts')).map(({ id }) => id)).toEqual(['1']);
+    expect(restarted.errors).toEqual([]);
   });
 
   test('remove takes the webhook back first, for its owner only and not for a connection that waits for a person, and erases the records even when that fails', async () => {

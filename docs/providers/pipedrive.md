@@ -169,6 +169,6 @@ Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/cl
 ## Webhook
 
 HTTP Basic: `authorization` is `Basic ` + base64(`user:password`). A delivery that names its account (`meta.company_id`, `meta.webhook_owner_id`) is also let in with that account's own password: `accountSecret`.
-Deduped on body `meta.version`, `meta.id`; deliveries without it are not deduped.
+Deduped on body `meta.company_id`, `meta.webhook_owner_id`, `meta.version`, `meta.id`; deliveries without it are not deduped.
 
 Webhook endpoint: `<baseUrl>/webhooks/pipedrive`.

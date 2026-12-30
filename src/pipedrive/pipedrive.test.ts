@@ -6,6 +6,7 @@ import { ProviderHttpError } from '../errors.js';
 import type { Checkpoint } from '../paging.js';
 import type { StreamPage } from '../sync-source.js';
 import { fakeFetch, type Route } from '../testing.js';
+import { deliveryId } from '../webhooks.js';
 import { fakePipedrive } from './fake.js';
 import { pipedriveCrm } from './pipedrive.js';
 
@@ -275,4 +276,13 @@ test('every request ends with the signal that was given: the list, the new webho
   };
   expect([await lostAt('GET', 'follow'), await lostAt('POST', 'follow'), await lostAt('DELETE', 'follow')]).toEqual([[[7], 0], [[7], 1], [[7, 8], 3]]);
   expect([await lostAt('GET', 'unfollow'), await lostAt('DELETE', 'unfollow')]).toEqual([[[7], 0], [[7], 1]]);
+});
+
+test('the id of a delivery begins with its account, so that one account cannot have another\'s delivery counted as seen', () => {
+  const idOf = (meta: Record<string, unknown>) => deliveryId(pipedrive.webhook, { method: 'POST', url: 'https://app.test/integrations/webhooks/pipedrive', headers: new Headers(),
+    rawBody: new TextEncoder().encode(JSON.stringify({ meta: { version: '2.0', id: 'e8d1b7c2', company_id: '8087566', webhook_owner_id: '12094821', ...meta } })) });
+  expect([idOf({}), idOf({ webhook_owner_id: '12094822' }), idOf({ company_id: 8_087_567 })])
+    .toEqual(['8087566:12094821:2.0:e8d1b7c2', '8087566:12094822:2.0:e8d1b7c2', '8087567:12094821:2.0:e8d1b7c2']);
+  // One that does not say whose it is has no id, and is not counted as seen.
+  expect(idOf({ webhook_owner_id: undefined })).toBeNull();
 });

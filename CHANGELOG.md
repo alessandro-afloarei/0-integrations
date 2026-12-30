@@ -24,7 +24,9 @@
   its webhooks to the handler: before each full pass it looks for the account's webhook and creates it when it is gone, as after Pipedrive deleted one that
   kept failing, and replaces one with another password. Each account's webhook has a password of its own, made from your secret (`accountSecret` in
   `0-integrations/webhooks`): Pipedrive shows a webhook's password to the account it is in, and the handler lets this one in only for deliveries that
-  name that account. Your secret itself is still let in for every account, so keep it out of your customers' accounts. `remove` deletes the webhook. A refusal goes to `onError` and the stream is read on its schedule. A source of
+  name that account. Your secret itself is still let in for every account, so keep it out of your customers' accounts. `remove` deletes the webhook,
+  once no other connection to the account is synced. The id of a Pipedrive delivery now begins with its account, as in `8087566:12094821:2.0:<event>`:
+  if you keep these ids, the ones from before do not match the new ones. A refusal goes to `onError` and the stream is read on its schedule. A source of
   your own does the same with `follow` and `unfollow`. `fakePipedrive` keeps an account's webhooks. See the [Pipedrive guide](docs/modules/pipedrive.md#webhooks).
 - **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
   contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.

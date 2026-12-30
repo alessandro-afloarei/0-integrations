@@ -41,7 +41,7 @@
 
 A provider that signs with HTTP Basic shows a webhook's password to the account the webhook is in. Put the same password in every customer's account, and each of them can send your app a delivery that names another customer's account.
 
-So a `basic` webhook can declare `account`, the body fields that name the account a delivery is from, and each account's webhook gets `accountSecret(secret, account)`. `verifyWebhook` lets that password in only for a delivery that names that account. The entry's own `user:password` is let in for every account: keep it out of your customers' accounts.
+So a `basic` webhook can declare `account`, the body fields that name the account a delivery is from, and each account's webhook gets `accountSecret(secret, account)`. `verifyWebhook` lets that password in only for a delivery that names that account. Begin the entry's `deliveryId` with the same fields, so that one account cannot have another's delivery counted as seen. The entry's own `user:password` is let in for every account: keep it out of your customers' accounts.
 
 ## Declaring a webhook
 

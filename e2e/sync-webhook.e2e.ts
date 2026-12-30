@@ -55,8 +55,11 @@ test.skipIf(url === '')('the worker has Pipedrive send its webhooks: a change is
   expect(accountSecret(secret, '1:1')).not.toBe(secret);
 
   // Someone adds a person, and Pipedrive says so: the person is stored within seconds, and the deals are not asked for.
+  // Another account's delivery came first with the same id, which makes this one no duplicate.
   persons.push({ id: 13, name: 'Rui Paz', update_time: new Date().toISOString() });
-  expect((await tell({ entity: 'person', entity_id: '13' })).status).toBe(200);
+  const id = randomUUID();
+  expect((await tell({ id, entity: 'person', entity_id: '13', company_id: '2' }, secret)).status).toBe(200);
+  expect((await tell({ id, entity: 'person', entity_id: '13' })).status).toBe(200);
   await vi.waitFor(async () => { expect(await stored('contacts')).toEqual(['12', '13']); }, SOON);
   expect((await waits()).deals).toBeGreaterThan(4 * 60_000);
 

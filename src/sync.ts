@@ -9,7 +9,7 @@ import { parseJson } from './rules.js';
 import type { Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
-import type { ConnectionStore } from './vault.js';
+import type { Connection, ConnectionStore } from './vault.js';
 import { accountSecret, type WebhookSecret } from './webhooks.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
@@ -105,6 +105,17 @@ export function syncWorker(config: {
     const given = webhooks && Object.hasOwn(webhooks.secrets, id) ? webhooks.secrets[id] : undefined, secret = typeof given === 'string' ? given : given?.[0];
     return webhooks && secret !== undefined && account !== undefined ? { url: `${webhooks.baseUrl}/webhooks/${id}`, account,
       secret: webhook?.kind === 'basic' && webhook.account ? accountSecret(secret, account) : secret } : undefined;
+  };
+
+  // Takes an account's webhook back once no connection to the account is synced: another owner's connection to it is woken by the same webhook.
+  // Not for a connection that waits for a person, of which the provider is asked nothing. `opened` is the connection's client, or null for another owner's.
+  const unfollowUnused = async (source: Source, connection: Connection, opened: () => Promise<Parameters<NonNullable<Source['unfollow']>>[0] | null>) => {
+    const hook = hookOf(source.entry, connection.account?.id);
+    if (!source.unfollow || !hook || connection.status === 'needs_reauth') return;
+    const same = await connections.withAccount?.(connection.provider, hook.account) ?? [];
+    if (await store.syncing([connection.id, ...same.map(({ id }) => id)])) return;
+    const client = await opened();
+    if (client) await source.unfollow(client, { url: hook.url, account: hook.account });
   };
 
   const claimNext = async () => {
@@ -218,11 +229,14 @@ export function syncWorker(config: {
         const pass = passOf(claim, stream.changes, Date.now()), hook = hookOf(entry, connection.account?.id);
         // Before every full pass, so each hour or each day: a provider drops a webhook that kept failing, and a person can delete one.
         // A failure leaves the stream to its schedule.
-        if (pass === 'full' && source.follow && hook) {
-          await source.follow(client, { ...hook, signal: lost.signal }).catch((error: unknown) => { if (!lost.signal.aborted) report(error); });
-        }
+        const follows = pass === 'full' && source.follow !== undefined && hook !== undefined;
+        if (follows) await source.follow?.(client, { ...hook, signal: lost.signal }).catch((error: unknown) => { if (!lost.signal.aborted) report(error); });
         const started = await store.startPass(claim, pass);
-        if (!started) return;
+        if (!started) {
+          // The stream was stopped meanwhile. If that was `remove`, it may have looked for the webhook before this turn made it.
+          if (follows) await unfollowUnused(source, connection, () => Promise.resolve(client)).catch(report);
+          return;
+        }
         proceed(started);
       }
 
@@ -293,13 +307,14 @@ export function syncWorker(config: {
     },
     disable, syncNow, restart, confirmDeletions, status,
     async remove(connectionId: string, owner: Owner): Promise<void> {
-      const connection = await connections.get(connectionId), source = connection && byProvider.get(connection.provider), hook = source && hookOf(source.entry, connection.account?.id);
-      // First, while the connection can still be opened, which it cannot for another owner, and not for one that waits for a person: the provider is asked nothing then.
+      // The streams stop first: a turn that makes the webhook after this finds its stream stopped, and takes the webhook back itself.
+      if (webhooks) await disable(connectionId, owner);
+      const connection = webhooks && await connections.get(connectionId), source = connection && byProvider.get(connection.provider);
       // A failure is reported, and the records are erased all the same.
-      if (source?.unfollow && hook && connection.status !== 'needs_reauth') {
-        const { entry, minIntervalMs } = source, { url, account } = hook;
-        await app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } })
-          .then(client => client && source.unfollow?.(client, { url, account })).catch((error: unknown) => { observe(() => onError?.(error)); });
+      if (source) {
+        const { entry, minIntervalMs } = source;
+        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }))
+          .catch((error: unknown) => { observe(() => onError?.(error)); });
       }
       await remove(connectionId, owner);
     },
