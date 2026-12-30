@@ -46,6 +46,19 @@ const gmail = client(google, {
 - **Retries (idempotent calls only):** Active only when `http.retry` is declared, and the call is idempotent (`GET`/`HEAD`, an operation's `DELETE` with `notFound: 'null'`, or `idempotent: true`). A caller's `signal` ends the wait before a retry as well as the request. Retries `429`/rate-limit rules, `408`/`500`/`502`/`503`/`504`, and network errors up to `retry.limit`. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips retry without one, and waits longer than `retry.maxWaitMs` are not retried. Never retries non-idempotent writes, timeouts, `501`, `retry.unless`, or `address_blocked`.
 - **Error classification order:** (1) `errors.revoked` → `GrantRevoked`, (2) `errors.rules` in declared order, (3) `http.rateLimit.when` → `rate_limited`, (4) HTTP status mapping (failed 2xx → `request_failed`). Unexpected `fetch` rejections become `unavailable` without leaking headers or URLs ([`errors`](errors.md)).
 
+### Calls a person waits on
+
+The default suits background work: a rate-limited call can wait up to 60 seconds before its retry. Where a person is waiting, choose one:
+
+- **One call:** pass `signal: AbortSignal.timeout(5_000)`. It bounds the whole call, waits included, which then fails with `unavailable`.
+- **Every call of an entry:** give [`integrations`](handler.md) or `client` the entry with a lower `retry.maxWaitMs`. When the provider asks for a longer wait, the call fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
+
+```ts
+import { linear } from '0-integrations/catalogue/linear';
+
+export const impatient = { ...linear, http: { ...linear.http, retry: { ...linear.http.retry, maxWaitMs: 2_000 } } };
+```
+
 ## The address guard
 
 `guardedFetch` (`import { guardedFetch } from '0-integrations/client'`) blocks SSRF for user-typed hosts (`http.host: '*'`, such as GitLab or Metabase):
