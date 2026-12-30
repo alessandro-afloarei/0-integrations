@@ -9,10 +9,11 @@ import { parseJson } from './rules.js';
 import type { Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
-import type { ConnectionStore } from './vault.js';
+import type { Connection, ConnectionStore } from './vault.js';
+import { accountSecret, type WebhookSecret } from './webhooks.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
-export { catalogueSource, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
+export { catalogueSource, type Followed, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
@@ -76,15 +77,19 @@ export function syncWorker(config: {
    * `at` is absent where no stream was claimed yet. Events never carry record contents; this is the app's own error, and may.
    */
   onError?: (error: unknown, at?: { connectionId: string; stream: string }) => void;
+  /** The handler's `baseUrl` and its `webhooks.secrets`: with them, a source that can has its provider send each synced account's webhooks to the handler. */
+  webhooks?: { baseUrl: string; secrets: Readonly<Record<string, WebhookSecret>> };
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
+  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, webhooks, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
     pollMs = POLL_MS, concurrency = CONCURRENCY } = config;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
   // A percentage such as 20 would let every deletion through.
   if (!(holdShare >= 0 && holdShare <= 1)) throw new TypeError('hold_share_invalid');
+  // Without it, a webhook would be taken back while another connection to its account is still woken by it.
+  if (webhooks && !connections.withAccount) throw new TypeError('store_account_lookup_missing');
   const byProvider = new Map<string, Source>();
   for (const source of sources) {
     if (byProvider.has(source.entry.id)) throw new TypeError(`source_duplicate: ${source.entry.id}`);
@@ -96,6 +101,36 @@ export function syncWorker(config: {
     try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
   };
   const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
+  // Where an account's webhooks go and what they sign in with: the first secret, where the handler takes several. The provider shows it to the account,
+  // so where the entry says which account a delivery names, it is the one made for this account, which lets in no delivery of another.
+  const hookOf = ({ id, webhook }: Source['entry'], account: string | undefined) => {
+    const given = webhooks && Object.hasOwn(webhooks.secrets, id) ? webhooks.secrets[id] : undefined, secret = typeof given === 'string' ? given : given?.[0];
+    return webhooks && secret !== undefined && account !== undefined ? { url: `${webhooks.baseUrl}/webhooks/${id}`, account,
+      secret: webhook?.kind === 'basic' && webhook.account ? accountSecret(secret, account) : secret } : undefined;
+  };
+
+  // Takes an account's webhook back once no connection to the account is synced: another owner's connection to it is woken by the same webhook.
+  // Not for a connection that waits for a person, of which the provider is asked nothing. `opened` is the connection's client, or null for another owner's.
+  const unfollowUnused = async (source: Source, connection: Connection, opened: () => Promise<Parameters<NonNullable<Source['unfollow']>>[0] | null>) => {
+    const hook = hookOf(source.entry, connection.account?.id);
+    if (!source.unfollow || !hook || connection.status === 'needs_reauth') return;
+    const { url, account } = hook;
+    // Asked anew each time: a connection to the account may be made, or its streams started, at any moment.
+    const used = async () => {
+      const same = await connections.withAccount?.(connection.provider, account);
+      return !same || store.syncing(same.map(({ id }) => id));
+    };
+    if (await used()) return;
+    const client = await opened();
+    if (!client) return;
+    // Until what was done last fits what is synced. A connection that was enabled meanwhile may have found the webhook there just before it went, so it is
+    // made again, which finds one that is there already. And one that was removed while it was being made found none to take back, so it is taken back again.
+    do {
+      await source.unfollow(client, { url, account });
+      if (!await used()) return;
+      await source.follow?.(client, hook);
+    } while (!await used());
+  };
 
   const claimNext = async () => {
     // Drawn for each claim: a stream that was removed and enabled again counts its revision from 0, so a turn from before could have the revision of a later one.
@@ -205,8 +240,17 @@ export function syncWorker(config: {
       if (stop?.aborted) return;
       if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
       if (claim.pass === null) {
-        const started = await store.startPass(claim, passOf(claim, stream.changes, Date.now()));
-        if (!started) return;
+        const pass = passOf(claim, stream.changes, Date.now()), hook = hookOf(entry, connection.account?.id);
+        // Before every full pass, so each hour or each day: a provider drops a webhook that kept failing, and a person can delete one.
+        // A failure leaves the stream to its schedule.
+        const follows = pass === 'full' && source.follow !== undefined && hook !== undefined;
+        if (follows) await source.follow?.(client, { ...hook, signal: lost.signal }).catch((error: unknown) => { if (!lost.signal.aborted) report(error); });
+        const started = await store.startPass(claim, pass);
+        if (!started) {
+          // The stream was stopped meanwhile. If that was `remove`, it may have looked for the webhook before this turn made it.
+          if (follows) await unfollowUnused(source, connection, () => Promise.resolve(client)).catch(report);
+          return;
+        }
         proceed(started);
       }
 
@@ -275,7 +319,19 @@ export function syncWorker(config: {
       for (const row of rows) await enable(row);
       return true;
     },
-    disable, remove, syncNow, restart, confirmDeletions, status,
+    disable, syncNow, restart, confirmDeletions, status,
+    async remove(connectionId: string, owner: Owner): Promise<void> {
+      await remove(connectionId, owner);
+      if (!webhooks) return;
+      // Once the streams are gone, so that nothing done after it changes what it found: a turn that makes the webhook later finds its stream stopped and takes
+      // the webhook back itself, and a connection that is enabled again meanwhile keeps it. A failure is reported.
+      await connections.get(connectionId).then(async connection => {
+        const source = connection && byProvider.get(connection.provider);
+        if (!source) return;
+        const { entry, minIntervalMs } = source;
+        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }));
+      }).catch((error: unknown) => { observe(() => onError?.(error)); });
+    },
     /**
      * For the handler's `onDelivery`: what a provider's webhook says has changed is read within seconds, for every connection to the account it names.
      * It changes nothing for a provider whose source has no `wakes`.

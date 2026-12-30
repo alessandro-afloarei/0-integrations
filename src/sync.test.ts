@@ -57,6 +57,14 @@ test('a worker that keeps no payload needs somewhere to send the records', () =>
   expect(() => syncWorker({ ...config, sources: [source], keep: false, onChanges: () => Promise.resolve() })).not.toThrow();
 });
 
+test('a worker that makes webhooks needs a store that finds the connections to an account', () => {
+  const { connections, tenantKeys } = memoryStore(), webhooks = { baseUrl: 'https://app.test/integrations', secrets: {} };
+  expect(() => syncWorker({ ...config, sources: [source], webhooks })).not.toThrow();
+  delete connections.withAccount;
+  expect(() => syncWorker({ ...config, store: { connections, tenantKeys }, sources: [source], webhooks })).toThrow(new TypeError('store_account_lookup_missing'));
+  expect(() => syncWorker({ ...config, store: { connections, tenantKeys }, sources: [source] })).not.toThrow();
+});
+
 test('two sources of one provider are refused', () => {
   expect(() => syncWorker({ ...config, sources: [source, catalogueSource(linear, {}), source] })).toThrow(new TypeError('source_duplicate: crm'));
 });

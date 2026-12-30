@@ -141,6 +141,9 @@ export function syncStore(query: Query) {
         found as materialized (select s.* from integrations.syncs s join mine using (connection_id) where s.stream = $2 or s.state = 'disabled'),
         ${ERASE_FOUND}`, fence(claim));
     },
+    // Whether any stream of these connections is still read.
+    syncing: async (connectionIds: readonly string[]): Promise<boolean> => (await query(`select 1 from integrations.syncs
+      where connection_id in (select jsonb_array_elements_text($1::text::jsonb)) and state <> 'disabled' limit 1`, [JSON.stringify(connectionIds)])).length > 0,
     // Only these two reasons wait for a person, who may just have acted.
     syncNow: (connectionId: string, owner: Owner, streams?: readonly string[]) =>
       due(connectionId, owner, streams, 0, "(reason is null or reason in ('reconnect_needed', 'stream_unknown'))"),

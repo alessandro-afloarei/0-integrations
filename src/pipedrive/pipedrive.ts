@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
 import { address, day, flag, not, number, percent, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
 import { isRecord } from '../rules.js';
-import { catalogueSource, passStart, type Source, type Stream } from '../sync-source.js';
+import { catalogueSource, passStart, type Followed, type Source, type Stream } from '../sync-source.js';
+import { webhookAccount } from '../webhooks.js';
 
 // The least Pipedrive allows an API token is 20 requests in 2 seconds: https://pipedrive.readme.io/docs/core-api-concepts-rate-limiting, and a real account
 // answered the 21st with a 429 on 2026-12-27.
@@ -25,13 +27,54 @@ const NOTES_LIMIT = 500;
 // The reference does not say what the list is when there is no note, so `null` is read as none.
 const notesSchema = z.object({ data: z.array(z.object({ id: z.number().int() }).loose()).nullable(),
   additional_data: z.object({ pagination: z.object({ more_items_in_collection: z.boolean() }).optional() }).nullish() });
+// What the list of an account's webhooks says of each, and what creating one answers: https://developers.pipedrive.com/docs/api/v1/Webhooks, read 2026-12-30.
+// The reference does not say what the list is when there is none, so `null` is read as none.
+const hook = z.object({ id: z.number().int() }).loose(), hooksSchema = z.object({ data: z.array(hook).nullable() }), madeSchema = z.object({ data: hook });
+// Every event of every kind of record, which is one of the 40 webhooks a user may have.
+const EVERY = { event_action: '*', event_object: '*', version: '2.0' };
+
+type Api = { json(path: string, options?: RequestOptions): Promise<unknown> };
+// The webhooks of this user that go to the app. Whatever else goes there is an older one or a second one: the address is the library's own.
+const hooksTo = async (client: Api, { url, account, signal }: Omit<Followed, 'secret'>) => {
+  const owner = account.slice(account.indexOf(':') + 1);
+  return (parseAnswer(hooksSchema, await client.json('/v1/webhooks', { ...signal && { signal } })).data ?? [])
+    .filter(found => found.subscription_url === url && text(found.owner_id) === owner && (found.remove_time ?? null) === null);
+};
+// One that another turn has deleted meanwhile is gone all the same.
+const drop = (client: Api, id: number, signal?: AbortSignal) => client.json(`/v1/webhooks/${String(id)}`, { method: 'DELETE', ...signal && { signal } })
+  .catch((error: unknown) => { if (!(error instanceof ProviderHttpError && error.code === 'not_found')) throw error; });
+
+async function follow(client: Api, { secret, ...to }: Followed): Promise<void> {
+  const { url, signal } = to, colon = secret.indexOf(':');
+  // What the handler checks a delivery against is `user:password`.
+  if (colon < 0 || colon === secret.length - 1) throw new TypeError('webhook_secret_invalid: pipedrive');
+  const asked = { ...EVERY, http_auth_user: secret.slice(0, colon), http_auth_password: secret.slice(colon + 1) };
+  // And authorized with its owner: one made for another user sends only what that user may see, "the webhook will only be sent if the user has access".
+  const whole = (found: Readonly<Record<string, unknown>>) => Object.entries(asked).every(([name, value]) => found[name] === value) && found.user_id === found.owner_id;
+  let ours = await hooksTo(client, to);
+  if (!ours.some(whole)) {
+    // First, what none of is whole: with the 40 a user may have all taken, there would be no place for the new one.
+    for (const { id } of ours) await drop(client, id, signal);
+    const made = parseAnswer(madeSchema, await client.json('/v1/webhooks', { method: 'POST', json: { name: '0-integrations', subscription_url: url, ...asked }, ...signal && { signal } })).data.id;
+    ours = await hooksTo(client, to);
+    // Listed in another form than it was asked for, it would be made again before every full pass, up to the 40 a user may have.
+    if (!ours.some(whole)) {
+      await drop(client, made, signal);
+      throw new ProviderHttpError('invalid_response', null);
+    }
+  }
+  // Two turns at once make two: both keep the one with the lowest id.
+  const keep = Math.min(...ours.filter(whole).map(({ id }) => id));
+  for (const { id } of ours) if (id !== keep) await drop(client, id, signal);
+}
+
 // The streams that read each kind of record a webhook of version 2.0 names in `meta.entity`: https://pipedrive.readme.io/docs/guide-for-webhooks-v2, read 2026-12-29.
 const WOKEN: Readonly<Record<string, readonly string[]>> = { person: ['contacts'], organization: ['companies'], deal: ['deals'], stage: ['stages'], note: ['notes'],
   activity: ['tasks', 'activities'], user: ['owners'] };
 
 /**
  * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
- * `owners`, `stages`, `notes`, `tasks` and `activities`. Its `wakes` reads a webhook of version 2.0, for the worker's `onDelivery`.
+ * `owners`, `stages`, `notes`, `tasks` and `activities`. Its `wakes` reads a webhook of version 2.0, for the worker's `onDelivery`, and its `follow` has the account send them.
  */
 export function pipedriveCrm(): Source<typeof pipedrive> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
@@ -41,13 +84,13 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
   const { activities, ...lists } = source.streams;
   if (!activities) throw new TypeError('stream_unknown: activities');
-  return { ...source,
-    // A webhook is its owner's: "ID of the user who owns the webhook", who is the one whose key or grant made it unless it was made for another user.
-    // With the company, that is the account as the entry's `identify` names it.
+  return { ...source, follow,
+    async unfollow(client, to) { for (const { id } of await hooksTo(client, to)) await drop(client, id, to.signal); },
+    // A webhook is its owner's, who is the one whose key or grant made it unless it was made for another user. The entry says where a delivery names the two.
     wakes: body => {
-      const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {}, company = text(meta.company_id), owner = text(meta.webhook_owner_id);
-      const streams = typeof meta.entity === 'string' && Object.hasOwn(WOKEN, meta.entity) ? WOKEN[meta.entity] : undefined;
-      return company === null || owner === null || !streams ? [] : [{ account: `${company}:${owner}`, streams }];
+      const account = webhookAccount(pipedrive.webhook, body), entity = isRecord(body) && isRecord(body.meta) ? body.meta.entity : undefined;
+      const streams = typeof entity === 'string' && Object.hasOwn(WOKEN, entity) ? WOKEN[entity] : undefined;
+      return account === null || !streams ? [] : [{ account, streams }];
     },
     streams: { ...lists, tasks: only(activities, toDo), activities: only(activities, activity => !toDo(activity)), owners: { changes: false, stable: true, async *pages(client, { args, signal }) {
     if (Object.keys(args).length > 0) throw new TypeError('args_unsupported: owners');

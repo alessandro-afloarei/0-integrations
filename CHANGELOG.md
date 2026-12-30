@@ -19,8 +19,15 @@
 - **A provider's webhook wakes the sync.** `syncWorker` has `onDelivery`, to give the handler's deliveries to: it finds the connections to the account a
   delivery names and makes the streams that read that kind of record due 5 seconds later, so a change is stored seconds after it was made, not at the next
   scheduled pass. The deliveries of one bulk edit make one run, and the schedule still reads what a lost webhook missed. `pipedriveCrm()` reads Pipedrive's
-  webhooks of version 2.0, and a source of your own says what a delivery is about with `wakes`. You still create the webhook at Pipedrive, one per connected
-  account: the [Pipedrive guide](docs/modules/pipedrive.md#webhooks) has the call.
+  webhooks of version 2.0, and a source of your own says what a delivery is about with `wakes`.
+- **The worker creates Pipedrive's webhook.** With `webhooks: { baseUrl, secrets }`, the handler's own, `syncWorker` has each synced Pipedrive account send
+  its webhooks to the handler: before each full pass it looks for the account's webhook and creates it when it is gone, as after Pipedrive deleted one that
+  kept failing, and replaces one with another password. Each account's webhook has a password of its own, made from your secret (`accountSecret` in
+  `0-integrations/webhooks`): Pipedrive shows a webhook's password to the account it is in, and the handler lets this one in only for deliveries that
+  name that account. Your secret itself is still let in for every account, so keep it out of your customers' accounts. `remove` deletes the webhook,
+  once no other connection to the account is synced. The id of a Pipedrive delivery now begins with its account, as in `8087566:12094821:2.0:<event>`:
+  if you keep these ids, the ones from before do not match the new ones. A refusal goes to `onError` and the stream is read on its schedule. A source of
+  your own does the same with `follow` and `unfollow`. `fakePipedrive` keeps an account's webhooks. See the [Pipedrive guide](docs/modules/pipedrive.md#webhooks).
 - **Close in the common CRM shape.** `closeCrm()`, in the new `0-integrations/close`, is a source for `syncWorker` with the same eight streams: Close's
   contacts, leads as companies, opportunities, users, opportunity statuses, notes, tasks, and its calls, meetings and emails as `activities`.
   `crmRecord('close', stream, raw)` reads each in the common shape. Close stops a list read by position at 15,000 contacts and at 35,000 leads for some

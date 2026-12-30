@@ -196,7 +196,8 @@ const worker = syncWorker({ app, store, query, sources: [pipedriveCrm()] });
 - **Waits:** it does not cut short a wait that a provider or a failure asked for, nor one for a person (`reconnect_needed`, `stream_unknown`), which `syncNow` ends.
 - **Other providers:** a delivery of a provider whose source reads none changes nothing, so one `onDelivery` can take every entry's. For those, find the connection yourself and call `syncNow`.
 - **Your own store:** it needs `connections.withAccount`, as `postgresStore` has. Without it `onDelivery` throws `store_account_lookup_missing`.
-- **A source of your own:** give it `wakes(body)`. It gets the delivery's JSON body, or `undefined` for one that is no JSON, and returns `[{ account, streams }]`: each account as the entry's `identify` names it, with the streams that may have changed.
+- **Who creates the webhook:** the worker, for a source that can, as [`pipedriveCrm()`](pipedrive.md#webhooks): give it `webhooks: { baseUrl, secrets }`, the handler's own `baseUrl` and `webhooks.secrets`. Your own store then needs `connections.withAccount` (`store_account_lookup_missing`). Before each full pass of a stream it has the source make sure that the account's webhook to `<baseUrl>/webhooks/<id>` is there, with the provider's first secret, or with [the account's own password](webhooks.md#a-password-per-account) made from it where the entry's webhook declares `account`. A failure goes to `onError` and the pass goes on. `remove` takes the webhook back, unless another connection to the same account is still synced.
+- **A source of your own:** give it `wakes(body)`. It gets the delivery's JSON body, or `undefined` for one that is no JSON, and returns `[{ account, streams }]`: each account as the entry's `identify` names it, with the streams that may have changed. With `follow(client, { url, secret, account, signal })` and `unfollow(client, { url, account })` the worker creates and deletes the webhook too. `follow` is called before every full pass, so it must find what is there already.
 
 ### Cron and serverless: `tick`
 
@@ -278,7 +279,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 |---|---|---|
 | `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` that is not among the streams it starts. |
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
-| `remove(connectionId, owner)` | Stops every stream and erases the connection's syncs and records. [`onChanges` is not told](#operating-it). | Nothing |
+| `remove(connectionId, owner)` | Stops every stream, erases the connection's syncs and records, and deletes the provider's webhook that the worker created when no other connection uses it. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
 | `onDelivery(delivery)` | Makes the streams a [provider's webhook](#follow-a-providers-webhooks-ondelivery) is about due in 5 seconds. | Nothing |
 | `restart(connectionId, owner, stream)` | Starts a full pass from the first page, whatever the stream was waiting for. Unchanged records are not handed over again. On a disabled stream it drops the bookmark, and nothing runs until `enable`. | `false` if there is no such stream, `true` on a disabled one too |
@@ -292,7 +293,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 ### What it costs
 
 - **Provider requests:** a quiet Pipedrive stream costs one request every 5 minutes and one read of the full list a day. A stream that cannot read changes reads its full list every hour.
-- **Webhooks:** each burst of deliveries about a stream costs one more pass, and each pass reads again what changed in the 5 minutes before the last one. An account whose records change all day is asked for a pass every few seconds.
+- **Webhooks:** with `webhooks`, each full pass begins with one request for the account's webhooks. Each burst of deliveries about a stream costs one more pass, and each pass reads again what changed in the 5 minutes before the last one. An account whose records change all day is asked for a pass every few seconds.
 - **Pace:** when the entry or the source has a request interval and your `keys` have `pace`, each provider request costs one round trip to that store, and all streams of one connection share the interval. Without `pace`, each stream paces itself, and together they can exceed the provider's limit.
 - **Your database:** a changes pass normally writes nothing for a record that did not change. A full pass writes a small update for every record it finds.
 

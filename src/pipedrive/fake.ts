@@ -1,15 +1,18 @@
 import type { Route } from '../testing.js';
 
 type Item = Readonly<Record<string, unknown>> & { id: number };
-export type FakePipedriveAccount = { companyDomain: string; apiToken: string; persons?: readonly Item[]; organizations?: readonly Item[]; deals?: readonly Item[]; stages?: readonly Item[]; activities?: readonly Item[]; notes?: readonly Item[]; users?: readonly Item[] };
+export type FakePipedriveAccount = { companyDomain: string; apiToken: string; persons?: readonly Item[]; organizations?: readonly Item[]; deals?: readonly Item[]; stages?: readonly Item[]; activities?: readonly Item[]; notes?: readonly Item[]; users?: readonly Item[];
+  /** The account's webhooks: the fake adds the ones that are created to this list, and takes the deleted ones out of it. */
+  webhooks?: Item[] };
 
 /**
  * An account reached with a company domain and an API token: the sign-in check, the lists `pipedriveCrm` reads, with `limit`, `cursor` and `updated_since`,
- * its notes, by position, and its users, in one answer.
+ * its notes, by position, its users, in one answer, and its webhooks: listed, created as its user 1 of company 1, and deleted.
  * Pass a function to change what the account holds between requests.
  */
 export function fakePipedrive(input: FakePipedriveAccount | (() => FakePipedriveAccount)): Route[] {
   const account = () => (typeof input === 'function' ? input() : input);
+  const own: Item[] = [], hooks = () => account().webhooks ?? own;
   const at = (path: string) => ({ origin, pathname }: URL) => origin === `https://${account().companyDomain}.pipedrive.com` && pathname === `/api${path}`;
   const signedIn = (request: Request, answer: () => Response) => (request.headers.get('x-api-token') === account().apiToken ? answer()
     : Response.json({ success: false, error: 'unauthorized access', errorCode: 401 }, { status: 401 }));
@@ -31,5 +34,21 @@ export function fakePipedrive(input: FakePipedriveAccount | (() => FakePipedrive
       return Response.json({ success: true, data: data.length > 0 ? data : null,
         additional_data: { pagination: { start, limit: Number(query.get('limit') ?? 100), more_items_in_collection: more, ...(more && { next_start: start + data.length }) } } });
     }) },
-    { method: 'GET', url: at('/v1/users'), respond: request => signedIn(request, () => Response.json({ success: true, data: account().users ?? [] })) }];
+    { method: 'GET', url: at('/v1/users'), respond: request => signedIn(request, () => Response.json({ success: true, data: account().users ?? [] })) },
+    { method: 'GET', url: at('/v1/webhooks'), respond: request => signedIn(request, () => Response.json({ success: true, status: 'ok', data: hooks() })) },
+    { method: 'POST', url: at('/v1/webhooks'), respond: async request => {
+      const asked = await request.json() as Record<string, unknown>;
+      return signedIn(request, () => {
+        const made = { http_auth_user: null, http_auth_password: null, version: '2.0', ...asked, id: Math.max(0, ...hooks().map(({ id }) => id)) + 1, company_id: 1, owner_id: 1, user_id: 1,
+          is_active: 1, remove_time: null, type: 'general' };
+        hooks().push(made);
+        return Response.json({ success: true, status: 'ok', data: made }, { status: 201 });
+      });
+    } },
+    { method: 'DELETE', url: url => /^\/api\/v1\/webhooks\/\d+$/u.test(url.pathname) && at(url.pathname.slice(4))(url), respond: request => signedIn(request, () => {
+      const index = hooks().findIndex(({ id }) => String(id) === new URL(request.url).pathname.split('/').at(-1));
+      if (index < 0) return Response.json({ success: false, error: 'Webhook not found', errorCode: 404 }, { status: 404 });
+      hooks().splice(index, 1);
+      return Response.json({ success: true, status: 'ok' });
+    }) }];
 }
