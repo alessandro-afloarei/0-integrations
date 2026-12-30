@@ -7,7 +7,7 @@ import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
-import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
+import { ConnectionChanged, GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
 import { defaultFetch } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
@@ -59,6 +59,7 @@ export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'ac
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
   open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number }) => Promise<Client<E> | null>;
+  /** `false` when the owner has no such connection. Throws `ConnectionChanged` when a refresh or a reconnect saved a new grant meanwhile: it is still connected. */
   disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
   pruneKeys: () => Promise<number>;
@@ -498,7 +499,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const row = await owned(connectionId, owner);
     if (!row) return false;
     const kept = await connections.read(connectionId);
-    if (!kept || kept.tenantId !== owner.tenantId) return false;
+    if (kept?.tenantId !== owner.tenantId) {
+      if (await owned(connectionId, owner)) throw new SecretUnavailable();
+      return false;
+    }
     sources.delete(connectionId);
     const configured = row.kind === 'oauth2' ? byId.get(row.provider) : undefined;
     const offered = configured?.auth.some(auth => auth.kind === 'oauth2') === true;
@@ -577,7 +581,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
   return {
     handler,
     open,
-    disconnect: async (id, owner) => await disconnect(id, owner) === true,
+    disconnect: async (id, owner) => {
+      const removed = await disconnect(id, owner);
+      if (removed === 'changed') throw new ConnectionChanged();
+      return removed;
+    },
     markNeedsReauth,
     pruneKeys: () => (keys.prune ? keys.prune() : Promise.resolve(0)),
     rewrapTenantKey: tenantId => vault.rewrapTenantKey(tenantId),

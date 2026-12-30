@@ -5,6 +5,14 @@
 
 ## Unreleased
 
+- **`disconnect()` no longer answers `false` for a connection that is still there.** When a token refresh or a reconnect saves a new grant while it runs, it now throws
+  `ConnectionChanged`, from `0-integrations/errors`; `false` means only that this owner has no such connection. Before, an app that took `false` for "gone" could
+  tell a person so while the account was connected, or delete a user and leave the new grant unrevoked. Catch it and call `disconnect` again. The HTTP route
+  still answers `409 connection_changed`. For a connection whose secret the store no longer has, it throws `SecretUnavailable`, as `open()` does.
+- **`0-integrations/mcp` accepts `@modelcontextprotocol/server` from 2.0.0 on**, not only from 2.6.0. npm refused to install the library in an app with an
+  older 2.x, although the peer is optional.
+- **The guides say how to bound a call a person waits on** ([`client`](docs/modules/client.md#calls-a-person-waits-on)), and that listing connections, `open()` and
+  `disconnect()` fail without [postgres-003.sql](src/postgres-003.sql).
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.
@@ -13,6 +21,14 @@
   as `webhooks.secrets.hubspot`), and `hubspotCrm()` has `wakes`: a delivery wakes the streams of the objects its events are about, for every connection to
   the account each event names. HubSpot's webhooks belong to your app, so you set them there once, with `<baseUrl>/webhooks/hubspot` as the target URL, and
   the worker creates none. It follows HubSpot's pages: no delivery of a real app has been verified yet. See the [HubSpot guide](docs/modules/hubspot.md#webhooks).
+- **Fixed: during an upgrade from before 0.18.0, a late deauthorization notice could remove a newer sign-in.** [postgres-003.sql](src/postgres-003.sql) gave
+  `authorized_at` a default. With the file applied and the old code still running, a person who removed the app at Zoom, the one entry with such a notice,
+  and signed in again kept the time of the first sign-in, so new code that then handled the notice removed the new grant. The file sets no default now, and
+  applied again it removes the one it set: do so if you applied it from 0.18.0 to 0.21.0 and older code still runs. An app that already runs 0.18.0 or
+  later everywhere has nothing to do. The file cannot cover everything while the old code still
+  writes. A row whose `authorized_at` is already filled, by the old default or by a write of the new code, keeps it when the old code replaces its grant,
+  and a grant the old code replaces inside a long transaction is dated to the start of that transaction. Applying the file again repairs neither, so keep
+  the time with both versions running short.
 
 ## 0.21.0
 
@@ -204,7 +220,8 @@ From a version before 0.20.0, follow the upgrade notes of 0.20.0 and of each ver
 ### Upgrade
 
 - **Postgres users** should apply [postgres-003.sql](src/postgres-003.sql) after 002 and before starting the new code.
-  It adds the authorization time, a key verification flag and a partial account lookup index. See the
+  It adds the authorization time, a key verification flag and a partial account lookup index. Without it, listing
+  connections, `open()` and `disconnect()` fail. See the
   [Postgres guide](docs/modules/postgres.md) for large tables. Older key rows show as unverified until checked again.
 - **Custom stores** must [guard removal atomically](docs/modules/vault.md) by secret version and authorization time,
   preserve the original authorization time across refreshes and store the key check result on each new authorization.
