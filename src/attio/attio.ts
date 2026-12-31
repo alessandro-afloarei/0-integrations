@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, atMost, day, lines, not, number, put, putAs, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, lines, not, number, put, putAs, refused, text, texts, time, wholeName, type CrmField, type CrmFieldList, type CrmFielded, type CrmForming, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -233,22 +233,25 @@ const SAID: Readonly<Record<string, string>> = { 'select': 'option.title', 'stat
   'actor-reference': 'referenced_actor_id', 'domain': 'domain', 'email-address': 'email_address', 'phone-number': 'phone_number', 'personal-name': 'full_name',
   'interaction': 'interacted_at' };
 const OBJECTS = { contacts: 'people', companies: 'companies', deals: 'deals' } as const;
-const attributesSchema = z.object({ data: z.array(z.object({ title: z.string(), api_slug: z.string(), type: z.string(), is_system_attribute: z.boolean(), is_archived: z.boolean() })) });
+const attributesSchema = z.object({ data: z.array(z.object({ title: z.string(), api_slug: z.string(), type: z.string(), is_system_attribute: z.boolean(), is_archived: z.boolean(),
+  is_required: z.boolean().optional(), is_writable: z.boolean().optional() })) });
 /**
  * @internal Read through `crmFields`. 1,000 at a time is the most: https://docs.attio.com/rest-api/endpoint-reference/attributes/list-attributes, read 2026-12-31.
  * The options of an attribute are one more request each, and are not read: a record has their titles.
  */
-export const attioCrmFields: CrmFieldList = async (client, stream) => {
+export const attioCrmFields: CrmFieldList = async (client, stream) => (await definedOf(client, stream)).map(fieldOf);
+const definedOf = async (client: CrmReader, stream: CrmFielded) => {
   const found: z.infer<typeof attributesSchema>['data'] = [];
   for (let read = 1000; read === 1000;) {
     const { data } = parseAnswer(attributesSchema, await client.json(`/objects/${OBJECTS[stream]}/attributes`, { query: { limit: '1000', offset: String(found.length) } }));
     found.push(...data);
     read = data.length;
   }
-  // A location is all its parts.
-  return found.filter(attribute => !attribute.is_archived).map(({ title: label, api_slug: slug, type, is_system_attribute: system }) => ({
-    path: `${slug}.0${type === 'location' ? '' : `.${SAID[type] ?? 'value'}`}`, label, type, custom: !system }));
+  return found.filter(attribute => !attribute.is_archived);
 };
+// A location is all its parts.
+const fieldOf = ({ title: label, api_slug: slug, type, is_system_attribute: system }: z.infer<typeof attributesSchema>['data'][number]): CrmField =>
+  ({ path: `${slug}.0${type === 'location' ? '' : `.${SAID[type] ?? 'value'}`}`, label, type, custom: !system });
 
 // A record has its values by the slug of the attribute, each a list: the first is the one read.
 const first = (values: unknown): CrmRaw => (Array.isArray(values) && isRecord(values[0]) ? values[0] : {});
@@ -386,3 +389,23 @@ export const attioCrmWriting: CrmWriting = { entry: attio, fields: {
   if (id !== undefined && whole && 'domains' in values) refused('website');
   return [`/objects/${OBJECTS[stream]}/records${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : whole ? 'PUT' : 'PATCH', json: { data: { values } } }];
 }, id: 'data.id.record_id' };
+
+const optionsSchema = z.object({ data: z.array(z.object({ id: z.object({ status_id: z.string().optional() }), title: z.string(), is_archived: z.boolean() })) });
+const LISTS: Readonly<Record<string, string>> = { select: 'options', status: 'statuses' };
+/**
+ * @internal Read through `crmForm`. "When `is_required` is `true`, new records/entries must have a value for this attribute", and a deal needs a name, a stage and an owner. The options of an attribute
+ * are one more request each, for those on the form: https://docs.attio.com/rest-api/endpoint-reference/attributes/list-attributes,
+ * https://docs.attio.com/rest-api/endpoint-reference/attributes/list-select-options and https://docs.attio.com/docs/standard-objects/standard-objects-deals, read 2026-12-31.
+ */
+export const attioCrmForming: CrmForming = { as: {
+  contacts: { firstName: ['name'], lastName: ['name'], emails: ['email_addresses'], phones: ['phone_numbers'], jobTitle: ['job_title'], companyId: ['company'], addresses: ['primary_location'] },
+  companies: { name: ['name'], website: ['domains'], addresses: ['primary_location'] },
+  deals: { name: ['name'], amount: ['value'], stageId: ['stage'], companyId: ['associated_company'], contactId: ['associated_people'], ownerId: ['owner'] },
+}, needs: { contacts: [], companies: [], deals: ['name', 'stageId', 'ownerId'] }, defined: async (client, stream) => Promise.all((await definedOf(client, stream)).map(async attribute => {
+  const { api_slug: slug, type, is_system_attribute: system, is_required: required = false, is_writable: writes = true } = attribute, stage = stream === 'deals' && slug === 'stage', field = fieldOf(attribute);
+  // A record of another object is linked to by its kind too, which the path does not say. The common ones say it.
+  const writable = writes && (type !== 'record-reference' || Object.values(attioCrmForming.as[stream]).flat().includes(slug)), list = writable && (stage || !system || required) ? LISTS[type] : undefined;
+  const options = list === undefined ? undefined : parseAnswer(optionsSchema, await client.json(`/objects/${OBJECTS[stream]}/attributes/${encodeURIComponent(slug)}/${list}`)).data
+    .filter(option => !option.is_archived).map(({ id, title }) => ({ value: stage ? id.status_id ?? title : title, label: title }));
+  return { ...field, key: slug, writable, required, ...options && { options } };
+})) };

@@ -10,7 +10,7 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
 import { closeCrm } from '0-integrations/close';
 import { fakeClose } from '0-integrations/close/fake';
-import { crmCreate, crmFields, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmProvider, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmCreate, crmFields, crmForm, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmProvider, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -385,7 +385,7 @@ test.skipIf(url === '')('a customer of HubSpot and one of Salesforce choose a ki
   expect([await stored(onSalesforce), errors]).toEqual([[], []]);
 });
 
-test.skipIf(url === '')('one contact is made and changed in five CRMs with the same calls, once each though the first answer is "slow down", and the next sync stores what was written', { timeout: 60_000 }, async () => {
+test.skipIf(url === '')('one contact is made from the form of each account and changed, in five CRMs with the same calls, once each though the first answer is "slow down", and the next sync stores what was written', { timeout: 60_000 }, async () => {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const pipedriveKey = signInWith(pipedrive, 'key'), attioKey = signInWith(attio, 'key'), closeKey = signInWith(close, 'key');
   const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce, attioKey, closeKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
@@ -400,6 +400,15 @@ test.skipIf(url === '')('one contact is made and changed in five CRMs with the s
   const valued = async (request: Request) => Object.fromEntries(Object.entries(((await json(request)).data as { values: Json }).values)
     .map(([slug, value]) => [slug, (Array.isArray(value) ? value : [value]).map((each: unknown) => (typeof each === 'object' ? each : { [SAID[slug] ?? 'value']: each }))]));
   world.serve([
+    // Each account has a field of its own, `Tier`, that a new contact needs. Close can require none.
+    { method: 'GET', url: /^https:\/\/api\.hubapi\.com\/crm\/properties\/2026-09\/contacts$/u, respond: () => Response.json({ results: [...['firstname', 'lastname', 'email', 'phone', 'associatedcompanyid'].map(name => ({ name, label: name, type: 'string', hubspotDefined: true, options: [] })),
+      { name: 'my_tier', label: 'Tier', type: 'string', hubspotDefined: false, options: [] }] }) },
+    { method: 'GET', url: /^https:\/\/api\.hubapi\.com\/crm-object-schemas\/2027-03-beta\/schemas\/0-1$/u, respond: () => Response.json({ effectiveRequiredProperties: ['my_tier'] }) },
+    { method: 'GET', url: /^https:\/\/kit\.pipedrive\.com\/api\/v2\/personFields/u, respond: () => Response.json({ success: true, data: [{ field_name: 'Tier', field_code: 'tier', field_type: 'varchar', is_custom_field: true, options: null, required_fields: { enabled: true } }] }) },
+    { method: 'GET', url: /^https:\/\/kit\.my\.salesforce\.com\/services\/data\/v67\.0\/sobjects\/Contact\/describe$/u, respond: () => Response.json({ fields: ['FirstName', 'LastName', 'Email', 'Phone', 'AccountId', 'Tier__c']
+      .map(name => ({ name, label: name === 'Tier__c' ? 'Tier' : name, type: 'string', custom: name === 'Tier__c', picklistValues: [], nillable: name !== 'Tier__c', createable: true, defaultedOnCreate: false })) }) },
+    { method: 'GET', url: /^https:\/\/api\.attio\.com\/v2\/objects\/people\/attributes/u, respond: () => Response.json({ data: [...[['name', 'personal-name'], ['email_addresses', 'email-address'], ['company', 'record-reference']].map(([slug, type]) => ({ title: slug, api_slug: slug, type, is_system_attribute: true, is_archived: false, is_required: false, is_writable: true })),
+      { title: 'Tier', api_slug: 'my_tier', type: 'text', is_system_attribute: false, is_archived: false, is_required: true, is_writable: true }] }) },
     { method: 'POST', url: /^https:\/\/api\.hubapi\.com\/crm\/objects\/2026-09\/contacts$/u, respond: async request => {
       const { properties, associations } = await json(request) as { properties: Json; associations: { to: { id: string } }[] };
       on.hubspot.push({ id: '501', updatedAt: at, properties: { ...properties, associatedcompanyid: associations[0]?.to.id } });
@@ -456,9 +465,13 @@ test.skipIf(url === '')('one contact is made and changed in five CRMs with the s
   for (const provider of providers) {
     const api = await app.jobs.open(entries[provider], connections[provider], app.owner);
     if (!api) throw new Error(`missing connection: ${provider}`);
+    const form = await crmForm(provider, 'contacts', api), tier = form.find(({ label }) => label.endsWith(provider === 'close' ? 'cf_tier' : 'Tier'));
+    expect([provider, tier]).toMatchObject([provider, { name: own[provider], custom: true, required: provider !== 'close' }]);
+    const person = { firstName: 'Ana', lastName: 'Lima', emails: ['old@lumen.test'], companyId: '9' };
+    expect(form.map(({ name }) => name)).toEqual(expect.arrayContaining(Object.keys(person)));
     const before = world.seen.filter(creates).length;
     world.script(creates, (_request, response) => { response.writeHead(429, { 'content-type': 'application/json' }).end('{}'); });
-    const { id } = await crmCreate(provider, 'contacts', api, { firstName: 'Ana', lastName: 'Lima', emails: ['old@lumen.test'], companyId: '9', custom: { [own[provider]]: 'gold' } }, { retry: { limit: 1, maxWaitMs: 1 } });
+    const { id } = await crmCreate(provider, 'contacts', api, { ...person, custom: { [tier?.name ?? '']: 'gold' } }, { retry: { limit: 1, maxWaitMs: 1 } });
     // Told to slow down, the call was sent again, and made one record.
     expect([provider, world.seen.filter(creates).length - before, on[provider].length]).toEqual([provider, 2, 1]);
     await crmUpdate(provider, 'contacts', api, id, { emails: ['ana@lumen.test'], phones: ['+351210000000'] });

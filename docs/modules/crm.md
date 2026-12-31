@@ -104,7 +104,7 @@ await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] 
 - **Only what you give is written.** In an update `null` or empty text empties a field, and a list is the whole list, apart from the two cases below: `emails: ['new@lumen.test']` leaves the contact with that one. A create leaves out what is empty, so a form can hand over every field it has.
 - **Nothing is dropped in silence.** A field the CRM has no place for throws `crm_field_unsupported: <provider> <stream> <field>`, and a value it cannot keep `crm_value_invalid: <field>`, before anything is sent. The table below has each.
 - **A customer's own fields** go in `custom`, by the `path` that `crmFields` gives: `custom: { Tier__c: 'gold' }`. A path that is also a common field you gave throws `crm_field_twice`.
-- **What the account itself requires** is the provider's to refuse, as a `ProviderHttpError`. Salesforce needs a `lastName` for a contact, a `name` for a company, and a `name`, `stageId` and `closeDate` for a deal. Attio needs a `name`, `stageId` and `ownerId` for a deal.
+- **What the account itself requires** is the provider's to refuse, as a `ProviderHttpError`. [`crmForm`](#a-form-for-a-new-record) says what that is. Salesforce needs a `lastName` for a contact, a `name` for a company, and a `name`, `stageId` and `closeDate` for a deal. Attio needs a `name`, `stageId` and `ownerId` for a deal.
 - **A create is never repeated by itself** when it may have been done. None of the five takes a key against duplicates here, so look for the record before you send a create again whose [`outcome`](errors.md#was-it-done) is `unknown`.
 - **The stored record follows with the next sync.** Both take `{ signal, retry }` as their last argument, as any [call](client.md#retries-of-your-own).
 - **HubSpot asks for more permissions to write:** sign people in with `withScopes(hubspot, ['write'])`. For Pipedrive and Attio, give your app the write scopes in the provider's developer console.
@@ -124,6 +124,36 @@ await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] 
 - **In HubSpot** an update of `emails` changes the main address only. The others that a contact may have are read too, and HubSpot states no way to change them here.
 - **In Pipedrive** an update of a deal's `closeDate` takes its `status` too: the day a deal closed is kept apart from the day it is expected to. A `jobTitle` and a contact's `addresses` are refused with a `403` where the account has no contact sync. Its reference does not say whether an update of `emails` or `phones` takes the old ones away. An `industry` is the number of an option.
 - **In Attio** a phone number starts with `+`, and a `country` has two letters. A `website` is a domain, with no path or port. It is added before a company's other domains, so it cannot be given together with a list of the workspace's own. A link to a record in a field of its own is not written. A Salesforce org may take only the countries and regions on its own list.
+
+## A form for a new record
+
+Each account asks for other things. `crmForm` lists the fields to put on a form for one customer: the common ones their CRM has a place for, then the ones they added:
+
+```ts
+import { crmCreate, crmForm } from '0-integrations/crm';
+
+const fields = await crmForm('salesforce', 'contacts', api);
+// [{ name: 'lastName', label: 'Last Name', custom: false, required: true, type: 'string' }, …,
+//  { name: 'Tier__c', label: 'Tier', custom: true, required: true, type: 'picklist', options: [{ value: 'Gold', label: 'Gold' }] }]
+
+const { id } = await crmCreate('salesforce', 'contacts', api, { lastName: 'Lima', custom: { Tier__c: 'Gold' } });
+```
+
+- **`name`** is what `crmCreate` takes the value by: beside the others, or in `custom` where `custom` is `true`. Give what a person left empty as it is.
+- **`label`** and `options` are the account's own words. A common field that is several of the CRM's, such as `addresses`, has a plain English label, and `parts` with the account's word for each and whether it is required: the phones in their order, with every one before a required one required too, and the parts of an address by name. A second `street` is there when a HubSpot account requires a second line of it: give both in `street`, with a line break between.
+- **`required` is absent where the CRM does not say.** Show such a field as you would an optional one, and be ready for the provider to refuse the record.
+- **A field the account does not have is not on the form:** a currency in an account with one, a job title in a Pipedrive account without contact sync, an attribute archived in Attio, a field the person may not see in Salesforce.
+- **A field that the CRM itself has made** and that is no common one is on the form only when the account requires it. In Pipedrive and Attio one that cannot be written this way is left out even then: Pipedrive's own, and Attio's links to other records.
+- **The lists behind an id are yours to offer:** `ownerId`, `companyId` and `contactId`, and `stageId` where it has no `options`, are records of the [synced](sync.md) `owners`, `companies`, `contacts` and `stages`.
+- It asks the provider each time, once for most accounts. HubSpot is asked twice, and Attio once more for each field with options.
+
+| CRM | Where `required` comes from | What it does not say |
+|---|---|---|
+| HubSpot | the properties an admin marked as required for a new record, which HubSpot enforces. The list is in a preview version of its API | a rule that depends on another field. Nothing beyond what every account needs, or nothing at all, where the account or the grant has no access to the list |
+| Salesforce | a field that cannot be empty and that Salesforce does not fill in | a validation rule, which Salesforce enforces, and a page layout, which it does not |
+| Pipedrive | the fields an account marked as required. Only Pipedrive's own screens enforce it | a deal's field that is required in some stages only is not marked |
+| Attio | the attributes marked as required | |
+| Close | nothing is required | |
 
 ## A CRM of your own
 

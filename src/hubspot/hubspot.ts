@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, atMost, day, filled, lines, not, number, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, filled, lines, not, number, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmFielded, type CrmForming, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -265,12 +265,15 @@ const WOKEN = new Map(Object.entries<CrmStream>({ contact: 'contacts', company: 
   '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-46': 'notes', '0-27': 'tasks', '0-48': 'activities', '0-47': 'activities' }));
 
 const definedSchema = z.object({ results: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), hidden: z.boolean().optional(), hubspotDefined: z.boolean().optional(),
+  calculated: z.boolean().optional(), modificationMetadata: z.object({ readOnlyValue: z.boolean() }).optional(),
   options: z.array(z.object({ value: z.string(), label: z.string() })) })) });
 // A property hidden from HubSpot's own screens is left out, and so is the one the sync does not read:
 // https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-31.
-const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => parseAnswer(definedSchema, await client.json(`/crm/properties/2026-09/${object}`)).results
-  .filter(({ name, hidden }) => hidden !== true && name !== MOVING_PROPERTY)
-  .map(({ name, label, type, hubspotDefined, options }) => ({ path: name, label, type, custom: hubspotDefined !== true, ...options.length > 0 && { options } }));
+const definedOf = async (client: CrmReader, object: string) => parseAnswer(definedSchema, await client.json(`/crm/properties/2026-09/${object}`)).results
+  .filter(({ name, hidden }) => hidden !== true && name !== MOVING_PROPERTY);
+const fieldOf = ({ name, label, type, hubspotDefined, options }: Awaited<ReturnType<typeof definedOf>>[number]): CrmField =>
+  ({ path: name, label, type, custom: hubspotDefined !== true, ...options.length > 0 && { options } });
+const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => (await definedOf(client, object)).map(fieldOf);
 /** @internal Read through `crmFields`. */
 export const hubspotCrmFields: CrmFieldList = fieldsOf;
 const typesSchema = z.object({ results: z.array(z.object({ objectTypeId: z.string(), name: z.string(), labels: z.object({ singular: z.string().nullish(), plural: z.string().nullish() }) })) });
@@ -467,3 +470,30 @@ request: (stream, fields, id) => {
   const associations = all.filter(([name]) => name.startsWith(LINK)).map(([, link]) => link);
   return [`/crm/objects/2026-09/${stream}${id === undefined ? '' : `/${id}`}`, id === undefined ? { method: 'POST', json: { properties, associations } } : { method: 'PATCH', json: { properties } }];
 }, id: 'id' };
+
+const TYPE_IDS = { contacts: '0-1', companies: '0-2', deals: '0-3' } as const;
+const requiredSchema = z.object({ effectiveRequiredProperties: z.array(z.string()).nullish(), requiredProperties: z.array(z.string()).nullish() });
+// Whether a new record needs a property, with those an admin of the account marked, or `undefined` where HubSpot does not say. It may give only the ones that any account needs: "The field is omitted when the account's record creator requirements can't be
+// loaded", and an account or a grant may have no access to the schemas. Only this version says that it answers so for these objects; 2026-09 documents no such field for one of them:
+// https://developers.hubspot.com/docs/api-reference/2027-03-beta/crm/schemas/objects/guide, read 2026-12-31.
+const requiredOf = async (client: CrmReader, stream: CrmFielded) => {
+  try {
+    const { effectiveRequiredProperties: all, requiredProperties: some } = parseAnswer(requiredSchema, await client.json(`/crm-object-schemas/2027-03-beta/schemas/${TYPE_IDS[stream]}`));
+    return (name: string) => (all ? all.includes(name) : some?.includes(name) === true ? true : undefined);
+  } catch (error) {
+    if (error instanceof ProviderHttpError && (error.status === 403 || error.status === 404)) return () => undefined;
+    throw error;
+  }
+};
+/** @internal Read through `crmForm`. A currency is a property only of an account with several. */
+export const hubspotCrmForming: CrmForming = { as: {
+  contacts: { firstName: ['firstname'], lastName: ['lastname'], emails: ['email'], phones: ['phone', 'mobilephone'], jobTitle: ['jobtitle'], addresses: ['address', 'city', 'state', 'zip', 'country'], ownerId: ['hubspot_owner_id'] },
+  companies: { name: ['name'], website: ['website'], employees: ['numberofemployees'], industry: ['industry'], addresses: ['address', 'city', 'state', 'zip', 'country', 'address2'], ownerId: ['hubspot_owner_id'] },
+  deals: { name: ['dealname'], amount: ['amount'], currency: ['deal_currency_code'], stageId: ['dealstage'], pipelineId: ['pipeline'], closeDate: ['closedate'], ownerId: ['hubspot_owner_id'] },
+}, needs: { contacts: [], companies: [], deals: ['name', 'stageId'] }, defined: async (client, stream) => {
+  const [found, required] = await Promise.all([definedOf(client, stream), requiredOf(client, stream)]);
+  return found.map(field => {
+    const needed = required(field.name);
+    return { ...fieldOf(field), key: field.name, writable: field.calculated !== true && field.modificationMetadata?.readOnlyValue !== true, ...needed !== undefined && { required: needed } };
+  });
+} };

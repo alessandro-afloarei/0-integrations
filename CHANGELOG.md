@@ -26,6 +26,8 @@
 - **A misspelt argument is refused.** An argument the operation does not declare throws `param_unknown: <name>`, before anything is sent. Before, it was left out in silence: a misspelt
   filter read the whole account, and a misspelt field was missing from the record. Agents get the code too, and can correct themselves. To upgrade: send a field that the entry leaves
   out with [`extra`](docs/modules/client.md#custom-fields), and look at the `args` you gave to `enable`: a synced stream with one its list does not have stops, and keeps what it stored.
+- **A form that knows what each account requires.** `crmForm(provider, 'contacts', client)` lists the fields for a new contact, company or deal in one customer's CRM, with the account's own labels, options
+  and required fields, by the names `crmCreate` takes. See the [CRM guide](docs/modules/crm.md#a-form-for-a-new-record).
 - **Contacts, companies and deals are written in the common shape.** `crmCreate(provider, 'contacts', client, { firstName, emails })` and `crmUpdate` take the fields `crmRecord` reads, for HubSpot,
   Salesforce, Pipedrive, Attio and Close, and a customer's own fields by their path. What a CRM cannot keep is refused by its name before anything is sent. HubSpot has a scope set `write` for it. See the
   [CRM guide](docs/modules/crm.md#write-a-record).

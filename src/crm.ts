@@ -1,16 +1,16 @@
-import { attioCrmFields, attioCrmShape, attioCrmWriting } from './attio/attio.js';
-import { closeCrmFields, closeCrmShape, closeCrmWriting } from './close/close.js';
-import { refused, text, type CrmField, type CrmFielded, type CrmFieldList, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream, type CrmValues, type CrmWriter, type CrmWriting, type Puts } from './crm-shape.js';
+import { attioCrmFields, attioCrmForming, attioCrmShape, attioCrmWriting } from './attio/attio.js';
+import { closeCrmFields, closeCrmForming, closeCrmShape, closeCrmWriting } from './close/close.js';
+import { refused, text, type CrmField, type CrmFielded, type CrmFieldList, type CrmFormField, type CrmForming, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream, type CrmValues, type CrmWriter, type CrmWriting, type Puts } from './crm-shape.js';
 import type { RequestOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
 import { classify } from './http-response.js';
-import { hubspotCrmFields, hubspotCrmObjects, hubspotCrmShape, hubspotCrmWriting } from './hubspot/hubspot.js';
-import { pipedriveCrmFields, pipedriveCrmShape, pipedriveCrmWriting } from './pipedrive/pipedrive.js';
+import { hubspotCrmFields, hubspotCrmForming, hubspotCrmObjects, hubspotCrmShape, hubspotCrmWriting } from './hubspot/hubspot.js';
+import { pipedriveCrmFields, pipedriveCrmForming, pipedriveCrmShape, pipedriveCrmWriting } from './pipedrive/pipedrive.js';
 import { isRecord, readPath } from './rules.js';
-import { salesforceCrmFields, salesforceCrmObjects, salesforceCrmShape, salesforceCrmWriting } from './salesforce/salesforce.js';
+import { salesforceCrmFields, salesforceCrmForming, salesforceCrmObjects, salesforceCrmShape, salesforceCrmWriting } from './salesforce/salesforce.js';
 import type { CustomStream, Known } from './sync-source.js';
 
-export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmField, CrmFielded, CrmNote, CrmObject, CrmObjectType, CrmOwner, CrmRaw, CrmReader, CrmRecordOf, CrmRecords, CrmShape, CrmStage, CrmStream, CrmTask, CrmValues, CrmWriter } from './crm-shape.js';
+export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmField, CrmFielded, CrmFormField, CrmNote, CrmObject, CrmObjectType, CrmOwner, CrmRaw, CrmReader, CrmRecordOf, CrmRecords, CrmShape, CrmStage, CrmStream, CrmTask, CrmValues, CrmWriter } from './crm-shape.js';
 /** The CRMs whose records the library reads in the common shape. */
 export type CrmProvider = 'attio' | 'close' | 'hubspot' | 'pipedrive' | 'salesforce' | 'salesforcesandbox';
 /** The CRMs whose accounts' own kinds of record the library reads. */
@@ -23,6 +23,8 @@ const FIELDS: Readonly<Record<CrmProvider, CrmFieldList>> = { attio: attioCrmFie
 const OBJECTS: Readonly<Record<CrmWithObjects, CrmObjectList>> = { hubspot: hubspotCrmObjects, salesforce: salesforceCrmObjects, salesforcesandbox: salesforceCrmObjects };
 const WRITING: Readonly<Record<CrmProvider, CrmWriting>> = { attio: attioCrmWriting, close: closeCrmWriting, hubspot: hubspotCrmWriting, pipedrive: pipedriveCrmWriting,
   salesforce: salesforceCrmWriting, salesforcesandbox: salesforceCrmWriting };
+const FORMING: Readonly<Record<CrmProvider, CrmForming>> = { attio: attioCrmForming, close: closeCrmForming, hubspot: hubspotCrmForming, pipedrive: pipedriveCrmForming,
+  salesforce: salesforceCrmForming, salesforcesandbox: salesforceCrmForming };
 const hasObjects = (provider: string): provider is CrmWithObjects => Object.hasOwn(OBJECTS, provider);
 const isFielded = (stream: string): stream is CrmFielded => ['contacts', 'companies', 'deals'].includes(stream);
 const isProvider = (provider: string): provider is CrmProvider => Object.hasOwn(SHAPES, provider);
@@ -160,4 +162,40 @@ export async function crmCreate<S extends CrmFielded, P extends string>(provider
 export async function crmUpdate<S extends CrmFielded, P extends string>(provider: Known<P, CrmProvider>, stream: S, client: CrmWriter, id: string, values: CrmValues[S],
   options: WriteOptions = {}): Promise<void> {
   await write(provider, stream, client, values, options, id);
+}
+
+const ADDRESS = ['street', 'city', 'region', 'postalCode', 'country'] as const;
+// `companyId` as `Company`, where the account has no word for it.
+const worded = (name: string) => { const words = name.replace(/Id$/u, '').replace(/[A-Z]/gu, letter => ` ${letter.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
+
+/**
+ * The fields to put on a form that makes a contact, a company or a deal in one customer's CRM: the common ones it has a place for, and then the account's own, with what the account calls
+ * and requires. What a person fills in goes to `crmCreate` by the `name` of each. `client` is that of the connection. Asks the provider once to a few times.
+ * Throws `crm_unsupported` for a provider or stream that is not written.
+ */
+export async function crmForm<P extends string>(provider: Known<P, CrmProvider>, stream: CrmFielded, client: CrmReader): Promise<CrmFormField[]> {
+  if (!isProvider(provider) || !isFielded(stream)) throw new TypeError(`crm_unsupported: ${provider} ${stream}`);
+  const { as, always, needs, defined } = FORMING[provider], listed = await defined(client, stream), byKey = new Map(listed.map(field => [field.key, field]));
+  const names = new Map<string, readonly string[]>(Object.entries(as[stream])), taken = [...names.values()].flat();
+  const common = Object.entries(WRITING[provider].fields[stream]).flatMap(([name, field]): CrmFormField[] => {
+    const keys = names.get(name) ?? [], there = keys.flatMap(key => byKey.get(key) ?? []), found = there.filter(({ writable }) => writable);
+    const missing = there.length > 0 ? found.length === 0 : keys.length > 0 && ![...always?.[stream] ?? [], ...needs[stream]].includes(name);
+    // The first phone goes to the first of its fields, so without that one a phone would be refused.
+    if (field === 'unsupported' || missing || (name === 'phones' && found.length > 0 && found[0]?.key !== keys[0])) return [];
+    // The account's word is of one of its fields. A field that is several of them, or a part of one, has none.
+    const [one] = keys.length === 1 && taken.filter(key => key === keys[0]).length === 1 ? found : [];
+    // A sixth field of an address is the second line of its street, which few fill in: it is a part only when it is required.
+    const partOf = (key: string) => (name === 'addresses' ? ADDRESS[keys.indexOf(key)] ?? 'street' : undefined);
+    const parts = keys.length < 2 ? [] : found.filter(({ key, required }) => keys.indexOf(key) < ADDRESS.length || required).map(({ key, label, required }, index, all) => {
+      // The phones, and the lines of a street, are written in their order, so a second one takes a first.
+      const part = partOf(key), asked = all.slice(index).some(later => later.required === true && partOf(later.key) === part) ? true : required;
+      return { ...part && { name: part }, label, ...asked !== undefined && { required: asked } };
+    });
+    const required = needs[stream].includes(name) || found.some(each => each.required) || (found.some(each => each.required === false) ? false : undefined);
+    return [{ name, label: one?.label ?? worded(name), custom: false, ...required !== undefined && { required }, ...one && { type: one.type, ...one.options && { options: one.options } }, ...parts.length > 0 && { parts } }];
+  });
+  // One the provider has made is on the form only when a record cannot do without it: an account has hundreds.
+  const own = listed.filter(field => field.writable && !taken.includes(field.key) && (field.custom || field.required === true))
+    .map(({ path, label, type, required, options }) => ({ name: path, label, custom: true, ...required !== undefined && { required }, type, ...options && { options } }));
+  return [...common, ...own];
 }

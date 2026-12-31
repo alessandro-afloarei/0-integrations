@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { close } from '../catalogue/close.js';
 import type { Client } from '../client.js';
-import { address, day, filled, lines, number, put, putAs, putNew, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, day, filled, lines, number, put, putAs, putNew, refused, text, texts, time, wholeName, type CrmFieldList, type CrmForming, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -208,3 +208,7 @@ export const closeCrmWriting: CrmWriting = { entry: close, fields: {
     pipelineId: putNew('pipeline_id'), closeDate: put('date_won'), companyId: putNew('lead_id'), contactId: put('contact_id'), ownerId: put('user_id') },
 }, own: (path, value) => (/^custom\.\w+$/u.test(path) ? { [path]: value } : undefined),
 request: (stream, json, id) => [`/${OBJECTS[stream]}/${id === undefined ? '' : `${id}/`}`, { method: id === undefined ? 'POST' : 'PUT', json }], id: 'id' };
+
+/** @internal Read through `crmForm`. Close and its organisations require nothing of these records: https://developer.close.com/api/resources/custom-fields, read 2026-12-31. */
+export const closeCrmForming: CrmForming = { as: { contacts: {}, companies: {}, deals: {} }, needs: { contacts: [], companies: [], deals: [] },
+  defined: async (client, stream) => (await closeCrmFields(client, stream)).map(field => ({ ...field, key: field.path, writable: true, required: false })) };
