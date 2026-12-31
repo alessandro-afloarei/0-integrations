@@ -6,7 +6,7 @@ const api = '/data/v67.0';
 const object = { object: { ...pathStr, description: 'The API name of the object, such as Contact or Invoice__c.' } } as const;
 const id = { id: pathStr } as const;
 const created = { id: 'string', success: 'boolean' } as const;
-// The standard fields an app most often sets. A custom field or any other goes through `request`.
+// The standard fields an app most often sets. A custom field or any other goes in `extra`.
 const contact = { FirstName: bodyStr, Email: bodyStr, Phone: bodyStr, Title: bodyStr, AccountId: bodyStr, OwnerId: bodyStr } as const;
 const account = { Website: bodyStr, Phone: bodyStr, Industry: bodyStr, NumberOfEmployees: { in: 'body', type: 'integer' }, OwnerId: bodyStr } as const;
 const opportunity = { Amount: { in: 'body', type: 'number' }, AccountId: bodyStr, OwnerId: bodyStr } as const;

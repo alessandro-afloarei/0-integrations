@@ -88,10 +88,29 @@ Raw methods take a path starting with `/`, `?`, or `''` plus optional `RequestOp
 
 Dotted operation IDs become nested methods (`'pages.markdown'` → `api.pages.markdown(args, { signal })`). See [`docs/providers.md`](../providers.md) for every entry's operations.
 
-- **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`); undeclared or `undefined` keys are ignored. A single `in: 'body'` array marked `whole: true` sends that array directly as the JSON body.
-- **Results:** Declared `result` keeps only listed fields and rejects invalid shapes (`invalid_response`). Without a declaration, the answer is `unknown` (`null` on empty success). `noContent: 'null'` allows `204` for typed results; `notFound: 'null'` maps `404` to `null`.
+- **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`); undeclared or `undefined` keys are ignored (send undeclared ones with [`extra`](#custom-fields)). A single `in: 'body'` array marked `whole: true` sends that array directly as the JSON body.
+- **Results:** Declared `result` keeps only listed fields ([`rawOf`](#custom-fields) has the rest) and rejects invalid shapes (`invalid_response`). Without a declaration, the answer is `unknown` (`null` on empty success). `noContent: 'null'` allows `204` for typed results; `notFound: 'null'` maps `404` to `null`.
 - **Uploads & downloads:** Pass `Blob` or `File` (`fs.openAsBlob(path)` streams from disk) for `'bytes'`/`multipart` uploads (never retried; raise `timeoutMs` for large files). Downloads (`result: 'bytes'`) return the unread `Response`.
 - **Paged operations:** Iterate with `for await`. Malformed records are skipped and reported via `{ onSkipped }`.
+
+### Custom fields
+
+An entry declares the fields most apps read. The fields a customer added to their own account, and any other the entry leaves out, are one step away in both directions:
+
+```ts
+import { close } from '0-integrations/catalogue/close';
+import { client, rawOf } from '0-integrations/client';
+
+const api = client(close, { token });
+const contact = await api.contacts.create({ name: 'Ana Lima' }, { extra: { 'custom.cf_tier': 'gold' } });
+rawOf(contact); // { id, name, 'custom.cf_tier': 'gold', … }: all that Close sent
+```
+
+- **`rawOf(record)`** gives the whole object the provider sent for a typed record, one of a list, or an object nested in it. It belongs to that very object: for a copy, or a record read back from JSON, it is `undefined`, so take it before you store the record. The record itself is unchanged, and so is what [`agentTools`](tools.md) gives a model.
+- It holds whatever the provider sends, personal data the entry leaves out on purpose included. Store or log it with that in mind.
+- For a CRM record it is also what [`crmRecord`](crm.md) takes: `crmRecord('close', 'contacts', rawOf(contact))`.
+- **`extra`** sends undeclared fields with a create, an update or any other unpaged call that has a JSON body, a form or GraphQL variables. They are not checked: name and write them as the provider's reference does. An object goes inside a declared one of the same name, which must be among the arguments if any of its fields is required; in a form every value is text, a number or a boolean (`'metadata[tier]'` for Stripe).
+- A declared field stays an argument: one in `extra` throws `extra_declared`, so a value the entry fixes cannot be changed. A call with nowhere to put them throws `extra_unplaced`.
 
 Custom entries get typed clients too:
 

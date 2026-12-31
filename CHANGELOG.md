@@ -57,6 +57,10 @@
   writes. A row whose `authorized_at` is already filled, by the old default or by a write of the new code, keeps it when the old code replaces its grant,
   and a grant the old code replaces inside a long transaction is dated to the start of that transaction. Applying the file again repairs neither, so keep
   the time with both versions running short.
+- **A customer's custom fields survive a typed call, both ways.** `rawOf(record)`, from `0-integrations/client`, gives the whole object the provider sent for a
+  typed record, one of a list or an object inside it; before, only a page of `walk` or a sync had it. The `extra` option of a create or an update sends fields the
+  entry does not declare beside the typed ones: `api.contacts.create({ name }, { extra: { 'custom.cf_tier': 'gold' } })`. It cannot replace a declared field.
+  Results and arguments are otherwise as they were. See [custom fields](docs/modules/client.md#custom-fields).
 
 ## 0.21.0
 
