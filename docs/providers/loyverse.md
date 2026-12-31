@@ -120,7 +120,7 @@ Returns `{ stores: { id: string; name?: string; created_at?: string; updated_at?
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `store_ids` | query | `string` | no | A comma-separated list of store ids. |
-| `updated_at_min` | query | `string` | no | ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it. |
+| `updated_at_min` | query | `string` | no | ISO 8601: only levels updated at or after it. |
 | `limit` | query | `integer` | no | 1 to 250, 50 by default. |
 
 Yields `{ variant_id?: string; store_id?: string; in_stock?: number; updated_at?: string }`.

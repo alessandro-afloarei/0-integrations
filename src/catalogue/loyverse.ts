@@ -25,6 +25,6 @@ export const loyverse = defineProvider({
     'customers.list': { docs, path: '/customers', paging: 'cursor', records: 'customers', ...updated, result: { customers: [customer] } },
     'customers.get': { docs, path: '/customers/{customer_id}', notFound: 'null', params: { customer_id: pathStr }, result: customer },
     'stores.list': { docs, path: '/stores', result: { stores: [{ id: 'string', 'name?': 'string', 'created_at?': 'string', 'updated_at?': 'string' }] } },
-    'inventoryLevels.list': { docs, path: '/inventory', paging: 'cursor', records: 'inventory_levels', params: { store_ids: { in: 'query', type: 'string', description: 'A comma-separated list of store ids.' }, ...updated.params }, since: updated.since, result: { inventory_levels: [{ 'variant_id?': 'string', 'store_id?': 'string', 'in_stock?': 'number', 'updated_at?': 'string' }] } },
+    'inventoryLevels.list': { docs, path: '/inventory', paging: 'cursor', records: 'inventory_levels', params: { store_ids: { in: 'query', type: 'string', description: 'A comma-separated list of store ids.' }, updated_at_min: { in: 'query', type: 'string', description: 'ISO 8601: only levels updated at or after it.' }, limit }, since: updated.since, result: { inventory_levels: [{ 'variant_id?': 'string', 'store_id?': 'string', 'in_stock?': 'number', 'updated_at?': 'string' }] } },
   },
 });
