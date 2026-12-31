@@ -139,14 +139,14 @@ const declared = frozenMemo((op: Operation) => {
   return JSON.stringify({ ...op, docs: undefined, params }, sorted);
 });
 
-export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
+export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions & { write?: boolean } = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation], lookbackMs = 0): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   if (!(Number.isSafeInteger(lookbackMs) && lookbackMs >= 0 && lookbackMs <= 86_400_000)) throw new TypeError('lookback_invalid');
   const http = client.once();
-  const { method, query, headers, idempotent, signal, json, form } = given;
+  const { method, query, headers, idempotent, write, signal, retry, json, form } = given;
   const text = json === undefined ? undefined : JSON.stringify(json);
   const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value !== 'object' && context ? rawJSON(context.source) : value);
-  const asked = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
+  const asked = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal, ...write && { write }, ...retry && { retry },
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
   const op = call?.[2], seed = op?.since?.param, value = op?.since?.value;
   const place = seed === undefined ? undefined : op?.params?.[seed]?.in;
@@ -160,7 +160,8 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
   const base = url.replace(/\/$/u, '');
   const bind = (request: RequestOptions, legacy = false) => {
     if (!call) return undefined;
-    const rest = [sent, path === '' ? url : base, path, { ...request, signal: undefined }];
+    // A call that may not be repeated was once told as `false`, which the bookmarks of then hold.
+    const rest = [sent, path === '' ? url : base, path, { ...request, idempotent: request.idempotent ?? false, write: undefined, signal: undefined, retry: undefined }];
     // 0.17.0 hashed the full declaration including editorial text.
     if (legacy) return digest(JSON.stringify([...call, 'requireMore' in shape ? { ...shape, requireMore: undefined } : shape, ...rest], sorted));
     return digest(`[2,${JSON.stringify(call[0])},${JSON.stringify(call[1])},${declared(call[2])},${JSON.stringify([shape, ...rest], sorted).slice(1)}`);

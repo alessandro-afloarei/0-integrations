@@ -395,9 +395,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   const write = operations.find(entry => !reads(entry));
   if (write) {
-    // One whose arguments hold a key the provider knows a repeat by is safe to send again.
-    const { once } = write[1], keyed = retries && once !== undefined && Object.hasOwn(sampleArgs(write[1]), once.name);
-    test(keyed ? 'sends its first write again after a 429, with the same key' : retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
+    // A 429 says that nothing was done. What goes as an upload is not sent again.
+    const again = retries && write[1].multipart === undefined && !Object.values(write[1].params ?? {}).some(param => param.type === 'bytes');
+    test(again ? 'sends its first write again after a 429' : retries ? 'reports a 429 on its first write, an upload, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
       const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
       let played = 0;
       world.script(own, (_request, response) => {
@@ -406,9 +406,10 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       });
       const before = world.seen.length;
       const response = await call(write[0], sampleArgs(write[1]));
-      const sent = world.seen.slice(before).filter(own);
-      expect([played, sent.length, response.status]).toEqual(keyed ? [1, 2, 200] : [1, 1, 429]);
-      if (keyed) expect([sent[1]?.body, sent[1]?.headers[once.name]]).toEqual([sent[0]?.body, sent[0]?.headers[once.name]]);
+      // A list goes on to its next pages.
+      const all = world.seen.slice(before).filter(own), sent = write[1].paging === undefined ? all : all.slice(0, 2);
+      expect([played, sent.length, response.status < 300 ? 'done' : response.status]).toEqual(again ? [1, 2, 'done'] : [1, 1, 429]);
+      if (again) expect(sent[1]?.body).toBe(sent[0]?.body);
     });
   } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
 

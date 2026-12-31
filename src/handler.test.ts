@@ -317,6 +317,15 @@ describe('handler, stores & testing contracts', () => {
       await expect(second).rejects.toMatchObject({ code: 'unavailable' });
     });
 
+    test('the retries an app opens a client with are those of its calls', async () => {
+      const entry = defineProvider({ ...paced(), http: { baseUrl: 'https://api.paced.test', retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } } });
+      const { app, sent } = await setup(entry, memoryKeys(), () => new Response(null, { status: 429 }));
+      for (const [options, total] of [[{}, 2], [{ retry: { limit: 0 } }, 3], [{ retry: { limit: 3 } }, 7]] as const) {
+        await expect((await app.open(entry, 'row', owner, options))?.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
+        expect(sent).toHaveLength(total);
+      }
+    });
+
     test('callers that give up under overload leave a queue no longer than the accepted wait', async () => {
       const entry = defineProvider({ ...paced(), http: { baseUrl: 'https://api.paced.test', minIntervalMs: 50, retry: { limit: 0, maxWaitMs: 500 } } });
       const { keys, answers } = recordedKeys();

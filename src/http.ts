@@ -12,7 +12,10 @@ import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
 
+/** How often a call is sent again, at most 10 times, and the longest it waits before each, at most a day. What is left out is as the entry has it; `limit: 0` sends once. */
+export type RetryOptions = { limit?: number; maxWaitMs?: number };
 export type RequestOptions = {
+  retry?: RetryOptions;
   method?: Method;
   query?: Readonly<Record<string, string>>;
   headers?: Readonly<Record<string, string>>;
@@ -20,7 +23,8 @@ export type RequestOptions = {
   signal?: AbortSignal;
 } & ({ json?: unknown; form?: undefined } | { form: Readonly<Record<string, string>>; json?: undefined });
 export type ProviderResponse = { status: number; headers: Headers; data: unknown };
-export type CallOptions = RequestOptions & { parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
+/** `write`: what the entry says is a write, also where it is a `GET`, such as a lookup that is paid for. */
+export type CallOptions = RequestOptions & { write?: boolean; parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
 export function callRequest(call: Call, extra: CallOptions & { variables?: Values } = {}): [path: string, options: CallOptions] {
   const { variables = {}, ...options } = extra;
@@ -142,8 +146,12 @@ function redirectTarget(url: URL, method: string, status: number, read: () => UR
 
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
   sign?: (method: string, url: URL, headers: Headers) => [string, string][]; signed?: string[] };
-type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined;
+type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; retry: Policy; signal: AbortSignal | undefined;
   download: boolean; appKey: string | undefined; link: Path | true | undefined; progress: Progress };
+// `refusedOnly`: a write is sent again only where the provider said that it was too much, and so did not do it.
+// `acceptMs`: the longest the call waits for its turn on a shared pace. `held`: how long it has the others wait on it, at most and where the provider states no wait.
+type Held = { mostMs: number; unstatedMs: number };
+type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean; acceptMs: number; held: Held };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
 // `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
 type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined };
@@ -398,10 +406,17 @@ export type HttpOptions = {
   token: string | ((rejected?: string) => Promise<string>); fetch: typeof fetch;
   values?: Values | undefined; clientId?: string | undefined; appKey?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined;
-  minIntervalMs?: number | undefined; timeoutMs?: number | undefined;
+  minIntervalMs?: number | undefined; timeoutMs?: number | undefined; retry?: RetryOptions | undefined;
   foreignFetch?: typeof fetch | undefined; beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
   pace?: ((ask: PaceAsk) => Promise<number>) | undefined;
 };
+
+const within = (value: number | undefined, most: number) => value === undefined || (Number.isSafeInteger(value) && value >= 0 && value <= most);
+function given(retry: RetryOptions | undefined): RetryOptions {
+  const { limit, maxWaitMs } = retry ?? {};
+  if (!within(limit, 10) || !within(maxWaitMs, 86_400_000)) throw new TypeError('retry_invalid');
+  return { ...limit !== undefined && { limit }, ...maxWaitMs !== undefined && { maxWaitMs } };
+}
 
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   let base: ReturnType<typeof homeOf> | undefined;
@@ -409,7 +424,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const sigv4 = signsEach(entry);
   const xml = entry.http.xml === true;
   const parse = xml ? readXml : parseJson;
-  const retry = retryPolicy(entry.http.retry);
+  const clients = given(input.retry);
+  const chosen = (own?: RetryOptions) => {
+    const asked = { ...entry.http.retry, ...clients, ...given(own) };
+    // A wait alone turns nothing on for an entry that declares no retry.
+    return retryPolicy(entry.http.retry === undefined && asked.limit === undefined ? undefined : asked);
+  };
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
@@ -420,13 +440,18 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
-  // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
-  const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
-  const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
+  const entryWaitMs = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
+  // A provider's stated wait moves every caller's clock, so it is held no longer than one of them would wait for it.
+  // The clock is the others' too: a call that waits less than the entry says, or not at all, does not let them send sooner.
+  const shares = (own?: RetryOptions) => {
+    const asked = own?.maxWaitMs ?? clients.maxWaitMs;
+    return { acceptMs: asked === undefined ? entryWaitMs || DEFAULT_MAX_WAIT_MS : Math.max(asked, 1),
+      held: { mostMs: Math.max(entryWaitMs, clients.maxWaitMs ?? 0, own?.maxWaitMs ?? 0), unstatedMs: Math.max(retryPolicy(entry.http.retry).defaultWaitMs, chosen(own).defaultWaitMs) } };
+  };
   const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted((async () => {
     try { return await input.pace?.(ask) ?? 0; } catch (error) { throw progress.unsure ? withOutcome(error, 'unknown') : error; }
   })(), signal);
-  async function pace(progress: Progress, signal?: AbortSignal): Promise<void> {
+  async function pace(maxWaitMs: number, progress: Progress, signal?: AbortSignal): Promise<void> {
     if (input.pace) {
       const shared = await askPace({ maxWaitMs }, progress, signal);
       if (shared > maxWaitMs) throw new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: shared, outcome: 'not_sent' });
@@ -437,23 +462,23 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
-  const hold = async (error: ProviderHttpError, progress: Progress, signal?: AbortSignal) => {
-    const holdMs = Math.min(paceMs(error.retryAfterMs || retry.defaultWaitMs), holdCap);
+  const hold = async (error: ProviderHttpError, { mostMs, unstatedMs }: Held, progress: Progress, signal?: AbortSignal) => {
+    const holdMs = Math.min(paceMs(error.retryAfterMs || unstatedMs), mostMs);
     if (input.pace && holdMs > 0) await askPace({ holdMs }, progress, signal);
   };
-  const holdLimit = async (response: ProviderResponse, progress: Progress, signal?: AbortSignal) => {
+  const holdLimit = async (response: ProviderResponse, held: Held, progress: Progress, signal?: AbortSignal) => {
     const error = classify(entry, response);
     if (!(error instanceof ProviderHttpError) || error.code !== 'rate_limited') return;
-    try { await hold(error, progress, signal); } catch (cause) { error.cause = cause; throw error; }
+    try { await hold(error, held, progress, signal); } catch (cause) { error.cause = cause; throw error; }
   };
 
-  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download, progress }: Prepared,
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, retry: { limit, maxWaitMs: longest, defaultWaitMs, refusedOnly, acceptMs, held }, signal, download, progress }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
     for (let retryCount = 0; ; retryCount++) {
       progress.answer = undefined;
       if (signal?.aborted) throw unavailable('not_sent');
-      await pace(progress, signal);
+      await pace(acceptMs, progress, signal);
       if (signal?.aborted) throw unavailable('not_sent');
       const headers = sign === undefined ? baseHeaders : new Headers(baseHeaders);
       if (sign !== undefined) for (const [name, value] of sign(method, url, headers)) headers.set(name, value);
@@ -506,8 +531,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         if (invalid) throw error;
         if (refused(error)) throw error;
         if (isForeign) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-        if (!attempt.signal.aborted && isNetworkError(error) && !onlyStated && retryCount < limit) {
-          await sleep(backoffMs(retry.maxWaitMs, retryCount), signal);
+        if (!attempt.signal.aborted && isNetworkError(error) && !onlyStated && !refusedOnly && retryCount < limit) {
+          await sleep(backoffMs(longest, retryCount), signal);
           continue;
         }
         throw unavailable(outcome);
@@ -516,7 +541,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
       try {
         const mayLimit = status >= 400 && limits.some(rule => [undefined, 'error', status].includes(rule.status));
-        if (retryCount < limit && (RETRIED.includes(status) || mayLimit)) {
+        if (retryCount < limit && (RETRIED.includes(status) || mayLimit) && !(refusedOnly && (progress.unsure || status >= 500))) {
           const now = Date.now();
           const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
           const needBody = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(respHeaders, now));
@@ -530,11 +555,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
               if (limited || RETRIED.includes(status)) {
                 const stated = retryAfterMs(respHeaders, now, declaredWait(wait, { status: limited ? 429 : status, headers: respHeaders, body: parsed }, now)) || undefined;
                 const own = Math.ceil(declared?.own ?? 0);
-                if ((stated === undefined ? !onlyStated : stated <= retry.maxWaitMs) && own <= retry.maxWaitMs) {
-                  const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
-                  const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
+                if ((stated === undefined ? !onlyStated : stated <= longest) && own <= longest) {
+                  const fallback = limited ? defaultWaitMs : backoffMs(longest, retryCount);
+                  const waitMs = Math.min(Math.max(stated ?? fallback, own), longest);
                   release();
-                  if (limited && error instanceof ProviderHttpError) await hold(error, progress, signal);
+                  if (limited && error instanceof ProviderHttpError) await hold(error, held, progress, signal);
                   await sleep(waitMs, signal);
                   continue;
                 }
@@ -588,7 +613,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         ...app];
     };
     let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
-    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true });
+    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, retry: { ...prepared.retry, limit: 0 }, download: true });
     const linkIn = (response: ProviderResponse, at: Path | true): { text: string; url: URL } => {
       const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
       const parsed = typeof text === 'string' ? parseUrl(text) : null;
@@ -602,7 +627,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, {}, away(), input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
-      if (!left && input.pace && (response.status < 200 || response.status > 299 || entry.errors?.failed !== undefined)) await holdLimit(sentWith(response, rendered()), prepared.progress, prepared.signal);
+      if (!left && input.pace && (response.status < 200 || response.status > 299 || entry.errors?.failed !== undefined)) await holdLimit(sentWith(response, rendered()), prepared.retry.held, prepared.progress, prepared.signal);
       const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined
         ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
@@ -632,7 +657,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
   const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false, link?: Path | true): Promise<ProviderResponse> => {
-    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, write = !bodiless(method), signal, json, form, parts, file } = call, policy = chosen(call.retry);
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw unsent();
@@ -657,8 +682,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
     if (named === undefined) base ??= home;
     const progress: Progress = { sent: false, unsure: false, shown: () => [] };
-    const read = (idempotent ?? bodiless(method)) && !(body instanceof Blob);
-    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link, progress };
+    // An upload is not sent again, nor what the caller says must not be.
+    const once = idempotent === false || body instanceof Blob;
+    const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: write && idempotent !== true, ...shares(call.retry) }, signal, download: download && link === undefined, appKey, link, progress };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const reader = readToken ??= tokenReader(input.token);

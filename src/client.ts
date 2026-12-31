@@ -1,12 +1,12 @@
 import type { ClientAppKeyOption, Entry, Operation, Paging, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
+import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, type RetryOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, requestIdOf, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { entryId } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, oncePlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
-export type { Checkpoint, ProviderResponse, RequestOptions };
+export type { Checkpoint, ProviderResponse, RequestOptions, RetryOptions };
 export { guardedFetch } from './guard.js';
 
 type ArgOf<P> = (P extends { enum: readonly (infer E)[] } ? E : P extends { type: infer S } ? TypeOf<S> : never)
@@ -34,12 +34,13 @@ type Keyed = {
   idempotencyKey?: string };
 type Held<P> = P extends { whole: true } | { type: 'bytes' } ? never : P extends { in: 'body' | 'form' | 'variables' } ? P : never;
 type TakesExtra<O> = O extends { multipart: true } ? false : O extends { json: true } ? true : O extends { params: infer Ps } ? [Held<Ps[keyof Ps]>] extends [never] ? false : true : false;
+type Common = Pick<RequestOptions, 'signal' | 'retry'>;
 type Asked<O, Own = O extends { paging: string } ? Paged : (TakesExtra<O> extends true ? Extra : unknown) & (O extends { once: object } ? Keyed : unknown)> = Record<string, never> extends Args<O>
-  ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
+  ? [args?: Args<O>, options?: Common & Own] : [args: Args<O>, options?: Common & Own];
 // An argument that is the key may be given as the option instead.
 type KeyArgument<O> = O extends { once: { name: infer N }; params: infer Ps } ? N & keyof Ps : never;
 type CallArgs<O, Own = never> = ([Own] extends [never] ? Asked<O> : Asked<O, Own>)
-  | ([KeyArgument<O>] extends [never] ? never : [args: Omit<Args<O>, KeyArgument<O>>, options: Pick<RequestOptions, 'signal'> & Extra & Required<Keyed>]);
+  | ([KeyArgument<O>] extends [never] ? never : [args: Omit<Args<O>, KeyArgument<O>>, options: Common & Extra & Required<Keyed>]);
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
   : Index<P> extends true ? NonNullable<E> : never
@@ -249,14 +250,16 @@ function operationRequest(id: string, op: Operation, asked: Given, signal: Abort
     if (form) at.form = Object.fromEntries(Object.entries(at.form).map(([name, value]) => [name,
       typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : refuse(`extra_invalid: ${name}`)]));
   }
+  // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2). So is any call the provider knows again by its key.
+  // Any other write is left to the client, which sends it again only when it was refused. `false` would say never.
+  const repeatable = isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null') || keyed;
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header } : {}),
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
       : json ? { json: at.body } : form ? { form: at.form as Record<string, string> } : {}),
-    // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2). So is any call the provider knows again by its key.
-    variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null') || keyed, ...(signal ? { signal } : {}) });
+    variables: at.variables, ...repeatable ? { idempotent: true } : { write: true }, ...(signal ? { signal } : {}) });
 }
 
 const pagingOf = (entry: Entry, name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
@@ -311,27 +314,27 @@ const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}
 }));
 
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
-  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs, pace } = options;
+  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs, pace, retry } = options;
   if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
   const values = readValues(entry, given);
   const bases = checked(entry);
   const { clientId } = options;
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
-  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, pace,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, pace, retry,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     get token() { return options.token ?? ''; } });
   const xml = entry.http.xml === true;
   const signed = signsEach(entry);
-  const walkers = new Map<string, (args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => AsyncGenerator<Walked<unknown>>>();
+  const walkers = new Map<string, (args?: Given, options?: Common & Resume) => AsyncGenerator<Walked<unknown>>>();
 
   function operation({ id, op, head, records, result, paged }: Planned) {
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     if (paged === undefined) {
-      return async (args: Given = {}, { signal, extra, idempotencyKey }: Pick<RequestOptions, 'signal'> & Extra & Keyed = {}) => {
+      return async (args: Given = {}, { signal, retry, extra, idempotencyKey }: Common & Extra & Keyed = {}) => {
         try {
-          const request = operationRequest(id, op, args, signal, signed, extra, idempotencyKey);
+          const [path, sent] = operationRequest(id, op, args, signal, signed, extra, idempotencyKey), request = [path, { ...sent, ...retry && { retry } }] as const;
           const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
           if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers), response) as object };
@@ -346,9 +349,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const { shape, holder, item, counted, firstNames } = paged;
-    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Resume & Keyed = {}) {
+    const walked = async function* (args: Given = {}, { signal, retry, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Pick<Common, 'retry'> & Resume & Keyed = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed, undefined, idempotencyKey);
-      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
+      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}), ...retry && { retry } }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
           if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : answerOf(result, xml, answer)); continue; }
@@ -370,8 +373,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       }
     };
     walkers.set(id, walked);
-    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false, idempotencyKey }: Pick<RequestOptions, 'signal'> & Paged & Keyed = {}) {
-      for await (const { records, skipped, misread } of walked(args, { signal, lenient, ...idempotencyKey !== undefined && { idempotencyKey } })) {
+    return async function* (args: Given = {}, { signal, retry, onSkipped, onMisread, lenient = false, idempotencyKey }: Common & Paged & Keyed = {}) {
+      for await (const { records, skipped, misread } of walked(args, { signal, lenient, ...retry && { retry }, ...idempotencyKey !== undefined && { idempotencyKey } })) {
         if (skipped.length > 0) onSkipped?.(skipped);
         if (misread.length > 0) onMisread?.(misread);
         yield* records;
@@ -388,7 +391,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     at[last] = operation(planned);
   }
   return Object.assign(api, {
-    walk: (id: string, args?: Given, options?: Pick<RequestOptions, 'signal'> & Resume) => (walkers.get(id) ?? refuse(`operation_unpaged: ${id}`))(args, options),
+    walk: (id: string, args?: Given, options?: Common & Resume) => (walkers.get(id) ?? refuse(`operation_unpaged: ${id}`))(args, options),
     json: (path: string, options?: RequestOptions) => http.json(path, options),
     request: (path: string, options?: RequestOptions) => http.request(path, options),
     paginate: (name: string, path: string, options?: RequestOptions) => walk(http, pagingOf(entry, name), path, options),

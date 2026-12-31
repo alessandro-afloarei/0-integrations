@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Param, type SinceValue } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
 import { helpscout } from './catalogue/helpscout.js';
+import { hunter } from './catalogue/hunter.js';
+import { rocketreach } from './catalogue/rocketreach.js';
 import { sevenshifts } from './catalogue/sevenshifts.js';
 import { stripe } from './catalogue/stripe.js';
 import { zohocrm } from './catalogue/zohocrm.js';
@@ -157,6 +159,50 @@ describe('client operations, paging & sync', () => {
     const data = has_more === true ? [] : [{ id: 'cus_1' }];
     const api = client(stripe, { token: 'k', fetch: () => Promise.resolve(Response.json({ data, has_more })) });
     await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  test('the limit of a call reaches one answer, a list and a walk, and no checkpoint', async () => {
+    const eager = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } } }), body = { items: [{ id: 'a' }], meta: { next: 'n' } };
+    const sent = async (run: (api: ReturnType<typeof client<typeof eager>>) => Promise<unknown>) => {
+      let count = 0;
+      const end = await run(client(eager, { token: 'k', fetch: () => { count += 1; return Promise.resolve(count === 1 ? new Response('{}', { status: 503 }) : Response.json({ id: 'a', ...body })); } })).then(() => 'done', () => 'failed');
+      return [end, count];
+    };
+    const refused = (retry?: { limit: number }) => { let count = 0; return client(eager, { token: 'k', fetch: () => { count += 1; return Promise.resolve(count === 1 ? new Response('{}', { status: 429 }) : Response.json({ id: 'a' })); } })
+      .items.create({ title: 't' }, retry && { retry }).then(() => ['done', count], () => ['failed', count]); };
+    expect([await refused(), await refused({ limit: 0 })]).toEqual([['done', 2], ['failed', 1]]);
+    // A bookmark of a list that may not be repeated, from before a refused call was sent again, still fits.
+    const spent = defineProvider({ ...eager, operations: { 'people.search': { method: 'POST', path: '/people', kind: 'write', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], meta: { 'next?': 'string' } } } } });
+    let asked = 0;
+    const search = client(spent, { token: 'k', fetch: () => { asked += 1; return Promise.resolve(asked === 1 ? new Response('{}', { status: 429 }) : Response.json(body)); } });
+    const { value: found } = await search.walk('people.search').next();
+    expect([asked, found?.next]).toEqual([2, { page: 'n', call: 'fc252237a13c3734' }]);
+    const retry = { limit: 0 };
+    expect(await Promise.all([sent(api => api.items.get({ id: 'a' })), sent(api => api.items.get({ id: 'a' }, { retry })), sent(api => api.items.cursor({}, { retry }).next()), sent(api => api.walk('items.cursor', {}, { retry }).next())]))
+      .toEqual([['done', 2], ['failed', 1], ['failed', 1], ['failed', 1]]);
+    // A walk goes on from a page that was read with another limit.
+    const pages = [body, { items: [], meta: {} }], api = client(eager, { token: 'k', fetch: () => Promise.resolve(Response.json(pages.shift())) }), { value } = await api.walk('items.cursor', {}, { retry: { limit: 3 } }).next();
+    await expect(api.walk('items.cursor', {}, { from: value?.next ?? null }).next()).resolves.toMatchObject({ value: { done: true } });
+  });
+
+  test('a lookup that is paid for is a write, though it is a GET: sent again when it was refused, and never when it may have been charged', async () => {
+    type Asked = { token: string; retry: { limit: number; maxWaitMs: number }; fetch: () => Promise<Response> };
+    const lookups = [(api: Asked) => client(rocketreach, api).people.get({ email: 'a@b.test' }), (api: Asked) => client(hunter, api).people.search({ domain: 'a.test' }).next()];
+    for (const lookup of lookups) {
+      const count = async (answer: () => Promise<Response>) => { let sent = 0; await lookup({ token: 'k', retry: { limit: 1, maxWaitMs: 1 }, fetch: () => { sent += 1; return answer(); } }).catch(() => undefined); return sent; };
+      expect([await count(() => Promise.resolve(new Response('{}', { status: 503 }))), await count(() => Promise.reject(new TypeError('fetch failed'))), await count(() => Promise.resolve(new Response('{}', { status: 429 })))]).toEqual([1, 1, 2]);
+    }
+  });
+
+  test('the limit of a client holds for all its calls, and one that cannot be is refused as it is made', async () => {
+    const eager = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } } });
+    const count = async (retry?: { limit: number }) => {
+      let sent = 0;
+      await client(eager, { token: 'k', retry, fetch: () => { sent += 1; return Promise.resolve(new Response('{}', { status: 429 })); } }).items.create({ title: 't' }).catch(() => undefined);
+      return sent;
+    };
+    expect([await count(), await count({ limit: 0 }), await count({ limit: 3 })]).toEqual([2, 1, 4]);
+    expect(() => client(eager, { token: 'k', retry: { limit: 11 } })).toThrow(new TypeError('retry_invalid'));
   });
 
   describe('a write with a key', () => {
