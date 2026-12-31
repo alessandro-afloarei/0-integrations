@@ -13,6 +13,9 @@
   older 2.x, although the peer is optional.
 - **The guides say how to bound a call a person waits on** ([`client`](docs/modules/client.md#calls-a-person-waits-on)), and that listing connections, `open()` and
   `disconnect()` fail without [postgres-003.sql](src/postgres-003.sql).
+- **A customer's own CRM fields, under the names your app gives them.** `crmRecord` takes a fourth argument, `{ tier: 'Tier__c' }`, and answers with their values in
+  `custom`. Keep one list per customer or per connection: it is read with the record, so a change needs no new sync. See the
+  [CRM guide](docs/modules/crm.md#a-customers-own-fields).
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.

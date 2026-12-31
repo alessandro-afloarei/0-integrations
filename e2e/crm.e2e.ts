@@ -255,8 +255,14 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
     join integrations.syncs s on s.connection_id = r.connection_id and s.stream = r.stream where s.tenant_id = ${app.owner.tenantId} and r.payload is not null`;
   expect(Object.fromEntries(rows.map(({ provider, stream, payload }) => [`${provider} ${stream}`, crmRecord(provider, stream, payload)]))).toEqual(handed);
 
-  // And each field with no value says why, from the stored row: the CRM has no place for it, keeps it elsewhere, was not asked for it, or left it empty.
   const stored = (key: string) => rows.find(({ provider, stream }) => `${provider} ${stream}` === key)?.payload;
+  // Each customer keeps its tier in a field of its own, and the app reads all five under the one name it gave them.
+  const tiers = { hubspot: 'my_tier', pipedrive: 'custom_fields.tier', salesforce: 'Tier__c', attio: 'my_tier.0.value', close: 'custom.cf_tier' };
+  for (const [provider, tier] of Object.entries(tiers)) {
+    expect(crmRecord(provider, 'contacts', stored(`${provider} contacts`), { tier })).toEqual({ ...handed[`${provider} contacts`], custom: { tier: 'gold' } });
+  }
+
+  // And each field with no value says why, from the stored row: the CRM has no place for it, keeps it elsewhere, was not asked for it, or left it empty.
   expect(crmGaps('pipedrive', 'companies', stored('pipedrive companies'))).toEqual({ industry: 'unmapped' });
   expect(crmGaps('salesforce', 'deals', stored('salesforce deals'))).toEqual({ pipelineId: 'unsupported', contactId: 'unmapped' });
   expect(crmGaps('hubspot', 'contacts', stored('hubspot contacts'), ['firstname', 'lastname', 'email', 'phone', 'jobtitle', 'associatedcompanyid', 'hubspot_owner_id']))

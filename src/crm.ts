@@ -3,7 +3,7 @@ import { closeCrmShape } from './close/close.js';
 import { text, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
 import { hubspotCrmShape } from './hubspot/hubspot.js';
 import { pipedriveCrmShape } from './pipedrive/pipedrive.js';
-import { isRecord } from './rules.js';
+import { isRecord, readPath } from './rules.js';
 import { salesforceCrmShape } from './salesforce/salesforce.js';
 
 export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmNote, CrmOwner, CrmRecords, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
@@ -23,8 +23,12 @@ const shapeOf = (provider: string, stream: CrmStream) => {
  * One shape for a contact, a company, a deal, an owner, a deal stage, a note, a task and an activity, whichever CRM the record came from: `provider` and `stream` as a change or a stored row has them.
  * A field the CRM has no place for is absent. One it has and left empty is `null`, or `[]` for a list. `raw` is the record as the sync source handed it over.
  * Throws `crm_unsupported` for a provider or stream that has no shape, and `crm_record_invalid` for a record with no id, such as the null payload of a deleted one.
+ * `fields` are the customer's own ones: the name the app gives each, and where the provider keeps it, as `custom_fields.<key>` in Pipedrive. They are in `custom`,
+ * each as the provider has it, or `null` where the record has none.
  */
-export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw: unknown): CrmRecords[S] {
+export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw: unknown): CrmRecords[S];
+export function crmRecord<S extends CrmStream, F extends string>(provider: string, stream: S, raw: unknown, fields: Readonly<Record<F, string>>): CrmRecords[S] & { custom: Record<F, unknown> };
+export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw: unknown, own?: Readonly<Record<string, string>>): CrmRecords[S] {
   const { at, fields } = shapeOf(provider, stream), id = isRecord(raw) ? text(raw.id) : null;
   if (!isRecord(raw) || id === null) throw new TypeError('crm_record_invalid');
   const from = at?.(raw) ?? raw;
@@ -33,7 +37,7 @@ export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw:
     return value === undefined ? [] : [[name, value]];
   });
   // The cast only joins what each shape is already checked to return with the id and the record.
-  return { id, ...Object.fromEntries(read), raw } as CrmRecords[S];
+  return { id, ...Object.fromEntries(read), ...own && { custom: Object.fromEntries(Object.entries(own).map(([name, path]) => [name, readPath(from, path) ?? null])) }, raw } as CrmRecords[S];
 }
 
 /** Why a common field has no value: the CRM has no place for it, keeps it in a form the field does not read, was not asked for it, or left it empty. */
