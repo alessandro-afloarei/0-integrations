@@ -6,7 +6,7 @@ import { sevenshifts } from './catalogue/sevenshifts.js';
 import { stripe } from './catalogue/stripe.js';
 import { zohocrm } from './catalogue/zohocrm.js';
 import { zoom } from './catalogue/zoom.js';
-import { client } from './client.js';
+import { client, rawOf } from './client.js';
 import type { PaceAsk } from './credentials.js';
 import { paginate } from './paginate.js';
 import { type Checkpoint, sync } from './sync.js';
@@ -519,5 +519,81 @@ describe('what client keeps of a declaration', () => {
     const answer = await api.get();
     expect(Object.getOwnPropertyDescriptor(answer, '__proto__')?.value).toBe('own');
     expect(Object.getPrototypeOf(answer)).toBe(Object.prototype);
+  });
+});
+
+describe('fields the entry does not declare', () => {
+  const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' }, paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+    operations: {
+      'people.get': { path: '/people/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { data: { id: 'string', 'org?': { name: 'string' }, 'tags?': [{ id: 'string' }] } } },
+      'people.list': { path: '/people', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }] } },
+      'people.create': { method: 'POST', path: '/people', params: { name: { in: 'body', type: 'string', required: true }, notify: { in: 'body', type: false }, any: { in: 'body', type: 'unknown' },
+        org: { in: 'body', type: { 'name?': 'string', mode: 'draft' } } }, result: { id: 'string' } },
+      'people.update': { method: 'PATCH', path: '/people/{id}', params: { id: { in: 'path', type: 'string', required: true }, name: { in: 'body', type: 'string' } } },
+      'people.form': { method: 'POST', path: '/form', params: { name: { in: 'form', type: 'string' } } },
+      'people.graph': { graphql: 'mutation($input: Person!) { save(input: $input) { id } }', params: { input: { in: 'variables', type: { name: 'string' } } } },
+      'people.replace': { method: 'PUT', path: '/people', params: { all: { in: 'body', type: ['unknown'], whole: true } } },
+      'people.head': { method: 'HEAD', path: '/people', result: { 'etag?': 'string' } },
+    } });
+  const crmWith = (answer: unknown) => {
+    const fake = fakeFetch([{ url: /./u, respond: () => Response.json(answer) }]);
+    return { api: client(crm, { token: 'k', fetch: fake.fetch }), sent: () => JSON.parse(fake.calls.at(-1)?.body ?? '') as unknown, calls: fake.calls };
+  };
+
+  test('are in `rawOf` a typed record and each object in it, and not in the record', async () => {
+    const data = { id: 'p1', cf_tier: 'gold', org: { name: 'Lumen', cf_size: 7 }, tags: [{ id: 't1', cf_hue: 'red' }] };
+    const answer = await crmWith({ data, trace: 'x' }).api.people.get({ id: 'p1' });
+    expect(answer).toEqual({ data: { id: 'p1', org: { name: 'Lumen' }, tags: [{ id: 't1' }] } });
+    expect([rawOf(answer), rawOf(answer.data), rawOf(answer.data.org ?? {}), rawOf(answer.data.tags?.[0] ?? {})]).toEqual([{ data, trace: 'x' }, data, data.org, data.tags[0]]);
+    expect([rawOf({ ...answer.data }), rawOf(structuredClone(answer.data))]).toEqual([undefined, undefined]);
+  });
+
+  test('are in `rawOf` each record of a list, the same object as in the `raw` of its page', async () => {
+    const items = [{ id: 'p1', cf_tier: 'gold' }, { cf_tier: 'none' }, { id: 'p3', cf_tier: 'silver' }];
+    const { api } = crmWith({ items });
+    expect((await collect(api.people.list())).map(person => [person, rawOf(person)])).toEqual([[{ id: 'p1' }, items[0]], [{ id: 'p3' }, items[2]]]);
+    const [page] = await collect(api.walk('people.list'));
+    expect(page?.records.map(person => page.raw.indexOf(rawOf(person)))).toEqual([0, 2]);
+  });
+
+  test('are not kept for the headers of a HEAD request', async () => {
+    const { api } = { api: client(crm, { token: 'k', fetch: () => Promise.resolve(new Response(null, { headers: { etag: 'e', 'set-cookie': 's=1' } })) }) };
+    const headers = await api.people.head();
+    expect([headers, rawOf(headers)]).toEqual([{ etag: 'e' }, undefined]);
+  });
+
+  test('are sent beside the arguments with `extra`, also inside a declared object, which is left as it was', async () => {
+    const { api, sent } = crmWith({ id: 'p1' });
+    const args = { name: 'Ana', org: { name: 'Lumen', mode: 'draft' as const } };
+    await api.people.create(args, { extra: { cf_tier: 'gold', cf_list: [1, null], left_out: undefined, org: { cf_size: 7 }, ['__proto__']: 'own' } });
+    expect(sent()).toEqual(JSON.parse('{"name":"Ana","org":{"name":"Lumen","mode":"draft","cf_size":7},"cf_tier":"gold","cf_list":[1,null],"__proto__":"own"}'));
+    expect(args).toEqual({ name: 'Ana', org: { name: 'Lumen', mode: 'draft' } });
+    await api.people.update({ id: 'p1' }, { extra: { cf_tier: null, id: 'body' } });
+    expect(sent()).toEqual({ cf_tier: null, id: 'body' });
+    await api.people.graph({ input: { name: 'Ana' } }, { extra: { input: { cf_tier: 'gold' } } });
+    expect(sent()).toMatchObject({ variables: { input: { name: 'Ana', cf_tier: 'gold' } } });
+  });
+
+  test('are sent in a form as text', async () => {
+    const { api, calls } = crmWith({});
+    await api.people.form({ name: 'Ana' }, { extra: { 'metadata[tier]': 'gold', cf_size: 7, cf_vip: false } });
+    expect(Object.fromEntries(new URLSearchParams(calls[0]?.body))).toEqual({ name: 'Ana', 'metadata[tier]': 'gold', cf_size: '7', cf_vip: 'false' });
+    await expect(api.people.form({}, { extra: { metadata: { tier: 'gold' } } })).rejects.toThrow('extra_invalid: metadata');
+  });
+
+  test.each([[{ notify: true }, 'notify'], [{ name: 'Rui' }, 'name'], [{ any: 1 }, 'any'], [{ org: { mode: 'live' } }, 'org.mode'], [{ org: { name: 'x' } }, 'org.name'], [{ org: 'x' }, 'org'], [{ org: null }, 'org']])(
+    'cannot take the place of a declared one: %j', async (extra, name) => {
+      const { api, calls } = crmWith({ id: 'p1' });
+      await expect(api.people.create({ name: 'Ana' }, { extra })).rejects.toThrow(`extra_declared: ${name}`);
+      expect(calls).toHaveLength(0);
+    });
+
+  test('are refused where a call sends no such body', async () => {
+    const { api, calls } = crmWith({});
+    // @ts-expect-error a read has nowhere to put them
+    await expect(api.people.get({ id: 'p1' }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: people.get');
+    await expect(api.people.replace({ all: [] }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: people.replace');
+    await expect(client(acme, { token: 'k', fetch: fakeFetch([]).fetch }).items.upload({ name: 'a', file: new Blob(['a']) }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: items.upload');
+    expect(calls).toHaveLength(0);
   });
 });

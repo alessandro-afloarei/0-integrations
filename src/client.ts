@@ -18,7 +18,11 @@ type Args<O> = O extends { params: infer Ps }
 type Paged = { onSkipped?: (ids: (string | null)[]) => void };
 type Resume = { from?: Checkpoint | null; lookbackMs?: number };
 type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
-type CallArgs<O, Own = O extends { paging: string } ? Paged : unknown> = Record<string, never> extends Args<O>
+type Extra = {
+  /** Fields of the provider that the entry does not declare, such as an account's custom ones, sent beside the declared arguments. */
+  extra?: Readonly<Record<string, unknown>> };
+type Sends<O> = O extends { params: infer Ps } ? Extract<Ps[keyof Ps] extends { in: infer I } ? I : never, 'body' | 'form' | 'variables'> : never;
+type CallArgs<O, Own = O extends { paging: string } ? Paged : [Sends<O>] extends [never] ? unknown : Extra> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
@@ -66,6 +70,14 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
 }
 
 type Check = (value: unknown) => unknown;
+// What the provider sent for each object of a typed answer.
+const sources = new WeakMap<object, unknown>();
+
+/**
+ * The whole record the provider sent for a record or a nested object of a typed answer, with the fields the entry does not declare, custom ones too.
+ * It belongs to that very object: a copy of it, or one read back from JSON, gives `undefined`.
+ */
+export const rawOf = (record: object): unknown => sources.get(record);
 
 const scalars = {
   bytes: platformBlob,
@@ -107,6 +119,7 @@ function compiled(shape: Exclude<Shape, string | boolean>, xml: boolean): Check 
       if (read === INVALID) return INVALID;
       setOwn(kept, name, read);
     }
+    sources.set(kept, value);
     return kept;
   };
 }
@@ -131,7 +144,21 @@ function schemaOf(shape: Shape, xml = false) {
 function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
-function operationRequest(id: string, op: Operation, args: Given, signal: AbortSignal | undefined, signed: boolean): [string, CallOptions] {
+// Puts undeclared fields beside the declared ones, also inside a declared object. A declared field is an argument: its check, or its fixed value, is not to be got around.
+function added(held: Given, shape: Readonly<Record<string, unknown>>, extra: Given, at = ''): Record<string, unknown> {
+  const joined: Record<string, unknown> = { ...held };
+  for (const [name, value] of Object.entries(extra)) {
+    if (value === undefined) continue;
+    const declared = Object.hasOwn(shape, name) ? shape[name] : Object.hasOwn(shape, `${name}?`) ? shape[`${name}?`] : undefined;
+    const inner = Object.hasOwn(held, name) ? held[name] : {};
+    if (declared === undefined) setOwn(joined, name, value);
+    else if (isRecord(declared) && isRecord(value) && isRecord(inner)) setOwn(joined, name, added(inner, declared, value, `${at}${name}.`));
+    else refuse(`extra_declared: ${at}${name}`);
+  }
+  return joined;
+}
+
+function operationRequest(id: string, op: Operation, args: Given, signal: AbortSignal | undefined, signed: boolean, extra?: Given): [string, CallOptions] {
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
   const parts: [string, string | Blob][] = [];
   let file: Blob | undefined;
@@ -160,13 +187,21 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
   }
   const blank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   if (op.anyOf !== undefined && !op.anyOf.some(set => set.every(path => !blank(readPath(given, path))))) refuse(`param_group_missing: ${id}`);
+  const params = Object.values(op.params ?? {});
+  const json = op.json || params.some(param => param.in === 'body' && param.type !== 'bytes' && !param.whole);
+  const form = !json && !op.multipart && params.some(param => param.in === 'form');
+  if (extra !== undefined) {
+    const place = 'graphql' in op ? 'variables' : json ? 'body' : form ? 'form' : refuse(`extra_unplaced: ${id}`);
+    at[place] = added(at[place], Object.fromEntries(Object.entries(op.params ?? {}).filter(([, param]) => param.in === place).map(([name, param]) => [name, param.type])), extra);
+    if (form) at.form = Object.fromEntries(Object.entries(at.form).map(([name, value]) => [name,
+      typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : refuse(`extra_invalid: ${name}`)]));
+  }
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
     ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
-      : op.json || Object.values(op.params ?? {}).some(param => param.in === 'body' && param.type !== 'bytes' && !param.whole) ? { json: at.body }
-      : Object.values(op.params ?? {}).some(param => param.in === 'form') ? { form: at.form as Record<string, string> } : {}),
+      : json ? { json: at.body } : form ? { form: at.form as Record<string, string> } : {}),
     // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2).
     variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null'), ...(signal ? { signal } : {}) });
 }
@@ -240,11 +275,12 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     if (paged === undefined) {
-      return async (args: Given = {}, { signal }: Pick<RequestOptions, 'signal'> = {}) => {
+      return async (args: Given = {}, { signal, extra }: Pick<RequestOptions, 'signal'> & Extra = {}) => {
         try {
-          const request = operationRequest(id, op, args, signal, signed);
+          const request = operationRequest(id, op, args, signal, signed, extra);
           const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
-          if (head && classify(entry, response) === null) return parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers));
+          // A copy, which has no `rawOf`: the other headers are not part of the answer.
+          if (head && classify(entry, response) === null) return { ...parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers)) as object };
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
             && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);

@@ -21,7 +21,7 @@ The five sources name their streams `contacts`, `companies`, `deals`, `owners`, 
 
 ## The shape
 
-Every record has `id` as text, and `raw`: the record as the source handed it over, with every field of the provider, custom ones too. Nothing is hidden behind the common fields.
+Every record has `id` as text, and `raw`: the record as the source handed it over, with every field of the provider, custom ones too. Nothing is hidden behind the common fields. For a record read with a [`client`](client.md#custom-fields) instead of the sync, pass `rawOf(record)`.
 
 | Record | Common fields |
 |---|---|
