@@ -164,6 +164,7 @@ export async function crmUpdate<S extends CrmFielded, P extends string>(provider
   await write(provider, stream, client, values, options, id);
 }
 
+const ADDRESS = ['street', 'city', 'region', 'postalCode', 'country'] as const;
 // `companyId` as `Company`, where the account has no word for it.
 const worded = (name: string) => { const words = name.replace(/Id$/u, '').replace(/[A-Z]/gu, letter => ` ${letter.toLowerCase()}`); return words.charAt(0).toUpperCase() + words.slice(1); };
 
@@ -178,11 +179,14 @@ export async function crmForm<P extends string>(provider: Known<P, CrmProvider>,
   const names = new Map<string, readonly string[]>(Object.entries(as[stream])), taken = [...names.values()].flat();
   const common = Object.entries(WRITING[provider].fields[stream]).flatMap(([name, field]): CrmFormField[] => {
     const keys = names.get(name) ?? [], found = keys.flatMap(key => byKey.get(key) ?? []);
+    // The first phone goes to the first of its fields, so without that one a phone would be refused.
+    if (name === 'phones' && found.length > 0 && found[0]?.key !== keys[0]) return [];
     if (field === 'unsupported' || found.some(({ writable }) => !writable) || (names.has(name) && found.length === 0 && ![...always?.[stream] ?? [], ...needs[stream]].includes(name))) return [];
     // The account's word is of one of its fields. A field that is several of them, or a part of one, has none.
     const [one] = keys.length === 1 && taken.filter(key => key === keys[0]).length === 1 ? found : [];
+    const parts = keys.length > 1 ? found.map(({ key, label, required }) => ({ ...name === 'addresses' && { name: ADDRESS[keys.indexOf(key)] }, label, ...required !== undefined && { required } })) : [];
     const required = needs[stream].includes(name) || found.some(each => each.required) || (found.some(each => each.required === false) ? false : undefined);
-    return [{ name, label: one?.label ?? worded(name), custom: false, ...required !== undefined && { required }, ...one && { type: one.type, ...one.options && { options: one.options } } }];
+    return [{ name, label: one?.label ?? worded(name), custom: false, ...required !== undefined && { required }, ...one && { type: one.type, ...one.options && { options: one.options } }, ...parts.length > 0 && { parts } }];
   });
   // One the provider has made is on the form only when a record cannot do without it: an account has hundreds.
   const own = listed.filter(field => field.writable && !taken.includes(field.key) && (field.custom || field.required === true))

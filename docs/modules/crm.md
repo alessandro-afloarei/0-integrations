@@ -140,7 +140,7 @@ const { id } = await crmCreate('salesforce', 'contacts', api, { lastName: 'Lima'
 ```
 
 - **`name`** is what `crmCreate` takes the value by: beside the others, or in `custom` where `custom` is `true`. Give what a person left empty as it is.
-- **`label`** and `options` are the account's own words. A common field that is several of the CRM's, such as `addresses`, has a plain English label.
+- **`label`** and `options` are the account's own words. A common field that is several of the CRM's, such as `addresses`, has a plain English label, and `parts` with the account's word for each and whether it is required: the phones in their order, the parts of an address by name.
 - **`required` is absent where the CRM does not say.** Show such a field as you would an optional one, and be ready for the provider to refuse the record.
 - **A field the account does not have is not on the form:** a currency in an account with one, a job title in a Pipedrive account without contact sync, an attribute archived in Attio, a field the person may not see in Salesforce.
 - **A field that the CRM itself has made** and that is no common one is on the form only when the account requires it. In Pipedrive and Attio one that cannot be written this way is left out even then: Pipedrive's own, and Attio's links to other records.
@@ -149,7 +149,7 @@ const { id } = await crmCreate('salesforce', 'contacts', api, { lastName: 'Lima'
 
 | CRM | Where `required` comes from | What it does not say |
 |---|---|---|
-| HubSpot | the properties an admin marked as required for a new record, which HubSpot enforces. The list is in a preview version of its API | a rule that depends on another field. Nothing at all where the account or the grant has no access to the schemas |
+| HubSpot | the properties an admin marked as required for a new record, which HubSpot enforces. The list is in a preview version of its API | a rule that depends on another field. Nothing beyond what every account needs, or nothing at all, where the account or the grant has no access to the list |
 | Salesforce | a field that cannot be empty and that Salesforce does not fill in | a validation rule, which Salesforce enforces, and a page layout, which it does not |
 | Pipedrive | the fields an account marked as required. Only Pipedrive's own screens enforce it | a deal's field that is required in some stages only is not marked |
 | Attio | the attributes marked as required | |

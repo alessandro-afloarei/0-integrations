@@ -190,7 +190,7 @@ id: 'id' };
 const createSchema = z.object({ fields: z.array(describedSchema.shape.fields.element.extend({ nillable: z.boolean(), createable: z.boolean(), defaultedOnCreate: z.boolean() })) });
 /**
  * @internal Read through `crmForm`. The list has "only the fields that the user can view", so one that is not in it is not on the form. A field needs a value when it cannot be empty and Salesforce
- * fills in none. A rule of a page layout or a validation rule is not in the list:
+ * fills in none. The first address goes to the first group of its fields, so only that group makes `addresses`. A rule of a page layout or a validation rule is not in the list:
  * https://developer.salesforce.com/docs/atlas.en-us.api.meta/api/sforce_api_calls_describesobjects_describesobjectresult.htm, read 2026-12-31.
  */
 export const salesforceCrmForming: CrmForming = { as: {

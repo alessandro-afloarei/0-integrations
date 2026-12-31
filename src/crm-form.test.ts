@@ -35,7 +35,7 @@ const CONTACTS: Readonly<Record<Name, Route[]>> = {
   pipedrive: [answer(/personFields/u, { data: [field('name'), field('phone', { required_fields: { enabled: true } }), field('email'), field('org_id'), field('label_ids', { required_fields: { enabled: true } }),
     field('t1', { is_custom_field: true, field_type: 'enum', options: [{ id: 7, label: 'Gold' }], required_fields: { enabled: true } })] })],
   attio: [answer(/people\/attributes\/tier\/options$/u, { data: [{ id: { option_id: 'o1' }, title: 'Gold', is_archived: false }, { id: { option_id: 'o2' }, title: 'Tin', is_archived: true }] }), answer(/people\/attributes/u, { data: [attribute('name', 'personal-name'),
-    attribute('email_addresses', 'email-address', { is_required: true }), attribute('phone_numbers', 'phone-number'), attribute('company', 'record-reference'), attribute('strength', 'select', { is_writable: false }),
+    attribute('email_addresses', 'email-address', { is_required: true }), attribute('phone_numbers', 'phone-number'), attribute('company', 'record-reference', { is_system_attribute: false }), attribute('strength', 'select', { is_writable: false }),
     attribute('mentor', 'record-reference', { is_system_attribute: false }), attribute('parent', 'record-reference', { is_required: true }), attribute('tier', 'select', { is_system_attribute: false, is_required: true })] })],
   close: [answer(/custom_field_schema\/contact/u, { fields: [{ id: 'cf_1', name: 'Tier', type: 'choices', choices: ['Gold'] }] })],
 };
@@ -45,7 +45,7 @@ test('HubSpot: the account\'s words and options, what an admin made required, an
   const { fields, asked } = await form('hubspot', 'contacts', CONTACTS.hubspot);
   expect(asked.sort()).toEqual(['/crm-object-schemas/2027-03-beta/schemas/0-1', '/crm/properties/2026-09/contacts']);
   expect(fields).toEqual([{ name: 'firstName', label: 'HubSpot firstname', custom: false, required: false, type: 'string' }, { name: 'lastName', label: 'HubSpot lastname', custom: false, required: true, type: 'string' },
-    { name: 'emails', label: 'HubSpot email', custom: false, required: false, type: 'string' }, { name: 'phones', label: 'Phones', custom: false, required: false }, { name: 'jobTitle', label: 'HubSpot jobtitle', custom: false, required: false, type: 'string' },
+    { name: 'emails', label: 'HubSpot email', custom: false, required: false, type: 'string' }, { name: 'phones', label: 'Phones', custom: false, required: false, parts: [{ label: 'HubSpot phone', required: false }] }, { name: 'jobTitle', label: 'HubSpot jobtitle', custom: false, required: false, type: 'string' },
     { name: 'companyId', label: 'Company', custom: false },
     { name: 'hs_lead_status', label: 'HubSpot hs_lead_status', custom: true, required: true, type: 'string' },
     { name: 'tier', label: 'HubSpot tier', custom: true, required: true, type: 'enumeration', options: [{ value: 'gold', label: 'Gold' }] }]);
@@ -58,15 +58,28 @@ test('HubSpot: where it does not say what is required, the form does not either,
     const { fields } = await form('hubspot', 'contacts', [schema, properties]);
     expect([fields.length, fields.filter(each => 'required' in each)]).toEqual([7, []]);
   }
+  // Only what any account needs, and nothing of the rest.
+  const some = await form('hubspot', 'contacts', [answer(/schemas/u, { requiredProperties: ['email'] }), properties]);
+  expect(some.fields.filter(each => 'required' in each)).toMatchObject([{ name: 'emails', required: true }]);
   await expect(form('hubspot', 'contacts', [answer(/schemas/u, {}, 401), properties])).rejects.toMatchObject({ code: 'rejected' });
   // A currency is a property only of an account with several, and a deal needs a name and a stage in any.
   const { fields } = await form('hubspot', 'deals', [answer(/schemas/u, {}, 403), answer(/properties/u, { results: [property('dealname'), property('dealstage')] })]);
   expect([fields.map(({ name }) => name).includes('currency'), fields.filter(({ required }) => required).map(({ name }) => name)]).toEqual([false, ['name', 'stageId']]);
 });
 
+test('which phone or which part of an address the account asks for is said', async () => {
+  const { fields } = await form('hubspot', 'contacts', [answer(/schemas/u, { effectiveRequiredProperties: ['mobilephone', 'city'] }), answer(/properties/u, { results: ['phone', 'mobilephone', 'address', 'city', 'zip'].map(name => property(name)) })]);
+  expect(fields.slice(0, 1)).toEqual([{ name: 'phones', label: 'Phones', custom: false, required: true, parts: [{ label: 'HubSpot phone', required: false }, { label: 'HubSpot mobilephone', required: true }] }]);
+  expect(fields.find(({ name }) => name === 'addresses')).toEqual({ name: 'addresses', label: 'Addresses', custom: false, required: true, parts: [{ name: 'street', label: 'HubSpot address', required: false },
+    { name: 'city', label: 'HubSpot city', required: true }, { name: 'postalCode', label: 'HubSpot zip', required: false }] });
+});
+
 test('Salesforce: a field the person may not see is not on the form, and one that Salesforce fills in is not required', async () => {
   const { fields } = await form('salesforce', 'contacts', CONTACTS.salesforce);
   expect(fields.map(({ name, custom, required }) => [name, custom, required])).toEqual([['firstName', false, false], ['lastName', false, true], ['emails', false, true], ['companyId', false, false], ['ownerId', false, false], ['Tier__c', true, true]]);
+  // The first phone and the first address go to fields this person does not see. What the org requires of the second address is on the form by itself.
+  const hidden = await form('salesforce', 'contacts', [answer(/describe$/u, { fields: [describe_('LastName'), describe_('MobilePhone'), describe_('OtherStreet'), describe_('OtherCity', { nillable: false })] })]);
+  expect(hidden.fields.map(({ name, custom, required }) => [name, custom, required])).toEqual([['lastName', false, true], ['OtherCity', true, true]]);
   expect(fields.at(-1)).toMatchObject({ label: 'Salesforce Tier__c', options: [{ value: 'Gold', label: 'Gold' }] });
 });
 

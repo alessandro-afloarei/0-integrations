@@ -66,13 +66,15 @@ export type CrmWriting = { readonly entry: Pick<Entry, 'http' | 'errors'>;
 /**
  * A field to put on a form for one CRM account. `name` is the name `crmCreate` takes it by, in its `custom` where `custom` is true. `label` is what the people of the account call it.
  * `required` says whether the account, or the CRM, asks for it, and is absent where neither says. `type` is the provider's own word, and `options` are the values it may have.
+ * `parts` are the places of one that the CRM keeps in several fields: each phone in its order, or each part of an address by its `name`.
  */
-export type CrmFormField = { name: string; label: string; custom: boolean; required?: boolean; type?: string; options?: { value: string | number; label: string }[] };
+export type CrmFormField = { name: string; label: string; custom: boolean; required?: boolean; type?: string; options?: { value: string | number; label: string }[];
+  parts?: { name?: keyof CrmAddress; label: string; required?: boolean }[] };
 /** @internal A field as the account lists it: `key` is its name there, and `writable` says whether a create takes it, in `custom` for one that is no common field. */
 type CrmDefined = CrmField & { key: string; writable: boolean; required?: boolean };
 type Names<V> = { readonly [S in CrmFielded]: V };
 /**
- * @internal How the common fields of one provider are found in the list of an account's fields. `as` has the names they are listed under. One that is not listed is not on the form, but for
+ * @internal How the common fields of one provider are found in the list of an account's fields. `as` has the names they are listed under, those of an address in the order of its parts. One that is not listed is not on the form, but for
  * the ones in `always`, which every account has, and `needs`, what the provider itself asks for.
  */
 export type CrmForming = { readonly as: { readonly [S in CrmFielded]: { readonly [F in Exclude<keyof CrmValues[S], 'custom'>]?: readonly string[] } };
