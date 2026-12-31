@@ -101,6 +101,11 @@ test('each request is the one the provider\'s reference shows', async () => {
   expect(await wrote('pipedrive', api => crmCreate('pipedrive', 'contacts', api, { firstName: 'Jane', emails: ['a@b.test', 'c@d.test'], companyId: '9' }))).toEqual({
     method: 'POST', path: '/api/v2/persons', body: { first_name: 'Jane', last_name: '', emails: [{ value: 'a@b.test', primary: true }, { value: 'c@d.test', primary: false }], org_id: 9 } });
   expect(await wrote('pipedrive', api => crmUpdate('pipedrive', 'contacts', api, '7', { firstName: 'Jane', companyId: null }))).toEqual({ method: 'PATCH', path: '/api/v2/persons/7', body: { first_name: 'Jane', org_id: null } });
+  // The day an open deal is expected to close, and the day a closed one did.
+  expect(await wrote('pipedrive', api => crmUpdate('pipedrive', 'deals', api, '7', { closeDate: '2027-01-31', status: 'open' }))).toMatchObject({ body: { expected_close_date: '2027-01-31', status: 'open' } });
+  expect(await wrote('pipedrive', api => crmUpdate('pipedrive', 'deals', api, '7', { closeDate: '2027-01-31', status: 'lost' }))).toMatchObject({ body: { close_time: '2027-01-31T00:00:00Z', status: 'lost' } });
+  expect(await wrote('pipedrive', api => crmCreate('pipedrive', 'deals', api, { name: 'New deal', closeDate: '2027-01-31' }))).toMatchObject({ body: { title: 'New deal', expected_close_date: '2027-01-31' } });
+  expect(await wrote('pipedrive', api => crmUpdate('pipedrive', 'companies', api, '7', { custom: { 'custom_fields.a1': [] } }))).toMatchObject({ body: { custom_fields: { a1: null } } });
   expect(await wrote('attio', api => crmUpdate('attio', 'contacts', api, '7', { jobTitle: 'CTO' }))).toEqual({ method: 'PATCH', path: '/v2/objects/people/records/7', body: { data: { values: { job_title: 'CTO' } } } });
   // `PATCH` would add the address to the others.
   expect(await wrote('attio', api => crmUpdate('attio', 'contacts', api, '7', { emails: ['a@b.test'] }))).toMatchObject({ method: 'PUT', body: { data: { values: { email_addresses: ['a@b.test'] } } } });
@@ -127,9 +132,10 @@ test('a field only a new record takes, and one with no stated way to be emptied,
 test('a value that would lose something is refused: more than the provider keeps, half a name kept whole, an id that is no number', async () => {
   const refusals: [Name, keyof CrmValues, object, string][] = [['hubspot', 'contacts', { emails: ['a', 'b'] }, 'emails'], ['salesforce', 'contacts', { phones: ['1', '2', '3'] }, 'phones'],
     ['salesforce', 'contacts', { addresses: [{}, {}, {}] }, 'addresses'], ['hubspot', 'companies', { addresses: [{}, {}] }, 'addresses'], ['pipedrive', 'companies', { addresses: [{}, {}] }, 'addresses'],
-    ['attio', 'contacts', { addresses: [{}, {}] }, 'addresses'], ['attio', 'contacts', { firstName: 'Ana' }, 'lastName'], ['close', 'contacts', { lastName: 'Lima' }, 'firstName'], ['pipedrive', 'deals', { stageId: 'won' }, 'stageId'],
+    ['attio', 'contacts', { addresses: [{}, {}] }, 'addresses'], ['attio', 'contacts', { firstName: 'Ana' }, 'lastName'], ['close', 'contacts', { lastName: 'Lima' }, 'firstName'], ['pipedrive', 'deals', { stageId: 'won' }, 'stageId'], ['pipedrive', 'deals', { closeDate: '2027-01-31' }, 'status'],
+    ['salesforce', 'deals', { amount: NaN }, 'amount'], ['hubspot', 'companies', { employees: Infinity }, 'employees'], ['pipedrive', 'companies', { custom: { 'custom_fields.a1': [1, NaN] } }, 'custom_fields.a1'],
     ['close', 'deals', { amount: 1.001 }, 'amount'], ['close', 'deals', { amount: 1.0000005 }, 'amount'], ['close', 'deals', { amount: 1e15 }, 'amount'], ['close', 'contacts', { phones: ['+351210000000', 'n/a'] }, 'phones'],
-    ...['https://lumen.test/shop', 'lumen.test?plan=pro', 'https://lumen.test/#a', 'lumen.test:8080', 'not a site'].map((website): [Name, keyof CrmValues, object, string] => ['attio', 'companies', { website }, 'website'])];
+    ...['https://lumen.test/shop', 'lumen.test?plan=pro', 'https://lumen.test/#a', 'lumen.test:8080', 'https://lumen.test:443', 'https://lumen.test/a/..', 'https://me@lumen.test', 'not a site'].map((website): [Name, keyof CrmValues, object, string] => ['attio', 'companies', { website }, 'website'])];
   for (const [provider, stream, values, field] of refusals) {
     const { api, sent } = account(provider);
     await expect(crmUpdate(provider, stream, api, '7', values)).rejects.toThrow(new TypeError(`crm_value_invalid: ${field}`));

@@ -5,7 +5,7 @@ import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
-import { isRecord, parseUrl, readPath } from '../rules.js';
+import { isRecord, readPath } from '../rules.js';
 import { signInWith } from '../catalogue.js';
 import { attio } from '../catalogue/attio.js';
 import { datetime, pageSize, pathSegment } from '../shapes.js';
@@ -347,10 +347,8 @@ export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.
 
 const linkTo = (object: string) => (id: string) => ({ target_object: object, target_record_id: id });
 // Attio keeps the domain of a website and cuts off the rest, so one with more to it is refused: https://docs.attio.com/rest-api/attribute-types/attribute-types-domain, read 2026-12-31.
-const putDomain = (website: string) => {
-  const url = parseUrl(/^https?:\/\//iu.test(website) ? website : `https://${website}`);
-  return url?.href === `${url?.protocol ?? ''}//${url?.hostname ?? ''}/` ? [website] : refused('website');
-};
+// Read as it was written: a URL's own reading leaves out a usual port and a path that leads back.
+const putDomain = (website: string) => (/^(?:https?:\/\/)?[^\s/\\?#:@]+\/?$/iu.test(website) ? [website] : refused('website'));
 const byMember = (id: unknown) => ({ referenced_actor_type: 'workspace-member', referenced_actor_id: id });
 const putPersonName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => {
   const { first: firstName, last, full } = wholeName(all, creating);

@@ -1,6 +1,6 @@
 import { attioCrmFields, attioCrmShape, attioCrmWriting } from './attio/attio.js';
 import { closeCrmFields, closeCrmShape, closeCrmWriting } from './close/close.js';
-import { text, type CrmField, type CrmFielded, type CrmFieldList, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream, type CrmValues, type CrmWriter, type CrmWriting, type Puts } from './crm-shape.js';
+import { refused, text, type CrmField, type CrmFielded, type CrmFieldList, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream, type CrmValues, type CrmWriter, type CrmWriting, type Puts } from './crm-shape.js';
 import type { RequestOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
 import { classify } from './http-response.js';
@@ -118,6 +118,8 @@ async function write<S extends CrmFielded>(provider: string, stream: S, client: 
   // What a form leaves empty is empty text, or a list of nothing. A new record is empty there without it, whatever the CRM has a place for.
   const given = (all: object) => Object.entries(all).map(([name, value]: [string, unknown]) => [name, value === '' ? null : Array.isArray(value) ? value.filter(item => item !== '') : value] as const)
     .filter(([, value]) => value !== undefined && !(creating && (value === null || (Array.isArray(value) && value.length === 0))));
+  // As JSON it would be `null`, which empties the field.
+  for (const [name, value] of [...given(common), ...given(custom)]) if ([value].flat().some(each => typeof each === 'number' && !Number.isFinite(each))) refused(name);
   // With no prototype, so that a field of any name is only a field.
   const body = Object.create(null) as Record<string, unknown>;
   for (const [name, value] of given(common)) {

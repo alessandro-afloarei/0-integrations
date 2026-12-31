@@ -210,6 +210,13 @@ const putAddress = (name: string) => (given: CrmValues['contacts']['addresses'])
   const { street, city, region, postalCode, country } = atMost('addresses', 1, given)[0] ?? {}, value = texts([street?.replaceAll('\n', ', '), postalCode, city, region, country]).join(', ');
   return { [name]: value === '' ? {} : filled([['value', value], ['route', street], ['locality', city], ['admin_area_level_1', region], ['postal_code', postalCode], ['country', country]]) };
 };
+// The day a deal closed is in another field than the day it is expected to, and only a won or lost deal takes it. An update that does not say which it is could write the one that is not read:
+// https://developers.pipedrive.com/docs/api/v1/Deals, read 2026-12-31.
+const putCloseDate = (day: string | null, creating: boolean, { status }: CrmValues['deals']): CrmRaw | undefined => {
+  if (day === null) return undefined;
+  if (!creating && !status) refused('status');
+  return status === 'won' || status === 'lost' ? { close_time: `${day}T00:00:00Z` } : { expected_close_date: day };
+};
 /**
  * @internal Written through `crmCreate` and `crmUpdate`. A new person takes both parts of a name or neither, and only the fields that say so can be emptied. A job title and a
  * person's address are refused with a 403 in an account without contact sync. Whether an update of the emails or phones takes the others away is not stated:
@@ -221,10 +228,12 @@ export const pipedriveCrmWriting: CrmWriting = { entry: pipedrive, fields: {
     jobTitle: put('job_title'), companyId: putId('companyId', 'org_id', null), addresses: putAddress('postal_address'), ownerId: putId('ownerId', 'owner_id') },
   companies: { name: put('name'), website: put('website'), employees: put('employee_count'), industry: putId('industry', 'industry'), addresses: putAddress('address'), ownerId: putId('ownerId', 'owner_id') },
   deals: { name: put('title'), amount: put('value'), currency: put('currency'), status: put('status'), stageId: putId('stageId', 'stage_id'), pipelineId: putId('pipelineId', 'pipeline_id'),
-    closeDate: put('expected_close_date'), companyId: putId('companyId', 'org_id', null), contactId: putId('contactId', 'person_id', null), ownerId: putId('ownerId', 'owner_id') },
+    closeDate: putCloseDate, companyId: putId('companyId', 'org_id', null), contactId: putId('contactId', 'person_id', null), ownerId: putId('ownerId', 'owner_id') },
 }, own: (path, value) => {
   const [, code, parted] = /^custom_fields\.(\w+)(\.value)?$/u.exec(path) ?? [];
-  return code === undefined ? undefined : { [`custom_fields.${code}`]: parted === undefined || value === null ? value : { value } };
+  // No option of several is `null`, and an empty list is refused.
+  const sent = Array.isArray(value) && value.length === 0 ? null : value;
+  return code === undefined ? undefined : { [`custom_fields.${code}`]: parted === undefined || sent === null ? sent : { value: sent } };
 }, request: (stream, fields, id) => {
   const custom = Object.entries(fields).filter(([name]) => name.startsWith('custom_fields.')).map(([name, value]): [string, unknown] => [name.slice('custom_fields.'.length), value]);
   const json = { ...Object.fromEntries(Object.entries(fields).filter(([name]) => !name.startsWith('custom_fields.'))), ...custom.length > 0 && { custom_fields: Object.fromEntries(custom) } };

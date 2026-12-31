@@ -101,7 +101,7 @@ const { id } = await crmCreate('hubspot', 'contacts', api, { firstName: 'Ana', l
 await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] });
 ```
 
-- **Only what you give is written.** In an update `null` or empty text empties a field, and a list is the whole list: `emails: ['new@lumen.test']` leaves the contact with that one. A create leaves out what is empty, so a form can hand over every field it has.
+- **Only what you give is written.** In an update `null` or empty text empties a field, and a list is the whole list, apart from the two cases below: `emails: ['new@lumen.test']` leaves the contact with that one. A create leaves out what is empty, so a form can hand over every field it has.
 - **Nothing is dropped in silence.** A field the CRM has no place for throws `crm_field_unsupported: <provider> <stream> <field>`, and a value it cannot keep `crm_value_invalid: <field>`, before anything is sent. The table below has each.
 - **A customer's own fields** go in `custom`, by the `path` that `crmFields` gives: `custom: { Tier__c: 'gold' }`. A path that is also a common field you gave throws `crm_field_twice`.
 - **What the account itself requires** is the provider's to refuse, as a `ProviderHttpError`. Salesforce needs a `lastName` for a contact, a `name` for a company, and a `name`, `stageId` and `closeDate` for a deal. Attio needs a `name`, `stageId` and `ownerId` for a deal.
@@ -121,7 +121,8 @@ await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] 
 - **Names:** Attio and Close keep a person's name whole, so an update takes `firstName` and `lastName` together.
 - **In Close** an `amount` has at most two decimals, and a phone at least one digit.
 - **Without a `companyId`** Close makes a new lead for a contact or a deal. Attio links a person to the company of their email's domain, and makes it when there is none.
-- **In Pipedrive** a `jobTitle` and a contact's `addresses` are refused with a `403` where the account has no contact sync. Its reference does not say whether an update of `emails` or `phones` takes the old ones away. An `industry` is the number of an option.
+- **In HubSpot** an update of `emails` changes the main address only. The others that a contact may have are read too, and HubSpot states no way to change them here.
+- **In Pipedrive** an update of a deal's `closeDate` takes its `status` too: the day a deal closed is kept apart from the day it is expected to. A `jobTitle` and a contact's `addresses` are refused with a `403` where the account has no contact sync. Its reference does not say whether an update of `emails` or `phones` takes the old ones away. An `industry` is the number of an option.
 - **In Attio** a phone number starts with `+`, and a `country` has two letters. A `website` is a domain, with no path or port. It is added before a company's other domains, so it cannot be given together with a list of the workspace's own. A link to a record in a field of its own is not written. A Salesforce org may take only the countries and regions on its own list.
 
 ## A CRM of your own
