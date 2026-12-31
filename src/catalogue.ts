@@ -76,7 +76,7 @@ export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'he
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
-  noContent?: 'null'; since?: { param: string }; link?: Path | true };
+  noContent?: 'null'; since?: { param: string; unit?: 'epochSeconds' | 'epochMs' | 'date' }; link?: Path | true };
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';
 export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify; save?: Readonly<Record<string, Value>> };

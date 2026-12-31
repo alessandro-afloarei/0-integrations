@@ -42,12 +42,12 @@ Returns `{ data: { id: number; name?: string; status?: string; created?: string;
 | `role_id` | query | `integer` | no | Not with location\_id or department\_id. |
 | `status` | query | `string` (`active`, `inactive`) | no |  |
 | `name` | query | `string` | no | A partial or full name. |
-| `modified_since` | query | `string` | no | YYYY-MM-DD. |
+| `modified_since` | query | `string` | no | YYYY-MM-DD: only users modified since this day. |
 | `limit` | query | `integer` | no | 100 by default, at most 500. |
 
 Yields `{ id: integer; first_name?: string; last_name?: string; email?: string; active?: boolean; employee_id?: string; created?: string; modified?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `modified_since`, sent as a day.
 
 ### `api.timePunches.list(…)`
 

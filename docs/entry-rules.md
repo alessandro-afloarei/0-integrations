@@ -24,7 +24,7 @@ Rules for authoring provider entries in `src/catalogue/<id>.ts`. Mechanical sche
   - `kind: 'write'` on credit-spending or people-reaching calls regardless of HTTP method (prevents retries).
   - `noContent: 'null'` only when the operation's own page says `204` means empty/missing.
   - `first` on `page`/`offset` paging only when docs require a starting value or use 1-based offsets; declare `total` when past-end repeats or the records key is optional.
-  - `since: { param }` only on `cursor`, `last`, or `linkCursor: true` lists where docs explicitly state `param` filters by modification time in ISO 8601 UTC (`Z`) and works alongside paging.
+  - `since: { param }` only on `cursor`, `last`, or `linkCursor: true` lists where docs explicitly state `param` filters by modification time in ISO 8601 UTC (`Z`) and works alongside paging. Where the docs state another form, add `unit`: `'epochSeconds'` or `'epochMs'` for a Unix time (the parameter is then an `integer`), `'date'` for a day as `YYYY-MM-DD`.
 
 ## Category templates
 

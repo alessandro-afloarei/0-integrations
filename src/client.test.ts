@@ -350,6 +350,42 @@ describe('client operations, paging & sync', () => {
     expect(sent()).toEqual(['2026-01-01T09:55:00Z', '2026-01-01T09:55:00Z']);
   });
 
+  const united = (unit: 'epochSeconds' | 'epochMs' | 'date', place: 'query' | 'body' = 'query') => defineProvider({ ...acme, operations: {
+    'items.list': { ...acme.operations['items.cursor'], ...place === 'body' && { method: 'POST', kind: 'read' }, since: { param: 'updated', unit },
+      params: { updated: { in: place, type: unit === 'date' ? 'string' : 'integer' } } },
+  } });
+
+  // Only the first answer has a `Date`: it gives the finished walk its stored value, and the changes walk after it then keeps the time it was given.
+  const dated = () => sequence(() => Response.json({ items: [], meta: {} }, { headers: { date: 'Thu, 01 Jan 2026 09:00:00 GMT' } }), () => Response.json({ items: [], meta: {} }));
+  test.each([['epochSeconds', '2026-01-01T10:00:00Z', 0, '1767261600'], ['epochMs', '2026-01-01T10:00:00Z', 0, '1767261600000'],
+    ['epochSeconds', '2026-01-01T10:00:00Z', 300_500, '1767261299'], ['date', '2026-01-01T12:00:00Z', 0, '2026-01-01'],
+    ['date', '2026-01-01T11:59:59Z', 0, '2025-12-31'], ['date', '2026-01-02T12:00:00Z', 300_000, '2026-01-01']] as const)(
+    'a changes walk sends the time as %s: %s less %d ms is %s', async (unit, since, lookbackMs, sent) => {
+      const fake = fakeFetch([{ url: /cursor/u, respond: dated() }]);
+      const api = client(united(unit), { token: 'k', fetch: fake.fetch });
+      const completed = await api.walk('items.list').next();
+      const [last] = await collect(api.walk('items.list', {}, { from: { page: null, ...completed.value?.next, since }, lookbackMs }));
+      // The stored time keeps its form, whatever the provider is sent.
+      expect([new URL(fake.calls[1]?.url ?? '').searchParams.get('updated'), last?.next?.since]).toEqual([sent, since]);
+      // Where the day begins last, 12 hours behind UTC, it has still begun by the time asked from.
+      if (unit === 'date') expect(Date.parse(`${sent}T00:00:00-12:00`)).toBeLessThanOrEqual(Date.parse(since) - lookbackMs);
+    });
+
+  test('a time in the body is sent as a number where the unit is one', async () => {
+    const fake = fakeFetch([{ url: /cursor/u, respond: dated() }]);
+    const api = client(united('epochSeconds', 'body'), { token: 'k', fetch: fake.fetch });
+    const completed = await api.walk('items.list').next();
+    await api.walk('items.list', {}, { from: { page: null, ...completed.value?.next, since: '2026-01-01T10:00:00Z' } }).next();
+    expect(JSON.parse(fake.calls[1]?.body ?? '')).toEqual({ updated: 1_767_261_600 });
+  });
+
+  test.each([['epochSeconds', 'string'], ['epochMs', 'string'], ['date', 'integer'], [undefined, 'integer']] as const)(
+    'a time as %s on a %s parameter is refused', (unit, type) => {
+      const entry = { ...acme, operations: { 'items.list': { ...acme.operations['items.cursor'], since: { param: 'updated', ...unit && { unit } },
+        params: { updated: { in: 'query', type } } } } } as Entry;
+      expect(() => client(entry, { token: 'k', fetch: fakeFetch([]).fetch })).toThrow('since_unplaced: items.list');
+    });
+
   test.each([-1, 1.5, 86_400_001, Number.NaN])('a lookback of %s is refused', async lookbackMs => {
     const fake = fakeFetch([]);
     await expect(client(looking, { token: 'k', fetch: fake.fetch }).walk('items.list', {}, { from: null, lookbackMs }).next()).rejects.toThrow('lookback_invalid');

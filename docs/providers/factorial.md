@@ -46,11 +46,12 @@ Optional keys (`?`) are omitted when absent or null.
 | `full_text_name` | query | `string` | no | A name to match. |
 | `only_active` | query | `boolean` | no | true keeps the employees not terminated as of today; false has no effect. The schema marks it required. |
 | `only_managers` | query | `boolean` | no | true keeps the employees with a direct report; false has no effect. The schema marks it required. |
+| `updated_at_gteq` | query | `string` | no | YYYY-MM-DD: only employees last updated on or after this day. |
 | `limit` | query | `integer` | no | 100 by default and at most. |
 
 Yields `{ id: string; first_name?: string; last_name?: string; email?: string; location_id?: string; manager_id?: string; active?: boolean; updated_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_gteq`, sent as a day.
 
 ### `api.employees.get(…)`
 
