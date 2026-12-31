@@ -48,6 +48,32 @@ Every record has `id` as text, and `raw`: the record as the source handed it ove
 - **A task** is something to do. Its `status` is `open` or `done`, `dueDate` is a day, `YYYY-MM-DD`, and `completedAt` is when it was done. `priority` and `type` are the provider's own values, such as `HIGH` and `TODO` in HubSpot, `High` and `Task` in Salesforce, and `task` in Pipedrive. `ownerId` is who is to do it.
 - **An activity** is a call, a meeting or an email with a contact, a company or a deal: `type` is `call`, `meeting` or `email`. `startAt` and `endAt` are times, and `direction` is `inbound` or `outbound`, seen from the people of the CRM account. A meeting has no `direction`, and a call or an email that has no place for an end has no `endAt`. A task and an activity are two lists in every CRM: something to do is a task, something that takes place is an activity.
 
+## A customer's own fields
+
+Each customer keeps things in fields they added to their CRM, under names of their own. Give `crmRecord` the names your app uses and where that customer keeps each one, and the values are in `custom`:
+
+```ts
+import { crmRecord } from '0-integrations/crm';
+
+// Yours to keep, with the customer or the connection: { tier: 'tier__c', seats: 'licensed_seats' }
+const fields = { ...customer.fields, ...connection.fields };
+const { custom } = crmRecord('hubspot', 'companies', raw, fields);
+custom.tier; // 'gold'
+```
+
+| CRM | Where a field is | Example |
+|---|---|---|
+| HubSpot | the property's internal name | `tier` |
+| Salesforce | the field's API name | `Tier__c` |
+| Pipedrive | `custom_fields.` and the field's key, then `.value` for an amount, a range or an address | `custom_fields.d4de…90a6.value` |
+| Attio | the attribute's slug, then the first value | `tier.0.option.title`, `seats.0.value` |
+| Close | `custom.` and the field's id | `custom.cf_abc` |
+
+- **A value is as the provider has it:** HubSpot sends every property as text, and Pipedrive the number of an option. One the record does not have is `null`.
+- **It is computed when you read,** from the record as it was stored. A customer who changes a name needs no new sync.
+- **The sync must have read the field.** All five sources read a customer's own fields unless you give `hubspotCrm({ properties })` or `salesforceCrm({ fields })` a list: then name them there too.
+- **The common fields are not replaced.** A name in `fields` that is also a common one is only in `custom`.
+
 ## What each provider fills
 
 | Field | HubSpot | Pipedrive | Salesforce | Attio | Close |

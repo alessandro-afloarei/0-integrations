@@ -659,3 +659,23 @@ test('the reasons refuse what the record does: a provider or a stream with no ma
   expect(() => crmGaps('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
   for (const raw of [null, {}, { id: '' }]) expect(() => crmGaps('pipedrive', 'deals', raw)).toThrow(new TypeError('crm_record_invalid'));
 });
+
+test('a customer\'s own fields are under the names the app gives them, wherever the CRM keeps them', () => {
+  const key = 'd4de1c1518b4531717c676029a45911c340390a6';
+  const values = { tier: [{ attribute_type: 'select', active_until: null, option: { title: 'Gold' } }], seats: [] };
+  expect([
+    crmRecord('hubspot', 'contacts', { id: '1', properties: { tier: 'gold' }, tier: 'not this one' }, { level: 'tier', seats: 'seats' }).custom,
+    crmRecord('pipedrive', 'contacts', { id: 1, custom_fields: { [key]: { value: 500, currency: 'EUR' } } }, { level: `custom_fields.${key}`, seats: `custom_fields.${key}.value` }).custom,
+    crmRecord('salesforce', 'contacts', { id: '1', Tier__c: 'Gold', Seats__c: null }, { level: 'Tier__c', seats: 'Seats__c' }).custom,
+    crmRecord('attio', 'contacts', { id: '1', values }, { level: 'tier.0.option.title', seats: 'seats.0.value' }).custom,
+    crmRecord('close', 'contacts', { id: '1', 'custom.cf_tier': 'Gold', 'custom.cf_seats': 0 }, { level: 'custom.cf_tier', seats: 'custom.cf_seats' }).custom,
+  ]).toEqual([{ level: 'gold', seats: null }, { level: { value: 500, currency: 'EUR' }, seats: 500 }, { level: 'Gold', seats: null }, { level: 'Gold', seats: null }, { level: 'Gold', seats: 0 }]);
+  // The common fields keep their own names, and a record read without a list has no `custom`.
+  expect(crmRecord('salesforce', 'contacts', { id: '1', LastName: 'Lima', Alias__c: 'x' }, { lastName: 'Alias__c' })).toMatchObject({ lastName: 'Lima', custom: { lastName: 'x' } });
+  expect(crmRecord('salesforce', 'contacts', { id: '1', Tier__c: 'Gold' })).not.toHaveProperty('custom');
+});
+
+test('no name or path of a customer reaches past the record', () => {
+  const { custom } = crmRecord('salesforce', 'contacts', { id: '1', Tier__c: 'Gold' }, { ['__proto__']: 'Tier__c', made: 'constructor', length: 'Tier__c.length' });
+  expect([Object.getPrototypeOf(custom), Object.entries(custom)]).toEqual([Object.prototype, [['__proto__', 'Gold'], ['made', null], ['length', null]]]);
+});
