@@ -573,6 +573,20 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await held()).not.toContain('secret');
   });
 
+  test.each(['a connection that waits for a person', 'a connection that cannot be opened'])('the next turn finishes such a call for %s too, and asks the provider nothing', async waits => {
+    world.crm.put('contacts', person(1));
+    await sync('contacts');
+    const omit = { contacts: OFF }, cut = watching({ query: refusing('set payload = ') });
+    await expect(cut.enable(connectionId, owner, { streams: ['contacts'], omit })).rejects.toThrow('connection lost');
+    if (waits.endsWith('person')) await world.app.markNeedsReauth(connectionId, owner);
+    else worker = watching({ app: { open: () => Promise.reject(new Error('no key')) } });
+    const before = world.crm.requests.length;
+    await drain();
+    expect(await held()).not.toContain('secret');
+    expect([await ids(), world.crm.requests.length]).toEqual([['1'], before]);
+    expect((await status())?.reason).toBe(waits.endsWith('person') ? 'reconnect_needed' : 'internal_error');
+  });
+
   test('the paths are found where the source says its records have the fields', async () => {
     worker = watching({ sources: [{ ...world.source, fieldAt: path => [`custom_fields.${path}`] }] });
     world.crm.put('contacts', person(1));

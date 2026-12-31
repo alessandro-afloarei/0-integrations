@@ -238,8 +238,11 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
     try {
       const connection = await connections.get(connectionId);
       if (!connection) { await store.removeGone(claim); return; }
+      const source = byProvider.get(provider), stream = streamOf(source, name), omit = source ? fieldsAt(source, claim.omit) : [];
+      // What `enable` was stopped from erasing. A record the provider no longer has is read by no pass, so none would take the fields out of it.
+      // Before the provider is needed, which a person may never connect again.
+      if (claim.pass === null && claim.lastFullAt === null) await store.erase(claim, omit);
       if (connection.status === 'needs_reauth') throw new TurnStopped('reconnect_needed');
-      const source = byProvider.get(provider), stream = streamOf(source, name);
       if (!source || !stream) throw new TurnStopped('stream_unknown');
       const { entry, minIntervalMs } = source;
       const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
@@ -247,10 +250,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       // Nothing is in flight yet, so there is nothing to finish.
       if (stop?.aborted) return;
       if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
-      const omit = fieldsAt(source, claim.omit);
       if (claim.pass === null) {
-        // What `enable` was stopped from erasing. A record the provider no longer has is read by no pass, so none would take the fields out of it.
-        if (claim.lastFullAt === null) await store.erase(claim, omit);
         const pass = passOf(claim, stream.changes, Date.now()), hook = hookOf(entry, connection.account?.id);
         // Before every full pass, so each hour or each day: a provider drops a webhook that kept failing, and a person can delete one.
         // A failure leaves the stream to its schedule.
