@@ -157,11 +157,13 @@ export function syncStore(query: Query) {
     },
     // After `enable`, which waits for a page being saved and stops its turn: this sees the records it wrote, and none comes after it with the fields.
     // Their hash stays, so the full pass that follows finds each changed, and the app is handed it without the fields.
-    erase: async (connectionId: string, owner: Owner, stream: string, paths: readonly string[]): Promise<void> => {
+    // Only while `omit` is the stream's list, which the lock keeps it: under a later one, a record may have a field again that this would take, and its hash would hide that.
+    erase: async ({ connectionId, stream, omit }: { connectionId: string; stream: string; omit: readonly string[] }, paths: readonly string[]): Promise<void> => {
       for (let at = 0; at < paths.length; at += PATHS_AT_ONCE) {
-        const { left, params } = erasing(paths.slice(at, at + PATHS_AT_ONCE), 5);
-        await query(`update integrations.records r set payload = ${left}, changed_at = now() from integrations.syncs s where ${JOINED} and s.connection_id = $1 and s.tenant_id = $2
-          and s.owner_id = $3 and s.stream = $4 and r.payload is not null and ${left} <> r.payload`, [connectionId, owner.tenantId, owner.ownerId, stream, ...params]);
+        const { left, params } = erasing(paths.slice(at, at + PATHS_AT_ONCE), 4);
+        await query(`with s as (select connection_id, stream from integrations.syncs where connection_id = $1 and stream = $2 and omit = $3::text::jsonb for update)
+          update integrations.records r set payload = ${left}, changed_at = now() from s where ${JOINED} and r.payload is not null and ${left} <> r.payload`,
+        [connectionId, stream, JSON.stringify(omit), ...params]);
       }
     },
     // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, or for a row that stayed, a second remove finishes.

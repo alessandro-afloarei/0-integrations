@@ -129,12 +129,20 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
       await race.pool`truncate integrations.records`;
       await race.pool`insert into integrations.records (connection_id, stream, id, tenant_id, hash, payload, generation, changed_at)
         select ${connectionId}, 'contacts', at::text, 'tenant', 'h', payload, 1, 'epoch' from jsonb_array_elements(${race.pool.json(payloads)}) with ordinality as p(payload, at)`;
-      await store.erase(connectionId, owner, 'contacts', paths);
+      await store.erase({ connectionId, stream: 'contacts', omit: [] }, paths);
       const left = await race.pool`select payload, changed_at > 'epoch' as changed from integrations.records order by id::integer`;
       expect([paths, left.map(record => record.payload as unknown)]).toEqual([paths, payloads.map(payload => withoutFields(payload, paths))]);
       // Only a record that lost something is written.
       expect(left.map(record => record.changed as unknown)).toEqual(payloads.map(payload => JSON.stringify(withoutFields(payload, paths)) !== JSON.stringify(payload)));
     }
+  });
+
+  test('an erasure that waits behind a call with another list takes nothing', async () => {
+    const claim = await claimed(), omit = ['phone'];
+    await store.enable({ ...claim, omit });
+    await race.pool`insert into integrations.records (connection_id, stream, id, tenant_id, hash, payload, generation) values (${claim.connectionId}, 'contacts', '1', 'tenant', 'h', '{"id":1,"phone":"x"}', 1)`;
+    await race.behind(query => syncStore(query).enable({ ...claim, omit: [] }), query => syncStore(query).erase({ ...claim, omit }, omit));
+    expect(await records()).toMatchObject([{ payload: { id: 1, phone: 'x' } }]);
   });
 
   test('without postgres-008.sql a stream that is there goes on, with nothing switched off, and enable says what is missing', async () => {
@@ -150,17 +158,18 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
     expect(await store.status(connectionId, owner)).toMatchObject([{ omit: [] }]);
   });
 
-  test('more fields than one statement takes are all erased, of this owner\'s stream and no other', async () => {
+  test('more fields than one statement takes are all erased, of this stream and no other, and only while its list is the one given', async () => {
     const [mine, another] = [await add(), await add()], paths = Array.from({ length: 120 }, (_, at) => `properties.f${String(at)}`);
     await store.enable({ connectionId: mine, stream: 'notes', ...owner, provider: 'crm', args: {}, omit: null, everySeconds: 60, fullEverySeconds: 60 });
     const payload = { id: 1, properties: Object.fromEntries(['kept', ...paths.map(path => path.slice(11))].map(name => [name, 'x'])) };
     for (const [connection, stream] of [[mine, 'contacts'], [mine, 'notes'], [another, 'contacts']] as const) await race.pool`insert into integrations.records
       (connection_id, stream, id, tenant_id, hash, payload, generation) values (${connection}, ${stream}, '1', 'tenant', 'h', ${race.pool.json(payload)}, 1), (${connection}, ${stream}, '2', 'tenant', 'h', null, 1)`;
-    await store.erase(mine, { ...owner, ownerId: 'someone-else' }, 'contacts', paths);
+    // Not for a list that is no longer the stream's: under the one it has, the records have the fields again.
+    await store.erase({ connectionId: mine, stream: 'contacts', omit: paths }, paths);
     const kept = async () => (await race.pool`select connection_id = ${mine} and stream = 'contacts' as erased, payload from integrations.records where id = '1' order by 1 desc`)
       .map(record => Object.keys((record.payload as typeof payload).properties).length);
     expect(await kept()).toEqual([121, 121, 121]);
-    await store.erase(mine, owner, 'contacts', paths);
+    await store.erase({ connectionId: mine, stream: 'contacts', omit: [] }, paths);
     expect(await kept()).toEqual([1, 121, 121]);
   });
 

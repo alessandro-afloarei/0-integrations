@@ -247,7 +247,10 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       // Nothing is in flight yet, so there is nothing to finish.
       if (stop?.aborted) return;
       if (claim.pass === 'sweep') { await sweep(stream.stable); return; }
+      const omit = fieldsAt(source, claim.omit);
       if (claim.pass === null) {
+        // What `enable` was stopped from erasing. A record the provider no longer has is read by no pass, so none would take the fields out of it.
+        if (claim.lastFullAt === null) await store.erase(claim, omit);
         const pass = passOf(claim, stream.changes, Date.now()), hook = hookOf(entry, connection.account?.id);
         // Before every full pass, so each hour or each day: a provider drops a webhook that kept failing, and a person can delete one.
         // A failure leaves the stream to its schedule.
@@ -262,7 +265,6 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
         proceed(started);
       }
 
-      const omit = fieldsAt(source, claim.omit);
       for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: lost.signal })) {
         const { items, incomplete } = pageItems(omit.length > 0 ? raw.map(item => withoutFields(item, omit)) : raw);
         // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
@@ -331,8 +333,9 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
         return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: given[stream] ?? {}, omit: off[stream] ? [...new Set(off[stream])].sort() : null, everySeconds, fullEverySeconds: fullEvery };
       });
       for (const row of rows) {
-        // Once a full pass has read the stream without them, no record has them. Until then it is done again, so a call that failed half way can be repeated.
-        if (!await enable(row) && row.omit) await store.erase(connectionId, owner, row.stream, fieldsAt(source, row.omit));
+        // The first full pass erases them too before it begins, for a call that ends half way. After it there is nothing left to erase.
+        const { omit: list } = row;
+        if (!await enable(row) && list) await store.erase({ ...row, omit: list }, fieldsAt(source, list));
       }
       return true;
     },

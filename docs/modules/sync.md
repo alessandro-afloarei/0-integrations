@@ -146,7 +146,7 @@ await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'], omit:
 ```
 
 - **A field that is off** is taken out of every record before it is compared, stored or handed to `onChanges`. The provider still sends it. To not ask for it either, give [`hubspotCrm({ properties })`](hubspot.md#sync) or [`salesforceCrm({ fields })`](salesforce.md) a list.
-- **Switched off later,** it is erased from the stored records before `enable` returns. The stream then starts over, and each record that had the field is handed to `onChanges` once more without it, so that you can clear your own copy.
+- **Switched off later,** it is erased from the stored records before `enable` returns. If `enable` throws half way, the stream's next turn erases it. The stream then starts over, and each record that had the field is handed to `onChanges` once more without it, so that you can clear your own copy.
 - **It is kept with the connection,** for every process, and `status()` shows it as `omit`. A stream that a later `enable` does not name in `omit` keeps its list. An empty list switches all its fields on again, and the next full pass fills them in.
 - **A path** is written as [`crmRecord`](crm.md#a-customers-own-fields) and `crmFields` have it: `tier` in HubSpot, `Tier__c` in Salesforce, `custom_fields.<key>` in Pipedrive. Elsewhere it starts at the top of the record: `address.city`. A path into a list leaves out the whole list. A name that no record has changes nothing and is no error, so take the names from a stored record or from `crmFields`.
 - **One thing can be in several fields.** HubSpot has a phone number in `phone` and `mobilephone`, and Salesforce repeats `MailingCity` in `MailingAddress`. Name each.

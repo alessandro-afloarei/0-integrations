@@ -549,6 +549,19 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await held()).not.toContain('secret');
   });
 
+  test('a call that fails before the stored fields are erased and is never repeated is finished by the next turn, for a record the provider no longer has too', async () => {
+    for (const id of range(2)) world.crm.put('contacts', person(id));
+    worker = watching({ sources: [{ ...world.source, streams: { contacts: { ...world.source.streams.contacts, stable: false } } } as Source] });
+    await sync('contacts');
+    world.crm.drop('contacts', 2);
+    const cut = watching({ query: refusing('set payload = ') });
+    await expect(cut.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } })).rejects.toThrow('connection lost');
+    expect(await held()).toContain('secret');
+    await drain();
+    expect(await ids()).toEqual(['1', '2']);
+    expect(await held()).not.toContain('secret');
+  });
+
   test('the paths are found where the source says its records have the fields', async () => {
     worker = watching({ sources: [{ ...world.source, fieldAt: path => [`custom_fields.${path}`] }] });
     world.crm.put('contacts', person(1));
