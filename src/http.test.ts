@@ -171,11 +171,16 @@ describe('sending again', () => {
     const lost = new TypeError('fetch failed');
     for (const [answer, end] of [[500, 500], [503, 503], [408, 408], [lost, null], [400, 400]] as const) expect([answer, await ends([answer])]).toEqual([answer, [end, 1]]);
     expect(await ends([429, 500])).toEqual([500, 2]);
-    // A limit the entry declares on another status: a 403 was refused, and a 503 may come after the work.
+    // A limit the entry declares on another status: a 403 was refused, and no 5xx says so.
     const limited = (status: number) => defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status }] } } });
-    expect([await ends([403], write, { on: limited(403) }), await ends([503], write, { on: limited(503) })]).toEqual([['done', 2], [503, 1]]);
+    expect([await ends([403], write, { on: limited(403) }), await ends([503], write, { on: limited(503) }), await ends([501], write, { on: limited(501) })]).toEqual([['done', 2], [503, 1], [501, 1]]);
     // Not by an entry that declares no retry, nor for a wait longer than it takes.
     expect([await ends([429], write, { on: baseEntry }), await ends([new Response('{}', { status: 429, headers: { 'retry-after': '60' } })])]).toEqual([[429, 1], [429, 1]]);
+  });
+
+  test('a write that a redirect sent on is not sent again: what answered first may have done it', async () => {
+    const moved = () => new Response(null, { status: 307, headers: { location: '/v1/y' } });
+    expect([await ends([moved(), 429]), await ends([429, moved(), 200]), await ends([moved(), 429], {})]).toEqual([[429, 2], ['done', 3], ['done', 3]]);
   });
 
   test('an upload, and a call that says it must not be repeated, are sent once', async () => {
@@ -525,6 +530,20 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
       [{ maxWaitMs: 1001 }, { holdMs: 1001 }], [{ maxWaitMs: 60_000 }]]);
     // Only a stated wait over a day can show the day's ceiling.
     expect(await held({ limit: 1, maxWaitMs: 200_000_000 }, 172_800)).toEqual([{ maxWaitMs: 86_400_000 }, { holdMs: 86_400_000 }]);
+  });
+
+  test.each([
+    ['a longer wait of the client is accepted and held', { maxWaitMs: 2000 }, { maxWaitMs: 2000 }, { holdMs: 2000 }],
+    ['a shorter one lets nobody send sooner', { maxWaitMs: 1 }, { maxWaitMs: 1000 }, { holdMs: 1000 }],
+    ['nor does a client that never sends again', { limit: 0 }, { maxWaitMs: 1000 }, { holdMs: 1000 }],
+  ])('the shared pace under a retry of the client: %s', async (_name, retry, accepted, held) => {
+    for (const [header, hold] of [['3', held], [undefined, { holdMs: 30 }]] as const) {
+      const { asked, pace } = recordingPace();
+      const http = createClient(retrying({ limit: 1, maxWaitMs: 1000, defaultWaitMs: 30 }), { token: 'k', pace, retry,
+        fetch: () => Promise.resolve(new Response(null, { status: 429, headers: header === undefined ? {} : { 'retry-after': header } })) });
+      await expect(http.json('/a', { retry: { limit: 0 } })).rejects.toMatchObject({ code: 'rate_limited' });
+      expect(asked).toEqual([accepted, hold]);
+    }
   });
 
   test('a rate limit that states no wait holds the shared pace for the default wait', async () => {

@@ -21,7 +21,7 @@
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
 - **A burst of writes survives a rate limit.** Where an entry declares retries, a write is sent again after a `429`, or a rate limit the entry declares on another `4xx`: the provider
-  said that it did not do it. Before, only reads were, and the app had to. It is still never repeated after a timeout, a lost connection or a `5xx`.
+  said that it did not do it. Before, only reads were, and the app had to. It is still never repeated after a timeout, a lost connection, a redirect or a `5xx`.
   To upgrade: a write that must be sent once whatever is answered takes `{ retry: { limit: 0 } }`.
 - **Retries of your own.** `retry: { limit, maxWaitMs }` on a client, on `app.open` or on one call says how often it is sent again and how long it may wait. See the
   [client guide](docs/modules/client.md#retries-of-your-own).

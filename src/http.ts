@@ -421,12 +421,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const sigv4 = signsEach(entry);
   const xml = entry.http.xml === true;
   const parse = xml ? readXml : parseJson;
+  const clients = given(input.retry);
   const chosen = (own?: RetryOptions) => {
-    const asked = { ...entry.http.retry, ...given(input.retry), ...given(own) };
+    const asked = { ...entry.http.retry, ...clients, ...given(own) };
     // A wait alone turns nothing on for an entry that declares no retry.
     return retryPolicy(entry.http.retry === undefined && asked.limit === undefined ? undefined : asked);
   };
-  const retry = chosen();
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
@@ -438,7 +438,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
   // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
-  const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
+  // The clock is the others' too: a client's own `retry` can make that longer, and never lets them send sooner.
+  const holdCap = paceMs(Math.max(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS, clients.maxWaitMs ?? 0));
+  const unstatedMs = retryPolicy(entry.http.retry).defaultWaitMs;
   const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
   const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted((async () => {
     try { return await input.pace?.(ask) ?? 0; } catch (error) { throw progress.unsure ? withOutcome(error, 'unknown') : error; }
@@ -455,7 +457,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     if (gap > 0) await sleep(gap, signal);
   }
   const hold = async (error: ProviderHttpError, progress: Progress, signal?: AbortSignal) => {
-    const holdMs = Math.min(paceMs(error.retryAfterMs || retry.defaultWaitMs), holdCap);
+    const holdMs = Math.min(paceMs(error.retryAfterMs || unstatedMs), holdCap);
     if (input.pace && holdMs > 0) await askPace({ holdMs }, progress, signal);
   };
   const holdLimit = async (response: ProviderResponse, progress: Progress, signal?: AbortSignal) => {
@@ -533,7 +535,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
       try {
         const mayLimit = status >= 400 && limits.some(rule => [undefined, 'error', status].includes(rule.status));
-        if (retryCount < limit && (RETRIED.includes(status) || mayLimit) && !(refusedOnly && maybeDone(status))) {
+        if (retryCount < limit && (RETRIED.includes(status) || mayLimit) && !(refusedOnly && (progress.unsure || status >= 500))) {
           const now = Date.now();
           const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
           const needBody = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(respHeaders, now));

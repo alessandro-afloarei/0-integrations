@@ -183,6 +183,17 @@ describe('client operations, paging & sync', () => {
     await expect(api.walk('items.cursor', {}, { from: value?.next ?? null }).next()).resolves.toMatchObject({ value: { done: true } });
   });
 
+  test('the limit of a client holds for all its calls, and one that cannot be is refused as it is made', async () => {
+    const eager = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } } });
+    const count = async (retry?: { limit: number }) => {
+      let sent = 0;
+      await client(eager, { token: 'k', retry, fetch: () => { sent += 1; return Promise.resolve(new Response('{}', { status: 429 })); } }).items.create({ title: 't' }).catch(() => undefined);
+      return sent;
+    };
+    expect([await count(), await count({ limit: 0 }), await count({ limit: 3 })]).toEqual([2, 1, 4]);
+    expect(() => client(eager, { token: 'k', retry: { limit: 11 } })).toThrow(new TypeError('retry_invalid'));
+  });
+
   describe('a write with a key', () => {
     const shop = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } }, operations: {
       'orders.create': { method: 'POST', path: '/orders', kind: 'write', once: { name: 'idempotency-key', max: 20 }, params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
