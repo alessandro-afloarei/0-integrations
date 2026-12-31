@@ -593,6 +593,24 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     await worker.remove(connectionId, owner, ['contacts']);
     expect([await ids(), await ids('notes')]).toEqual([[], ['1', '2']]);
     expect(await worker.status(connectionId, owner)).toMatchObject([{ stream: 'notes', state: 'idle', live: 2 }]);
+    // One that is only stopped keeps its records too.
+    await worker.disable(connectionId, owner, ['notes']);
+    await sync('contacts');
+    await worker.remove(connectionId, owner, ['contacts']);
+    expect([await worker.status(connectionId, owner), await ids()]).toMatchObject([[{ stream: 'notes', state: 'disabled', live: 2 }], []]);
+  });
+
+  test('switching a field off does not put off the deletion of a record the last full pass missed', async () => {
+    worker = watching({ sources: [{ ...world.source, streams: { contacts: { ...world.source.streams.contacts, stable: false } } } as Source] });
+    for (const id of range(3)) world.crm.put('contacts', person(id));
+    await sync('contacts');
+    world.crm.drop('contacts', 3);
+    await worker.restart(connectionId, owner, 'contacts');
+    await drain();
+    expect(await status()).toMatchObject({ live: 3, deleted: 0 });
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } });
+    await drain();
+    expect(await status()).toMatchObject({ live: 2, deleted: 1 });
   });
 
   test('a changes pass over unchanged records writes no rows', async () => {

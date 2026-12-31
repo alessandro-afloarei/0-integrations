@@ -134,9 +134,9 @@ export function syncStore(query: Query) {
       // what was held under them can no longer be confirmed. A record missing under them is not missing under the new ones either.
       // Every flagged record is behind its stream's generation. That finds the ones flagged while this waited too, and `missing_since` would not.
       // The generation is read from the locked row, after the wait: a full pass that began meanwhile has raised it, and flagged records behind the new one.
-      return (await query(`with locked as (select generation, args, omit from integrations.syncs where connection_id = $1 and stream = $2 for update),
+      return (await query(`with locked as (select generation, args from integrations.syncs where connection_id = $1 and stream = $2 for update),
         forgotten as (update integrations.records r set missing_since = null from locked
-          where (locked.args <> $6::text::jsonb or locked.omit <> coalesce($9::text::jsonb, locked.omit)) and r.connection_id = $1 and r.stream = $2 and r.deleted_at is null and r.generation < locked.generation)
+          where locked.args <> $6::text::jsonb and r.connection_id = $1 and r.stream = $2 and r.deleted_at is null and r.generation < locked.generation)
         insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds, omit)
         select $1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer, coalesce($9::text::jsonb, '[]') from (select) new left join locked on true
         on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args, omit = coalesce($9::text::jsonb, s.omit),
