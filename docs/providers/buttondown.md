@@ -74,6 +74,8 @@ Returns `{ id: string; email_address: string; type: string; tags: string[]; crea
 
 Returns `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 200 characters, sent as `x-idempotency-key`.
+
 ### `api.subscribers.update(…)`
 
 `PATCH /subscribers/{id_or_email}` · [docs](<https://docs.buttondown.com/api-subscribers-update>)
@@ -88,6 +90,8 @@ Returns `{ id: string; email_address: string; type: string; tags: string[]; crea
 | `type` | body | `string` (`regular`, `unsubscribed`) | no | regular reactivates an unsubscribed subscriber with no confirmation email; unsubscribed applies only to an active subscriber and cancels a premium one's Stripe subscription. |
 
 Returns `{ id: string; email_address: string; type: string; tags: string[]; creation_date: string; notes?: string; metadata?: unknown; unsubscription_date?: string }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 200 characters, sent as `x-idempotency-key`.
 
 ### `api.emails.list(…)`
 
@@ -122,6 +126,8 @@ Returns `{ id: string; subject: string; status: string; creation_date: string; m
 | `body` | body | `string` | no | Markdown or HTML. |
 
 Returns `{ id: string; subject: string; status: string; creation_date: string; modification_date: string; absolute_url: string; publish_date?: string; slug?: string }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 200 characters, sent as `x-idempotency-key`.
 
 ## Webhook
 

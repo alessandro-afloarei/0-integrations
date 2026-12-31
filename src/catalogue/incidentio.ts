@@ -12,7 +12,7 @@ export const incidentio = defineProvider({
   operations: {
     'incidents.list': { docs: `${api}/incidents-v2/list`, path: '/v2/incidents', paging: 'after', params: { page_size: queryInt }, records: 'incidents', result: { incidents: [incident] } },
     'incidents.get': { docs: `${api}/incidents-v2/show`, path: '/v2/incidents/{id}', notFound: 'null', params: { id: pathStr }, result: { incident } },
-    'incidents.create': { docs: `${api}/incidents-v2/create`, method: 'POST', path: '/v2/incidents', params: { idempotency_key: bodyReq, visibility: { ...bodyReq, enum: ['public', 'private'] }, name: bodyStr, summary: bodyStr, severity_id: bodyStr, incident_status_id: bodyStr }, result: { incident } },
+    'incidents.create': { docs: `${api}/incidents-v2/create`, method: 'POST', path: '/v2/incidents', once: { name: 'idempotency_key' }, params: { idempotency_key: bodyReq, visibility: { ...bodyReq, enum: ['public', 'private'] }, name: bodyStr, summary: bodyStr, severity_id: bodyStr, incident_status_id: bodyStr }, result: { incident } },
     'incidents.update': { docs: `${api}/incidents-v2/edit`, method: 'POST', path: '/v2/incidents/{id}/actions/edit', params: { id: pathStr, notify_incident_channel: { in: 'body', type: 'boolean', required: true }, incident: { in: 'body', required: true, type: { 'name?': 'string', 'summary?': 'string', 'severity_id?': 'string', 'incident_status_id?': 'string' } } }, result: { incident } },
     'severities.list': { docs: `${api}/severities-v1/list`, path: '/v1/severities', result: { severities: [{ id: 'string', name: 'string', rank: 'integer', created_at: 'string', updated_at: 'string' }] } },
   },

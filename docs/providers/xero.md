@@ -73,6 +73,8 @@ Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; Las
 
 Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }[] }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 128 characters, sent as `idempotency-key`.
+
 ### `api.contacts.update(…)`
 
 `POST /Contacts/{ContactID}` · [docs](<https://developer.xero.com/documentation/api/accounting/contacts>)
@@ -91,6 +93,8 @@ Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; Las
 | `Addresses` | body | `{ AddressType?: string; AddressLine1?: string; AddressLine2?: string; City?: string; Region?: string; PostalCode?: string; Country?: string; AttentionTo?: string }[]` | no | AddressType: POBOX or STREET. |
 
 Returns `{ Contacts: { ContactID: string; Name?: string; FirstName?: string; LastName?: string; EmailAddress?: string; ContactNumber?: string; ContactStatus?: string; UpdatedDateUTC?: string }[] }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 128 characters, sent as `idempotency-key`.
 
 ### `api.invoices.list(…)`
 
@@ -136,6 +140,8 @@ Returns `{ Invoices: { InvoiceID: string; InvoiceNumber?: string; Type?: string;
 | `LineAmountTypes` | body | `string` (`Exclusive`, `Inclusive`, `NoTax`) | no |  |
 
 Returns `{ Invoices: { InvoiceID: string; InvoiceNumber?: string; Type?: string; Status?: string; Reference?: string; Contact?: { ContactID?: string; Name?: string }; DueDateString?: string; UpdatedDateUTC?: string }[] }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 128 characters, sent as `idempotency-key`.
 
 ### `api.accounts.list(…)`
 

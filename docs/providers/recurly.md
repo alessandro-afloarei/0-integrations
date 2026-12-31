@@ -62,6 +62,8 @@ Returns `{ id: string; code?: string; state?: string; email?: string; first_name
 
 Returns `{ id: string; code?: string; state?: string; email?: string; first_name?: string; last_name?: string; company?: string; created_at?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `idempotency-key`.
+
 ### `api.invoices.list(…)`
 
 `GET /invoices` · [docs](<https://recurly.com/developers/api/v2021-02-25/#operation/list_invoices>)

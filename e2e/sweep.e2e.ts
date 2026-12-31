@@ -395,7 +395,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
 
   const write = operations.find(entry => !reads(entry));
   if (write) {
-    test(retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
+    // One whose arguments hold a key the provider knows a repeat by is safe to send again.
+    const { once } = write[1], keyed = retries && once !== undefined && Object.hasOwn(sampleArgs(write[1]), once.name);
+    test(keyed ? 'sends its first write again after a 429, with the same key' : retries ? 'reports a 429 on its first write, sent once' : 'reports a 429 on its first write, declaring no retry', async () => {
       const own = (asked: RecordedCall) => !credential(asked) && sentFor(write[1])(asked);
       let played = 0;
       world.script(own, (_request, response) => {
@@ -404,7 +406,9 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       });
       const before = world.seen.length;
       const response = await call(write[0], sampleArgs(write[1]));
-      expect([played, world.seen.slice(before).filter(own).length, response.status]).toEqual([1, 1, 429]);
+      const sent = world.seen.slice(before).filter(own);
+      expect([played, sent.length, response.status]).toEqual(keyed ? [1, 2, 200] : [1, 1, 429]);
+      if (keyed) expect([sent[1]?.body, sent[1]?.headers[once.name]]).toEqual([sent[0]?.body, sent[0]?.headers[once.name]]);
     });
   } else test.skip('is not sent a 429 on a write: the sign-in has no write to call');
 

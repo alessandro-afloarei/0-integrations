@@ -75,6 +75,8 @@ Returns `{ ticket: { id: integer; subject?: string; status?: string; priority?: 
 
 Returns `{ ticket: { id: integer; subject?: string; status?: string; priority?: string; requester_id?: integer; assignee_id?: integer; created_at?: string; updated_at?: string } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency-key`.
+
 ### `api.tickets.update(…)`
 
 `PUT /tickets/{ticket_id}` · [docs](<https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#update-ticket>)

@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallO
 import { classify, emptyAnswers, requestIdOf, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { entryId } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, oncePlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
 export type { Checkpoint, ProviderResponse, RequestOptions };
 export { guardedFetch } from './guard.js';
@@ -29,10 +29,17 @@ type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; mis
 type Extra = {
   /** Fields of the provider that the entry does not declare, such as an account's custom ones, sent beside the declared arguments. */
   extra?: Readonly<Record<string, unknown>> };
+type Keyed = {
+  /** A text of your own for this write, such as the id of the order it is for. Sent again with the same one, it is made once. */
+  idempotencyKey?: string };
 type Held<P> = P extends { whole: true } | { type: 'bytes' } ? never : P extends { in: 'body' | 'form' | 'variables' } ? P : never;
 type TakesExtra<O> = O extends { multipart: true } ? false : O extends { json: true } ? true : O extends { params: infer Ps } ? [Held<Ps[keyof Ps]>] extends [never] ? false : true : false;
-type CallArgs<O, Own = O extends { paging: string } ? Paged : TakesExtra<O> extends true ? Extra : unknown> = Record<string, never> extends Args<O>
+type Asked<O, Own = O extends { paging: string } ? Paged : (TakesExtra<O> extends true ? Extra : unknown) & (O extends { once: object } ? Keyed : unknown)> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
+// An argument that is the key may be given as the option instead.
+type KeyArgument<O> = O extends { once: { name: infer N }; params: infer Ps } ? N & keyof Ps : never;
+type CallArgs<O, Own = never> = ([Own] extends [never] ? Asked<O> : Asked<O, Own>)
+  | ([KeyArgument<O>] extends [never] ? never : [args: Omit<Args<O>, KeyArgument<O>>, options: Pick<RequestOptions, 'signal'> & Extra & Required<Keyed>]);
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
   : Index<P> extends true ? NonNullable<E> : never
@@ -190,8 +197,22 @@ function added(held: Given, shape: Readonly<Record<string, Shape>>, extra: Given
   return joined;
 }
 
-function operationRequest(id: string, op: Operation, args: Given, signal: AbortSignal | undefined, signed: boolean, extra?: Given): [string, CallOptions] {
-  const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: bare() };
+// The arguments and the headers with the key in its place, and whether there is one. An app may give it as the argument that some entries have for it.
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
+function withKey(id: string, { once, params }: Operation, args: Given, key: string | undefined): { args: Given; header: Record<string, string>; keyed: boolean } {
+  if (once === undefined) return key === undefined ? { args, header: {}, keyed: false } : refuse(`idempotency_key_unsupported: ${id}`);
+  const { name, max = 255, uuid } = once, argument = params !== undefined && Object.hasOwn(params, name), given = argument && Object.hasOwn(args, name) ? args[name] : undefined;
+  const usable = (value: unknown) => typeof value === 'string' && value.length <= max && /^[\x21-\x7e]+$/u.test(value) && (!uuid || UUID.test(value));
+  // A blank argument is no key, and a write with it is not safe to send again.
+  if (key === undefined) return { args, header: {}, keyed: usable(given) };
+  if (given !== undefined) refuse(`idempotency_key_twice: ${id}`);
+  if (!usable(key)) refuse(`idempotency_key_invalid: ${id}`);
+  return argument ? { args: { ...args, [name]: key }, header: {}, keyed: true } : { args, header: { [name]: key }, keyed: true };
+}
+
+function operationRequest(id: string, op: Operation, asked: Given, signal: AbortSignal | undefined, signed: boolean, extra?: Given, idempotencyKey?: string): [string, CallOptions] {
+  const { args, header, keyed } = withKey(id, op, asked, idempotencyKey);
+  const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: Object.assign(bare(), header) };
   const parts: [string, string | Blob][] = [];
   let file: Blob | undefined;
   let wholeBody: unknown;
@@ -231,11 +252,11 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
   return callRequest('graphql' in op ? { graphql: op.graphql }
     : { method: op.method ?? 'GET', path: fill(op.path, name => at.path[name] ?? refuse(`param_missing: ${name}`), id) }, {
     ...(Object.keys(at.query).length > 0 ? { query: at.query as Record<string, string> } : {}),
-    ...(Object.keys(at.header).length > 0 ? { headers: at.header as Record<string, string> } : {}),
+    ...(Object.keys(at.header).length > 0 ? { headers: at.header } : {}),
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
       : json ? { json: at.body } : form ? { form: at.form as Record<string, string> } : {}),
-    // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2).
-    variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null'), ...(signal ? { signal } : {}) });
+    // Retrying DELETE with notFound: 'null' is safe: 404 treats a prior success as done (RFC 9110 §9.2.2). So is any call the provider knows again by its key.
+    variables: at.variables, idempotent: isRead(op) || ('method' in op && op.method === 'DELETE' && op.notFound === 'null') || keyed, ...(signal ? { signal } : {}) });
 }
 
 const pagingOf = (entry: Entry, name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
@@ -259,6 +280,7 @@ const checked = frozenMemo((entry: Entry) => {
     if (!bytesPlaced(op)) refuse(`bytes_unplaced: ${id}`);
     if (!linkPlaced(op, entry.http.xml)) refuse(`link_unplaced: ${id}`);
     if (!multipartPlaced(op)) refuse(`multipart_unplaced: ${id}`);
+    if (!oncePlaced(entry, op)) refuse(`once_unplaced: ${id}`);
     if ('path' in op && placeholders(op.path).includes('appKey')) refuse(`app_key_unplaced: ${entry.id}`);
     if (op.noContent !== undefined && (!isRead(op) || op.result === undefined || op.result === 'bytes')) refuse(`no_content_unplaced: ${id}`);
     if (sinceRefused(op, op.paging === undefined ? undefined : entry.paging?.[op.paging])) refuse(`since_unplaced: ${id}`);
@@ -307,9 +329,9 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const baseUrl = bases.get(id);
     const on = baseUrl === undefined ? http : http.at(baseUrl);
     if (paged === undefined) {
-      return async (args: Given = {}, { signal, extra }: Pick<RequestOptions, 'signal'> & Extra = {}) => {
+      return async (args: Given = {}, { signal, extra, idempotencyKey }: Pick<RequestOptions, 'signal'> & Extra & Keyed = {}) => {
         try {
-          const request = operationRequest(id, op, args, signal, signed, extra);
+          const request = operationRequest(id, op, args, signal, signed, extra, idempotencyKey);
           const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
           if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers), response) as object };
@@ -324,8 +346,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const { shape, holder, item, counted, firstNames } = paged;
-    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient }: { signal?: AbortSignal | undefined } & Resume = {}) {
-      const [path, request] = operationRequest(id, op, args, undefined, signed);
+    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Resume & Keyed = {}) {
+      const [path, request] = operationRequest(id, op, args, undefined, signed, undefined, idempotencyKey);
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
@@ -348,8 +370,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       }
     };
     walkers.set(id, walked);
-    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const { records, skipped, misread } of walked(args, { signal, lenient })) {
+    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false, idempotencyKey }: Pick<RequestOptions, 'signal'> & Paged & Keyed = {}) {
+      for await (const { records, skipped, misread } of walked(args, { signal, lenient, ...idempotencyKey !== undefined && { idempotencyKey } })) {
         if (skipped.length > 0) onSkipped?.(skipped);
         if (misread.length > 0) onMisread?.(misread);
         yield* records;

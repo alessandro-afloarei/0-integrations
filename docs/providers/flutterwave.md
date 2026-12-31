@@ -75,6 +75,8 @@ Returns `{ data: { id: string; email?: string; name?: { first?: string; middle?:
 
 Returns `{ data: { id: string; email?: string; name?: { first?: string; middle?: string; last?: string }; phone?: { country_code: string; number: string }; address?: { city: string; country: string; line1: string; line2?: string; postal_code: string; state: string }; created_datetime?: string } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `x-idempotency-key`.
+
 ### `api.charges.list(…)`
 
 `GET /charges` · [docs](<https://developer.flutterwave.com/v4/api/charges/charges_list>)

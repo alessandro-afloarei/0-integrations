@@ -84,6 +84,8 @@ Paged (`last`), read with `for await`.
 
 Returns `{ id: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 256 characters, sent as `idempotency-key`.
+
 ## Webhook
 
 Standard Webhooks: base64 secret (optional `whsec_` prefix).

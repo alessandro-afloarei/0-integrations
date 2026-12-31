@@ -61,6 +61,8 @@ Returns `{ incident: { id: string; reference: string; name: string; incident_sta
 
 Returns `{ incident: { id: string; reference: string; name: string; incident_status: { id: string; name: string; category: string }; severity?: { id: string; name: string }; permalink?: string; created_at: string; updated_at: string } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency_key`.
+
 ### `api.incidents.update(…)`
 
 `POST /v2/incidents/{id}/actions/edit` · [docs](<https://docs.incident.io/api-reference/incidents-v2/edit>)

@@ -61,6 +61,8 @@ Returns `{ id: string; reference_id?: string; type?: string; email?: string; ind
 
 Returns `{ id: string; reference_id?: string; type?: string; email?: string; individual_detail?: { given_names?: string; surname?: string }; business_detail?: { business_name?: string }; created?: string; updated?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 100 characters, sent as `idempotency-key`.
+
 ### `api.customers.update(…)`
 
 `PATCH /customers/{customer_id}` · [docs](<https://docs.xendit.co/apidocs/update-customer>)

@@ -159,6 +159,94 @@ describe('client operations, paging & sync', () => {
     await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
+  describe('a write with a key', () => {
+    const shop = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } }, operations: {
+      'orders.create': { method: 'POST', path: '/orders', kind: 'write', once: { name: 'idempotency-key', max: 20 }, params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
+      'orders.sync': { method: 'PUT', path: '/sync', once: { name: 'retry-key', uuid: true }, result: { id: 'string' } },
+      'orders.old': { method: 'POST', path: '/old', once: { name: 'request_id' }, params: { name: { in: 'body', type: 'string' }, request_id: { in: 'body', type: 'string' } }, result: { id: 'string' } },
+      'orders.plain': { method: 'POST', path: '/plain', params: { name: { in: 'body', type: 'string' } }, result: { id: 'string' } },
+    } });
+    const answering = (...answers: (Response | Error)[]) => {
+      const sent: { key: string | null; body: string }[] = [];
+      const api = client(shop, { token: 'k', headers: { 'x-app': '1' }, fetch: async input => {
+        const request = input as Request, next = answers.shift() ?? Response.json({ id: 'o1' });
+        sent.push({ key: request.headers.get('idempotency-key') ?? request.headers.get('retry-key'), body: await request.text() });
+        if (next instanceof Error) throw next;
+        return next;
+      } });
+      return { api, sent };
+    };
+    const lost = () => new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { syscall: 'read' }) }), uuid = '123e4567-e89b-12d3-a456-426614174000';
+
+    test('goes where the provider takes it: the header of that name, or the argument', async () => {
+      const { api, sent } = answering();
+      await api.orders.create({ name: 'a' }, { idempotencyKey: 'order-7' });
+      await api.orders.sync({}, { idempotencyKey: uuid });
+      await api.orders.old({ name: 'a' }, { idempotencyKey: 'order-7', extra: { more: 1 } });
+      await api.orders.old({ name: 'a', request_id: 'mine' });
+      await api.orders.create({ name: 'a' });
+      expect(sent).toEqual([{ key: 'order-7', body: '{"name":"a"}' }, { key: uuid, body: '' }, { key: null, body: '{"name":"a","request_id":"order-7","more":1}' }, { key: null, body: '{"name":"a","request_id":"mine"}' }, { key: null, body: '{"name":"a"}' }]);
+    });
+
+    test('takes the place of an argument the entry requires', async () => {
+      const sent: string[] = [], strict = defineProvider({ ...shop, operations: { 'orders.create': { method: 'POST', path: '/orders', once: { name: 'request_id' },
+        params: { name: { in: 'body', type: 'string', required: true }, request_id: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } } } });
+      const { orders } = client(strict, { token: 'k', fetch: async input => { sent.push(await (input as Request).text()); return Response.json({ id: 'o1' }); } });
+      await orders.create({ name: 'a' }, { idempotencyKey: 'order-7' });
+      await orders.create({ name: 'a', request_id: 'mine' });
+      // @ts-expect-error neither given
+      await expect(orders.create({ name: 'a' })).rejects.toThrow('param_missing: request_id');
+      // @ts-expect-error another argument is still required
+      await expect(orders.create({}, { idempotencyKey: 'order-7' })).rejects.toThrow('param_missing: name');
+      expect(sent).toEqual(['{"name":"a","request_id":"order-7"}', '{"name":"a","request_id":"mine"}']);
+    });
+
+    test('is sent again by itself with the same key where its answer was lost, and without one it is not', async () => {
+      for (const first of [lost, () => new Response('{}', { status: 502 })]) {
+        const keyed = answering(first()), argued = answering(first()), bare = answering(first());
+        await expect(keyed.api.orders.create({ name: 'a' }, { idempotencyKey: 'order-7' })).resolves.toEqual({ id: 'o1' });
+        await expect(argued.api.orders.old({ request_id: 'mine' })).resolves.toEqual({ id: 'o1' });
+        await expect(bare.api.orders.create({ name: 'a' })).rejects.toMatchObject({ outcome: 'unknown' });
+        expect([keyed.sent.map(({ key }) => key), argued.sent.length, bare.sent.length]).toEqual([['order-7', 'order-7'], 2, 1]);
+        // One that is not among the arguments themselves is not sent.
+        const inherited = answering(first());
+        await expect(inherited.api.orders.old(Object.create({ request_id: 'mine' }) as object)).rejects.toMatchObject({ outcome: 'unknown' });
+        expect(inherited.sent).toHaveLength(1);
+        // An argument that is no key the provider could know it by.
+        for (const request_id of ['', ' ', 'x'.repeat(256)]) {
+          const blank = answering(first());
+          await expect(blank.api.orders.old({ request_id })).rejects.toMatchObject({ outcome: 'unknown' });
+          expect(blank.sent).toHaveLength(1);
+        }
+      }
+    });
+
+    test('is refused before it is sent where the provider takes no key, or not this one', async () => {
+      const { api, sent } = answering();
+      const refused = async (call: Promise<unknown>, reason: string) => { await expect(call).rejects.toThrow(new TypeError(reason)); };
+      // @ts-expect-error the provider takes none
+      await refused(api.orders.plain({ name: 'a' }, { idempotencyKey: 'k' }), 'idempotency_key_unsupported: orders.plain');
+      for (const key of ['', 'x'.repeat(21), 'has a space', 'line\n', 'è', 7 as unknown as string]) await refused(api.orders.create({ name: 'a' }, { idempotencyKey: key }), 'idempotency_key_invalid: orders.create');
+      await refused(api.orders.sync({}, { idempotencyKey: 'order-7' }), 'idempotency_key_invalid: orders.sync');
+      await refused(api.orders.old({ request_id: 'mine' }, { idempotencyKey: 'other' }), 'idempotency_key_twice: orders.old');
+      // A list takes none either, and says so to a caller without types.
+      const list = client(acme, { token: 'k', fetch: () => Promise.reject(new Error('sent')) }), keyed = { idempotencyKey: 'k' } as object;
+      await refused(list.items.cursor({}, keyed).next(), 'idempotency_key_unsupported: items.cursor');
+      await refused(list.walk('items.cursor', {}, keyed).next(), 'idempotency_key_unsupported: items.cursor');
+      expect(sent).toEqual([]);
+      await expect(api.orders.old({}, { idempotencyKey: 'x'.repeat(255) })).resolves.toEqual({ id: 'o1' });
+      await refused(api.orders.old({}, { idempotencyKey: 'x'.repeat(256) }), 'idempotency_key_invalid: orders.old');
+    });
+
+    test.each<[string, object]>([['a read', { path: '/x', once: { name: 'k' } }], ['a search', { method: 'POST', kind: 'read', path: '/x', once: { name: 'k' } }], ['GraphQL', { graphql: 'mutation { a }', kind: 'write', once: { name: 'k' } }],
+      ['the credential\'s header', { method: 'POST', path: '/x', once: { name: 'authorization' } }], ['no header name', { method: 'POST', path: '/x', once: { name: 'a key' } }],
+      ['a parameter in the address', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'query', type: 'string' } } }], ['a number', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'body', type: 'integer' } } }],
+      ['a header that is a parameter by another spelling', { method: 'POST', path: '/x', once: { name: 'k' }, params: { K: { in: 'header', type: 'string' } } }],
+      ['one of two parameters that are one header', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'header', type: 'string' }, K: { in: 'header', type: 'string' } } }]])('cannot be declared on %s', (_, op) => {
+      expect(() => client(defineProvider({ ...acme, operations: { 'x.y': op } } as Entry), { token: 'k' })).toThrow(new TypeError('once_unplaced: x.y'));
+    });
+  });
+
   describe('a record that is not as declared', () => {
     const deals = defineProvider({ ...acme, operations: {
       'deals.list': { path: '/deals', paging: 'cursor', records: 'items', result: { items: [{ id: 'string', 'amount?': 'number', 'count?': 'integer', 'open?': 'boolean', 'kind?': 'DEAL',

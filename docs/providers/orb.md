@@ -61,6 +61,8 @@ Returns `{ id: string; external_customer_id?: string; name?: string; email?: str
 
 Returns `{ id: string; external_customer_id?: string; name?: string; email?: string; currency?: string; timezone?: string; created_at?: string; balance?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 64 characters, sent as `idempotency-key`.
+
 ### `api.invoices.list(…)`
 
 `GET /invoices` · [docs](<https://docs.withorb.com/api-reference/invoice/list-invoices>)
@@ -104,6 +106,8 @@ Returns `{ id: string; invoice_number?: string; status?: string; customer?: { id
 Require at least one set: `customer_id`; or `external_customer_id`.
 
 Returns `{ id: string; invoice_number?: string; status?: string; customer?: { id?: string; external_customer_id?: string }; currency?: string; total?: string; due_date?: string; created_at?: string }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 64 characters, sent as `idempotency-key`.
 
 ### `api.subscriptions.list(…)`
 

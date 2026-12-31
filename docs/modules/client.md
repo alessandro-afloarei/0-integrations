@@ -43,7 +43,7 @@ const gmail = client(google, {
 ## Request lifecycle, retries, and errors
 
 - **Origin safety:** Credentials never leave the base origin (`TypeError('url_outside_origin')`). General redirects follow same-origin only (max 5 hops). Downloads (`result: 'bytes'`) may follow cross-origin redirects within 5 hops, stripping credentials and headers on every hop after leaving the original origin or following a `link`. SigV4 requests re-sign on every authenticated attempt and same-origin redirect.
-- **Retries (idempotent calls only):** Active only when `http.retry` is declared, and the call is idempotent (`GET`/`HEAD`, an operation's `DELETE` with `notFound: 'null'`, or `idempotent: true`). A caller's `signal` ends the wait before a retry as well as the request. Retries `429`/rate-limit rules, `408`/`500`/`502`/`503`/`504`, and network errors up to `retry.limit`. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips retry without one, and waits longer than `retry.maxWaitMs` are not retried. Never retries non-idempotent writes, timeouts, `501`, `retry.unless`, or `address_blocked`.
+- **Retries (idempotent calls only):** Active only when `http.retry` is declared, and the call is idempotent (`GET`/`HEAD`, an operation's `DELETE` with `notFound: 'null'`, or `idempotent: true`, or a write with an [`idempotencyKey`](#a-write-that-is-made-once)). A caller's `signal` ends the wait before a retry as well as the request. Retries `429`/rate-limit rules, `408`/`500`/`502`/`503`/`504`, and network errors up to `retry.limit`. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips retry without one, and waits longer than `retry.maxWaitMs` are not retried. Never retries non-idempotent writes, timeouts, `501`, `retry.unless`, or `address_blocked`.
 - **Error classification order:** (1) `errors.revoked` → `GrantRevoked`, (2) `errors.rules` in declared order, (3) `http.rateLimit.when` → `rate_limited`, (4) HTTP status mapping (failed 2xx → `request_failed`). Unexpected `fetch` rejections become `unavailable` without leaking headers or URLs ([`errors`](errors.md)).
 
 ### Calls a person waits on
@@ -92,6 +92,23 @@ Dotted operation IDs become nested methods (`'pages.markdown'` → `api.pages.ma
 - **Results:** Declared `result` keeps only listed fields ([`rawOf`](#custom-fields) has the rest) and rejects invalid shapes: `invalid_response`, whose `detail` [names the field](#records-that-are-not-as-declared). Without a declaration, the answer is `unknown` (`null` on empty success). `noContent: 'null'` allows `204` for typed results; `notFound: 'null'` maps `404` to `null`.
 - **Uploads & downloads:** Pass `Blob` or `File` (`fs.openAsBlob(path)` streams from disk) for `'bytes'`/`multipart` uploads (never retried; raise `timeoutMs` for large files). Downloads (`result: 'bytes'`) return the unread `Response`.
 - **Paged operations:** Iterate with `for await`. A record that is not as declared is skipped and [reported](#records-that-are-not-as-declared).
+
+### A write that is made once
+
+Some providers know a write again by a key you send with it. Give one, and the write is made once, however often it is sent:
+
+```ts
+await api.invoices.create(draft, { idempotencyKey: `order-${order.id}` });
+```
+
+- **Choose the key from what the write is for,** such as the id of the order, and keep it: after a crash, the same call with the same key gives the first answer again. A random key per attempt protects nothing.
+- **It is sent the provider's own way:** the `Idempotency-Key` header of Stripe, Xero, Zendesk, Mollie, Orb or Recurly, `PayPal-Request-Id`, LINE's `X-Line-Retry-Key`, a field of the body for Square. The [provider's page](../providers.md) says which writes take one, and how long it may be.
+- **The client then sends a lost write again by itself,** where the entry declares [retries](#request-lifecycle-retries-and-errors), as it does a read.
+- **Where the provider takes none,** the option is no part of the type, and throws `idempotency_key_unsupported`. Look at the error's [`outcome`](errors.md#was-it-done) there.
+- **A key does not last:** Xero keeps it for 6 minutes, Mollie for an hour, Zendesk for two, most others for a day. A repeat after that is a new write.
+- **The same key with other arguments** is refused by most providers. A changed write needs a key of its own.
+- **A repeat that is refused:** LINE and Ayrshare answer a repeat of a write that was made with an error, and any provider may answer `409` while the first is still running. When the first answer was lost, the `outcome` is then `unknown`.
+- A key too long or in a form the provider does not take throws `idempotency_key_invalid`, before anything is sent. Entries that have the key as an argument, as Brex, take it there or here, and `idempotency_key_twice` says that you gave both.
 
 ### Records that are not as declared
 

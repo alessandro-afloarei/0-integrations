@@ -20,6 +20,9 @@
   each, its options, and the path `crmRecord` takes, so that a customer can choose from a list.
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
+- **A write that is made once, however often it is sent.** A write to a provider that knows a repeat by a key takes `{ idempotencyKey: 'order-7' }`: 29 writes of 20 providers, among
+  them Stripe, Xero, Zendesk, PayPal, Square and Resend, each sent the provider's own way. With a key, the client sends a write whose answer was lost again by itself. Where the provider
+  has none, the option throws `idempotency_key_unsupported`. Entries of your own declare it with `once`. See the [client guide](docs/modules/client.md#a-write-that-is-made-once).
 - **A failed write says whether it may have been made.** `ProviderHttpError` has `outcome`: `not_sent`, `refused`, or `unknown` for a timeout, a lost connection, a `5xx` or an answer that
   cannot be read. It has the provider's `requestId` too. `mcpHandler` tells an assistant when a write may have been done. See the [guide](docs/modules/errors.md#was-it-done).
 - **A skipped record says which field was wrong.** A list takes `onMisread`, and a page of `walk` and of `sync` has `misread`: the record's id, the path of the field, what was declared and the

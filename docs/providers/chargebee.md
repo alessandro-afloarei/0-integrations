@@ -64,6 +64,8 @@ Returns `{ customer: { id: string; first_name?: string; last_name?: string; emai
 
 Returns `{ customer: { id: string; first_name?: string; last_name?: string; email?: string; company?: string; phone?: string; created_at: integer; updated_at?: integer } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 100 characters, sent as `chargebee-idempotency-key`.
+
 ### `api.invoices.list(…)`
 
 `GET /invoices` · [docs](<https://apidocs.chargebee.com/docs/api/invoices/list-invoices>)

@@ -65,3 +65,5 @@ Returns `{ id: string; post?: string; status?: string; platforms?: string[]; typ
 | `idempotencyKey` | body | `string` | no | A unique id: a duplicate is refused. |
 
 Returns provider response as-is (or `null` when empty).
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotencyKey`.

@@ -78,6 +78,11 @@ export type SinceValue = string | { readonly [key: string]: SinceValue };
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
+  /**
+   * Where the provider takes a key that has it do the call once, however often it is sent: the parameter of that name, or else the header. `max` is the longest key it
+   * takes, 255 characters where it states none, and `uuid` says that it takes nothing else.
+   */
+  once?: { name: string; max?: number; uuid?: true };
   noContent?: 'null'; since?: { param: string; unit?: 'epochSeconds' | 'epochMs' | 'date'; value?: SinceValue }; link?: Path | true };
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';

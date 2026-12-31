@@ -130,6 +130,8 @@ Returns `{ id: string; company_name?: string; email?: string; phone?: string }` 
 
 Returns `{ id: string; company_name?: string; email?: string; phone?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency-key`.
+
 ## Webhook
 
 Standard Webhooks: base64 secret (optional `whsec_` prefix).
