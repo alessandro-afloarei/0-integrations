@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, not, number, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, atMost, day, filled, lines, not, number, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -431,3 +431,39 @@ export const hubspotCrmShape: CrmShape = { at: raw => (isRecord(raw.properties) 
     probability: (_p, raw) => likely(raw), active: (_p, raw) => not(raw.archived), ...stamped,
     status: (_p, raw) => { const probability = likely(raw); return probability === null ? null : probability === 1 ? 'won' : probability === 0 ? 'lost' : 'open'; } },
 }, custom: owned };
+
+// A link is an association, made with the record: `link:` and its type, which no property is named. 1 is a contact's primary company and 5 a deal's, which are the ones that are read, and 3 a deal's contact:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/associations/associate-records/guide, read 2026-12-31.
+const LINK = 'link:';
+const putLink = (type: number) => (id: string | null, creating: boolean) =>
+  putNew(`${LINK}${String(type)}`)({ to: { id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: type }] }, creating);
+const postalPut = (names: readonly string[]) => (given: CrmValues['contacts']['addresses'], creating: boolean): CrmRaw => {
+  const { street, city, region, postalCode, country } = atMost('addresses', 1, given)[0] ?? {}, streets = lines(street, names.length);
+  return filled([...names.map((name, index) => [name, streets[index]] as const), ['city', city], ['state', region], ['zip', postalCode], ['country', country]], creating ? undefined : '');
+};
+// A property's value as text, or none for what is no single value.
+const asText = (value: unknown) => (value === null ? '' : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined);
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. Every property goes as text, and empty text empties one. A deal is won or lost by its stage:
+ * https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/create-contact and
+ * https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/guide, read 2026-12-31.
+ */
+export const hubspotCrmWriting: CrmWriting = { entry: hubspot, fields: {
+  contacts: { firstName: put('firstname', ''), lastName: put('lastname', ''), emails: putEach('emails', ['email'], ''), phones: putEach('phones', ['phone', 'mobilephone'], ''),
+    jobTitle: put('jobtitle', ''), companyId: putLink(1), addresses: postalPut(['address']), ownerId: put('hubspot_owner_id', '') },
+  // Without its website a company is read with its domain, which HubSpot tells companies apart by, so the website cannot be emptied.
+  companies: { name: put('name', ''), website: put('website'), employees: put('numberofemployees', ''), industry: put('industry', ''), addresses: postalPut(['address', 'address2']),
+    ownerId: put('hubspot_owner_id', '') },
+  // The day is a time in HubSpot: its start in UTC, as `closeDate` is read.
+  deals: { name: put('dealname', ''), amount: put('amount', ''), currency: put('deal_currency_code', ''), status: 'unsupported', stageId: put('dealstage', ''), pipelineId: put('pipeline', ''),
+    closeDate: value => ({ closedate: value === null ? '' : `${value}T00:00:00.000Z` }), companyId: putLink(5), contactId: putLink(3), ownerId: put('hubspot_owner_id', '') },
+}, // Several options of one property are joined with a semicolon: https://developers.hubspot.com/docs/api-reference/latest/crm/properties/guide, read 2026-12-31.
+own: (path, value) => {
+  const sent = asText(Array.isArray(value) ? value.join(';') : value);
+  return /^\w+$/u.test(path) && sent !== undefined ? { [path]: sent } : undefined;
+},
+request: (stream, fields, id) => {
+  const all = Object.entries(fields), properties = Object.fromEntries(all.filter(([name]) => !name.startsWith(LINK)).map(([name, value]) => [name, asText(value)]));
+  const associations = all.filter(([name]) => name.startsWith(LINK)).map(([, link]) => link);
+  return [`/crm/objects/2026-09/${stream}${id === undefined ? '' : `/${id}`}`, id === undefined ? { method: 'POST', json: { properties, associations } } : { method: 'PATCH', json: { properties } }];
+}, id: 'id' };

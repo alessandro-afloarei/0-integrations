@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { close } from '../catalogue/close.js';
 import type { Client } from '../client.js';
-import { address, day, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, filled, lines, number, put, putAs, putNew, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -183,3 +183,28 @@ export const closeCrmShape: CrmShape = { streams: {
       : raw.direction === 'outbound' || raw.direction === 'outgoing' ? 'outbound' : null),
     ...about, ownerId: raw => text(raw.user_id), ...made },
 } };
+
+// A whole number of cents, but for the last digits a sum of decimals may have.
+const inCents = (amount: number) => {
+  const cents = Math.round(amount * 100);
+  return Number.isSafeInteger(cents) && Math.abs(cents / 100 - amount) <= Math.abs(amount) * 4 * Number.EPSILON ? cents : refused('amount');
+};
+const putWholeName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => ({ name: wholeName(all, creating).full });
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. A contact and an opportunity stay with the lead they were made for, and one made with none gets a new lead. `null` leaves
+ * a contact's field as it is, and no page says how it is emptied. An amount is in cents, in the organisation's currency:
+ * https://developer.close.com/api/resources/contacts/update and https://developer.close.com/api/resources/opportunities/update, read 2026-12-31.
+ */
+export const closeCrmWriting: CrmWriting = { entry: close, fields: {
+  contacts: { firstName: putWholeName, lastName: putWholeName, emails: values => ({ emails: (values ?? []).map(email => ({ email })) }), // Close drops a phone such as `n/a`.
+    phones: values => ({ phones: (values ?? []).map(phone => (/\d/u.test(phone) ? { phone } : refused('phones'))) }),
+    jobTitle: put('title'), companyId: putNew('lead_id'), addresses: 'unsupported', ownerId: 'unsupported' },
+  companies: { name: put('name'), website: put('url'), employees: 'unsupported', industry: 'unsupported',
+    addresses: given => ({ addresses: (given ?? []).map(({ street, city, region, postalCode, country }) => {
+      const [line1, line2] = lines(street, 2);
+      return filled([['address_1', line1], ['address_2', line2], ['city', city], ['state', region], ['zipcode', postalCode], ['country', country]]);
+    }) }), ownerId: 'unsupported' },
+  deals: { name: 'unsupported', amount: putAs('value', inCents), currency: 'unsupported', status: 'unsupported', stageId: put('status_id'),
+    pipelineId: putNew('pipeline_id'), closeDate: put('date_won'), companyId: putNew('lead_id'), contactId: put('contact_id'), ownerId: put('user_id') },
+}, own: (path, value) => (/^custom\.\w+$/u.test(path) ? { [path]: value } : undefined),
+request: (stream, json, id) => [`/${OBJECTS[stream]}/${id === undefined ? '' : `${id}/`}`, { method: id === undefined ? 'POST' : 'PUT', json }], id: 'id' };

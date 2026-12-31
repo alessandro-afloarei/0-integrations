@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, atMost, day, lines, not, number, put, putAs, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -344,3 +344,45 @@ export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.
     contactId: about('people'), companyId: about('companies'), dealId: about('deals'),
     ownerId: (fields, raw) => (call(raw) ? referenced(first(fields.created_by)) : author(raw)), ...made },
 } };
+
+const linkTo = (object: string) => (id: string) => ({ target_object: object, target_record_id: id });
+// Attio keeps the domain of a website and cuts off the rest, so one with more to it is refused: https://docs.attio.com/rest-api/attribute-types/attribute-types-domain, read 2026-12-31.
+// Read as it was written: a URL's own reading leaves out a usual port and a path that leads back.
+const putDomain = (website: string) => (/^(?:https?:\/\/)?[^\s/\\?#:@]+\/?$/iu.test(website) ? [website] : refused('website'));
+const byMember = (id: unknown) => ({ referenced_actor_type: 'workspace-member', referenced_actor_id: id });
+const putPersonName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => {
+  const { first: firstName, last, full } = wholeName(all, creating);
+  return { name: { first_name: firstName, last_name: last, full_name: full } };
+};
+// A location takes all its parts: https://docs.attio.com/rest-api/attribute-types/attribute-types-location, read 2026-12-31.
+const putLocation = (given: CrmValues['contacts']['addresses']): CrmRaw | undefined => {
+  const [at] = atMost('addresses', 1, given);
+  if (at === undefined) return undefined;
+  const [line1, line2, line3, line4] = lines(at.street, 4);
+  return { primary_location: { line_1: line1, line_2: line2, line_3: line3, line_4: line4, locality: at.city ?? null, region: at.region ?? null, postcode: at.postalCode ?? null,
+    country_code: at.country ?? null, latitude: null, longitude: null } };
+};
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. No page says how one value is emptied, so only a list is. A deal is linked to several people, so its contact is
+ * given only when it is made: https://docs.attio.com/docs/standard-objects/standard-objects-deals, read 2026-12-31.
+ */
+export const attioCrmWriting: CrmWriting = { entry: attio, fields: {
+  contacts: { firstName: putPersonName, lastName: putPersonName, emails: values => ({ email_addresses: values ?? [] }), phones: values => ({ phone_numbers: values ?? [] }), jobTitle: put('job_title'),
+    companyId: putAs('company', linkTo('companies')), addresses: putLocation, ownerId: 'unsupported' },
+  companies: { name: put('name'), website: putAs('domains', putDomain), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
+  deals: { name: put('name'), amount: put('value'), currency: 'unsupported', status: 'unsupported', stageId: putAs('stage', status => ({ status })), pipelineId: 'unsupported',
+    closeDate: 'unsupported', companyId: putAs('associated_company', linkTo('companies')),
+    contactId: (id, creating) => (id === null || !creating ? undefined : { associated_people: [linkTo('people')(id)] }),
+    ownerId: putAs('owner', byMember) },
+}, own: (path, value) => {
+  const [, slug, said] = /^([\w-]+)\.0(?:\.(.+))?$/u.exec(path) ?? [];
+  // A link needs the kind of record it leads to, which the path does not say.
+  if (value === null || slug === undefined || said === 'target_record_id') return undefined;
+  return { [slug]: said === 'referenced_actor_id' ? byMember(value) : value };
+}, request: (stream, values, id) => {
+  // `PATCH` adds to a list, and `PUT` replaces it: https://docs.attio.com/rest-api/endpoint-reference/records/update-a-record-overwrite-multiselect-values, read 2026-12-31.
+  // A website is one of a company's domains, so it goes before the others: with a list to replace beside it, they would be lost.
+  const whole = Object.entries(values).some(([slug, value]) => slug !== 'domains' && Array.isArray(value));
+  if (id !== undefined && whole && 'domains' in values) refused('website');
+  return [`/objects/${OBJECTS[stream]}/records${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : whole ? 'PUT' : 'PATCH', json: { data: { values } } }];
+}, id: 'data.id.record_id' };

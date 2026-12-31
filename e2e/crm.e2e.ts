@@ -10,7 +10,7 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
 import { closeCrm } from '0-integrations/close';
 import { fakeClose } from '0-integrations/close/fake';
-import { crmFields, crmGaps, crmObjects, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmCreate, crmFields, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmProvider, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -383,4 +383,97 @@ test.skipIf(url === '')('a customer of HubSpot and one of Salesforce choose a ki
   expect(await stored(onHubspot)).toEqual([['custom:2-3465404', { id: '181308', updatedAt: now, properties: { model: 'Frontier', hubspot_owner_id: '77' } }]]);
   await worker.remove(onSalesforce, app.owner, ['custom:Invoice__c']);
   expect([await stored(onSalesforce), errors]).toEqual([[], []]);
+});
+
+test.skipIf(url === '')('one contact is made and changed in five CRMs with the same calls, once each though the first answer is "slow down", and the next sync stores what was written', { timeout: 60_000 }, async () => {
+  const { url: databaseUrl, drop } = await testDatabase(url);
+  const pipedriveKey = signInWith(pipedrive, 'key'), attioKey = signInWith(attio, 'key'), closeKey = signInWith(close, 'key');
+  const world = await openWorld(), app = await openApp(world, [hubspot, pipedriveKey, salesforce, attioKey, closeKey], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
+
+  // The contacts of each account, as it keeps them, and what its reference says a create and an update do to them.
+  type Json = Record<string, unknown>;
+  const at = '2026-12-31T10:00:00.000Z', on: Record<CrmProvider, Json[]> = { hubspot: [], pipedrive: [], salesforce: [], salesforcesandbox: [], attio: [], close: [] };
+  const json = async (request: Request) => await request.json() as Json;
+  const first = (records: Json[]) => { const [record] = records; if (!record) throw new Error('no record'); return record; };
+  const SAID: Record<string, string> = { email_addresses: 'email_address', phone_numbers: 'phone_number' };
+  const valued = async (request: Request) => Object.fromEntries(Object.entries(((await json(request)).data as { values: Json }).values)
+    .map(([slug, value]) => [slug, (Array.isArray(value) ? value : [value]).map((each: unknown) => (typeof each === 'object' ? each : { [SAID[slug] ?? 'value']: each }))]));
+  world.serve([
+    { method: 'POST', url: /^https:\/\/api\.hubapi\.com\/crm\/objects\/2026-09\/contacts$/u, respond: async request => {
+      const { properties, associations } = await json(request) as { properties: Json; associations: { to: { id: string } }[] };
+      on.hubspot.push({ id: '501', updatedAt: at, properties: { ...properties, associatedcompanyid: associations[0]?.to.id } });
+      return Response.json({ id: '501', properties }, { status: 201 });
+    } },
+    { method: 'PATCH', url: /^https:\/\/api\.hubapi\.com\/crm\/objects\/2026-09\/contacts\/501$/u, respond: async request => {
+      Object.assign(first(on.hubspot).properties as Json, (await json(request)).properties);
+      return Response.json({ id: '501' });
+    } },
+    { method: 'POST', url: /^https:\/\/kit\.pipedrive\.com\/api\/v2\/persons$/u, respond: async request => {
+      on.pipedrive.push({ id: 12, update_time: at, ...await json(request) });
+      return Response.json({ success: true, data: { id: 12 } });
+    } },
+    { method: 'PATCH', url: /^https:\/\/kit\.pipedrive\.com\/api\/v2\/persons\/12$/u, respond: async request => {
+      Object.assign(first(on.pipedrive), await json(request));
+      return Response.json({ success: true, data: { id: 12 } });
+    } },
+    { method: 'POST', url: /^https:\/\/kit\.my\.salesforce\.com\/services\/data\/v67\.0\/sobjects\/Contact$/u, respond: async request => {
+      on.salesforce.push({ Id: '003000000000000012', SystemModstamp: at, ...await json(request) });
+      return Response.json({ id: '003000000000000012', success: true, errors: [] }, { status: 201 });
+    } },
+    { method: 'PATCH', url: /^https:\/\/kit\.my\.salesforce\.com\/services\/data\/v67\.0\/sobjects\/Contact\/003000000000000012$/u, respond: async request => {
+      Object.assign(first(on.salesforce), await json(request));
+      return new Response(null, { status: 204 });
+    } },
+    { method: 'POST', url: /^https:\/\/api\.attio\.com\/v2\/objects\/people\/records$/u, respond: async request => {
+      on.attio.push({ id: { record_id: 'per-12' }, created_at: at, values: await valued(request) });
+      return Response.json({ data: { id: { record_id: 'per-12' } } });
+    } },
+    { method: 'PUT', url: /^https:\/\/api\.attio\.com\/v2\/objects\/people\/records\/per-12$/u, respond: async request => {
+      Object.assign(first(on.attio).values as Json, await valued(request));
+      return Response.json({ data: { id: { record_id: 'per-12' } } });
+    } },
+    { method: 'POST', url: /^https:\/\/api\.close\.com\/api\/v1\/contact\/$/u, respond: async request => {
+      on.close.push({ id: 'cont_12', date_created: at, date_updated: at, ...await json(request) });
+      return Response.json(first(on.close));
+    } },
+    { method: 'PUT', url: /^https:\/\/api\.close\.com\/api\/v1\/contact\/cont_12\/$/u, respond: async request => Response.json(Object.assign(first(on.close), await json(request))) },
+    ...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {}, pipelines: [], owners: [], companies: [], deals: [], contacts: on.hubspot as never }),
+    ...fakePipedrive(() => ({ companyDomain: 'kit', apiToken: 'kit-token', persons: on.pipedrive as never })),
+    ...fakeSalesforce(() => ({ domain: 'kit', token: GOOD_KEY, Contact: on.salesforce as never })),
+    ...fakeProvider(salesforce, { key: GOOD_KEY, client: OAUTH_CLIENT, values: { instanceUrl: 'https://kit.my.salesforce.com' } }),
+    ...fakeAttio({ workspace: key => (key === GOOD_KEY ? { workspace_id: 'ws-1', workspace_name: 'Lumen', workspace_slug: 'lumen', members: [], notes: [], records: { people: on.attio as never } } : null) }),
+    ...fakeClose(() => ({ apiKey: 'close-kit', customFields: { contact: ['cf_tier'] }, contacts: on.close as never }))]);
+
+  const connections = { hubspot: (await outcome((await connectOAuth(app, world, hubspot)).done, hubspot)).connection ?? '', pipedrive: (await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' })).connection ?? '',
+    salesforce: (await outcome((await connectOAuth(app, world, salesforce)).done, salesforce)).connection ?? '', attio: (await keyConnect(app, attioKey, { apiKey: GOOD_KEY })).connection ?? '',
+    close: (await keyConnect(app, closeKey, { apiKey: 'close-kit' })).connection ?? '' };
+  const entries = { hubspot, pipedrive: pipedriveKey, salesforce, attio: attioKey, close: closeKey };
+  const own = { hubspot: 'my_tier', pipedrive: 'custom_fields.tier', salesforce: 'Tier__c', attio: 'my_tier.0.value', close: 'custom.cf_tier' };
+  const providers = ['hubspot', 'pipedrive', 'salesforce', 'attio', 'close'] as const;
+  const creates = (call: { method: string; url: string }) => call.method === 'POST' && /\/(?:contacts|persons|Contact|people\/records|contact\/)$/u.test(new URL(call.url).pathname);
+
+  for (const provider of providers) {
+    const api = await app.jobs.open(entries[provider], connections[provider], app.owner);
+    if (!api) throw new Error(`missing connection: ${provider}`);
+    const before = world.seen.filter(creates).length;
+    world.script(creates, (_request, response) => { response.writeHead(429, { 'content-type': 'application/json' }).end('{}'); });
+    const { id } = await crmCreate(provider, 'contacts', api, { firstName: 'Ana', lastName: 'Lima', emails: ['old@lumen.test'], companyId: '9', custom: { [own[provider]]: 'gold' } }, { retry: { limit: 1, maxWaitMs: 1 } });
+    // Told to slow down, the call was sent again, and made one record.
+    expect([provider, world.seen.filter(creates).length - before, on[provider].length]).toEqual([provider, 2, 1]);
+    await crmUpdate(provider, 'contacts', api, id, { emails: ['ana@lumen.test'], phones: ['+351210000000'] });
+  }
+
+  const errors: unknown[] = [];
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm(), closeCrm()], onError: error => { errors.push(error); } });
+  for (const provider of providers) expect(await worker.enable(connections[provider], app.owner, { streams: ['contacts'] })).toBe(true);
+  await worker.tick({ until: Date.now() + 30_000 });
+  expect(errors).toEqual([]);
+  for (const provider of providers) {
+    const rows = await sql<{ payload: unknown }[]>`select payload from integrations.records where connection_id = ${connections[provider]} and stream = 'contacts' and deleted_at is null`;
+    expect([provider, rows.length]).toEqual([provider, 1]);
+    // Close keeps a name whole.
+    expect(crmRecord(provider, 'contacts', rows[0]?.payload, { tier: own[provider] })).toMatchObject({ ...provider !== 'close' && { firstName: 'Ana', lastName: 'Lima' }, emails: ['ana@lumen.test'], phones: ['+351210000000'],
+      companyId: '9', custom: { tier: 'gold' } });
+  }
 });

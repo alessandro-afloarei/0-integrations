@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, day, flag, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, atMost, day, filled, flag, number, percent, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
@@ -162,3 +162,27 @@ export const salesforceCrmShape: CrmShape = { streams: {
     endAt: (raw, stored) => (meeting(stored) ? time(raw.EndDateTime) : undefined),
     direction: (raw, stored) => (meeting(stored) ? undefined : raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null), ...about, ...shared },
 }, custom: shared };
+
+const postalPut = (kinds: readonly string[]) => (given: CrmValues['contacts']['addresses'], creating: boolean): CrmRaw => {
+  const addresses = atMost('addresses', kinds.length, given);
+  return filled(kinds.flatMap((kind, index) => {
+    const { street, city, region, postalCode, country } = addresses[index] ?? {};
+    return [[`${kind}Street`, street], [`${kind}City`, city], [`${kind}State`, region], [`${kind}PostalCode`, postalCode], [`${kind}Country`, country]] as const;
+  }), creating ? undefined : null);
+};
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. `null` empties a field: https://developer.salesforce.com/docs/platform/api-rest/guide/dome-update-fields.html.
+ * A deal is won or lost by its stage, and takes a contact only when it is made:
+ * https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunity.htm, both read 2026-12-31.
+ */
+export const salesforceCrmWriting: CrmWriting = { entry: salesforce, fields: {
+  contacts: { firstName: put('FirstName', null), lastName: put('LastName', null), emails: putEach('emails', ['Email'], null), phones: putEach('phones', ['Phone', 'MobilePhone'], null),
+    jobTitle: put('Title', null), companyId: put('AccountId', null), addresses: postalPut(['Mailing', 'Other']), ownerId: put('OwnerId', null) },
+  companies: { name: put('Name', null), website: put('Website', null), employees: put('NumberOfEmployees', null), industry: put('Industry', null),
+    addresses: postalPut(['Billing', 'Shipping']), ownerId: put('OwnerId', null) },
+  deals: { name: put('Name', null), amount: put('Amount', null), currency: put('CurrencyIsoCode', null), status: 'unsupported', stageId: put('StageName', null), pipelineId: 'unsupported',
+    closeDate: put('CloseDate', null), companyId: put('AccountId', null), contactId: putNew('ContactId'), ownerId: put('OwnerId', null) },
+}, // Several values of one field are joined with a semicolon.
+own: (path, value) => (FIELD.test(path) ? { [path]: Array.isArray(value) ? value.join(';') : value } : undefined),
+request: (stream, fields, id) => [`${salesforce.operations['objects.list'].path}/${STREAMS[stream].object}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json: fields }],
+id: 'id' };
