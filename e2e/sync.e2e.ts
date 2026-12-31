@@ -530,6 +530,17 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ phone: 'secret-1', emails: [{ value: 'secret-3' }] });
   });
 
+  test('a field switched off and on again before a pass has run comes back with the next one, and is handed over', async () => {
+    world.crm.put('contacts', person(1));
+    await sync('contacts');
+    changes.length = 0;
+    for (const paths of [OFF, []]) await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: paths } });
+    expect(await held()).not.toContain('secret');
+    await drain();
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ phone: 'secret-1', custom_fields: { salary: 'secret-2' } });
+    expect(delivered()).toEqual([['1', 'changed']]);
+  });
+
   test('a page that is being handed over while a field is switched off is not saved with it', async () => {
     worker = watching({}, async page => { if (page === 2) await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } }); });
     for (const id of range(5)) world.crm.put('contacts', person(id));

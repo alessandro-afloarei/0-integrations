@@ -156,13 +156,14 @@ export function syncStore(query: Query) {
       [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds, omit && JSON.stringify(omit)]))[0]?.whole === true;
     },
     // After `enable`, which waits for a page being saved and stops its turn: this sees the records it wrote, and none comes after it with the fields.
-    // Their hash stays, so the full pass that follows finds each changed, and the app is handed it without the fields.
-    // Only while `omit` is the stream's list, which the lock keeps it: under a later one, a record may have a field again that this would take, and its hash would hide that.
+    // Their hash is forgotten, so the full pass that follows finds each changed, whatever is switched off by then: the app is handed it without the fields,
+    // or gets back one that was switched on again meanwhile.
+    // Only while `omit` is the stream's list, which the lock keeps it: under a later one, a record may have a field again that this would take.
     erase: async ({ connectionId, stream, omit }: { connectionId: string; stream: string; omit: readonly string[] }, paths: readonly string[]): Promise<void> => {
       for (let at = 0; at < paths.length; at += PATHS_AT_ONCE) {
         const { left, params } = erasing(paths.slice(at, at + PATHS_AT_ONCE), 4);
         await query(`with s as (select connection_id, stream from integrations.syncs where connection_id = $1 and stream = $2 and omit = $3::text::jsonb for update)
-          update integrations.records r set payload = ${left}, changed_at = now() from s where ${JOINED} and r.payload is not null and ${left} <> r.payload`,
+          update integrations.records r set payload = ${left}, hash = '', changed_at = now() from s where ${JOINED} and r.payload is not null and ${left} <> r.payload`,
         [connectionId, stream, JSON.stringify(omit), ...params]);
       }
     },
