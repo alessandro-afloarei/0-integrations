@@ -118,7 +118,8 @@ async function write<S extends CrmFielded>(provider: string, stream: S, client: 
   // What a form leaves empty is empty text, or a list of nothing. A new record is empty there without it, whatever the CRM has a place for.
   const given = (all: object) => Object.entries(all).map(([name, value]: [string, unknown]) => [name, value === '' ? null : Array.isArray(value) ? value.filter(item => item !== '') : value] as const)
     .filter(([, value]) => value !== undefined && !(creating && (value === null || (Array.isArray(value) && value.length === 0))));
-  const body: Record<string, unknown> = {};
+  // With no prototype, so that a field of any name is only a field.
+  const body = Object.create(null) as Record<string, unknown>;
   for (const [name, value] of given(common)) {
     const field = puts.get(name), sent = typeof field === 'function' ? field(value as never, creating, values) : undefined;
     // Left out in silence, it would be missing from the record.

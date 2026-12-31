@@ -108,6 +108,7 @@ test('each request is the one the provider\'s reference shows', async () => {
     body: { data: { values: { name: 'New deal', stage: { status: 's1' }, owner: { referenced_actor_type: 'workspace-member', referenced_actor_id: 'm1' } } } } });
   // Cents, with no trace of how a computer keeps 19.99.
   expect(await wrote('close', api => crmCreate('close', 'deals', api, { companyId: 'lead_1', amount: 19.99 }))).toEqual({ method: 'POST', path: '/api/v1/opportunity/', body: { lead_id: 'lead_1', value: 1999 } });
+  expect(await wrote('close', api => crmUpdate('close', 'deals', api, 'oppo_1', { amount: 0.1 + 0.2 }))).toMatchObject({ body: { value: 30 } });
   expect(await wrote('close', api => crmUpdate('close', 'contacts', api, 'cont_1', { firstName: 'Ana', lastName: 'Lima' }))).toEqual({ method: 'PUT', path: '/api/v1/contact/cont_1/', body: { name: 'Ana Lima' } });
 });
 
@@ -125,7 +126,8 @@ test('a field only a new record takes, and one with no stated way to be emptied,
 test('a value that would lose something is refused: more than the provider keeps, half a name kept whole, an id that is no number', async () => {
   const refusals: [Name, keyof CrmValues, object, string][] = [['hubspot', 'contacts', { emails: ['a', 'b'] }, 'emails'], ['salesforce', 'contacts', { phones: ['1', '2', '3'] }, 'phones'],
     ['salesforce', 'contacts', { addresses: [{}, {}, {}] }, 'addresses'], ['hubspot', 'companies', { addresses: [{}, {}] }, 'addresses'], ['pipedrive', 'companies', { addresses: [{}, {}] }, 'addresses'],
-    ['attio', 'contacts', { addresses: [{}, {}] }, 'addresses'], ['attio', 'contacts', { firstName: 'Ana' }, 'lastName'], ['close', 'contacts', { lastName: 'Lima' }, 'firstName'], ['pipedrive', 'deals', { stageId: 'won' }, 'stageId']];
+    ['attio', 'contacts', { addresses: [{}, {}] }, 'addresses'], ['attio', 'contacts', { firstName: 'Ana' }, 'lastName'], ['close', 'contacts', { lastName: 'Lima' }, 'firstName'], ['pipedrive', 'deals', { stageId: 'won' }, 'stageId'],
+    ['close', 'deals', { amount: 1.001 }, 'amount'], ['close', 'deals', { amount: 1e15 }, 'amount'], ['close', 'contacts', { phones: ['+351210000000', 'n/a'] }, 'phones']];
   for (const [provider, stream, values, field] of refusals) {
     const { api, sent } = account(provider);
     await expect(crmUpdate(provider, stream, api, '7', values)).rejects.toThrow(new TypeError(`crm_value_invalid: ${field}`));
@@ -150,6 +152,10 @@ test('the account\'s own fields go by the path a customer chose, and never over 
   await expect(crmUpdate('attio', 'companies', workspace.api, '7', { custom: { 'parent.0.target_record_id': 'r1' } })).rejects.toThrow('crm_field_unsupported: attio companies parent.0.target_record_id');
   await crmUpdate('attio', 'companies', workspace.api, '7', { website: 'lumen.test' });
   expect([workspace.last().method, workspace.sent.length]).toEqual(['PATCH', 2]);
+  // A name that means something to JavaScript is a field as any other.
+  const odd = account('hubspot');
+  await crmCreate('hubspot', 'companies', odd.api, { name: 'x', custom: JSON.parse('{"__proto__":"gold"}') as Json });
+  expect(JSON.stringify(odd.last().body)).toBe('{"properties":{"name":"x","__proto__":"gold"},"associations":[]}');
   const { api, sent } = account('salesforce');
   await expect(crmCreate('salesforce', 'companies', api, { name: 'Lumen', custom: { Name: 'Other' } })).rejects.toThrow(new TypeError('crm_field_twice: Name'));
   await expect(crmCreate('salesforce', 'companies', api, { custom: { 'a.b': 1 } })).rejects.toThrow('crm_field_unsupported: salesforce companies a.b');
