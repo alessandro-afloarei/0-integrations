@@ -528,7 +528,7 @@ describe('fields the entry does not declare', () => {
       'people.get': { path: '/people/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: { data: { id: 'string', 'org?': { name: 'string' }, 'tags?': [{ id: 'string' }] } } },
       'people.list': { path: '/people', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }] } },
       'people.create': { method: 'POST', path: '/people', params: { name: { in: 'body', type: 'string', required: true }, notify: { in: 'body', type: false }, any: { in: 'body', type: 'unknown' },
-        org: { in: 'body', type: { 'name?': 'string', mode: 'draft' } } }, result: { id: 'string' } },
+        org: { in: 'body', type: { 'name?': 'string', mode: 'draft' } }, site: { in: 'body', type: { 'url?': 'string' } } }, result: { id: 'string' } },
       'people.update': { method: 'PATCH', path: '/people/{id}', params: { id: { in: 'path', type: 'string', required: true }, name: { in: 'body', type: 'string' } } },
       'people.form': { method: 'POST', path: '/form', params: { name: { in: 'form', type: 'string' } } },
       'people.graph': { graphql: 'mutation($input: Person!) { save(input: $input) { id } }', params: { input: { in: 'variables', type: { name: 'string' } } } },
@@ -575,6 +575,15 @@ describe('fields the entry does not declare', () => {
     expect(sent()).toMatchObject({ variables: { input: { name: 'Ana', cf_tier: 'gold' } } });
   });
 
+  test('begin a declared object the call leaves out only where it needs nothing of its own', async () => {
+    const { api, sent, calls } = crmWith({ id: 'p1' });
+    await api.people.create({ name: 'Ana' }, { extra: { site: { cf_rank: 1 } } });
+    expect(sent()).toEqual({ name: 'Ana', site: { cf_rank: 1 } });
+    await expect(api.people.create({ name: 'Ana' }, { extra: { org: { cf_size: 7 } } })).rejects.toThrow('extra_declared: org');
+    await expect(api.people.graph({}, { extra: { input: { cf_tier: 'gold' } } })).rejects.toThrow('extra_declared: input');
+    expect(calls).toHaveLength(1);
+  });
+
   test('are sent in a form as text', async () => {
     const { api, calls } = crmWith({});
     await api.people.form({ name: 'Ana' }, { extra: { 'metadata[tier]': 'gold', cf_size: 7, cf_vip: false, left_out: undefined } });
@@ -585,7 +594,7 @@ describe('fields the entry does not declare', () => {
   test.each([[{ notify: true }, 'notify'], [{ name: 'Rui' }, 'name'], [{ any: 1 }, 'any'], [{ org: { mode: 'live' } }, 'org.mode'], [{ org: { name: 'x' } }, 'org.name'], [{ org: 'x' }, 'org'], [{ org: null }, 'org']])(
     'cannot take the place of a declared one: %j', async (extra, name) => {
       const { api, calls } = crmWith({ id: 'p1' });
-      await expect(api.people.create({ name: 'Ana' }, { extra })).rejects.toThrow(`extra_declared: ${name}`);
+      await expect(api.people.create({ name: 'Ana', org: { mode: 'draft' } }, { extra })).rejects.toThrow(`extra_declared: ${name}`);
       expect(calls).toHaveLength(0);
     });
 

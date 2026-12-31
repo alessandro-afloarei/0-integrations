@@ -109,7 +109,7 @@ rawOf(contact); // { id, name, 'custom.cf_tier': 'gold', … }: all that Close s
 - **`rawOf(record)`** gives the whole object the provider sent for a typed record, one of a list, or an object nested in it. It belongs to that very object: for a copy, or a record read back from JSON, it is `undefined`, so take it before you store the record. The record itself is unchanged, and so is what [`agentTools`](tools.md) gives a model.
 - It holds whatever the provider sends, personal data the entry leaves out on purpose included. Store or log it with that in mind.
 - For a CRM record it is also what [`crmRecord`](crm.md) takes: `crmRecord('close', 'contacts', rawOf(contact))`.
-- **`extra`** sends undeclared fields with a create, an update or any other unpaged call that has a JSON body, a form or GraphQL variables. They are not checked: name and write them as the provider's reference does. An object goes inside a declared one of the same name; in a form every value is text, a number or a boolean (`'metadata[tier]'` for Stripe).
+- **`extra`** sends undeclared fields with a create, an update or any other unpaged call that has a JSON body, a form or GraphQL variables. They are not checked: name and write them as the provider's reference does. An object goes inside a declared one of the same name, which must be among the arguments if any of its fields is required; in a form every value is text, a number or a boolean (`'metadata[tier]'` for Stripe).
 - A declared field stays an argument: one in `extra` throws `extra_declared`, so a value the entry fixes cannot be changed. A call with nowhere to put them throws `extra_unplaced`.
 
 Custom entries get typed clients too:

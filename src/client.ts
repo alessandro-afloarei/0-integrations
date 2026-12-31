@@ -146,14 +146,15 @@ function refuse(cause: string): never { throw new TypeError(cause); }
 const bare = () => Object.create(null) as Record<string, unknown>;
 
 // Puts undeclared fields beside the declared ones, also inside a declared object. A declared field is an argument: its check, or its fixed value, is not to be got around.
-function added(held: Given, shape: Readonly<Record<string, unknown>>, extra: Given, at = ''): Record<string, unknown> {
+function added(held: Given, shape: Readonly<Record<string, Shape>>, extra: Given, at = ''): Record<string, unknown> {
   const joined: Record<string, unknown> = { ...held };
   for (const [name, value] of Object.entries(extra)) {
     if (value === undefined) continue;
     // A `toJSON` would write the whole object anew.
     if (typeof value === 'function') refuse(`extra_invalid: ${at}${name}`);
     const declared = Object.hasOwn(shape, name) ? shape[name] : Object.hasOwn(shape, `${name}?`) ? shape[`${name}?`] : undefined;
-    const inner = Object.hasOwn(held, name) ? held[name] : {};
+    // An object the call leaves out may only begin here if none of its fields is required, or fixed.
+    const inner = Object.hasOwn(held, name) ? held[name] : declared !== undefined && checkOf(declared)({});
     if (declared === undefined) setOwn(joined, name, value);
     else if (isRecord(declared) && isRecord(value) && isRecord(inner)) setOwn(joined, name, added(inner, declared, value, `${at}${name}.`));
     else refuse(`extra_declared: ${at}${name}`);
