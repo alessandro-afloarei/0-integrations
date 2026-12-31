@@ -4,6 +4,7 @@ const item = { id: 'string', 'item_name?': 'string', 'category_id?': 'string', '
 const receipt = { receipt_number: 'string', 'receipt_type?': 'string', 'store_id?': 'string', 'customer_id?': 'string', 'total_money?': 'number', 'created_at?': 'string', 'updated_at?': 'string', 'line_items?': [{ 'item_id?': 'string', 'variant_id?': 'string', 'item_name?': 'string', 'quantity?': 'number', 'total_money?': 'number' }] } as const;
 const customer = { id: 'string', 'name?': 'string', 'email?': 'string', 'phone_number?': 'string', 'address?': 'string', 'city?': 'string', 'postal_code?': 'string', 'country_code?': 'string' } as const;
 const limit = { in: 'query', type: 'integer', description: '1 to 250, 50 by default.' } as const;
+const updated = { params: { updated_at_min: { in: 'query', type: 'string', description: 'ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it.' }, limit }, since: { param: 'updated_at_min' } } as const;
 export const loyverse = defineProvider({
   id: 'loyverse', name: 'Loyverse',
   docs,
@@ -17,13 +18,13 @@ export const loyverse = defineProvider({
   webhook: { kind: 'hmac', header: 'x-loyverse-signature', hash: 'sha1' },
   paging: { cursor: { kind: 'cursor', next: 'cursor', send: { query: 'cursor' } } },
   operations: {
-    'items.list': { docs, path: '/items', paging: 'cursor', records: 'items', params: { limit }, result: { items: [item] } },
+    'items.list': { docs, path: '/items', paging: 'cursor', records: 'items', ...updated, result: { items: [item] } },
     'items.get': { docs, path: '/items/{item_id}', notFound: 'null', params: { item_id: pathStr }, result: item },
-    'receipts.list': { docs, path: '/receipts', paging: 'cursor', records: 'receipts', params: { store_id: { in: 'query', type: 'string', description: 'Only the receipts of this store.' }, limit }, result: { receipts: [receipt] } },
+    'receipts.list': { docs, path: '/receipts', paging: 'cursor', records: 'receipts', params: { store_id: { in: 'query', type: 'string', description: 'Only the receipts of this store.' }, ...updated.params }, since: updated.since, result: { receipts: [receipt] } },
     'receipts.get': { docs, path: '/receipts/{receipt_number}', notFound: 'null', params: { receipt_number: pathStr }, result: receipt },
-    'customers.list': { docs, path: '/customers', paging: 'cursor', records: 'customers', params: { limit }, result: { customers: [customer] } },
+    'customers.list': { docs, path: '/customers', paging: 'cursor', records: 'customers', ...updated, result: { customers: [customer] } },
     'customers.get': { docs, path: '/customers/{customer_id}', notFound: 'null', params: { customer_id: pathStr }, result: customer },
     'stores.list': { docs, path: '/stores', result: { stores: [{ id: 'string', 'name?': 'string', 'created_at?': 'string', 'updated_at?': 'string' }] } },
-    'inventoryLevels.list': { docs, path: '/inventory', paging: 'cursor', records: 'inventory_levels', params: { store_ids: { in: 'query', type: 'string', description: 'A comma-separated list of store ids.' }, limit }, result: { inventory_levels: [{ 'variant_id?': 'string', 'store_id?': 'string', 'in_stock?': 'number', 'updated_at?': 'string' }] } },
+    'inventoryLevels.list': { docs, path: '/inventory', paging: 'cursor', records: 'inventory_levels', params: { store_ids: { in: 'query', type: 'string', description: 'A comma-separated list of store ids.' }, ...updated.params }, since: updated.since, result: { inventory_levels: [{ 'variant_id?': 'string', 'store_id?': 'string', 'in_stock?': 'number', 'updated_at?': 'string' }] } },
   },
 });

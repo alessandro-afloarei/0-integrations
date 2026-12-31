@@ -134,12 +134,13 @@ Returns `{ invoice: { id: string; invoice_number?: string; title?: string; statu
 |---|---|---|---|---|
 | `begin_time` | query | `string` | no | RFC 3339; a year ago by default. |
 | `end_time` | query | `string` | no | RFC 3339; now by default. |
+| `updated_at_begin_time` | query | `string` | no | RFC 3339: only payments updated from this time on, by their `updated_at`. |
 | `location_id` | query | `string` | no | The main location by default. |
 | `limit` | query | `integer` | no | 100, the default and the maximum. |
 
 Yields `{ id: string; status?: string; amount_money?: { amount?: integer; currency?: string }; customer_id?: string; order_id?: string; location_id?: string; created_at?: string; updated_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_begin_time`.
 
 ### `api.payments.get(…)`
 

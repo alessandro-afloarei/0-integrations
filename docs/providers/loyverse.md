@@ -43,11 +43,12 @@ Optional keys (`?`) are omitted when absent or null.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `updated_at_min` | query | `string` | no | ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it. |
 | `limit` | query | `integer` | no | 1 to 250, 50 by default. |
 
 Yields `{ id: string; item_name?: string; category_id?: string; created_at?: string; updated_at?: string; deleted_at?: string; variants?: { variant_id?: string; sku?: string; default_price?: number }[] }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_min`.
 
 ### `api.items.get(…)`
 
@@ -66,11 +67,12 @@ Returns `{ id: string; item_name?: string; category_id?: string; created_at?: st
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `store_id` | query | `string` | no | Only the receipts of this store. |
+| `updated_at_min` | query | `string` | no | ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it. |
 | `limit` | query | `integer` | no | 1 to 250, 50 by default. |
 
 Yields `{ receipt_number: string; receipt_type?: string; store_id?: string; customer_id?: string; total_money?: number; created_at?: string; updated_at?: string; line_items?: { item_id?: string; variant_id?: string; item_name?: string; quantity?: number; total_money?: number }[] }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_min`.
 
 ### `api.receipts.get(…)`
 
@@ -88,11 +90,12 @@ Returns `{ receipt_number: string; receipt_type?: string; store_id?: string; cus
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `updated_at_min` | query | `string` | no | ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it. |
 | `limit` | query | `integer` | no | 1 to 250, 50 by default. |
 
 Yields `{ id: string; name?: string; email?: string; phone_number?: string; address?: string; city?: string; postal_code?: string; country_code?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_min`.
 
 ### `api.customers.get(…)`
 
@@ -117,11 +120,12 @@ Returns `{ stores: { id: string; name?: string; created_at?: string; updated_at?
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `store_ids` | query | `string` | no | A comma-separated list of store ids. |
+| `updated_at_min` | query | `string` | no | ISO 8601, as 2020-03-30T18:30:00.000Z: only what was updated after it. |
 | `limit` | query | `integer` | no | 1 to 250, 50 by default. |
 
 Yields `{ variant_id?: string; store_id?: string; in_stock?: number; updated_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_min`.
 
 ## Webhook
 

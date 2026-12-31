@@ -95,7 +95,7 @@ Returns `{ data: { id: integer; user_id?: integer; shift_id?: integer; location_
 
 Yields `{ id: integer; user_id?: integer; location_id?: integer; department_id?: integer; role_id?: integer; start?: string; end?: string; publish_status?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `modified_since`.
 
 ### `api.timeOff.list(…)`
 

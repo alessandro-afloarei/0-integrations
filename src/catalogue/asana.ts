@@ -13,7 +13,7 @@ export const asana = defineProvider({
   identify: { request: { path: '/users/me' }, id: 'data.gid', name: ['data.name', 'data.email'] },
   paging: { offset: { kind: 'cursor', next: 'next_page.offset', send: { query: 'offset' } } },
   operations: {
-    'tasks.list': { docs: `${reference}/gettasks`, path: '/tasks', paging: 'offset', records: 'data', params: { project: { in: 'query', type: 'string', required: true }, limit }, result: { data: [task] } },
+    'tasks.list': { docs: `${reference}/gettasks`, path: '/tasks', paging: 'offset', records: 'data', params: { project: { in: 'query', type: 'string', required: true }, modified_since: { in: 'query', type: 'string', description: 'ISO 8601, as 2012-02-22T02:06:58.158Z: only tasks modified since. Adding a story or a task to a project counts, a change to a subtask does not.' }, limit }, since: { param: 'modified_since' }, result: { data: [task] } },
     'tasks.get': { docs: `${reference}/gettask`, path: '/tasks/{task_gid}', notFound: 'null', params: { task_gid: pathStr }, result: { data: task } },
     'tasks.create': { docs: `${reference}/createtask`, method: 'POST', path: '/tasks', params: { data: { in: 'body', required: true, type: { ...written, 'projects?': ['string'], 'workspace?': 'string', 'parent?': 'string' } } }, result: { data: task } },
     'tasks.update': { docs: `${reference}/updatetask`, method: 'PUT', path: '/tasks/{task_gid}', params: { task_gid: pathStr, data: { in: 'body', required: true, type: written } }, result: { data: task } },

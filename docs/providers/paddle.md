@@ -82,11 +82,12 @@ Returns `{ data: { id: string; name?: string; email: string; status: string; loc
 | `customer_id` | query | `string` | no | Customer ids, comma-separated. |
 | `subscription_id` | query | `string` | no | Subscription ids, comma-separated. |
 | `status` | query | `string` | no | Statuses, comma-separated. |
+| `updated_at[GTE]` | query | `string` | no | RFC 3339, as 2023-04-18T17:03:26Z: updated at or after it. |
 | `per_page` | query | `integer` | no | 30, the default and the maximum. |
 
 Yields `{ id: string; status: string; customer_id?: string; subscription_id?: string; currency_code: string; invoice_number?: string; created_at: string; billed_at?: string }`.
 
-Paged (`last`), read with `for await`.
+Paged (`last`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[GTE]`.
 
 ### `api.transactions.get(…)`
 

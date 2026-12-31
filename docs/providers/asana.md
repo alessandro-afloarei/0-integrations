@@ -39,14 +39,15 @@ Optional keys (`?`) are omitted when absent or null.
 
 `GET /tasks` · [docs](<https://developers.asana.com/reference/gettasks>)
 
-| Parameter | In | Type | Required |
-|---|---|---|---|
-| `project` | query | `string` | yes |
-| `limit` | query | `integer` | yes |
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `project` | query | `string` | yes |  |
+| `modified_since` | query | `string` | no | ISO 8601, as 2012-02-22T02:06:58.158Z: only tasks modified since. Adding a story or a task to a project counts, a change to a subtask does not. |
+| `limit` | query | `integer` | yes |  |
 
 Yields `{ gid: string; name?: string; completed?: boolean; parent?: { gid?: string }; permalink_url?: string; created_at?: string; modified_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `modified_since`.
 
 ### `api.tasks.get(…)`
 
