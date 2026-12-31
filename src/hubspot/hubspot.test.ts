@@ -411,7 +411,7 @@ describe('the HubSpot source', () => {
     const changed = await pagesOf({ page: null, since: '2026-01-01T10:00:00Z' });
     expect(changed.asked[0]?.[1]).toMatchObject({ filterGroups: [{ filters: [changedFrom('2026-01-01T09:55:00Z', 'hs_lastmodifieddate')] }] });
     expect(changed.raw).toHaveLength(1);
-    for (const name of ['', 'cars', 'p33_cars', '0-1', '2-', '2-1/../0-1', '2-1?x', '2-1\n', 'contacts']) expect([name, hubspotCrm().custom(name)]).toEqual([name, undefined]);
+    for (const name of ['', 'cars', 'p33_cars', '0-1', '2-', '2-1/../0-1', 'contacts/2-1', '2-1?x', '2-1\n', 'contacts']) expect([name, hubspotCrm().custom(name)]).toEqual([name, undefined]);
   });
 
   test('a webhook about a kind of record the account made wakes its stream', () => {

@@ -361,7 +361,8 @@ test.skipIf(url === '')('a customer of HubSpot and one of Salesforce choose a ki
     expect((await crmFields(entry.id, chosen.stream, api)).map(({ path }) => path)).toContain(field);
     expect(await worker.enable(connection, app.owner, { streams: [chosen.stream] })).toBe(true);
   }
-  await expect(worker.enable(onHubspot, app.owner, { streams: ['custom:Invoice__c'] })).rejects.toThrow('stream_unknown: custom:Invoice__c');
+  // Another CRM's name for one, and a name without what marks it as the customer's own.
+  for (const stream of ['custom:Invoice__c', '2-3465404']) await expect(worker.enable(onHubspot, app.owner, { streams: [stream] })).rejects.toThrow(`stream_unknown: ${stream}`);
   await worker.tick({ until: Date.now() + 30_000 });
   expect(errors).toEqual([]);
   expect(handed).toEqual({

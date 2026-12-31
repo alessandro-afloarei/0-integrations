@@ -49,14 +49,14 @@ const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> 
   });
 /** @internal Read through `crmFields`. */
 export const salesforceCrmFields: CrmFieldList = (client, stream) => fieldsOf(client, STREAMS[stream].object);
-const objectsSchema = z.object({ sobjects: z.array(z.object({ name: z.string(), labelPlural: z.string(), custom: z.boolean(), customSetting: z.boolean(), queryable: z.boolean() })) });
+const objectsSchema = z.object({ sobjects: z.array(z.object({ name: z.string(), labelPlural: z.string(), customSetting: z.boolean(), queryable: z.boolean() })) });
 /**
  * @internal Read through `crmObjects` and `crmFields`. A custom setting is an object by its name, and holds the settings of a package:
  * https://developer.salesforce.com/docs/platform/api-rest/guide/dome-describeglobal.html, read 2026-12-31.
  */
 export const salesforceCrmObjects: CrmObjectList = { is: object => OWN_OBJECT.test(object), fields: fieldsOf, list: async client =>
   parseAnswer(objectsSchema, await client.json(salesforce.operations['objects.list'].path)).sobjects
-    .filter(({ name, custom, customSetting, queryable }) => custom && queryable && !customSetting && OWN_OBJECT.test(name)).map(({ name, labelPlural }) => ({ stream: `custom:${name}`, label: labelPlural })) };
+    .filter(({ name, customSetting, queryable }) => queryable && !customSetting && OWN_OBJECT.test(name)).map(({ name, labelPlural }) => ({ stream: `custom:${name}`, label: labelPlural })) };
 
 /**
  * Contacts, accounts, opportunities, users, opportunity stages, notes, tasks and activities (events and logged calls and emails) for `syncWorker`, under the
