@@ -533,15 +533,16 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
   });
 
   test.each([
-    ['a longer wait of the client is accepted and held', { maxWaitMs: 2000 }, { maxWaitMs: 2000 }, { holdMs: 2000 }],
-    ['a shorter one lets nobody send sooner', { maxWaitMs: 1 }, { maxWaitMs: 1000 }, { holdMs: 1000 }],
-    ['nor does a client that never sends again', { limit: 0 }, { maxWaitMs: 1000 }, { holdMs: 1000 }],
-  ])('the shared pace under a retry of the client: %s', async (_name, retry, accepted, held) => {
+    ['a longer wait of the client is accepted and held', { maxWaitMs: 2000 }, {}, { maxWaitMs: 2000 }, { holdMs: 2000 }],
+    ['a shorter one is the longest it waits for its turn, and lets nobody send sooner', { maxWaitMs: 5 }, {}, { maxWaitMs: 5 }, { holdMs: 1000 }],
+    ['a call has its own', { maxWaitMs: 5 }, { maxWaitMs: 0 }, { maxWaitMs: 1 }, { holdMs: 1000 }],
+    ['a client that never sends again waits for its turn as any other', { limit: 0 }, {}, { maxWaitMs: 1000 }, { holdMs: 1000 }],
+  ])('the shared pace under a retry of the app: %s', async (_name, retry, own, accepted, held) => {
     for (const [header, hold] of [['3', held], [undefined, { holdMs: 30 }]] as const) {
       const { asked, pace } = recordingPace();
       const http = createClient(retrying({ limit: 1, maxWaitMs: 1000, defaultWaitMs: 30 }), { token: 'k', pace, retry,
         fetch: () => Promise.resolve(new Response(null, { status: 429, headers: header === undefined ? {} : { 'retry-after': header } })) });
-      await expect(http.json('/a', { retry: { limit: 0 } })).rejects.toMatchObject({ code: 'rate_limited' });
+      await expect(http.json('/a', { retry: { limit: 0, ...own } })).rejects.toMatchObject({ code: 'rate_limited' });
       expect(asked).toEqual([accepted, hold]);
     }
   });

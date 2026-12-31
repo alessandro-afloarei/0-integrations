@@ -44,7 +44,7 @@ const gmail = client(google, {
 
 - **Origin safety:** Credentials never leave the base origin (`TypeError('url_outside_origin')`). General redirects follow same-origin only (max 5 hops). Downloads (`result: 'bytes'`) may follow cross-origin redirects within 5 hops, stripping credentials and headers on every hop after leaving the original origin or following a `link`. SigV4 requests re-sign on every authenticated attempt and same-origin redirect.
 - **Retries:** Active when `http.retry` is declared, or for a [limit of your own](#retries-of-your-own). What is sent again depends on whether the call may be repeated:
-  - **A read** (`GET`/`HEAD`, a call with `kind: 'read'`), an operation's `DELETE` with `notFound: 'null'`, a call with `idempotent: true` and a write with an [`idempotencyKey`](#a-write-that-is-made-once): after a `429` or a declared rate limit, a `408`/`500`/`502`/`503`/`504` and a network error.
+  - **A read** (`GET`/`HEAD`, unless the entry says `kind: 'write'`, as for a lookup you pay for; a call with `kind: 'read'`), an operation's `DELETE` with `notFound: 'null'`, a call with `idempotent: true` and a write with an [`idempotencyKey`](#a-write-that-is-made-once): after a `429` or a declared rate limit, a `408`/`500`/`502`/`503`/`504` and a network error.
   - **Any other write:** only after a `429`, or a declared rate limit on another `4xx`, which say that it was not done. Never after anything that may come once it was: a timeout, a lost connection, a redirect, a `5xx`.
   - **An upload, any other `multipart` call and a call with `idempotent: false`:** never.
   - A caller's `signal` ends the wait before a retry as well as the request. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips a retry without one, and waits longer than `retry.maxWaitMs` are not retried. Timeouts, `501`, `retry.unless` and `address_blocked` are never retried.
@@ -69,7 +69,7 @@ await api.issues.list({}, { retry: { limit: 0 } }).next();   // sent once
 
 - What you leave out is as the entry has it. An entry that declares no retry sends again only for a `limit` of yours.
 - `limit` is from 0 to 10 and `maxWaitMs` from 0 to a day. Anything else throws `retry_invalid`.
-- Clients that share a pace share its waits: a longer `maxWaitMs` of a client makes the shared wait as long, and a shorter one or `limit: 0` lets nobody send sooner.
+- `maxWaitMs` is also the longest a call waits for its turn on a [shared pace](handler.md#open-disconnect--lifecycle-helpers). One that would wait longer fails at once with `rate_limited`, and was not sent. A short one does not let the other clients send sooner.
 - It changes how often a call is sent, never which ones may be: a write is still not repeated when it may have been done.
 
 ## The address guard

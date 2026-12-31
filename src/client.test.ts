@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { defineProvider, signInWith, type Entry, type Param, type SinceValue } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
 import { helpscout } from './catalogue/helpscout.js';
+import { hunter } from './catalogue/hunter.js';
+import { rocketreach } from './catalogue/rocketreach.js';
 import { sevenshifts } from './catalogue/sevenshifts.js';
 import { stripe } from './catalogue/stripe.js';
 import { zohocrm } from './catalogue/zohocrm.js';
@@ -181,6 +183,15 @@ describe('client operations, paging & sync', () => {
     // A walk goes on from a page that was read with another limit.
     const pages = [body, { items: [], meta: {} }], api = client(eager, { token: 'k', fetch: () => Promise.resolve(Response.json(pages.shift())) }), { value } = await api.walk('items.cursor', {}, { retry: { limit: 3 } }).next();
     await expect(api.walk('items.cursor', {}, { from: value?.next ?? null }).next()).resolves.toMatchObject({ value: { done: true } });
+  });
+
+  test('a lookup that is paid for is a write, though it is a GET: sent again when it was refused, and never when it may have been charged', async () => {
+    type Asked = { token: string; retry: { limit: number; maxWaitMs: number }; fetch: () => Promise<Response> };
+    const lookups = [(api: Asked) => client(rocketreach, api).people.get({ email: 'a@b.test' }), (api: Asked) => client(hunter, api).people.search({ domain: 'a.test' }).next()];
+    for (const lookup of lookups) {
+      const count = async (answer: () => Promise<Response>) => { let sent = 0; await lookup({ token: 'k', retry: { limit: 1, maxWaitMs: 1 }, fetch: () => { sent += 1; return answer(); } }).catch(() => undefined); return sent; };
+      expect([await count(() => Promise.resolve(new Response('{}', { status: 503 }))), await count(() => Promise.reject(new TypeError('fetch failed'))), await count(() => Promise.resolve(new Response('{}', { status: 429 })))]).toEqual([1, 1, 2]);
+    }
   });
 
   test('the limit of a client holds for all its calls, and one that cannot be is refused as it is made', async () => {

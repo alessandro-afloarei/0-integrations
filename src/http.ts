@@ -23,7 +23,8 @@ export type RequestOptions = {
   signal?: AbortSignal;
 } & ({ json?: unknown; form?: undefined } | { form: Readonly<Record<string, string>>; json?: undefined });
 export type ProviderResponse = { status: number; headers: Headers; data: unknown };
-export type CallOptions = RequestOptions & { parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
+/** `write`: what the entry says is a write, also where it is a `GET`, such as a lookup that is paid for. */
+export type CallOptions = RequestOptions & { write?: boolean; parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
 export function callRequest(call: Call, extra: CallOptions & { variables?: Values } = {}): [path: string, options: CallOptions] {
   const { variables = {}, ...options } = extra;
@@ -148,7 +149,8 @@ type Credential = { header?: [name: string, value: string]; query?: [name: strin
 type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; retry: Policy; signal: AbortSignal | undefined;
   download: boolean; appKey: string | undefined; link: Path | true | undefined; progress: Progress };
 // `refusedOnly`: a write is sent again only where the provider said that it was too much, and so did not do it.
-type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean };
+// `acceptMs`: the longest the call waits for its turn on a shared pace.
+type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean; acceptMs: number };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
 // `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
 type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined };
@@ -437,15 +439,16 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const minIntervalMs = input.minIntervalMs ?? entry.http.minIntervalMs ?? 0;
   let readToken: ReturnType<typeof tokenReader> | undefined;
   let nextSend = 0;
-  // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
-  // The clock is the others' too: a client's own `retry` can make that longer, and never lets them send sooner.
-  const holdCap = paceMs(Math.max(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS, clients.maxWaitMs ?? 0));
+  const entryWaitMs = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
   const unstatedMs = retryPolicy(entry.http.retry).defaultWaitMs;
-  const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
+  const accepted = (own?: RetryOptions) => {
+    const asked = own?.maxWaitMs ?? clients.maxWaitMs;
+    return asked === undefined ? entryWaitMs || DEFAULT_MAX_WAIT_MS : Math.max(asked, 1);
+  };
   const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted((async () => {
     try { return await input.pace?.(ask) ?? 0; } catch (error) { throw progress.unsure ? withOutcome(error, 'unknown') : error; }
   })(), signal);
-  async function pace(progress: Progress, signal?: AbortSignal): Promise<void> {
+  async function pace(maxWaitMs: number, progress: Progress, signal?: AbortSignal): Promise<void> {
     if (input.pace) {
       const shared = await askPace({ maxWaitMs }, progress, signal);
       if (shared > maxWaitMs) throw new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: shared, outcome: 'not_sent' });
@@ -456,8 +459,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
+  // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
+  // The clock is the others' too: one that waits less than the entry says does not let them send sooner.
   const hold = async (error: ProviderHttpError, progress: Progress, signal?: AbortSignal) => {
-    const holdMs = Math.min(paceMs(error.retryAfterMs || unstatedMs), holdCap);
+    const holdMs = Math.min(paceMs(error.retryAfterMs || unstatedMs), Math.max(entryWaitMs, clients.maxWaitMs ?? 0));
     if (input.pace && holdMs > 0) await askPace({ holdMs }, progress, signal);
   };
   const holdLimit = async (response: ProviderResponse, progress: Progress, signal?: AbortSignal) => {
@@ -466,13 +471,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try { await hold(error, progress, signal); } catch (cause) { error.cause = cause; throw error; }
   };
 
-  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, retry: { limit, maxWaitMs: longest, defaultWaitMs, refusedOnly }, signal, download, progress }: Prepared,
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, retry: { limit, maxWaitMs: longest, defaultWaitMs, refusedOnly, acceptMs }, signal, download, progress }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
     for (let retryCount = 0; ; retryCount++) {
       progress.answer = undefined;
       if (signal?.aborted) throw unavailable('not_sent');
-      await pace(progress, signal);
+      await pace(acceptMs, progress, signal);
       if (signal?.aborted) throw unavailable('not_sent');
       const headers = sign === undefined ? baseHeaders : new Headers(baseHeaders);
       if (sign !== undefined) for (const [name, value] of sign(method, url, headers)) headers.set(name, value);
@@ -607,7 +612,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         ...app];
     };
     let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
-    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, retry: { limit: 0, maxWaitMs: 0, defaultWaitMs: 0, refusedOnly: false }, download: true });
+    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, retry: { ...prepared.retry, limit: 0 }, download: true });
     const linkIn = (response: ProviderResponse, at: Path | true): { text: string; url: URL } => {
       const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
       const parsed = typeof text === 'string' ? parseUrl(text) : null;
@@ -651,7 +656,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
   const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false, link?: Path | true): Promise<ProviderResponse> => {
-    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call, policy = chosen(call.retry);
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, write = !bodiless(method), signal, json, form, parts, file } = call, policy = chosen(call.retry);
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw unsent();
@@ -678,7 +683,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const progress: Progress = { sent: false, unsure: false, shown: () => [] };
     // An upload is not sent again, nor what the caller says must not be.
     const once = idempotent === false || body instanceof Blob;
-    const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: !(idempotent ?? bodiless(method)) }, signal, download: download && link === undefined, appKey, link, progress };
+    const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: write && idempotent !== true, acceptMs: accepted(call.retry) }, signal, download: download && link === undefined, appKey, link, progress };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const reader = readToken ??= tokenReader(input.token);

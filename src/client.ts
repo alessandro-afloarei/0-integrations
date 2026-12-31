@@ -259,7 +259,7 @@ function operationRequest(id: string, op: Operation, asked: Given, signal: Abort
     ...(Object.keys(at.header).length > 0 ? { headers: at.header } : {}),
     ...(op.multipart ? { parts } : file ? { file } : hasWholeBody ? { json: wholeBody }
       : json ? { json: at.body } : form ? { form: at.form as Record<string, string> } : {}),
-    variables: at.variables, ...repeatable && { idempotent: true }, ...(signal ? { signal } : {}) });
+    variables: at.variables, ...repeatable ? { idempotent: true } : { write: true }, ...(signal ? { signal } : {}) });
 }
 
 const pagingOf = (entry: Entry, name: string) => (entry.paging !== undefined && Object.hasOwn(entry.paging, name) ? entry.paging[name] : undefined) ?? refuse(`paging_unknown: ${name}`);
