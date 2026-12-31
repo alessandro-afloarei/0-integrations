@@ -84,6 +84,8 @@ export function pipedriveCrm(): Source<typeof pipedrive, CrmStream> {
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
   const { activities, ...lists } = source.streams;
   return { ...source, follow,
+    // A field the account added is left out whole: beside its `value` it may have a currency, or the parts of an address.
+    fieldAt: path => [/^custom_fields\.[^.]+/u.exec(path)?.[0] ?? path],
     async unfollow(client, to) { for (const { id } of await hooksTo(client, to)) await drop(client, id, to.signal); },
     // A webhook is its owner's, who is the one whose key or grant made it unless it was made for another user. The entry says where a delivery names the two.
     wakes: body => {

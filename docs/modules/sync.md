@@ -76,7 +76,7 @@ queue.process('sync', async job => {
 - **Bookmark:** where the next page starts, saved with each page. After a finished pass of a stream that reads changes, it is the time to read them from.
 - **Sweep:** the end of a full pass, which marks the records that are gone as deleted.
 
-Apply [`postgres-005.sql` and `postgres-006.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
+Apply [`postgres-005.sql`, `postgres-006.sql` and `postgres-008.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
 
 Give every process that calls `run` or `tick` on one database the same `sources`, `onChanges` and `keep`. A process without `onChanges` saves changes that are then never handed over. One that lacks a source blocks that source's streams for 15 minutes at a time.
 
@@ -94,7 +94,7 @@ await worker.enable(connectionId, owner);                      // once per conne
 await worker.run(signal);                                      // in a long-running process, until the signal aborts
 ```
 
-Always pass `onError`: when `run` cannot claim a stream, as without `postgres-005.sql`, it keeps trying and reports the error only there. Without `postgres-006.sql` no pass can end, which it reports there too.
+Always pass `onError`: when `run` cannot claim a stream, as without `postgres-005.sql`, it keeps trying and reports the error only there. Without `postgres-006.sql` no pass can end, which it reports there too. Without `postgres-008.sql` the streams that are there go on, and `enable` fails.
 
 - **`app`, `store`, `query`:** the [`handler`](handler.md) that has the provider in its `entries`, the `ConnectionStore` it uses, and the [`Query`](postgres.md#setup) for the database with the two tables.
 - **`sources`:** one source per provider. `catalogueSource(entry, streams, { minIntervalMs? })` builds one from paged operations of a [catalogue entry](catalogue.md). A stream takes `args`, which win over the ones given to `enable`, and `stable: true` (see [Deletions](#deletions)). An operation that is not paged throws `stream_unpaged`. [`hubspotCrm()`](hubspot.md#sync), [`pipedriveCrm()`](pipedrive.md), [`salesforceCrm()`](salesforce.md), [`attioCrm()`](attio.md#crm-sync) and [`closeCrm()`](close.md) are ready sources, and [`crmRecord`](crm.md) reads their records in one shape.
@@ -136,6 +136,25 @@ where s.tenant_id = $1 and s.owner_id = $2 and r.stream = $3 and r.payload is no
 A query over a whole tenant mixes the records of different owners' connections unless it filters on `owner_id` like this.
 
 You may delete rows that have `deleted_at` set, once everything that reads the table has seen the deletion. They hold no payload, and the worker does not need them. A record that comes back is `new` either way.
+
+### Switch off fields and kinds of record
+
+What a customer does not want you to hold need not reach your database. Name the kinds of record to sync in `streams`, and the fields to leave out in `omit`:
+
+```ts
+await worker.enable(connectionId, owner, { streams: ['contacts', 'deals'], omit: { contacts: ['phone', 'custom_fields.salary'] } });
+```
+
+- **A field that is off** is taken out of every record before it is compared, stored or handed to `onChanges`. The provider still sends it. To not ask for it either, give [`hubspotCrm({ properties })`](hubspot.md#sync) or [`salesforceCrm({ fields })`](salesforce.md) a list.
+- **Switched off later,** it is erased from the stored records before `enable` returns. The stream then starts over, and each record that had the field is handed to `onChanges` once more without it, so that you can clear your own copy.
+- **It is kept with the connection,** for every process, and `status()` shows it as `omit`. A stream that a later `enable` does not name in `omit` keeps its list. An empty list switches all its fields on again, and the next full pass fills them in.
+- **A path** is written as [`crmRecord`](crm.md#a-customers-own-fields) and `crmFields` have it: `tier` in HubSpot, `Tier__c` in Salesforce, `custom_fields.<key>` in Pipedrive. Elsewhere it starts at the top of the record: `address.city`. A path into a list leaves out the whole list. A name that no record has changes nothing and is no error, so take the names from a stored record or from `crmFields`.
+- **One thing can be in several fields.** HubSpot has a phone number in `phone` and `mobilephone`, and Salesforce repeats `MailingCity` in `MailingAddress`. Name each.
+- **`id` stays:** a record cannot be stored without it. An empty path and `id` throw `omit_invalid: <stream>`.
+- **A change of that field alone** still counts as a change when the provider moves another field with it, such as the time of the last update.
+- **A kind of record that is already stored** is erased with `remove(connectionId, owner, ['notes'])`, while the others go on. Name the kinds that stay in each later `enable`, which without `streams` starts all of them.
+- **A page in flight** can still reach `onChanges` with the field after `enable` returns, as with [other changes](#operating-it). It is not stored.
+- **Before the first use** let every worker process run this version: an older one stores every field.
 
 ### Get each change in your code
 
@@ -238,7 +257,7 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 
 ### States and reasons
 
-`status(connectionId, owner)` returns one entry per stream: `stream`, `state`, `reason`, `pass`, `freshAsOf`, `nextRunAt`, `lastFullAt`, `live`, `deleted`, `heldDeletions` and `incomplete`. `freshAsOf` is when the last finished pass began. It is `null` before the first one ends, and again after `enable` with other arguments. `pass` is `full`, `changes`, `sweep`, or `null` between passes. The type of `reason` is exported as `SyncReason`.
+`status(connectionId, owner)` returns one entry per stream: `stream`, `state`, `reason`, `pass`, `freshAsOf`, `nextRunAt`, `lastFullAt`, `live`, `deleted`, `heldDeletions`, `incomplete` and [`omit`](#switch-off-fields-and-kinds-of-record). `freshAsOf` is when the last finished pass began. It is `null` before the first one ends, and again after `enable` with other arguments. `pass` is `full`, `changes`, `sweep`, or `null` between passes. The type of `reason` is exported as `SyncReason`.
 
 | State | Meaning |
 |---|---|
@@ -281,9 +300,9 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 
 | Function | What it does | Returns |
 |---|---|---|
-| `enable(connectionId, owner, { streams?, args?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` that is not among the streams it starts. |
+| `enable(connectionId, owner, { streams?, args?, omit?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. `omit` [switches fields off](#switch-off-fields-and-kinds-of-record), per stream too. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` or `omit` that is not among the streams it starts. |
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
-| `remove(connectionId, owner)` | Stops every stream, erases the connection's syncs and records, and deletes the provider's webhook that the worker created when no other connection uses it. [`onChanges` is not told](#operating-it). | Nothing |
+| `remove(connectionId, owner, streams?)` | Stops every stream, or the ones named, erases their syncs and records, and deletes the provider's webhook that the worker created once nothing uses it. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
 | `onDelivery(delivery)` | Makes the streams a [provider's webhook](#follow-a-providers-webhooks-ondelivery) is about due in 5 seconds. | Nothing |
 | `restart(connectionId, owner, stream)` | Starts a full pass from the first page, whatever the stream was waiting for. Unchanged records are not handed over again. On a disabled stream it drops the bookmark, and nothing runs until `enable`. | `false` if there is no such stream, `true` on a disabled one too |
@@ -292,7 +311,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 | `tick({ until })` | Runs due streams, one at a time. | `{ turns }` |
 | `run(signal)` | Runs due streams until the abort. | Nothing |
 
-`enable` sets the whole schedule each time. An option you leave out goes back to its default, and leaving out `args` that the stream had counts as [other arguments](#operating-it).
+`enable` sets the whole schedule each time. An option you leave out goes back to its default, and leaving out `args` that the stream had counts as [other arguments](#operating-it). Only `omit` stays as it was where you leave it out.
 
 ### What it costs
 
@@ -332,7 +351,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 
 - **`syncNow` respects waits:** it does not cut short a wait that a provider or a failure asked for. It does move a stream that waits for a person (`reconnect_needed`, `stream_unknown`).
 - **Changes wait for the running turn:** `restart`, `disable`, `confirmDeletions` and `enable` with other arguments take effect when that turn lets go, or when its claim runs out, which after a worker died can take the whole claim time. `disable` can return and your app still receives the page that was in flight.
-- **Other arguments:** `enable` with other `args` starts the stream over. It also rewrites every live record the latest full pass has not reached, which is most of a large stream if one was under way.
+- **Other arguments:** `enable` with other `args`, or another list in `omit`, starts the stream over. It also rewrites every live record the latest full pass has not reached, which is most of a large stream if one was under way.
 - **Narrower arguments delete:** a stream's `args` are a filter. If you narrow them, in `enable` or in `catalogueSource`, every record outside the new filter counts as gone. It is marked deleted after the usual full passes, unless the hold catches it.
 - **`remove` does not tell `onChanges`:** the rows vanish from the table with no `deleted_at`, and a page that was in flight can still reach your app after `remove` returns. Clear your own copy after `remove`, once running turns have ended.
 - **`remove`, then `enable`:** let running turns end before you enable the connection again. If `remove` fails with a deadlock error, call it again.

@@ -6,6 +6,7 @@ import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { parseJson } from './rules.js';
+import { withoutFields } from './sync-records.js';
 import type { Known, MethodAt, Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
@@ -61,6 +62,8 @@ const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000, POLL_MS = 100
 const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
 
 const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
+
+const fieldsAt = ({ fieldAt }: Source, omit: readonly string[]) => omit.flatMap(path => fieldAt?.(path) ?? [path]);
 
 // The generation of a confirmed hold is that of the changes passes after it too, so it does not tell the sweep on its own.
 const isConfirmedSweep = ({ pass, generation, confirmedGeneration }: SyncRow) => pass === 'sweep' && confirmedGeneration === generation;
@@ -259,8 +262,9 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
         proceed(started);
       }
 
+      const omit = fieldsAt(source, claim.omit);
       for await (const { raw, next, done } of stream.pages(client, { args, from: claim.bookmark, lookbackMs, signal: lost.signal })) {
-        const { items, incomplete } = pageItems(raw);
+        const { items, incomplete } = pageItems(omit.length > 0 ? raw.map(item => withoutFields(item, omit)) : raw);
         // Ids that are in another place than the entry says show here, before anything is stored. Later, one odd item must not stop the stream.
         if (incomplete && items.size === 0 && claim.pass === 'full' && claim.bookmark === null) throw new TurnStopped('id_missing');
 
@@ -304,33 +308,41 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
   };
 
   return {
-    async enable<N extends string>(connectionId: string, owner: Owner, { streams, args = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly Known<N, Name>[];
-      args?: Readonly<Partial<Record<Name, Readonly<Record<string, unknown>>>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
+    async enable<N extends string>(connectionId: string, owner: Owner, { streams, args = {}, omit = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly Known<N, Name>[];
+      args?: Readonly<Partial<Record<Name, Readonly<Record<string, unknown>>>>>;
+      /** By stream, the fields to switch off, as `crmRecord` takes their paths: neither stored nor handed over. A stream left out keeps the ones it has. */
+      omit?: Readonly<Partial<Record<Name, readonly string[]>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
       const connection = await connections.get(connectionId);
       if (connection?.tenantId !== owner.tenantId || connection.ownerId !== owner.ownerId) return false;
       const { provider } = connection;
       const source = byProvider.get(provider);
       if (!source) return false;
       const names: readonly string[] = streams ?? Object.keys(source.streams), given: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>> = args;
+      const off: Readonly<Record<string, readonly string[] | undefined>> = omit;
       // Left out in silence, a filter with a misspelt name, or for a stream not enabled here, would copy the records it was meant to keep out.
-      for (const stream of Object.keys(args)) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
+      for (const stream of [...Object.keys(args), ...Object.keys(off)]) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
       const rows = names.map(stream => {
         const declared = streamOf(source, stream);
         if (!declared) throw new TypeError(`stream_unknown: ${stream}`);
         const everySeconds = every ?? (declared.changes ? CHANGES_SECONDS : FULL_SECONDS);
         if (![everySeconds, fullEvery].every(Number.isSafeInteger) || everySeconds < MIN_EVERY_SECONDS || fullEvery < everySeconds) throw new TypeError('every_invalid');
-        return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: given[stream] ?? {}, everySeconds, fullEverySeconds: fullEvery };
+        // Without its id a record cannot be stored.
+        if (off[stream]?.some(path => path === '' || path === 'id') === true) throw new TypeError(`omit_invalid: ${stream}`);
+        return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: given[stream] ?? {}, omit: off[stream] ? [...new Set(off[stream])].sort() : null, everySeconds, fullEverySeconds: fullEvery };
       });
-      for (const row of rows) await enable(row);
+      for (const row of rows) {
+        // Once a full pass has read the stream without them, no record has them. Until then it is done again, so a call that failed half way can be repeated.
+        if (!await enable(row) && row.omit) await store.erase(connectionId, owner, row.stream, fieldsAt(source, row.omit));
+      }
       return true;
     },
-    // It takes any name: a stream that is in no source any more is stopped with it.
+    // This and `remove` take any name: a stream that is in no source any more is stopped with it.
     disable, status,
     syncNow: <N extends string>(connectionId: string, owner: Owner, streams?: readonly Known<N, Name>[]): Promise<number> => syncNow(connectionId, owner, streams),
     restart: <N extends string>(connectionId: string, owner: Owner, stream: Known<N, Name>): Promise<boolean> => restart(connectionId, owner, stream),
     confirmDeletions: <N extends string>(connectionId: string, owner: Owner, stream: Known<N, Name>, count: number): Promise<boolean> => confirmDeletions(connectionId, owner, stream, count),
-    async remove(connectionId: string, owner: Owner): Promise<void> {
-      await remove(connectionId, owner);
+    async remove(connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> {
+      await remove(connectionId, owner, streams);
       if (!webhooks) return;
       // Once the streams are gone, so that nothing done after it changes what it found: a turn that makes the webhook later finds its stream stopped and takes
       // the webhook back itself, and a connection that is enabled again meanwhile keeps it. A failure is reported.

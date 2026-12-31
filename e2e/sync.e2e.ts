@@ -104,6 +104,13 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     expect(await wait()).toBeLessThanOrEqual(1);
   });
 
+  test.each([[''], ['id'], ['name', 'id']])('enable refuses to switch off %j, and a field of a stream it is not enabling, and changes nothing', async (...paths) => {
+    const before = await world.syncRow(connectionId, 'contacts');
+    await expect(worker.enable(connectionId, owner, { omit: { contacts: paths }, every: 90 })).rejects.toThrow(new TypeError('omit_invalid: contacts'));
+    await expect(worker.enable(connectionId, owner, { streams: ['notes'], omit: { contacts: ['name'] }, every: 90 })).rejects.toThrow('stream_unknown: contacts');
+    expect(await world.syncRow(connectionId, 'contacts')).toEqual(before);
+  });
+
   test('enable with new arguments starts the stream over, and stops a worker that is mid-pass, which keeps its claim', async () => {
     const other = await world.syncRow(connectionId, 'notes');
     await world.sql`update integrations.syncs set pass = 'full', last_full_at = now(), claimed_by = 'w', claimed_until = now() + interval '1 hour'
@@ -137,8 +144,8 @@ describe('the sync worker on a real Postgres', { timeout: 30_000 }, () => {
     const time = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u) as string;
     await world.sql`update integrations.syncs set fresh_as_of = now(), last_full_at = now(), reason = 'provider_error', incomplete = true where connection_id = ${connectionId} and stream = 'contacts'`;
     expect(await worker.status(connectionId, owner)).toEqual([
-      { stream: 'contacts', state: 'held', reason: 'provider_error', pass: null, freshAsOf: time, nextRunAt: time, lastFullAt: time, live: 1, deleted: 1, heldDeletions: 30, incomplete: true },
-      { stream: 'notes', state: 'idle', reason: null, pass: null, freshAsOf: null, nextRunAt: time, lastFullAt: null, live: 0, deleted: 0, heldDeletions: 0, incomplete: false }]);
+      { stream: 'contacts', state: 'held', reason: 'provider_error', pass: null, freshAsOf: time, nextRunAt: time, lastFullAt: time, live: 1, deleted: 1, heldDeletions: 30, incomplete: true, omit: [] },
+      { stream: 'notes', state: 'idle', reason: null, pass: null, freshAsOf: null, nextRunAt: time, lastFullAt: null, live: 0, deleted: 0, heldDeletions: 0, incomplete: false, omit: [] }]);
   });
 
   test('confirmDeletions sweeps a held stream between passes, and never a full pass that is part way', async () => {
@@ -470,6 +477,98 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       .map(page => ({ connectionId, ...owner, provider: 'crm', stream: 'contacts', deleted: [], ids: page })));
     expect(changes[0]?.records[0]).toEqual({ id: '1', kind: 'new', raw: rows[0]?.payload });
     expect(events).toEqual([{ type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 5, deleted: 0 }]);
+  });
+
+  // Everything the database holds of the records and the streams, as text.
+  const held = async () => (await world.sql`select r::text as held from integrations.records r union all select s::text from integrations.syncs s`).map(found => String(found.held)).join('\n');
+  const person = (id: number, phone = 'secret-1') => ({ id, name: `n${String(id)}`, phone, custom_fields: { tier: 'gold', salary: 'secret-2' }, emails: [{ value: 'secret-3', label: 'work' }] });
+  const OFF = ['phone', 'custom_fields.salary', 'emails.0.value'];
+
+  test('a field that is switched off is never sent to the database or handed over, and a change of it alone, with no time of the record moved, is no change', async () => {
+    const sent: unknown[] = [], update_time = new Date().toISOString();
+    worker = watching({ query: (text, params) => { sent.push(params); return world.query(text, params); } });
+    for (const id of range(3)) world.crm.put('contacts', { ...person(id), update_time });
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } });
+    await drain();
+    expect((await world.rows(connectionId, 'contacts')).map(found => found.payload)).toEqual(range(3).map(id => expect.objectContaining({ id, name: `n${String(id)}`, custom_fields: { tier: 'gold' } }) as unknown));
+    expect(changes.flatMap(change => change.records.map(record => record.raw))).toEqual((await world.rows(connectionId, 'contacts')).map(found => found.payload));
+    expect((await status())?.omit).toEqual([...OFF].sort());
+
+    changes.length = 0;
+    world.crm.put('contacts', { ...person(1, 'secret-9'), update_time });
+    await again();
+    expect([changes, events.at(-1)]).toEqual([[], expect.objectContaining({ pass: 'changes', changed: 0 })]);
+    world.crm.put('contacts', { ...person(1, 'secret-9'), name: 'renamed' });
+    await again();
+    expect(delivered()).toEqual([['1', 'changed']]);
+    for (const everything of [JSON.stringify(sent), JSON.stringify(changes), await held()]) expect(everything).not.toContain('secret');
+  });
+
+  test('a field switched off later is erased before enable returns, from a record the provider no longer has too, and the app is handed each record without it', async () => {
+    for (const id of range(3)) world.crm.put('contacts', person(id));
+    await sync('contacts');
+    expect(await held()).toContain('secret');
+    world.crm.drop('contacts', 3);
+    changes.length = 0;
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } });
+    expect(await held()).not.toContain('secret');
+    expect((await world.rows(connectionId, 'contacts')).map(found => [found.id, (found.payload as { name: string }).name])).toEqual([['1', 'n1'], ['2', 'n2'], ['3', 'n3']]);
+    await drain();
+    expect(delivered()).toEqual([['1', 'changed'], ['2', 'changed']]);
+    expect(JSON.stringify(changes)).not.toContain('secret');
+
+    // Left out of a later call, as the one after a reconnect, the list stays and nothing starts over.
+    const before = await row();
+    await worker.enable(connectionId, owner, { streams: ['contacts'] });
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: [...OFF, 'phone'].reverse() } });
+    expect(await row()).toEqual(before);
+
+    // An empty list switches every field on again, and the next pass fills them in.
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: [] } });
+    expect(await row()).toMatchObject({ omit: [], last_full_at: null, bookmark: null });
+    await drain();
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ phone: 'secret-1', emails: [{ value: 'secret-3' }] });
+  });
+
+  test('a page that is being handed over while a field is switched off is not saved with it', async () => {
+    worker = watching({}, async page => { if (page === 2) await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } }); });
+    for (const id of range(5)) world.crm.put('contacts', person(id));
+    await sync('contacts');
+    await drain();
+    expect(await ids()).toEqual(range(5).map(String));
+    expect(await held()).not.toContain('secret');
+  });
+
+  test('a call that fails before the stored fields are erased erases them when it is repeated', async () => {
+    world.crm.put('contacts', person(1));
+    await sync('contacts');
+    worker = watching({ query: refusing('set payload = ') });
+    const off = () => worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: OFF } });
+    await expect(off()).rejects.toThrow('connection lost');
+    expect(await off()).toBe(true);
+    expect(await held()).not.toContain('secret');
+  });
+
+  test('the paths are found where the source says its records have the fields', async () => {
+    worker = watching({ sources: [{ ...world.source, fieldAt: path => [`custom_fields.${path}`] }] });
+    world.crm.put('contacts', person(1));
+    await sync('contacts');
+    await worker.enable(connectionId, owner, { streams: ['contacts'], omit: { contacts: ['salary'] } });
+    expect((await world.rows(connectionId, 'contacts'))[0]?.payload).toMatchObject({ phone: 'secret-1', custom_fields: { tier: 'gold' } });
+    expect(await held()).not.toContain('secret-2');
+    await drain();
+    expect(await held()).not.toContain('secret-2');
+  });
+
+  test('remove with a list erases those kinds of record and leaves the others syncing', async () => {
+    put('contacts', 1);
+    put('notes', 1, 2);
+    await sync('contacts', 'notes');
+    await worker.remove(connectionId, { ...owner, ownerId: 'someone-else' }, ['contacts']);
+    expect(await ids()).toEqual(['1']);
+    await worker.remove(connectionId, owner, ['contacts']);
+    expect([await ids(), await ids('notes')]).toEqual([[], ['1', '2']]);
+    expect(await worker.status(connectionId, owner)).toMatchObject([{ stream: 'notes', state: 'idle', live: 2 }]);
   });
 
   test('a changes pass over unchanged records writes no rows', async () => {

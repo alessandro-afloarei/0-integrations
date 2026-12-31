@@ -361,7 +361,7 @@ describe('the HubSpot source', () => {
 
   test('it has six streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, wakes, ...source } = hubspotCrm();
-    expect(source).toEqual({ entry: hubspot, minIntervalMs: 200 });
+    expect(source).toEqual({ entry: hubspot, fieldAt: expect.any(Function) as unknown, minIntervalMs: 200 });
     expect(wakes).toBeTypeOf('function');
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
       .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);

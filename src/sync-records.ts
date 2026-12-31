@@ -18,3 +18,19 @@ const stripped = (_key: string, value: unknown) => (typeof value === 'string' ? 
   : isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [bare(key), inner])) : value);
 
 export const storedPayload = (raw: unknown): string => JSON.stringify(raw, stripped);
+
+/** The keys a path may stand for, as `readPath` reads it: `a.b` is the key `a.b`, and the key `b` in `a`. */
+export function keysOf(path: string): string[][] {
+  const dot = path.indexOf('.');
+  return [[path], ...dot === -1 ? [] : keysOf(path.slice(dot + 1)).map(keys => [path.slice(0, dot), ...keys])];
+}
+
+function omitted(record: Record<string, unknown>, [key = '', ...rest]: readonly string[]): Record<string, unknown> {
+  if (!Object.hasOwn(record, key)) return record;
+  const inner = record[key];
+  // A path into a list leaves out the list: its other items hold the same kind of thing.
+  if (rest.length === 0 || Array.isArray(inner)) return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+  return isRecord(inner) ? { ...record, [key]: omitted(inner, rest) } : record;
+}
+/** The item without the fields the paths name. */
+export const withoutFields = (item: unknown, paths: readonly string[]): unknown => (isRecord(item) ? paths.flatMap(keysOf).reduce(omitted, item) : item);

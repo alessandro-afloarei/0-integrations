@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest';
 import type { Query } from '0-integrations/postgres';
 // Not a package export: these statements are private, and their races need two connections on one row.
+import { withoutFields } from '../dist/sync-records.js';
 import { syncStore, type Claim, type SyncRow } from '../dist/sync-store.js';
 import { queryOf, testDatabase } from './support/database.js';
 import { openRace } from './support/race.js';
@@ -26,7 +28,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
   beforeEach(() => race.pool`truncate integrations.syncs, integrations.records`);
 
   const add = async (stream = 'contacts', connectionId: string = randomUUID()) => {
-    await store.enable({ connectionId, stream, ...owner, provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60 });
+    await store.enable({ connectionId, stream, ...owner, provider: 'crm', args: {}, omit: null, everySeconds: 60, fullEverySeconds: 60 });
     return connectionId;
   };
   const held = (row: SyncRow | null): SyncRow & Claim => {
@@ -107,7 +109,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
     const saved = await store.savePage(claim, { bookmark: { page: 'B' }, incomplete: true, seen: [],
       changed: [{ id: '1', hash: 'h1', payload: '{"id":1,"note":"it\'s \\"$1\\""}' }, { id: '"2"', hash: 'h2', payload: null }] }, 10 * MINUTE);
     expect(await race.pool`select from integrations.syncs where claimed_until > now() + interval '9 minutes'`).toHaveLength(1);
-    expect(saved).toEqual({ connectionId: claim.connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60,
+    expect(saved).toEqual({ connectionId: claim.connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, omit: [], everySeconds: 60, fullEverySeconds: 60,
       pass: 'full', bookmark: { page: 'B' }, generation: 1, revision: 2, passStartedAt: claim.passStartedAt, lastFullAt: null, incomplete: true,
       state: 'syncing', reason: null, attempts: 0, restarts: 0, heldDeletions: 0, confirmedGeneration: null });
     expect(claim.passStartedAt).toMatch(/^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/u);
@@ -115,6 +117,51 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
       { id: '1', hash: 'h1', payload: { id: 1, note: 'it\'s "$1"' }, generation: 1, missing: null, deleted: false }]);
     await store.savePage({ ...claim, revision: 2 }, { bookmark: null, incomplete: false, changed: [], seen: ['1'] }, MINUTE);
     expect(await race.pool`select bookmark is null as empty, incomplete from integrations.syncs`).toEqual([{ empty: true, incomplete: true }]);
+  });
+
+  test('fields erased from stored records leave what is left of a record that is read without them, however a path meets it', async () => {
+    const payloads: Record<string, unknown>[] = [{ id: 1, a: 'x', b: 'y' }, { id: 1, a: { b: 'x', c: 'y' } }, { id: 1, a: { b: { c: 'x', d: 'y' } } }, { id: 1, 'a.b': 'x', a: { b: 'y', c: 1 } },
+      { id: 1, a: { 'b.c': 'x', b: { c: 'y', d: 1 } } }, { id: 1, 'a.b.c': 'x', 'a.b': { c: 'y' } }, { id: 1, a: [{ b: 'x' }, { b: 'y' }], b: [1] }, { id: 1, a: { b: [{ c: 'x' }], d: 1 } },
+      { id: 1, a: [] }, { id: 1, a: null }, { id: 1, a: { b: null } }, { id: 1, a: {} }, { id: 1, b: 'y' }, { id: 1, a: 7, '0': { '1': 'x' } }, { id: 1, 'it\'s "$5" {a,b}': 'x', '': 'y' }];
+    const asked = [['a'], ['a.b'], ['a.b.c'], ['a.0'], ['a.0.b'], ['a.b.0.c'], ['a.b', 'a.b.c', 'b'], ['a.b.c', 'a'], ['0.1'], ['it\'s "$5" {a,b}'], ['none', 'a.none.x'], ['a..b', 'a.']];
+    const connectionId = await add();
+    for (const paths of asked) {
+      await race.pool`truncate integrations.records`;
+      await race.pool`insert into integrations.records (connection_id, stream, id, tenant_id, hash, payload, generation, changed_at)
+        select ${connectionId}, 'contacts', at::text, 'tenant', 'h', payload, 1, 'epoch' from jsonb_array_elements(${race.pool.json(payloads)}) with ordinality as p(payload, at)`;
+      await store.erase(connectionId, owner, 'contacts', paths);
+      const left = await race.pool`select payload, changed_at > 'epoch' as changed from integrations.records order by id::integer`;
+      expect([paths, left.map(record => record.payload as unknown)]).toEqual([paths, payloads.map(payload => withoutFields(payload, paths))]);
+      // Only a record that lost something is written.
+      expect(left.map(record => record.changed as unknown)).toEqual(payloads.map(payload => JSON.stringify(withoutFields(payload, paths)) !== JSON.stringify(payload)));
+    }
+  });
+
+  test('without postgres-008.sql a stream that is there goes on, with nothing switched off, and enable says what is missing', async () => {
+    const connectionId = await add();
+    await race.pool`alter table integrations.syncs drop column omit`;
+    try {
+      expect(await store.claim('a', MINUTE)).toMatchObject({ connectionId, omit: [] });
+      expect(await store.status(connectionId, owner)).toMatchObject([{ omit: [] }]);
+      await expect(add()).rejects.toThrow('column "omit"');
+    } finally {
+      await race.pool.unsafe(await readFile(new URL('../dist/postgres-008.sql', import.meta.url), 'utf8'));
+    }
+    expect(await store.status(connectionId, owner)).toMatchObject([{ omit: [] }]);
+  });
+
+  test('more fields than one statement takes are all erased, of this owner\'s stream and no other', async () => {
+    const [mine, another] = [await add(), await add()], paths = Array.from({ length: 120 }, (_, at) => `properties.f${String(at)}`);
+    await store.enable({ connectionId: mine, stream: 'notes', ...owner, provider: 'crm', args: {}, omit: null, everySeconds: 60, fullEverySeconds: 60 });
+    const payload = { id: 1, properties: Object.fromEntries(['kept', ...paths.map(path => path.slice(11))].map(name => [name, 'x'])) };
+    for (const [connection, stream] of [[mine, 'contacts'], [mine, 'notes'], [another, 'contacts']] as const) await race.pool`insert into integrations.records
+      (connection_id, stream, id, tenant_id, hash, payload, generation) values (${connection}, ${stream}, '1', 'tenant', 'h', ${race.pool.json(payload)}, 1), (${connection}, ${stream}, '2', 'tenant', 'h', null, 1)`;
+    await store.erase(mine, { ...owner, ownerId: 'someone-else' }, 'contacts', paths);
+    const kept = async () => (await race.pool`select connection_id = ${mine} and stream = 'contacts' as erased, payload from integrations.records where id = '1' order by 1 desc`)
+      .map(record => Object.keys((record.payload as typeof payload).properties).length);
+    expect(await kept()).toEqual([121, 121, 121]);
+    await store.erase(mine, owner, 'contacts', paths);
+    expect(await kept()).toEqual([1, 121, 121]);
   });
 
   test.each([{ revision: 0 }, { revision: 2 }, { worker: 'b' }, { stream: 'notes' }])('a page of a claim with %j writes nothing at all', async change => {
@@ -357,7 +404,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
   test('enable with new arguments voids a hold that was found under the old ones', async () => {
     const connectionId = await holdThirty();
     await race.pool`update integrations.syncs set incomplete = true`;
-    await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: { org_id: 9 }, everySeconds: 60, fullEverySeconds: 60 });
+    await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: { org_id: 9 }, omit: null, everySeconds: 60, fullEverySeconds: 60 });
     const [status] = await store.status(connectionId, owner);
     const confirmed = await store.confirm(connectionId, owner, 'contacts', 30);
     expect({ confirmed, deleted: await sweep() }).toEqual({ confirmed: false, deleted: 0 });
@@ -552,7 +599,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
     const connectionId = await holdThirty();
     const again = async (args = {}) => {
       await store.disable(connectionId, owner);
-      await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args, everySeconds: 60, fullEverySeconds: 60 });
+      await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args, omit: null, everySeconds: 60, fullEverySeconds: 60 });
       return row();
     };
     expect(await again()).toMatchObject({ state: 'held', held_deletions: 30, fresh_as_of: expect.any(Date) as Date });
@@ -565,7 +612,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
 
   test('enable writes the owner it was given', async () => {
     const connectionId = await add();
-    await store.enable({ connectionId, stream: 'contacts', tenantId: 'new-tenant', ownerId: 'new-owner', provider: 'crm', args: {}, everySeconds: 60, fullEverySeconds: 60 });
+    await store.enable({ connectionId, stream: 'contacts', tenantId: 'new-tenant', ownerId: 'new-owner', provider: 'crm', args: {}, omit: null, everySeconds: 60, fullEverySeconds: 60 });
     expect(await row()).toMatchObject({ tenant_id: 'new-tenant', owner_id: 'new-owner' });
   });
 
@@ -578,7 +625,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
 
   test('a shorter schedule and syncNow cut no wait of a provider or a failure short, and syncNow retries only a stream that waits for a person', async () => {
     const connectionId = await add(), wait = { reason: 'rate_limited', retryMs: 60 * MINUTE, counted: false } as const;
-    await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, everySeconds: 120, fullEverySeconds: 120 });
+    await store.enable({ connectionId, stream: 'contacts', ...owner, provider: 'crm', args: {}, omit: null, everySeconds: 120, fullEverySeconds: 120 });
     await store.fail(await due(), wait);
     await add('contacts', connectionId);
     expect(await store.syncNow(connectionId, owner)).toBe(0);

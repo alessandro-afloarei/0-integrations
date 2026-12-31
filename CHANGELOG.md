@@ -27,6 +27,10 @@
   `stream` it can get. Before, each failed as the app ran, and a misspelt filter in `args` of `catalogueSource` was left out in silence. A name typed as `string` compiles as before, and so does a call with type arguments of its own, such as `crmRecord<'contacts'>(…)`.
   To upgrade: a new compile error here names something that failed or did nothing. `hubspotCrm().streams[name]` and the same on the other ready sources now need a `name` typed as
   `CrmStream`.
+- **Fields and kinds of record that a customer switches off never reach your database.** `enable` takes `omit`, such as `{ contacts: ['phone'] }`: the worker takes those fields
+  out of each record before it stores it or hands it over. Switched off later, they are erased from the stored records too. `remove` takes a list of streams, to erase one
+  kind of record and go on with the others. It needs the new [postgres-008.sql](src/postgres-008.sql), which adds a column to `integrations.syncs`: apply it before
+  you deploy this version, since `enable` fails without it. See the [sync guide](docs/modules/sync.md#switch-off-fields-and-kinds-of-record).
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.

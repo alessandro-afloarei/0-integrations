@@ -185,6 +185,11 @@ function checkNames() {
   void worker.enable('c1', owner, { streams: ['issues', 'contact'] });
   // @ts-expect-error no such stream to filter
   void worker.enable('c1', owner, { args: { issue: { teamId: '1' } } });
+  void worker.enable('c1', owner, { omit: { contacts: ['Phone'] } });
+  // @ts-expect-error no such stream to switch fields off in
+  void worker.enable('c1', owner, { omit: { contact: ['Phone'] } });
+  // A kind of record that has left the sources is erased by its name.
+  void worker.remove('c1', owner, ['tickets']);
   // @ts-expect-error no such stream
   void worker.syncNow('c1', owner, ['contact']);
   // @ts-expect-error no such stream
