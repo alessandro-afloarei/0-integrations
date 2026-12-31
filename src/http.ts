@@ -423,9 +423,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
   const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
   const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
-  const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted(input.pace?.(ask).catch((error: unknown) => {
-    throw progress.unsure ? withOutcome(error, 'unknown') : error;
-  }) ?? Promise.resolve(0), signal);
+  const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted((async () => {
+    try { return await input.pace?.(ask) ?? 0; } catch (error) { throw progress.unsure ? withOutcome(error, 'unknown') : error; }
+  })(), signal);
   async function pace(progress: Progress, signal?: AbortSignal): Promise<void> {
     if (input.pace) {
       const shared = await askPace({ maxWaitMs }, progress, signal);

@@ -100,10 +100,12 @@ describe('what became of a call', () => {
     expect(await answers([status(503), status(422)], {}, defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status: 503 }] } } }))).toBe('unknown');
     expect(await answers([status(408)], {}, defineProvider({ ...baseEntry, errors: { rules: [{ when: { status: 408 }, code: 'request_failed' }] } }))).toBe('unknown');
     // What stops the next attempt before it leaves: the app's own pace, and the address guard.
-    const limited = new ProviderHttpError('rate_limited', null);
-    let paces = 0;
-    expect(await answers([status(500)], { pace: () => (paces++ === 0 ? Promise.resolve(0) : Promise.reject(limited)) })).toBe('unknown');
-    expect(limited.outcome).toBe('refused');
+    for (const fail of [(error: Error) => Promise.reject(error), (error: Error) => { throw error; }]) {
+      const limited = new ProviderHttpError('rate_limited', null);
+      let paces = 0;
+      expect(await answers([status(500)], { pace: () => (paces++ === 0 ? Promise.resolve(0) : fail(limited)) })).toBe('unknown');
+      expect(limited.outcome).toBe('refused');
+    }
     let sent = 0;
     const guarded = await api(() => (sent++ === 0 ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(refusal())), {}, entry).json('/x', again).catch((error: unknown) => error);
     expect([refused(guarded), guarded]).toEqual([true, expect.objectContaining({ outcome: 'unknown', detail: 'address_blocked' })]);
