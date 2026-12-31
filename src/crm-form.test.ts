@@ -67,9 +67,9 @@ test('HubSpot: where it does not say what is required, the form does not either,
   expect([fields.map(({ name }) => name).includes('currency'), fields.filter(({ required }) => required).map(({ name }) => name)]).toEqual([false, ['name', 'stageId']]);
 });
 
-test('which phone or which part of an address the account asks for is said', async () => {
+test('which phone or which part of an address the account asks for is said, with the first phone that a second one takes', async () => {
   const { fields } = await form('hubspot', 'contacts', [answer(/schemas/u, { effectiveRequiredProperties: ['mobilephone', 'city'] }), answer(/properties/u, { results: ['phone', 'mobilephone', 'address', 'city', 'zip'].map(name => property(name)) })]);
-  expect(fields.slice(0, 1)).toEqual([{ name: 'phones', label: 'Phones', custom: false, required: true, parts: [{ label: 'HubSpot phone', required: false }, { label: 'HubSpot mobilephone', required: true }] }]);
+  expect(fields.slice(0, 1)).toEqual([{ name: 'phones', label: 'Phones', custom: false, required: true, parts: [{ label: 'HubSpot phone', required: true }, { label: 'HubSpot mobilephone', required: true }] }]);
   expect(fields.find(({ name }) => name === 'addresses')).toEqual({ name: 'addresses', label: 'Addresses', custom: false, required: true, parts: [{ name: 'street', label: 'HubSpot address', required: false },
     { name: 'city', label: 'HubSpot city', required: true }, { name: 'postalCode', label: 'HubSpot zip', required: false }] });
 });
@@ -77,6 +77,9 @@ test('which phone or which part of an address the account asks for is said', asy
 test('Salesforce: a field the person may not see is not on the form, and one that Salesforce fills in is not required', async () => {
   const { fields } = await form('salesforce', 'contacts', CONTACTS.salesforce);
   expect(fields.map(({ name, custom, required }) => [name, custom, required])).toEqual([['firstName', false, false], ['lastName', false, true], ['emails', false, true], ['companyId', false, false], ['ownerId', false, false], ['Tier__c', true, true]]);
+  // One that the person may see and not write leaves the others.
+  const partly = await form('salesforce', 'contacts', [answer(/describe$/u, { fields: [describe_('LastName'), describe_('Phone'), describe_('MobilePhone', { createable: false }), describe_('Title', { createable: false }), describe_('MailingCity'), describe_('MailingStreet', { createable: false })] })]);
+  expect(partly.fields.map(({ name, parts }) => [name, parts?.map(({ label }) => label)])).toEqual([['lastName', undefined], ['phones', ['Salesforce Phone']], ['addresses', ['Salesforce MailingCity']]]);
   // The first phone and the first address go to fields this person does not see. What the org requires of the second address is on the form by itself.
   const hidden = await form('salesforce', 'contacts', [answer(/describe$/u, { fields: [describe_('LastName'), describe_('MobilePhone'), describe_('OtherStreet'), describe_('OtherCity', { nillable: false })] })]);
   expect(hidden.fields.map(({ name, custom, required }) => [name, custom, required])).toEqual([['lastName', false, true], ['OtherCity', true, true]]);

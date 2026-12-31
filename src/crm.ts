@@ -178,13 +178,17 @@ export async function crmForm<P extends string>(provider: Known<P, CrmProvider>,
   const { as, always, needs, defined } = FORMING[provider], listed = await defined(client, stream), byKey = new Map(listed.map(field => [field.key, field]));
   const names = new Map<string, readonly string[]>(Object.entries(as[stream])), taken = [...names.values()].flat();
   const common = Object.entries(WRITING[provider].fields[stream]).flatMap(([name, field]): CrmFormField[] => {
-    const keys = names.get(name) ?? [], found = keys.flatMap(key => byKey.get(key) ?? []);
+    const keys = names.get(name) ?? [], there = keys.flatMap(key => byKey.get(key) ?? []), found = there.filter(({ writable }) => writable);
+    const missing = there.length > 0 ? found.length === 0 : keys.length > 0 && ![...always?.[stream] ?? [], ...needs[stream]].includes(name);
     // The first phone goes to the first of its fields, so without that one a phone would be refused.
-    if (name === 'phones' && found.length > 0 && found[0]?.key !== keys[0]) return [];
-    if (field === 'unsupported' || found.some(({ writable }) => !writable) || (names.has(name) && found.length === 0 && ![...always?.[stream] ?? [], ...needs[stream]].includes(name))) return [];
+    if (field === 'unsupported' || missing || (name === 'phones' && found.length > 0 && found[0]?.key !== keys[0])) return [];
     // The account's word is of one of its fields. A field that is several of them, or a part of one, has none.
     const [one] = keys.length === 1 && taken.filter(key => key === keys[0]).length === 1 ? found : [];
-    const parts = keys.length > 1 ? found.map(({ key, label, required }) => ({ ...name === 'addresses' && { name: ADDRESS[keys.indexOf(key)] }, label, ...required !== undefined && { required } })) : [];
+    const parts = keys.length < 2 ? [] : found.map(({ key, label, required }, index) => {
+      // The phones are written in their order, so a second one takes a first.
+      const asked = required === true || (name === 'phones' && found.slice(index).some(later => later.required)) ? true : required;
+      return { ...name === 'addresses' && { name: ADDRESS[keys.indexOf(key)] }, label, ...asked !== undefined && { required: asked } };
+    });
     const required = needs[stream].includes(name) || found.some(each => each.required) || (found.some(each => each.required === false) ? false : undefined);
     return [{ name, label: one?.label ?? worded(name), custom: false, ...required !== undefined && { required }, ...one && { type: one.type, ...one.options && { options: one.options } }, ...parts.length > 0 && { parts } }];
   });
