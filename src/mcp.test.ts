@@ -138,3 +138,12 @@ test('a client reads a connection through the pair of tools, a page at a time', 
   // Every request stood alone: the stateless revision, with no session.
   expect(sent.every(request => request.headers.get('mcp-protocol-version') === '2026-07-28' && !request.headers.has('mcp-session-id'))).toBe(true);
 });
+
+test('a model is told when a write may have been done, and only then', async () => {
+  const failing = (name: string, kind: AgentTool['kind'], ...error: ConstructorParameters<typeof ProviderHttpError>) => tool(name, kind, () => Promise.reject(new ProviderHttpError(...error)));
+  const tools = [failing('create', 'write', 'unavailable', 502), failing('delete', 'delete', 'unavailable', null), failing('refused', 'write', 'request_failed', 422), failing('read', 'read', 'unavailable', 502)];
+  const { mcp } = await connect(mcpHandler({ name: 'acme', version: '2.0.0' }), () => tools, 'auto');
+  const said = await Promise.all(tools.map(async ({ name }) => (await mcp.callTool({ name, arguments: {} })).content));
+  const unsure = [{ type: 'text', text: 'unavailable: it may have been done, so look before you do it again' }];
+  expect(said).toEqual([unsure, unsure, [{ type: 'text', text: 'request_failed' }], [{ type: 'text', text: 'unavailable' }]]);
+});

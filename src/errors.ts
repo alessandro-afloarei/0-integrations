@@ -1,13 +1,28 @@
 export type ProviderErrorCode = 'rejected' | 'rate_limited' | 'unavailable' | 'not_found' | 'request_failed' | 'invalid_response';
 
+/**
+ * What became of the call: `not_sent` never reached the provider, `refused` was answered with a no, and `unknown` may have been done.
+ * Only `unknown` has to be looked up before a write is made again.
+ */
+export type Outcome = 'not_sent' | 'refused' | 'unknown';
+
+// Sure only where the provider said no. A 408, a 5xx or a redirect may come after the work was done, and so may an answer that cannot be read. A 501 is of a call it does not have.
+const outcomeOf = (code: ProviderErrorCode, status: number | null): Outcome => (status === 501 ? 'refused'
+  : code === 'unavailable' || code === 'invalid_response' || (status === null ? code === 'request_failed' : status >= 500 || (status >= 300 && status < 400)) ? 'unknown' : 'refused');
+
 export class ProviderHttpError extends Error {
   readonly retryAfterMs: number | null;
+  readonly outcome: Outcome;
+  /** What the provider calls the request, for its support to find it. */
+  readonly requestId: string | null;
 
   constructor(readonly code: ProviderErrorCode, readonly status: number | null, readonly detail: string | null = null,
-    metadata: { retryAfterMs?: number | null } = {}) {
+    metadata: { retryAfterMs?: number | null; outcome?: Outcome; requestId?: string | null } = {}) {
     super(code);
     this.name = 'ProviderHttpError';
     this.retryAfterMs = metadata.retryAfterMs ?? null;
+    this.outcome = metadata.outcome ?? outcomeOf(code, status);
+    this.requestId = metadata.requestId ?? null;
   }
 }
 
