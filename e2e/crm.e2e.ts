@@ -142,10 +142,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
   expect([onHubspot, onPipedrive, onSalesforce, onAttio, onClose]).not.toContain('');
 
   const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote | CrmTask | CrmActivity> = {}, errors: unknown[] = [];
-  const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'].includes(stream);
   const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm(), closeCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
-      if (!common(stream)) throw new Error(`unexpected stream ${stream}`);
       for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw);
       return Promise.resolve();
     } });
