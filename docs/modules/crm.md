@@ -88,6 +88,33 @@ const fields = await crmFields('hubspot', 'companies', api);
 - **The sync must have read the field.** All five sources read a customer's own fields unless you give `hubspotCrm({ properties })` or `salesforceCrm({ fields })` a list: then name them there too.
 - **The common fields are not replaced.** A name in `fields` that is also a common one is only in `custom`.
 
+## A CRM of your own
+
+A CRM the library has no source for is read in the same shape once you say how its records read. Describe the provider with [`defineProvider`](catalogue.md), sync it with [`catalogueSource`](sync.md#syncworker), and write a `CrmShape` with the streams it has:
+
+```ts
+import { crmRecord, type CrmShape } from '0-integrations/crm';
+
+const known = (value: unknown) => (typeof value === 'string' ? value : null);
+const acmeShape: CrmShape<'contacts'> = { streams: { contacts: {
+  firstName: fields => known(fields.given_name), lastName: fields => known(fields.family_name),
+  emails: fields => (typeof fields.mail === 'string' ? [fields.mail] : []),
+  updatedAt: fields => known(fields.changed), createdAt: 'unsupported',
+  phones: 'unmapped', jobTitle: 'unsupported', companyId: 'unsupported', addresses: 'unsupported', ownerId: 'unsupported',
+} } };
+
+const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), catalogueSource(acme, { contacts: { operation: 'people.list' } })],
+  onChanges: async ({ provider, stream, records }) => {
+    if (stream !== 'contacts') return;
+    for (const { raw } of records) await saveContact(crmRecord(provider === 'acme' ? acmeShape : provider, stream, raw));
+  } });
+```
+
+- **Every common field is stated:** a function that reads it, `'unsupported'` where the CRM has no place for it, or `'unmapped'` where it keeps it in a form you do not read. The compiler names the ones you left out. [`crmGaps`](#why-a-field-has-no-value) takes the shape too and gives these reasons.
+- **What a function gets:** the record's fields, then the whole record. They are the same unless the shape has `at`, which says where the fields are: `at: raw => raw.data`. Its answer is used as it is, so give times as ISO 8601 text and ids as text, as the other CRMs' records have them.
+- **`null` or absent:** answer `null`, or `[]` for a list, for a field the record left empty, and `undefined` for one that a record of its kind cannot have.
+- **A customer's own fields** work as above: the paths start where the fields are. `crmFields` lists only the five CRMs' fields.
+
 ## What each provider fills
 
 | Field | HubSpot | Pipedrive | Salesforce | Attio | Close |
@@ -179,7 +206,7 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 
 ## Limits to know
 
-- **Five providers:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, Attio and Close. Any other throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
+- **Five providers by name:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, Attio and Close: the type `CrmProvider`. Any other needs [a shape of your own](#a-crm-of-your-own). A misspelt name does not compile. One that is only known as text, such as a column of a stored row, throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty: [`crmGaps`](#why-a-field-has-no-value) says `unread` for it when you pass that list. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -257,7 +257,7 @@ const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 // The streams a webhook's event wakes. A subscription to one kind of object names it before the dot, as in `contact.creation`, and a generic one, `object.creation`,
 // has the object's type id: https://developers.hubspot.com/docs/api-reference/latest/crm/understanding-the-crm#object-type-ids, read 2026-12-30.
 // A generic change of an association has the type ids of its two sides instead, and both are woken.
-const WOKEN = new Map(Object.entries({ contact: 'contacts', company: 'companies', deal: 'deals',
+const WOKEN = new Map(Object.entries<CrmStream>({ contact: 'contacts', company: 'companies', deal: 'deals',
   '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-46': 'notes', '0-27': 'tasks', '0-48': 'activities', '0-47': 'activities' }));
 
 const definedSchema = z.object({ results: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), hidden: z.boolean().optional(), hubspotDefined: z.boolean().optional(),
@@ -274,7 +274,7 @@ export const hubspotCrmFields: CrmFieldList = async (client, stream) => parseAns
  * Contacts, companies, deals, notes, tasks and activities (calls and meetings) for `syncWorker`, with every property of the account, or only the ones named here,
  * and the account's owners and deal stages.
  */
-export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): Source<typeof hubspot> {
+export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): Source<typeof hubspot, CrmStream> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   // A stream of several objects reads them one after the other, and stores each record with the object it is.
   const stream = (name: string, first: Searched, ...others: readonly Searched[]): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
@@ -361,7 +361,7 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     // A delivery is a list of events, each with its account in `portalId`. HubSpot's own pages name an event's kind `subscriptionType` in the field table
     // and `eventType` in an example, so either is read.
     wakes: body => {
-      const woken = new Map<string, Set<string>>();
+      const woken = new Map<string, Set<CrmStream>>();
       for (const event of Array.isArray(body) ? body : []) {
         if (!isRecord(event)) continue;
         const account = text(event.portalId), kind = text(event.subscriptionType) ?? text(event.eventType) ?? '';

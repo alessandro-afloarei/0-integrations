@@ -42,9 +42,10 @@ type Reads<V> = (fields: CrmRaw, raw: CrmRaw) => V | undefined;
 /**
  * How one provider's records read in the common shape, field by field. Every common field is stated: how it reads, `unsupported` where the provider has no place
  * for it, or `unmapped` where it keeps the thing in a form the field does not read. `at` is where a record has the provider's fields: the record itself by default.
+ * An app writes one for a CRM of its own, with the streams it reads: `CrmShape<'contacts' | 'deals'>`.
  */
-export type CrmShape = { readonly at?: (raw: CrmRaw) => CrmRaw;
-  readonly streams: { readonly [S in CrmStream]: { readonly [F in keyof Common<S>]-?: Reads<Exclude<Common<S>[F], undefined>> | 'unsupported' | 'unmapped' } } };
+export type CrmShape<Streams extends CrmStream = CrmStream> = { readonly at?: (raw: CrmRaw) => CrmRaw;
+  readonly streams: { readonly [S in Streams]: { readonly [F in keyof Common<S>]-?: Reads<Exclude<Common<S>[F], undefined>> | 'unsupported' | 'unmapped' } } };
 
 // An id is text in the common shape, whether the provider sends text or a whole number.
 export const text = (value: unknown) => (typeof value === 'number' ? String(value) : typeof value === 'string' && value !== '' ? value : null);

@@ -14,20 +14,28 @@ export type Followed = { url: string; secret: string; account: string; signal?: 
  * with the streams that may have changed there.
  * `follow`: has the provider send the account's webhooks to the app, and is called again and again: it finds what is there already. `unfollow` takes that back.
  */
-export type Source<E extends Entry = Entry> = { entry: E; minIntervalMs?: number; streams: Readonly<Record<string, Stream<Client<E>>>>;
-  wakes?: (body: unknown) => readonly { account: string; streams: readonly string[] }[];
+export type Source<E extends Entry = Entry, Name extends string = string> = { entry: E; minIntervalMs?: number; streams: Readonly<Record<Name, Stream<Client<E>>>>;
+  wakes?: (body: unknown) => readonly { account: string; streams: readonly Name[] }[];
   follow?(client: Client<E>, to: Followed): Promise<void>; unfollow?(client: Client<E>, to: Omit<Followed, 'secret'>): Promise<void> };
+/** A name that is written out has to be one of `Names`. One the compiler knows only as text, such as a column of a stored row, is checked when it is used. */
+export type Known<Given extends string, Names extends string> = string extends Given ? Given : Names;
+export type MethodAt<T, K> = K extends `${infer H}.${infer R}` ? H extends keyof T ? MethodAt<T[H], R> : never : K extends keyof T ? T[K] : never;
+// The arguments of a paged operation, or any where the operation is known only as text.
+type Fixed<E extends Entry, K> = MethodAt<Client<E>, K> extends (args: infer A, ...rest: never) => unknown ? Partial<A> : never;
 type Walking = { walk: (operation: string, args: StreamInput['args'], options: Omit<StreamInput, 'args'>) => AsyncIterable<StreamPage> };
 
-export function catalogueSource<const E extends Entry>(entry: E,
-  streams: Readonly<Record<string, { operation: string; args?: Readonly<Record<string, unknown>>; stable?: true }>>,
-  options?: { minIntervalMs?: number }): Source<E> {
-  const { operations = {} }: Entry = entry;
+/** Reads paged operations of a catalogue entry as streams, each under a name of the app's. A stream's `args` win over the ones given to `enable`. */
+export function catalogueSource<const E extends Entry, const Operations extends Readonly<Record<string, string>> = Readonly<Record<string, string>>>(entry: E,
+  streams: { readonly [N in keyof Operations]: { operation: Known<Operations[N], Parameters<Client<E>['walk']>[0]>; args?: Fixed<E, Operations[N]>; stable?: true } },
+  options?: { minIntervalMs?: number }): Source<E, keyof Operations & string>;
+export function catalogueSource(entry: Entry, streams: Readonly<Record<string, { operation: string; args?: Readonly<Record<string, unknown>>; stable?: true }>>,
+  options?: { minIntervalMs?: number }): Source {
+  const { operations = {} } = entry;
   return { entry, ...options, streams: Object.fromEntries(Object.entries(streams).map(([name, { operation, args: fixed, stable }]) => {
     const declared = Object.hasOwn(operations, operation) ? operations[operation] : undefined;
     if (declared?.paging === undefined) throw new TypeError(`stream_unpaged: ${name}`);
     return [name, { changes: declared.since !== undefined, stable: stable === true,
-      async *pages(client: Client<E>, { args, from, lookbackMs, signal }: StreamInput) {
+      async *pages(client: Client<Entry>, { args, from, lookbackMs, signal }: StreamInput) {
         const walk = (client as unknown as Walking).walk(operation, { ...args, ...fixed }, { from, lookbackMs, signal });
         for await (const { raw, next, done } of walk) yield { raw, next, done };
       } }];

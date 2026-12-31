@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { signInWith } from '../catalogue.js';
 import { attio } from '../catalogue/attio.js';
 import { client as open } from '../client.js';
+import type { CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { GOOD_KEY, providerKit, type Recording } from '../kit.test-support.js';
 import type { Checkpoint } from '../paging.js';
@@ -191,12 +192,12 @@ test('the Attio source has eight streams that read their whole list on every pas
   expect(source.minIntervalMs).toBeGreaterThan(100);
 });
 
-const readStream = async (stream: string, routes: readonly Route[], { args = {}, from = null, token = 'att_k' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
+const readStream = async (stream: CrmStream, routes: readonly Route[], { args = {}, from = null, token = 'att_k' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
   const fake = fakeFetch(routes), pages: StreamPage[] = [];
   const asked = () => fake.calls.map(({ method, url, body }) => `${method} ${url.slice(BASE.length)}${body && ` ${body}`}`);
   const api = open(signInWith(attio, 'key'), { token, fetch: fake.fetch });
   try {
-    for await (const page of attioCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+    for await (const page of attioCrm().streams[stream].pages(api, { args, from, lookbackMs: 0, signal: new AbortController().signal })) pages.push(page);
   } catch (error) {
     return { pages, asked: asked(), error };
   }

@@ -39,7 +39,7 @@ test('a stream walks with the connection\'s arguments under its fixed ones, and 
   const { signal } = new AbortController();
   const pass = async (from: Parameters<NonNullable<typeof contacts>['pages']>[1]['from']) => {
     const pages = [];
-    for await (const page of contacts?.pages(api, { args: { org: 'a', limit: 1 }, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
+    for await (const page of contacts.pages(api, { args: { org: 'a', limit: 1 }, from, lookbackMs: 300_000, signal })) pages.push(page);
     return pages;
   };
   const [page] = await pass(null);

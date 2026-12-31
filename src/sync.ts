@@ -6,7 +6,7 @@ import { sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { parseJson } from './rules.js';
-import type { Source } from './sync-source.js';
+import type { Known, MethodAt, Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import type { Connection, ConnectionStore } from './vault.js';
@@ -17,7 +17,6 @@ export { catalogueSource, type Followed, type Source, type Stream, type StreamIn
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
-type MethodAt<T, K> = K extends `${infer H}.${infer R}` ? H extends keyof T ? MethodAt<T[H], R> : never : K extends keyof T ? T[K] : never;
 type Method<C extends Walking, K> = string extends Parameters<C['walk']>[0] ? (args?: Readonly<Record<string, unknown>>) => AsyncGenerator : MethodAt<C, K>;
 type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
 type Operation<C extends Walking, K> = K extends unknown ? { operation: K; onPage: (page: Page<Method<C, K>>) => Promise<unknown> }
@@ -45,8 +44,11 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
   });
 }
 
-export type SyncChange = { connectionId: string; tenantId: string; ownerId: string; provider: string; stream: string;
-  records: { id: string; raw: unknown; kind: 'new' | 'changed' }[]; deleted: string[] };
+export type SyncChange<Provider extends string = string, Name extends string = string> = { connectionId: string; tenantId: string; ownerId: string;
+  provider: Provider; stream: Name; records: { id: string; raw: unknown; kind: 'new' | 'changed' }[]; deleted: string[] };
+type NamesOf<S> = S extends { streams: infer T } ? keyof T & string : never;
+// What the worker hands over from its sources: each provider with the streams its own source has.
+type ChangeOf<S> = S extends { entry: { id: infer P extends string }; streams: object } ? SyncChange<P, NamesOf<S>> : never;
 export type SyncEvent = { connectionId: string; tenantId: string; provider: string; stream: string } & (
   | { type: 'sync.pass_completed'; pass: 'full' | 'changes'; changed: number; deleted: number }
   | { type: 'sync.failing' | 'sync.blocked'; reason: SyncReason }
@@ -63,9 +65,9 @@ const streamOf = (source: Source | undefined, stream: string) => (source && Obje
 // The generation of a confirmed hold is that of the changes passes after it too, so it does not tell the sweep on its own.
 const isConfirmedSweep = ({ pass, generation, confirmedGeneration }: SyncRow) => pass === 'sweep' && confirmedGeneration === generation;
 
-export function syncWorker(config: {
-  app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: readonly Source[];
-  keep?: boolean; onChanges?: (change: SyncChange) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
+export function syncWorker<Sources extends readonly Source[]>(config: {
+  app: Pick<Integrations, 'open'>; store: ConnectionStore; query: Query; sources: Sources;
+  keep?: boolean; onChanges?: (change: ChangeOf<Sources[number]>) => Promise<void>; onEvent?: (event: SyncEvent) => void | Promise<void>;
   /**
    * Called with:
    * - an error recorded as `internal_error`
@@ -81,8 +83,11 @@ export function syncWorker(config: {
   webhooks?: { baseUrl: string; secrets: Readonly<Record<string, WebhookSecret>> };
   concurrency?: number; turnMs?: number; claimMs?: number; pollMs?: number; lookbackMs?: number; holdShare?: number;
 }) {
-  const { app, store: { connections }, query, sources, keep, onChanges, onEvent, onError, webhooks, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
+  type Name = NamesOf<Sources[number]>;
+  const { app, store: { connections }, query, sources, keep, onEvent, onError, webhooks, turnMs = TURN_MS, claimMs = CLAIM_MS, lookbackMs = LOOKBACK_MS, holdShare = HOLD_SHARE,
     pollMs = POLL_MS, concurrency = CONCURRENCY } = config;
+  // A stream runs only when its provider's source has it, so what is handed over is one of the changes the sources can have.
+  const onChanges = config.onChanges as ((change: SyncChange) => Promise<void>) | undefined;
   if (keep === false && !onChanges) throw new TypeError('on_changes_required');
   // With 0, run would wait for a turn that never comes, past its abort; with NaN it would claim every stream there is.
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
@@ -299,14 +304,14 @@ export function syncWorker(config: {
   };
 
   return {
-    async enable(connectionId: string, owner: Owner, { streams, args = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly string[];
-      args?: Readonly<Record<string, Readonly<Record<string, unknown>>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
+    async enable<N extends string>(connectionId: string, owner: Owner, { streams, args = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly Known<N, Name>[];
+      args?: Readonly<Partial<Record<Name, Readonly<Record<string, unknown>>>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
       const connection = await connections.get(connectionId);
       if (connection?.tenantId !== owner.tenantId || connection.ownerId !== owner.ownerId) return false;
       const { provider } = connection;
       const source = byProvider.get(provider);
       if (!source) return false;
-      const names = streams ?? Object.keys(source.streams);
+      const names: readonly string[] = streams ?? Object.keys(source.streams), given: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>> = args;
       // Left out in silence, a filter with a misspelt name, or for a stream not enabled here, would copy the records it was meant to keep out.
       for (const stream of Object.keys(args)) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
       const rows = names.map(stream => {
@@ -314,12 +319,16 @@ export function syncWorker(config: {
         if (!declared) throw new TypeError(`stream_unknown: ${stream}`);
         const everySeconds = every ?? (declared.changes ? CHANGES_SECONDS : FULL_SECONDS);
         if (![everySeconds, fullEvery].every(Number.isSafeInteger) || everySeconds < MIN_EVERY_SECONDS || fullEvery < everySeconds) throw new TypeError('every_invalid');
-        return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: args[stream] ?? {}, everySeconds, fullEverySeconds: fullEvery };
+        return { connectionId, stream, tenantId: owner.tenantId, ownerId: owner.ownerId, provider, args: given[stream] ?? {}, everySeconds, fullEverySeconds: fullEvery };
       });
       for (const row of rows) await enable(row);
       return true;
     },
-    disable, syncNow, restart, confirmDeletions, status,
+    // It takes any name: a stream that is in no source any more is stopped with it.
+    disable, status,
+    syncNow: <N extends string>(connectionId: string, owner: Owner, streams?: readonly Known<N, Name>[]): Promise<number> => syncNow(connectionId, owner, streams),
+    restart: <N extends string>(connectionId: string, owner: Owner, stream: Known<N, Name>): Promise<boolean> => restart(connectionId, owner, stream),
+    confirmDeletions: <N extends string>(connectionId: string, owner: Owner, stream: Known<N, Name>, count: number): Promise<boolean> => confirmDeletions(connectionId, owner, stream, count),
     async remove(connectionId: string, owner: Owner): Promise<void> {
       await remove(connectionId, owner);
       if (!webhooks) return;

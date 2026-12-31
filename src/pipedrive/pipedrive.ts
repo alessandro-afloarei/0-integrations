@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, day, flag, not, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, flag, not, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
@@ -69,21 +69,20 @@ async function follow(client: Api, { secret, ...to }: Followed): Promise<void> {
 }
 
 // The streams that read each kind of record a webhook of version 2.0 names in `meta.entity`: https://pipedrive.readme.io/docs/guide-for-webhooks-v2, read 2026-12-29.
-const WOKEN: Readonly<Record<string, readonly string[]>> = { person: ['contacts'], organization: ['companies'], deal: ['deals'], stage: ['stages'], note: ['notes'],
+const WOKEN: Readonly<Record<string, readonly CrmStream[]>> = { person: ['contacts'], organization: ['companies'], deal: ['deals'], stage: ['stages'], note: ['notes'],
   activity: ['tasks', 'activities'], user: ['owners'] };
 
 /**
  * Persons, organizations, deals, users, stages, notes and activities for `syncWorker`, under the stream names `crmRecord` reads: `contacts`, `companies`, `deals`,
  * `owners`, `stages`, `notes`, `tasks` and `activities`. Its `wakes` reads a webhook of version 2.0, for the worker's `onDelivery`, and its `follow` has the account send them.
  */
-export function pipedriveCrm(): Source<typeof pipedrive> {
+export function pipedriveCrm(): Source<typeof pipedrive, CrmStream> {
   const source = catalogueSource(pipedrive, { contacts: { operation: 'persons.list' }, companies: { operation: 'organizations.list' }, deals: { operation: 'deals.list' },
     stages: { operation: 'stages.list' }, activities: { operation: 'activities.list' } },
     { minIntervalMs: INTERVAL_MS });
   // One answer has every user of the company, with no page and no filter for what changed, so one pass is enough to know that a user is gone:
   // https://developers.pipedrive.com/docs/api/v1/Users#getUsers, read 2026-12-28.
   const { activities, ...lists } = source.streams;
-  if (!activities) throw new TypeError('stream_unknown: activities');
   return { ...source, follow,
     async unfollow(client, to) { for (const { id } of await hooksTo(client, to)) await drop(client, id, to.signal); },
     // A webhook is its owner's, who is the one whose key or grant made it unless it was made for another user. The entry says where a delivery names the two.

@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { expect, inject, onTestFinished, test } from 'vitest';
 import { attioCrm } from '0-integrations/attio';
 import { fakeAttio } from '0-integrations/attio/fake';
-import { signInWith } from '0-integrations/catalogue';
+import { defineProvider, signInWith } from '0-integrations/catalogue';
 import { attio } from '0-integrations/catalogue/attio';
 import { close } from '0-integrations/catalogue/close';
 import { hubspot } from '0-integrations/catalogue/hubspot';
@@ -10,14 +10,14 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
 import { closeCrm } from '0-integrations/close';
 import { fakeClose } from '0-integrations/close/fake';
-import { crmFields, crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmFields, crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
 import { salesforceCrm } from '0-integrations/salesforce';
 import { fakeSalesforce } from '0-integrations/salesforce/fake';
-import { syncWorker } from '0-integrations/sync';
+import { catalogueSource, syncWorker } from '0-integrations/sync';
 import { fakeProvider } from '0-integrations/testing';
 import { queryOf, testDatabase } from './support/database.js';
 import { connectOAuth, GOOD_KEY, keyConnect, OAUTH_CLIENT, openApp, outcome } from './support/derive.js';
@@ -142,10 +142,8 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
   expect([onHubspot, onPipedrive, onSalesforce, onAttio, onClose]).not.toContain('');
 
   const handed: Record<string, CrmContact | CrmCompany | CrmDeal | CrmOwner | CrmStage | CrmNote | CrmTask | CrmActivity> = {}, errors: unknown[] = [];
-  const common = (stream: string): stream is CrmStream => ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'].includes(stream);
   const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), pipedriveCrm(), salesforceCrm(), attioCrm(), closeCrm()], onError: error => { errors.push(error); },
     onChanges: ({ provider, stream, records }) => {
-      if (!common(stream)) throw new Error(`unexpected stream ${stream}`);
       for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw);
       return Promise.resolve();
     } });
@@ -277,4 +275,46 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
     .toEqual({ addresses: 'unread', createdAt: 'empty' });
   expect(crmGaps('close', 'contacts', stored('close contacts'))).toEqual({ firstName: 'unmapped', lastName: 'unmapped', addresses: 'unsupported', ownerId: 'unsupported' });
   expect(crmGaps('attio', 'deals', stored('attio deals'))).toEqual({ status: 'unsupported', pipelineId: 'unsupported', closeDate: 'unsupported', contactId: 'unmapped', updatedAt: 'unsupported' });
+});
+
+test.skipIf(url === '')('a CRM the app added itself is synced beside HubSpot, and its contacts are read as the same shape through the one the app wrote', { timeout: 60_000 }, async () => {
+  const acme = defineProvider({ id: 'acmecrm', name: 'Acme CRM', fields: [{ name: 'apiKey', title: 'API key', secret: true }], auth: [{ kind: 'key' }], identify: { request: { path: '/me' }, id: 'id' },
+    http: { baseUrl: 'https://api.acmecrm.test' }, paging: { page: { kind: 'cursor', next: 'next', send: { query: 'cursor' } } },
+    operations: { 'people.list': { path: '/people', paging: 'page', records: 'people', params: { team: { in: 'query', type: 'string' } }, result: { people: [{ id: 'integer' }], 'next?': 'string' } } } });
+  const known = (value: unknown) => (typeof value === 'string' ? value : null);
+  const acmeShape: CrmShape<'contacts'> = { streams: { contacts: { firstName: ({ given_name: name }) => known(name), lastName: ({ family_name: name }) => known(name),
+    emails: ({ mail }) => (typeof mail === 'string' ? [mail] : []), phones: 'unmapped', jobTitle: 'unsupported', companyId: 'unsupported', addresses: 'unsupported', ownerId: 'unsupported',
+    createdAt: 'unsupported', updatedAt: ({ changed }) => known(changed) } } };
+
+  const { url: databaseUrl, drop } = await testDatabase(url);
+  const world = await openWorld(), app = await openApp(world, [hubspot, acme], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
+  const asked: string[] = [];
+  world.serve([{ url: /^https:\/\/api\.acmecrm\.test\/me$/u, respond: () => Response.json({ id: 'acme-1' }) },
+    { url: /^https:\/\/api\.acmecrm\.test\/people/u, respond: request => {
+      asked.push(new URL(request.url).search);
+      return Response.json({ people: [{ id: 7, given_name: 'Ana', family_name: 'Lima', mail: 'ana@lumen.test', changed: '2026-02-03T04:05:06.000Z', extra: { tier: 'gold' } }] });
+    } },
+    ...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {}, pipelines: [], owners: [], companies: [], deals: [],
+      contacts: [{ id: '501', updatedAt: '2026-02-03T04:05:06.000Z', properties: { firstname: 'Ana', lastname: 'Lima', email: 'ana@lumen.test' } }] })]);
+  const { connection: onHubspot = '' } = await outcome((await connectOAuth(app, world, hubspot)).done, hubspot);
+  const { connection: onAcme = '' } = await keyConnect(app, acme, { apiKey: GOOD_KEY });
+
+  const handed: Record<string, CrmContact> = {}, errors: unknown[] = [];
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), catalogueSource(acme, { contacts: { operation: 'people.list' } })],
+    onError: error => { errors.push(error); },
+    onChanges: ({ provider, stream, records }) => {
+      if (stream === 'contacts') for (const { raw } of records) handed[provider] = crmRecord(provider === 'acmecrm' ? acmeShape : provider, stream, raw, { tier: 'extra.tier' });
+      return Promise.resolve();
+    } });
+  expect(await worker.enable(onHubspot, app.owner, { streams: ['contacts'] })).toBe(true);
+  expect(await worker.enable(onAcme, app.owner, { args: { contacts: { team: 'sales' } } })).toBe(true);
+  await worker.tick({ until: Date.now() + 30_000 });
+  expect(errors).toEqual([]);
+
+  const ana = { firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'], updatedAt: '2026-02-03T04:05:06.000Z' };
+  expect(handed).toMatchObject({ hubspot: { ...ana, id: '501' }, acmecrm: { ...ana, id: '7', custom: { tier: 'gold' } } });
+  expect(new Set(asked)).toEqual(new Set(['?team=sales']));
+  const [row] = await sql<{ payload: unknown }[]>`select payload from integrations.records where connection_id = ${onAcme} and stream = 'contacts'`;
+  expect(crmRecord(acmeShape, 'contacts', row?.payload, { tier: 'extra.tier' })).toEqual(handed.acmecrm);
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { close } from '../catalogue/close.js';
 import type { Client } from '../client.js';
-import { address, day, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -121,7 +121,7 @@ const stream = (changes: boolean, stable: boolean, lists: readonly List[], newes
  * Contacts, leads, opportunities, users, opportunity statuses, notes, tasks, and calls, meetings and emails for `syncWorker`, under the stream names `crmRecord`
  * reads: `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`.
  */
-export function closeCrm(): Source<typeof close> {
+export function closeCrm(): Source<typeof close, CrmStream> {
   return { entry: close, minIntervalMs: INTERVAL_MS, streams: {
     contacts: stream(true, false, [searched('contact', CONTACT_FIELDS)]), companies: stream(true, false, [searched('lead', LEAD_FIELDS)]),
     // 250 is the most a request with an API key may ask for: https://developer.close.com/api/resources/opportunities/list, read 2026-12-28.

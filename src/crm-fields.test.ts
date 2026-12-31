@@ -76,8 +76,7 @@ test('Attio lists every attribute, over every page, with the part of its first v
 
 test('a provider or a kind of record with no list of fields is refused, asking nothing', async () => {
   const api = { json: vi.fn() };
-  await expect(crmFields('zohocrm', 'contacts', api)).rejects.toThrow('crm_unsupported: zohocrm contacts');
+  for (const provider of ['zohocrm', 'toString']) await expect(crmFields(provider, 'contacts', api)).rejects.toThrow(`crm_unsupported: ${provider} contacts`);
   await expect(crmFields('hubspot', 'owners' as 'deals', api)).rejects.toThrow('crm_unsupported: hubspot owners');
-  await expect(crmFields('toString', 'deals', api)).rejects.toThrow('crm_unsupported: toString deals');
   expect(api.json).not.toHaveBeenCalled();
 });

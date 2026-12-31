@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signInWith } from '../catalogue.js';
 import { close } from '../catalogue/close.js';
 import { client } from '../client.js';
+import type { CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { Checkpoint } from '../paging.js';
 import type { StreamPage } from '../sync-source.js';
@@ -22,12 +23,12 @@ const dated = (routes: readonly Route[]): Route[] => routes.map(route => ({ ...r
   const response = await route.respond(request);
   return new Response(response.body, { status: response.status, headers: { ...Object.fromEntries(response.headers), date: 'Fri, 02 Jan 2026 00:00:01 GMT' } });
 } }));
-const readStream = async (stream: string, routes: readonly Route[], { args = {}, from = null, token = 'close-key' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
+const readStream = async (stream: CrmStream, routes: readonly Route[], { args = {}, from = null, token = 'close-key' }: { args?: Record<string, unknown>; from?: Checkpoint | null; token?: string } = {}) => {
   const fake = fakeFetch(dated(routes)), pages: StreamPage[] = [], requests: number[] = [];
   const asked = () => fake.calls.map(({ method, url, body }) => (method === 'GET' ? decodeURIComponent(url.slice(BASE.length)) : JSON.parse(body) as unknown));
   const api = client(signInWith(close, 'key'), { token, fetch: fake.fetch });
   try {
-    for await (const page of closeCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) {
+    for await (const page of closeCrm().streams[stream].pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal })) {
       pages.push(page);
       requests.push(fake.calls.length);
     }
