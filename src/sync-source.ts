@@ -12,10 +12,12 @@ export type Followed = { url: string; secret: string; account: string; signal?: 
 /**
  * `wakes`: for the JSON body of one of the provider's webhook deliveries, which may be anything, the accounts it is about, each as the entry's `identify` names it,
  * with the streams that may have changed there.
+ * `fieldAt`: where its records have the field that a path of `crmRecord` names, for `omit` to leave it out. Without it, that is the path itself.
  * `follow`: has the provider send the account's webhooks to the app, and is called again and again: it finds what is there already. `unfollow` takes that back.
  */
 export type Source<E extends Entry = Entry, Name extends string = string> = { entry: E; minIntervalMs?: number; streams: Readonly<Record<Name, Stream<Client<E>>>>;
   wakes?: (body: unknown) => readonly { account: string; streams: readonly Name[] }[];
+  fieldAt?: (path: string) => readonly string[];
   follow?(client: Client<E>, to: Followed): Promise<void>; unfollow?(client: Client<E>, to: Omit<Followed, 'secret'>): Promise<void> };
 /** A name that is written out has to be one of `Names`. One the compiler knows only as text, such as a column of a stored row, is checked when it is used. */
 export type Known<Given extends string, Names extends string> = string extends Given ? Given : Names;

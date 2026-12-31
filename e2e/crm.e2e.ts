@@ -266,7 +266,18 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
     const tier = api && (await crmFields(provider, 'contacts', api)).find(({ label }) => /tier/iu.test(label))?.path;
     if (!tier) throw new Error(`no tier in ${provider}`);
     expect(crmRecord(provider, 'contacts', stored(`${provider} contacts`), { tier })).toEqual({ ...handed[`${provider} contacts`], custom: { tier: 'gold' } });
+
+    // And switched off by the same path, it is gone from the stored row at once, and stays away when the record is read again.
+    const ofContacts = async () => (await sql<{ payload: unknown }[]>`select payload from integrations.records where connection_id = ${connection} and stream = 'contacts'`).map(({ payload }) => payload);
+    expect(JSON.stringify(await ofContacts())).toContain('gold');
+    await worker.enable(connection, app.owner, { streams: ['contacts'], omit: { contacts: [tier] } });
+    expect(JSON.stringify(await ofContacts())).not.toContain('gold');
+    await worker.tick({ until: Date.now() + 30_000 });
+    const [left] = await ofContacts();
+    expect(JSON.stringify([left, handed[`${provider} contacts`]])).not.toContain('gold');
+    expect(crmRecord(provider, 'contacts', left)).toMatchObject({ emails: expect.arrayContaining(['ana@lumen.test']) as unknown });
   }
+  expect(errors).toEqual([]);
 
   // And each field with no value says why, from the stored row: the CRM has no place for it, keeps it elsewhere, was not asked for it, or left it empty.
   expect(crmGaps('pipedrive', 'companies', stored('pipedrive companies'))).toEqual({ industry: 'unmapped' });

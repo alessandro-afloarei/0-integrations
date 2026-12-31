@@ -35,6 +35,7 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 5. [`0-integrations/postgres-005.sql`](../../src/postgres-005.sql) — adds the two tables of [`syncWorker`](sync.md#syncworker), which needs PostgreSQL 12 or later. Skip it if you do not use the worker. `integrations.syncs` has one row per connection and stream: its schedule, bookmark, claim and health. `integrations.records` has one row per synced record: its id, a hash, the provider's JSON in `payload`, and when it changed or was deleted ([how to read them](sync.md#read-the-records)). Neither has a foreign key to `connections`, which may live in another store.
 6. [`0-integrations/postgres-006.sql`](../../src/postgres-006.sql) — adds `woken_at` to `integrations.syncs`: when a stream was last asked to run [during a pass of it](sync.md#run-a-stream-now-syncnow). Skip it if you skipped 005. It rewrites no row.
 7. [`0-integrations/postgres-007.sql`](../../src/postgres-007.sql) — adds `integrations.outbox`, which [`eventOutbox`](events.md) needs: one row per event and receiver until the receiver has it. Skip it if you do not send events out.
+8. [`0-integrations/postgres-008.sql`](../../src/postgres-008.sql) — adds `omit` to `integrations.syncs`: the [fields that are switched off](sync.md#switch-off-fields-and-kinds-of-record) for a stream. `enable` fails without it. Skip it if you skipped 005. It rewrites no row.
 
 ## Operations & security
 

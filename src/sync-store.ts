@@ -1,41 +1,44 @@
 import type { Owner } from './handler.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
+import { keysOf } from './sync-records.js';
 
 type SyncState = 'idle' | 'syncing' | 'failing' | 'blocked' | 'held' | 'disabled';
 export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
 type Pass = 'full' | 'changes' | 'sweep';
-export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>;
+export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>; omit: string[];
   everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;
   generation: number; revision: number; passStartedAt: string | null; lastFullAt: string | null; incomplete: boolean;
   state: SyncState; reason: SyncReason | null; attempts: number; restarts: number; heldDeletions: number; confirmedGeneration: number | null };
 export type SyncStatus = { stream: string; state: SyncState; reason: SyncReason | null; pass: Pass | null;
   freshAsOf: string | null; nextRunAt: string; lastFullAt: string | null; live: number; deleted: number; heldDeletions: number;
   /** Since the last full pass started, an item had no usable id. When that pass read it, no deletion was looked for. */
-  incomplete: boolean };
+  incomplete: boolean;
+  /** The fields that are switched off, as `enable` was given them. */
+  omit: string[] };
 export type Claim = Pick<SyncRow, 'connectionId' | 'stream' | 'revision'> & { worker: string };
-type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'>;
+type Schedule = Pick<SyncRow, 'connectionId' | 'stream' | 'tenantId' | 'ownerId' | 'provider' | 'args' | 'everySeconds' | 'fullEverySeconds'> & { omit: readonly string[] | null };
 export type ChangedRecord = { id: string; hash: string; payload: string | null };
 type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonly ChangedRecord[]; seen: readonly string[] };
 export type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
 
 type Param = Parameters<Query>[1][number];
 type Time = Date | string;
-// A driver answers bigint as a string, and a time as a Date or a string.
-type Row = { connection_id: string; stream: string; tenant_id: string; owner_id: string; provider: string; args: Record<string, unknown>;
+// A driver answers bigint as a string, and a time as a Date or a string. Before postgres-008.sql there is no `omit`, and nothing that is switched off.
+type Row = { connection_id: string; stream: string; tenant_id: string; owner_id: string; provider: string; args: Record<string, unknown>; omit?: string[];
   every_seconds: number; full_every_seconds: number; next_run_at: Time; pass: Pass | null; bookmark: Checkpoint | null;
   generation: string; revision: string; pass_started_at: Time | null; incomplete: boolean; state: SyncState; reason: SyncReason | null; attempts: number; restarts: number;
   fresh_as_of: Time | null; last_full_at: Time | null; held_deletions: number; confirmed_generation: string | null };
 
 const iso = (time: Time) => new Date(time).toISOString();
 const rowOf = (row: Row): SyncRow => ({ connectionId: row.connection_id, stream: row.stream, tenantId: row.tenant_id, ownerId: row.owner_id,
-  provider: row.provider, args: row.args, everySeconds: row.every_seconds, fullEverySeconds: row.full_every_seconds, pass: row.pass, bookmark: row.bookmark,
+  provider: row.provider, args: row.args, omit: row.omit ?? [], everySeconds: row.every_seconds, fullEverySeconds: row.full_every_seconds, pass: row.pass, bookmark: row.bookmark,
   generation: Number(row.generation), revision: Number(row.revision), passStartedAt: row.pass_started_at && iso(row.pass_started_at),
   lastFullAt: row.last_full_at && iso(row.last_full_at), incomplete: row.incomplete, state: row.state, reason: row.reason, attempts: row.attempts, restarts: row.restarts,
   heldDeletions: row.held_deletions, confirmedGeneration: row.confirmed_generation === null ? null : Number(row.confirmed_generation) });
 const statusOf = (row: Row & { live: number; deleted: number }): SyncStatus => ({ stream: row.stream, state: row.state, reason: row.reason, pass: row.pass,
   freshAsOf: row.fresh_as_of && iso(row.fresh_as_of), nextRunAt: iso(row.next_run_at), lastFullAt: row.last_full_at && iso(row.last_full_at),
-  live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions, incomplete: row.incomplete });
+  live: row.live, deleted: row.deleted, heldDeletions: row.held_deletions, incomplete: row.incomplete, omit: row.omit ?? [] });
 
 // A stream that has started over this often is stuck, and one that has failed this often in a row is failing.
 const STUCK_RESTARTS = 2, FAILING_ATTEMPTS = 5, WAKE_SECONDS = 5;
@@ -76,6 +79,21 @@ const ERASE_FOUND = `gone as (delete from integrations.syncs s using found f whe
     and s.tenant_id = f.tenant_id and s.owner_id = f.owner_id and s.state = f.state and s.revision = f.revision returning s.connection_id, s.stream)
   delete from integrations.records r using gone where r.connection_id = gone.connection_id and r.stream = gone.stream`;
 
+// Whether `enable` asks for the records as they are read now. With no list of fields to leave out, the one the stream has stays.
+const SAME = '(s.args = excluded.args and s.omit = coalesce($9::text::jsonb, s.omit))';
+// A payload without the fields, as `withoutFields` leaves them out. What leads to a field comes before it, so that a list is gone before a key is looked for
+// in it, which `#-` refuses. A path of no keys changes nothing.
+const PATHS_AT_ONCE = 50;
+function erasing(paths: readonly string[], first: number) {
+  const fields = paths.flatMap(keysOf), named = new Set(fields.map(keys => JSON.stringify(keys)));
+  const params = [...new Set(fields.flatMap(keys => keys.map((_, at) => JSON.stringify(keys.slice(0, at + 1)))))].sort((a, b) => a.length - b.length);
+  const left = params.reduce((payload, keys, at) => {
+    const path = `array(select jsonb_array_elements_text($${String(first + at)}::text::jsonb))`;
+    return `(${payload} #- ${named.has(keys) ? path : `case when jsonb_typeof(r.payload #> ${path}) = 'array' then ${path} else '{}' end`})`;
+  }, 'r.payload');
+  return { left, params };
+}
+
 export function syncStore(query: Query) {
   const one = async (text: string, params: Param[]) => {
     const [row] = await query(text, params);
@@ -110,36 +128,50 @@ export function syncStore(query: Query) {
   };
   return {
     disable,
-    enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, everySeconds, fullEverySeconds }: Schedule): Promise<void> => {
-      // With other arguments the sub-select finds no row, which sets all five to null, and a worker still walking the old ones is evicted:
+    // Answers whether a full pass has read the stream as it is asked for now.
+    enable: async ({ connectionId, stream, tenantId, ownerId, provider, args, omit, everySeconds, fullEverySeconds }: Schedule): Promise<boolean> => {
+      // With other arguments, or other fields left out, the sub-select finds no row, which sets all five to null, and a worker still walking the old ones is evicted:
       // what was held under them can no longer be confirmed. A record missing under them is not missing under the new ones either.
       // Every flagged record is behind its stream's generation. That finds the ones flagged while this waited too, and `missing_since` would not.
       // The generation is read from the locked row, after the wait: a full pass that began meanwhile has raised it, and flagged records behind the new one.
-      await query(`with locked as (select generation, args from integrations.syncs where connection_id = $1 and stream = $2 for update),
+      return (await query(`with locked as (select generation, args from integrations.syncs where connection_id = $1 and stream = $2 for update),
         forgotten as (update integrations.records r set missing_since = null from locked
           where locked.args <> $6::text::jsonb and r.connection_id = $1 and r.stream = $2 and r.deleted_at is null and r.generation < locked.generation)
-        insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds)
-        select $1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer from (select) new left join locked on true
-        on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args,
+        insert into integrations.syncs as s (connection_id, stream, tenant_id, owner_id, provider, args, every_seconds, full_every_seconds, omit)
+        select $1, $2, $3, $4, $5, $6::text::jsonb, $7::integer, $8::integer, coalesce($9::text::jsonb, '[]') from (select) new left join locked on true
+        on conflict (connection_id, stream) do update set tenant_id = excluded.tenant_id, owner_id = excluded.owner_id, args = excluded.args, omit = coalesce($9::text::jsonb, s.omit),
           every_seconds = excluded.every_seconds, full_every_seconds = excluded.full_every_seconds,
-          state = case when s.state not in ('disabled', 'held') then s.state when s.args <> excluded.args then 'idle'
+          state = case when s.state not in ('disabled', 'held') then s.state when not ${SAME} then 'idle'
             when s.restarts >= ${String(STUCK_RESTARTS)} then 'failing' when s.held_deletions > 0 then 'held' when s.pass is not null then 'syncing' else 'idle' end,
-          held_deletions = case when s.args = excluded.args then s.held_deletions else 0 end, incomplete = s.incomplete and s.args = excluded.args,
-          reason = case when s.state = 'disabled' and s.restarts >= ${String(STUCK_RESTARTS)} and s.args = excluded.args then 'provider_error' else s.reason end,
-          restarts = case when s.args = excluded.args then s.restarts else 0 end,
-          revision = s.revision + case when s.args = excluded.args or s.state = 'disabled' then 0 else 1 end,
-          next_run_at = case when s.args <> excluded.args then now()
+          held_deletions = case when ${SAME} then s.held_deletions else 0 end, incomplete = s.incomplete and ${SAME},
+          reason = case when s.state = 'disabled' and s.restarts >= ${String(STUCK_RESTARTS)} and ${SAME} then 'provider_error' else s.reason end,
+          restarts = case when ${SAME} then s.restarts else 0 end,
+          revision = s.revision + case when ${SAME} or s.state = 'disabled' then 0 else 1 end,
+          next_run_at = case when not ${SAME} then now()
             when excluded.every_seconds < s.every_seconds and s.reason is null then least(s.next_run_at, now() + excluded.every_seconds * interval '1 second')
             else s.next_run_at end,
           (pass, bookmark, fresh_as_of, last_full_at, held_generation) =
-            (select s.pass, s.bookmark, s.fresh_as_of, s.last_full_at, s.held_generation where s.args = excluded.args)`,
-      [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds]);
+            (select s.pass, s.bookmark, s.fresh_as_of, s.last_full_at, s.held_generation where ${SAME})
+        returning last_full_at is not null as whole`,
+      [connectionId, stream, tenantId, ownerId, provider, JSON.stringify(args), everySeconds, fullEverySeconds, omit && JSON.stringify(omit)]))[0]?.whole === true;
+    },
+    // After `enable`, which waits for a page being saved and stops its turn: this sees the records it wrote, and none comes after it with the fields.
+    // Their hash is forgotten, so the full pass that follows finds each changed, whatever is switched off by then: the app is handed it without the fields,
+    // or gets back one that was switched on again meanwhile.
+    // Only while `omit` is the stream's list, which the lock keeps it: under a later one, a record may have a field again that this would take.
+    erase: async ({ connectionId, stream, omit }: { connectionId: string; stream: string; omit: readonly string[] }, paths: readonly string[]): Promise<void> => {
+      for (let at = 0; at < paths.length; at += PATHS_AT_ONCE) {
+        const { left, params } = erasing(paths.slice(at, at + PATHS_AT_ONCE), 4);
+        await query(`with s as (select connection_id, stream from integrations.syncs where connection_id = $1 and stream = $2 and omit = $3::text::jsonb for update)
+          update integrations.records r set payload = ${left}, hash = '', changed_at = now() from s where ${JOINED} and r.payload is not null and ${left} <> r.payload`,
+        [connectionId, stream, JSON.stringify(omit), ...params]);
+      }
     },
     // Disabling waits for a page being saved, so the second statement sees the records it wrote. After a crash between the two, or for a row that stayed, a second remove finishes.
-    remove: async (connectionId: string, owner: Owner): Promise<void> => {
-      await disable(connectionId, owner);
-      await query(`with found as materialized (select * from integrations.syncs where ${OWNED} and state = 'disabled'), ${ERASE_FOUND}`,
-        [connectionId, owner.tenantId, owner.ownerId]);
+    remove: async (connectionId: string, owner: Owner, streams?: readonly string[]): Promise<void> => {
+      await disable(connectionId, owner, streams);
+      await query(`with found as materialized (select * from integrations.syncs where ${OWNED} and ${NAMED} and state = 'disabled'), ${ERASE_FOUND}`,
+        owned(owner, connectionId, streams));
     },
     // For a worker whose connection is gone. No claim ever reaches a disabled stream, so it goes too; an enabled one removes itself when it is due.
     removeGone: async (claim: Claim): Promise<void> => {

@@ -284,7 +284,8 @@
     "./postgres-004.sql": "./dist/postgres-004.sql",
     "./postgres-005.sql": "./dist/postgres-005.sql",
     "./postgres-006.sql": "./dist/postgres-006.sql",
-    "./postgres-007.sql": "./dist/postgres-007.sql"
+    "./postgres-007.sql": "./dist/postgres-007.sql",
+    "./postgres-008.sql": "./dist/postgres-008.sql"
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs && node -e \"const fs = require('node:fs'); for (const path of fs.globSync('postgres*.sql', { cwd: 'src' })) fs.copyFileSync('src/' + path, 'dist/' + path)\"",

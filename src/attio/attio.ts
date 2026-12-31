@@ -210,7 +210,7 @@ const stream = (stable: boolean, ...lists: readonly List[]): Stream<Attio> => ({
  */
 export function attioCrm(): Source<typeof attio, CrmStream> {
   const records = (object: string) => stream(false, queried(`/objects/${object}/records/query`, 'created_at', 'record_id'));
-  return { entry: attio, minIntervalMs: INTERVAL_MS, streams: {
+  return { entry: attio, minIntervalMs: INTERVAL_MS, fieldAt: path => [`values.${path}`, path], streams: {
     contacts: records('people'), companies: records('companies'), deals: records('deals'),
     // A member who left stays in the list, suspended: https://docs.attio.com/rest-api/endpoint-reference/workspace-members/list-workspace-members, read 2026-12-28.
     owners: stream(true, whole('/workspace_members', 'workspace_member_id')),

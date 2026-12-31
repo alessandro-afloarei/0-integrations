@@ -86,6 +86,7 @@ const fields = await crmFields('hubspot', 'companies', api);
 - **A value is as the provider has it:** HubSpot sends every property as text, and Pipedrive the number of an option. One the record does not have is `null`.
 - **It is computed when you read,** from the record as it was stored. A customer who changes a name needs no new sync.
 - **The sync must have read the field.** All five sources read a customer's own fields unless you give `hubspotCrm({ properties })` or `salesforceCrm({ fields })` a list: then name them there too.
+- **To not store one at all,** give the same path to the sync as a [field to switch off](sync.md#switch-off-fields-and-kinds-of-record). A common field that reads from it is then empty, and `crmGaps` says `empty` for it.
 - **The common fields are not replaced.** A name in `fields` that is also a common one is only in `custom`.
 
 ## A CRM of your own

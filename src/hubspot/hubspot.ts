@@ -357,7 +357,7 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
     yield { raw, next: null, done: true };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS,
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, fieldAt: path => [`properties.${path}`, path],
     // A delivery is a list of events, each with its account in `portalId`. HubSpot's own pages name an event's kind `subscriptionType` in the field table
     // and `eventType` in an example, so either is read.
     wakes: body => {

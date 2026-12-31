@@ -1,5 +1,11 @@
 import { expect, test, vi } from 'vitest';
+import { attioCrm } from './attio/attio.js';
+import { closeCrm } from './close/close.js';
 import { crmGaps, crmRecord, type CrmShape, type CrmStream } from './crm.js';
+import { hubspotCrm } from './hubspot/hubspot.js';
+import { pipedriveCrm } from './pipedrive/pipedrive.js';
+import { salesforceCrm } from './salesforce/salesforce.js';
+import { withoutFields } from './sync-records.js';
 
 const lisbon = { street: 'Rua do Ouro 1', city: 'Lisboa', region: 'Lisboa', postalCode: '1100-060', country: 'Portugal' };
 
@@ -700,4 +706,23 @@ test('a CRM of the app\'s own is read through the shape the app wrote for it, a 
   expect(() => crmRecord(acme as CrmShape, 'deals', raw)).toThrow(new TypeError('crm_unsupported: deals'));
   expect(() => crmGaps(acme as CrmShape, 'deals', raw)).toThrow(new TypeError('crm_unsupported: deals'));
   expect(() => crmRecord(acme, 'contacts', { data: {} })).toThrow(new TypeError('crm_record_invalid'));
+});
+
+test('a field is switched off by the path crmFields and crmRecord have for it, whole, wherever the CRM keeps its fields', () => {
+  const left = (source: { fieldAt?: (path: string) => readonly string[] }, item: object, path: string) => withoutFields(item, source.fieldAt?.(path) ?? [path]);
+  expect(left(hubspotCrm(), { id: '1', archived: false, properties: { tier: 'gold', name: 'x' } }, 'tier')).toEqual({ id: '1', archived: false, properties: { name: 'x' } });
+  // An owner has its fields beside its id, and a path from the top of a record works too.
+  expect(left(hubspotCrm(), { id: '1', email: 'a@b.test' }, 'email')).toEqual({ id: '1' });
+  expect(left(hubspotCrm(), { id: '1', properties: { tier: 'gold' } }, 'properties.tier')).toEqual({ id: '1', properties: {} });
+  expect(left(attioCrm(), { id: 'r1', values: { tier: [{ option: { title: 'Gold' } }, { option: { title: 'Tin' } }], name: [] } }, 'tier.0.option.title')).toEqual({ id: 'r1', values: { name: [] } });
+  expect(left(pipedriveCrm(), { id: 1, custom_fields: { k1: { value: 'Rua do Ouro 1', locality: 'Lisboa' }, k2: 'x' } }, 'custom_fields.k1.value')).toEqual({ id: 1, custom_fields: { k2: 'x' } });
+  expect(left(pipedriveCrm(), { id: 1, phones: [{ value: '1' }], name: 'x' }, 'phones')).toEqual({ id: 1, name: 'x' });
+  expect(left(salesforceCrm(), { id: '003', Tier__c: 'Gold' }, 'Tier__c')).toEqual({ id: '003' });
+  expect(left(closeCrm(), { 'id': 'cont_1', 'custom.cf_a': 'gold' }, 'custom.cf_a')).toEqual({ id: 'cont_1' });
+});
+
+test('a record with every one of its fields switched off is still read', () => {
+  for (const provider of ['attio', 'close', 'hubspot', 'pipedrive', 'salesforce'] as const) {
+    for (const stream of ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'] as const) expect(crmRecord(provider, stream, { id: '1' })).toMatchObject({ id: '1' });
+  }
 });
