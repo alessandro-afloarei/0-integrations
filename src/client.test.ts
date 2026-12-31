@@ -533,6 +533,7 @@ describe('fields the entry does not declare', () => {
       'people.form': { method: 'POST', path: '/form', params: { name: { in: 'form', type: 'string' } } },
       'people.graph': { graphql: 'mutation($input: Person!) { save(input: $input) { id } }', params: { input: { in: 'variables', type: { name: 'string' } } } },
       'people.replace': { method: 'PUT', path: '/people', params: { all: { in: 'body', type: ['unknown'], whole: true } } },
+      'people.fixed': { method: 'POST', path: '/fixed', json: true, params: { dry: { in: 'query', type: 'boolean' } } },
       'people.head': { method: 'HEAD', path: '/people', result: { 'etag?': 'string' } },
     } });
   const crmWith = (answer: unknown) => {
@@ -576,7 +577,7 @@ describe('fields the entry does not declare', () => {
 
   test('are sent in a form as text', async () => {
     const { api, calls } = crmWith({});
-    await api.people.form({ name: 'Ana' }, { extra: { 'metadata[tier]': 'gold', cf_size: 7, cf_vip: false } });
+    await api.people.form({ name: 'Ana' }, { extra: { 'metadata[tier]': 'gold', cf_size: 7, cf_vip: false, left_out: undefined } });
     expect(Object.fromEntries(new URLSearchParams(calls[0]?.body))).toEqual({ name: 'Ana', 'metadata[tier]': 'gold', cf_size: '7', cf_vip: 'false' });
     await expect(api.people.form({}, { extra: { metadata: { tier: 'gold' } } })).rejects.toThrow('extra_invalid: metadata');
   });
@@ -588,12 +589,27 @@ describe('fields the entry does not declare', () => {
       expect(calls).toHaveLength(0);
     });
 
+  test('are the whole body of a call that has none of its own', async () => {
+    const { api, sent } = crmWith({});
+    await api.people.fixed({ dry: true }, { extra: { cf_tier: 'gold' } });
+    expect(sent()).toEqual({ cf_tier: 'gold' });
+  });
+
+  test.each([[{ toJSON: () => ({ notify: true }) }, 'toJSON'], [{ org: { toJSON: () => ({ mode: 'live' }) } }, 'org.toJSON']])('cannot write the body anew: %o', async (extra, name) => {
+    const { api, calls } = crmWith({ id: 'p1' });
+    await expect(api.people.create({ name: 'Ana', org: { mode: 'draft' } }, { extra })).rejects.toThrow(`extra_invalid: ${name}`);
+    expect(calls).toHaveLength(0);
+  });
+
   test('are refused where a call sends no such body', async () => {
     const { api, calls } = crmWith({});
     // @ts-expect-error a read has nowhere to put them
     await expect(api.people.get({ id: 'p1' }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: people.get');
+    // @ts-expect-error nor has a body that is one array
     await expect(api.people.replace({ all: [] }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: people.replace');
-    await expect(client(acme, { token: 'k', fetch: fakeFetch([]).fetch }).items.upload({ name: 'a', file: new Blob(['a']) }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: items.upload');
+    const { items } = client(acme, { token: 'k', fetch: fakeFetch([]).fetch });
+    // @ts-expect-error nor has an upload
+    await expect(items.upload({ name: 'a', file: new Blob(['a']) }, { extra: { cf: 1 } })).rejects.toThrow('extra_unplaced: items.upload');
     expect(calls).toHaveLength(0);
   });
 });

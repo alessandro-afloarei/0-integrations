@@ -21,8 +21,9 @@ type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; nex
 type Extra = {
   /** Fields of the provider that the entry does not declare, such as an account's custom ones, sent beside the declared arguments. */
   extra?: Readonly<Record<string, unknown>> };
-type Sends<O> = O extends { params: infer Ps } ? Extract<Ps[keyof Ps] extends { in: infer I } ? I : never, 'body' | 'form' | 'variables'> : never;
-type CallArgs<O, Own = O extends { paging: string } ? Paged : [Sends<O>] extends [never] ? unknown : Extra> = Record<string, never> extends Args<O>
+type Held<P> = P extends { whole: true } | { type: 'bytes' } ? never : P extends { in: 'body' | 'form' | 'variables' } ? P : never;
+type TakesExtra<O> = O extends { multipart: true } ? false : O extends { json: true } ? true : O extends { params: infer Ps } ? [Held<Ps[keyof Ps]>] extends [never] ? false : true : false;
+type CallArgs<O, Own = O extends { paging: string } ? Paged : TakesExtra<O> extends true ? Extra : unknown> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
@@ -149,6 +150,8 @@ function added(held: Given, shape: Readonly<Record<string, unknown>>, extra: Giv
   const joined: Record<string, unknown> = { ...held };
   for (const [name, value] of Object.entries(extra)) {
     if (value === undefined) continue;
+    // A `toJSON` would write the whole object anew.
+    if (typeof value === 'function') refuse(`extra_invalid: ${at}${name}`);
     const declared = Object.hasOwn(shape, name) ? shape[name] : Object.hasOwn(shape, `${name}?`) ? shape[`${name}?`] : undefined;
     const inner = Object.hasOwn(held, name) ? held[name] : {};
     if (declared === undefined) setOwn(joined, name, value);
