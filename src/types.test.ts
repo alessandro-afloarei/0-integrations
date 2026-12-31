@@ -14,7 +14,7 @@ import { zoom } from './catalogue/zoom.js';
 import { client, type Checkpoint as ClientCheckpoint, type Client, type ClientOptions, type ProviderResponse } from './client.js';
 import { finishConnect, startConnect, type Account as ConnectAccount } from './connect.js';
 import { accessToken, type Keys, type WithLock } from './credentials.js';
-import { crmCreate, crmFields, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmContact, type CrmDeal, type CrmObject, type CrmReader, type CrmShape, type CrmStream, type CrmWriter } from './crm.js';
+import { crmCreate, crmFields, crmForm, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmContact, type CrmDeal, type CrmObject, type CrmReader, type CrmShape, type CrmStream, type CrmWriter } from './crm.js';
 import type { FirefliesTranscript } from './fireflies/fireflies.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
 import { hubspotCrm } from './hubspot/hubspot.js';
@@ -216,6 +216,9 @@ function checkNames() {
   void crmCreate('hubspot', 'contacts', writer, { name: 'Ana' });
   // @ts-expect-error the time of a change is the CRM's to say
   void crmUpdate('hubspot', 'contacts', writer, '7', { updatedAt: null });
+  void crmForm(text, 'deals', reader);
+  // @ts-expect-error a note is not written
+  void crmForm('hubspot', 'notes', reader);
   // @ts-expect-error a note is not written
   void crmCreate('hubspot', 'notes', writer, {});
   // @ts-expect-error no such CRM

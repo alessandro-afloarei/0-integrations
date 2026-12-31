@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, atMost, day, filled, flag, not, number, percent, put, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, filled, flag, not, number, percent, put, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmFielded, type CrmForming, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
@@ -120,26 +120,29 @@ export function pipedriveCrm(): Source<typeof pipedrive, CrmStream> {
 const FIELDS = { contacts: 'personFields', companies: 'organizationFields', deals: 'dealFields' } as const;
 const PATHS = { contacts: 'persons', companies: 'organizations', deals: 'deals' } as const;
 const fieldsSchema = z.object({ data: z.array(z.object({ field_name: z.string(), field_code: z.string(), field_type: z.string(), is_custom_field: z.boolean(),
-  options: z.array(z.object({ id: z.union([z.number(), z.string()]), label: z.string() })).nullish() })), additional_data: z.object({ next_cursor: z.string().nullish() }).nullish() });
+  options: z.array(z.object({ id: z.union([z.number(), z.string()]), label: z.string() })).nullish(),
+  required_fields: z.object({ enabled: z.boolean(), stage_ids: z.array(z.unknown()).nullish(), statuses: z.record(z.string(), z.unknown()).nullish() }).nullish() })), additional_data: z.object({ next_cursor: z.string().nullish() }).nullish() });
 // The types whose value has parts, with the main one in `value`: https://pipedrive.readme.io/docs/pipedrive-api-v2-migration-guide, read 2026-12-31.
 const PARTED = ['address', 'daterange', 'monetary', 'time', 'timerange'];
-/**
- * @internal Read through `crmFields`. Only the fields the account added: Pipedrive lists its own under other names than its records have, a person's `phones` as `phone`.
- * https://developers.pipedrive.com/docs/api/v1/openapi-v2.yaml, read 2026-12-31.
- */
-export const pipedriveCrmFields: CrmFieldList = async (client, stream) => {
-  const found: CrmField[] = [], seen = new Set<string>();
+const definedOf = async (client: CrmReader, stream: CrmFielded, include: Record<string, string> = {}) => {
+  const found: z.infer<typeof fieldsSchema>['data'] = [], seen = new Set<string>();
   for (let cursor: string | null | undefined = ''; typeof cursor === 'string';) {
     // The same place again would be asked for with no end.
     if (seen.has(cursor)) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
     seen.add(cursor);
-    const { data, additional_data: more }: z.infer<typeof fieldsSchema> = parseAnswer(fieldsSchema, await client.json(`/v2/${FIELDS[stream]}`, { query: { limit: '500', ...cursor !== '' && { cursor } } }));
-    found.push(...data.filter(field => field.is_custom_field).map(({ field_name: label, field_code: code, field_type: type, options }) => ({ path: `custom_fields.${code}${PARTED.includes(type) ? '.value' : ''}`,
-      label, type, custom: true, ...options && { options: options.map(({ id, label: named }) => ({ value: id, label: named })) } })));
+    const { data, additional_data: more }: z.infer<typeof fieldsSchema> = parseAnswer(fieldsSchema, await client.json(`/v2/${FIELDS[stream]}`, { query: { ...include, limit: '500', ...cursor !== '' && { cursor } } }));
+    found.push(...data);
     cursor = more?.next_cursor;
   }
   return found;
 };
+const fieldOf = ({ field_name: label, field_code: code, field_type: type, is_custom_field: custom, options }: z.infer<typeof fieldsSchema>['data'][number]): CrmField =>
+  ({ path: `custom_fields.${code}${PARTED.includes(type) ? '.value' : ''}`, label, type, custom, ...options && { options: options.map(({ id, label: named }) => ({ value: id, label: named })) } });
+/**
+ * @internal Read through `crmFields`. Only the fields the account added: Pipedrive lists its own under other names than its records have, a person's `phones` as `phone`.
+ * https://developers.pipedrive.com/docs/api/v1/openapi-v2.yaml, read 2026-12-31.
+ */
+export const pipedriveCrmFields: CrmFieldList = async (client, stream) => (await definedOf(client, stream)).filter(field => field.is_custom_field).map(fieldOf);
 
 const shared = { ownerId: (raw: CrmRaw) => text(raw.owner_id), createdAt: (raw: CrmRaw) => time(raw.add_time), updatedAt: (raw: CrmRaw) => time(raw.update_time) };
 const about = { contactId: (raw: CrmRaw) => text(raw.person_id), companyId: (raw: CrmRaw) => text(raw.org_id), dealId: (raw: CrmRaw) => text(raw.deal_id) };
@@ -239,3 +242,22 @@ export const pipedriveCrmWriting: CrmWriting = { entry: pipedrive, fields: {
   const json = { ...Object.fromEntries(Object.entries(fields).filter(([name]) => !name.startsWith('custom_fields.'))), ...custom.length > 0 && { custom_fields: Object.fromEntries(custom) } };
   return [`/v2/${PATHS[stream]}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json }];
 }, id: 'data.id' };
+
+/**
+ * @internal Read through `crmForm`. An account can require a field of its own screens, and the API takes a record without it. A deal's field may be required only in some stages or once it is won or lost,
+ * and is then not required of a new one. Contact sync adds `job_title` and `postal_address` to an account's fields, and without it a write of one is refused:
+ * https://developers.pipedrive.com/docs/api/v1/PersonFields, https://developers.pipedrive.com/docs/api/v1/DealFields and
+ * https://pipedrive.readme.io/docs/core-api-concepts-custom-fields, read 2026-12-31.
+ */
+export const pipedriveCrmForming: CrmForming = { as: {
+  contacts: { emails: ['email'], phones: ['phone'], jobTitle: ['job_title'], companyId: ['org_id'], addresses: ['postal_address'], ownerId: ['owner_id'] },
+  companies: { name: ['name'], website: ['website'], employees: ['employee_count'], industry: ['industry'], addresses: ['address'], ownerId: ['owner_id'] },
+  deals: { name: ['title'], amount: ['value'], currency: ['currency'], status: ['status'], stageId: ['stage_id'], pipelineId: ['pipeline_id'], closeDate: ['expected_close_date'], companyId: ['org_id'],
+    contactId: ['person_id'], ownerId: ['owner_id'] },
+}, // The code of each is not in the pages read, so none but the two of contact sync is taken to be missing.
+always: { contacts: ['emails', 'phones', 'companyId', 'ownerId'], companies: ['website', 'employees', 'industry', 'addresses', 'ownerId'],
+  deals: ['amount', 'currency', 'status', 'stageId', 'pipelineId', 'closeDate', 'companyId', 'contactId', 'ownerId'] }, needs: { contacts: ['firstName'], companies: ['name'], deals: ['name'] }, defined: async (client, stream) => (await definedOf(client, stream, { include_fields: 'required_fields' }))
+  // Of the provider's own fields only the common ones are written, so the others are not on the form.
+  .filter(({ is_custom_field: custom, field_code: code }) => custom || Object.values(pipedriveCrmForming.as[stream]).flat().includes(code))
+  .map(({ required_fields: rule, ...field }) => ({ ...fieldOf(field), key: field.field_code, writable: true,
+    ...rule && { required: rule.enabled && !rule.stage_ids?.length && Object.keys(rule.statuses ?? {}).length === 0 } })) };

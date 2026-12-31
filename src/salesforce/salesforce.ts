@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, atMost, day, filled, flag, number, percent, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, filled, flag, number, percent, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmForming, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
@@ -41,12 +41,12 @@ const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
 const describedSchema = z.object({ fields: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), custom: z.boolean(),
   picklistValues: z.array(z.object({ value: z.string(), label: z.string().nullish(), active: z.boolean() })).nullish() })) });
 // An option that is no longer offered is left out.
-const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => parseAnswer(describedSchema,
-  await client.json(salesforce.operations['objects.describe'].path.replace('{object}', object))).fields
-  .map(({ name, label, type, custom, picklistValues }) => {
-    const options = (picklistValues ?? []).filter(({ active }) => active).map(({ value, label: named }) => ({ value, label: named ?? value }));
-    return { path: name, label, type, custom, ...options.length > 0 && { options } };
-  });
+const fieldOf = ({ name, label, type, custom, picklistValues }: z.infer<typeof describedSchema>['fields'][number]): CrmField => {
+  const options = (picklistValues ?? []).filter(({ active }) => active).map(({ value, label: named }) => ({ value, label: named ?? value }));
+  return { path: name, label, type, custom, ...options.length > 0 && { options } };
+};
+const described = (client: CrmReader, object: string) => client.json(salesforce.operations['objects.describe'].path.replace('{object}', object));
+const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => parseAnswer(describedSchema, await described(client, object)).fields.map(fieldOf);
 /** @internal Read through `crmFields`. */
 export const salesforceCrmFields: CrmFieldList = (client, stream) => fieldsOf(client, STREAMS[stream].object);
 const objectsSchema = z.object({ sobjects: z.array(z.object({ name: z.string(), labelPlural: z.string(), customSetting: z.boolean(), queryable: z.boolean() })) });
@@ -186,3 +186,19 @@ export const salesforceCrmWriting: CrmWriting = { entry: salesforce, fields: {
 own: (path, value) => (FIELD.test(path) ? { [path]: Array.isArray(value) ? value.join(';') : value } : undefined),
 request: (stream, fields, id) => [`${salesforce.operations['objects.list'].path}/${STREAMS[stream].object}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json: fields }],
 id: 'id' };
+
+const createSchema = z.object({ fields: z.array(describedSchema.shape.fields.element.extend({ nillable: z.boolean(), createable: z.boolean(), defaultedOnCreate: z.boolean() })) });
+/**
+ * @internal Read through `crmForm`. The list has "only the fields that the user can view", so one that is not in it is not on the form. A field needs a value when it cannot be empty and Salesforce
+ * fills in none. A rule of a page layout or a validation rule is not in the list:
+ * https://developer.salesforce.com/docs/atlas.en-us.api.meta/api/sforce_api_calls_describesobjects_describesobjectresult.htm, read 2026-12-31.
+ */
+export const salesforceCrmForming: CrmForming = { as: {
+  contacts: { firstName: ['FirstName'], lastName: ['LastName'], emails: ['Email'], phones: ['Phone', 'MobilePhone'], jobTitle: ['Title'], companyId: ['AccountId'],
+    addresses: ['MailingStreet', 'MailingCity', 'MailingState', 'MailingPostalCode', 'MailingCountry'], ownerId: ['OwnerId'] },
+  companies: { name: ['Name'], website: ['Website'], employees: ['NumberOfEmployees'], industry: ['Industry'],
+    addresses: ['BillingStreet', 'BillingCity', 'BillingState', 'BillingPostalCode', 'BillingCountry'], ownerId: ['OwnerId'] },
+  deals: { name: ['Name'], amount: ['Amount'], currency: ['CurrencyIsoCode'], stageId: ['StageName'], closeDate: ['CloseDate'], companyId: ['AccountId'], contactId: ['ContactId'], ownerId: ['OwnerId'] },
+}, needs: { contacts: ['lastName'], companies: ['name'], deals: ['name', 'stageId', 'closeDate'] },
+defined: async (client, stream) => parseAnswer(createSchema, await described(client, STREAMS[stream].object)).fields
+  .map(field => ({ ...fieldOf(field), key: field.name, writable: field.createable, required: !field.nillable && !field.defaultedOnCreate })) };
