@@ -23,6 +23,18 @@ export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: C
   activities: CrmActivity };
 export type CrmStream = keyof CrmRecords;
 
+/**
+ * A field of one CRM account. `path` is where a record has its value, as `crmRecord` takes it, and `label` is what the people of the account call it.
+ * `type` is the provider's own word. `custom` says that the account added it. `options` are the values it may have, as a record has them, with what each is called.
+ */
+export type CrmField = { path: string; label: string; type: string; custom: boolean; options?: { value: string | number; label: string }[] };
+/** What is asked of a connection's client: any `Client` is one. */
+export type CrmReader = { json(path: string, options?: { query?: Record<string, string> }): Promise<unknown> };
+/** The records an account adds fields to. */
+export type CrmFielded = 'contacts' | 'companies' | 'deals';
+/** @internal The fields of one kind of record, asked of the provider with the connection's own client. */
+export type CrmFieldList = (client: CrmReader, stream: CrmFielded) => Promise<CrmField[]>;
+
 export type CrmRaw = Readonly<Record<string, unknown>>;
 type Common<S extends CrmStream> = Omit<CrmRecords[S], 'id' | 'raw'>;
 /** One common field, read from the provider's fields with the whole record beside them. `undefined` is a record of a kind that has no place for the field. */

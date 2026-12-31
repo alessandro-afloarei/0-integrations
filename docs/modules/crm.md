@@ -69,6 +69,20 @@ custom.tier; // 'gold'
 | Attio | the attribute's slug, then the first value | `tier.0.option.title`, `seats.0.value` |
 | Close | `custom.` and the field's id | `custom.cf_abc` |
 
+`crmFields` lists the fields an account has on its `contacts`, `companies` or `deals`, so that a customer can choose one by its label:
+
+```ts
+import { crmFields } from '0-integrations/crm';
+
+const api = await app.open(hubspot, connectionId, owner);
+const fields = await crmFields('hubspot', 'companies', api);
+// [{ path: 'tier', label: 'Tier', type: 'enumeration', custom: true, options: [{ value: 'gold', label: 'Gold' }] }, …]
+```
+
+- **`path`** is what `crmRecord` takes. `custom` is `true` for a field the account added, `type` is the provider's own word, and `options` has the values a field may have, as a record has them.
+- **Which fields:** HubSpot, Salesforce and Attio list every field. Pipedrive and Close list only the ones the account added. A field HubSpot hides from its own screens, one Attio has archived and an option Salesforce no longer offers are left out.
+- **In Attio** a path reads the first value of an attribute, and `options` is absent: a record has the title of the option.
+- It asks the provider each time, once for most accounts.
 - **A value is as the provider has it:** HubSpot sends every property as text, and Pipedrive the number of an option. One the record does not have is `null`.
 - **It is computed when you read,** from the record as it was stored. A customer who changes a name needs no new sync.
 - **The sync must have read the field.** All five sources read a customer's own fields unless you give `hubspotCrm({ properties })` or `salesforceCrm({ fields })` a list: then name them there too.

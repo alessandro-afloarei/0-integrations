@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, day, flag, number, percent, text, texts, time, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, flag, number, percent, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
@@ -33,6 +33,16 @@ const REST = new RegExp(`^/services(${QUERY}/[\\w-]+)$`, 'u');
 // `attributes` names the API version, and a field the org adds is empty at first: neither may make every record a changed one.
 const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
   ({ id: row[id], ...Object.fromEntries(Object.entries(row).filter(([name, value]) => name !== 'attributes' && value !== null)) });
+
+const describedSchema = z.object({ fields: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), custom: z.boolean(),
+  picklistValues: z.array(z.object({ value: z.string(), label: z.string().nullish(), active: z.boolean() })).nullish() })) });
+/** @internal Read through `crmFields`. An option that is no longer offered is left out. */
+export const salesforceCrmFields: CrmFieldList = async (client, stream) => parseAnswer(describedSchema,
+  await client.json(salesforce.operations['objects.describe'].path.replace('{object}', STREAMS[stream].object))).fields
+  .map(({ name, label, type, custom, picklistValues }) => {
+    const options = (picklistValues ?? []).filter(({ active }) => active).map(({ value, label: named }) => ({ value, label: named ?? value }));
+    return { path: name, label, type, custom, ...options.length > 0 && { options } };
+  });
 
 /**
  * Contacts, accounts, opportunities, users, opportunity stages, notes, tasks and activities (events and logged calls and emails) for `syncWorker`, under the

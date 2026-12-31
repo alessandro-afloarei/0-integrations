@@ -111,7 +111,7 @@ test('contacts are searched from a time on, 200 at a time, with the fields named
   const contacts = made('cont', 201).map(contact => ({ ...contact, lead_id: 'lead_1', name: 'Ana Lima', 'custom.cf_tier': 'gold', timezone: 'Europe/Lisbon' }));
   const routes = organization({ contacts, customFields: { contact: ['cf_tier'] } }), names = [...CONTACT_FIELDS, 'custom.cf_tier'];
   const full = await readStream('contacts', routes);
-  expect(full.asked).toEqual(['/custom_field/contact/', search('contact', names, 'date_created'), search('contact', names, 'date_created', edge(200))]);
+  expect(full.asked).toEqual(['/custom_field_schema/contact/', search('contact', names, 'date_created'), search('contact', names, 'date_created', edge(200))]);
   expect(summary(full.pages)).toEqual([[200, `0:${edge(200)}`, false], [2, null, true]]);
   // A record has what was asked for and no more, with the kind of object it is.
   const { timezone, ...asked } = contacts[0] ?? {};
@@ -120,7 +120,7 @@ test('contacts are searched from a time on, 200 at a time, with the fields named
   expect(ended).toEqual({ page: null, since: '2026-01-02T00:00:00Z' });
   // Between full passes, the ones that changed, in the order of the change.
   const changed = await readStream('contacts', routes, { from: ended });
-  expect(changed.asked).toEqual(['/custom_field/contact/', search('contact', names, 'date_updated', '2026-01-01T23:55:00Z'), search('contact', names, 'date_updated', edge(86_400 + 200))]);
+  expect(changed.asked).toEqual(['/custom_field_schema/contact/', search('contact', names, 'date_updated', '2026-01-01T23:55:00Z'), search('contact', names, 'date_updated', edge(86_400 + 200))]);
 });
 
 test('leads are searched the same way, and a page of leads of one time is followed by the cursor of its own request', async () => {
@@ -128,7 +128,7 @@ test('leads are searched the same way, and a page of leads of one time is follow
     'date_created', 'date_updated', 'custom.cf_size'];
   const leads = made('lead', 250, () => 7).map(lead => ({ ...lead, name: 'Lumen' }));
   const { asked, pages, requests } = await readStream('companies', organization({ leads, customFields: { lead: ['cf_size'] } }));
-  expect(asked).toEqual(['/custom_field/lead/', search('lead', names, 'date_created'), search('lead', names, 'date_created', edge(7)), search('lead', names, 'date_created', edge(7), '200')]);
+  expect(asked).toEqual(['/custom_field_schema/lead/', search('lead', names, 'date_created'), search('lead', names, 'date_created', edge(7)), search('lead', names, 'date_created', edge(7), '200')]);
   expect(summary(pages)).toEqual([[200, `0:${edge(7)}`, false], [250, null, true]]);
   expect(pages[1]?.raw.map(lead => (lead as { id: string }).id)).toEqual(leads.map(({ id }) => id));
   // A cursor lasts 30 seconds, and what takes a page may take longer: the request with the cursor is made before the page it continues is handed over.
@@ -137,7 +137,7 @@ test('leads are searched the same way, and a page of leads of one time is follow
   let refusals = 1;
   const slow: Route = { method: 'POST', url: `${BASE}/data/search/`, respond: () => (refusals-- > 0 ? new Response(null, { status: 429, headers: { 'retry-after': '0' } })
     : Response.json({ data: [], cursor: null })) };
-  expect(await readStream('companies', [slow, ...organization({})])).toMatchObject({ asked: ['/custom_field/lead/', search('lead', names.slice(0, -1), 'date_created'),
+  expect(await readStream('companies', [slow, ...organization({})])).toMatchObject({ asked: ['/custom_field_schema/lead/', search('lead', names.slice(0, -1), 'date_created'),
     search('lead', names.slice(0, -1), 'date_created')], pages: [{ raw: [], done: true }], error: undefined });
   // A cursor that comes back as it was sent would be asked for with no end.
   const same: Route[] = [...organization({}), { method: 'POST', url: `${BASE}/data/search/`, respond: () => Response.json({ data: [leads[0]], cursor: 'same' }) }].reverse();

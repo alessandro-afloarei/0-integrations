@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, day, not, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -227,6 +227,28 @@ export function attioCrm(): Source<typeof attio> {
     activities: stream(false, meetings, queried('/activities/phone_calls/records/query', 'created_at')),
   } };
 }
+
+// Where the first value of an attribute has what it says, by its type. Any other type has it in `value`: https://docs.attio.com/rest-api/attribute-types/attribute-types.
+const SAID: Readonly<Record<string, string>> = { 'select': 'option.title', 'status': 'status.title', 'currency': 'currency_value', 'record-reference': 'target_record_id',
+  'actor-reference': 'referenced_actor_id', 'domain': 'domain', 'email-address': 'email_address', 'phone-number': 'phone_number', 'personal-name': 'full_name',
+  'interaction': 'interacted_at' };
+const OBJECTS = { contacts: 'people', companies: 'companies', deals: 'deals' } as const;
+const attributesSchema = z.object({ data: z.array(z.object({ title: z.string(), api_slug: z.string(), type: z.string(), is_system_attribute: z.boolean(), is_archived: z.boolean() })) });
+/**
+ * @internal Read through `crmFields`. 1,000 at a time is the most: https://docs.attio.com/rest-api/endpoint-reference/attributes/list-attributes, read 2026-12-31.
+ * The options of an attribute are one more request each, and are not read: a record has their titles.
+ */
+export const attioCrmFields: CrmFieldList = async (client, stream) => {
+  const found: z.infer<typeof attributesSchema>['data'] = [];
+  for (let read = 1000; read === 1000;) {
+    const { data } = parseAnswer(attributesSchema, await client.json(`/objects/${OBJECTS[stream]}/attributes`, { query: { limit: '1000', offset: String(found.length) } }));
+    found.push(...data);
+    read = data.length;
+  }
+  // A location is all its parts.
+  return found.filter(attribute => !attribute.is_archived).map(({ title: label, api_slug: slug, type, is_system_attribute: system }) => ({
+    path: `${slug}.0${type === 'location' ? '' : `.${SAID[type] ?? 'value'}`}`, label, type, custom: !system }));
+};
 
 // A record has its values by the slug of the attribute, each a list: the first is the one read.
 const first = (values: unknown): CrmRaw => (Array.isArray(values) && isRecord(values[0]) ? values[0] : {});
