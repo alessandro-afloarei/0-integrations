@@ -536,6 +536,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     ['a longer wait of the client is accepted and held', { maxWaitMs: 2000 }, {}, { maxWaitMs: 2000 }, { holdMs: 2000 }],
     ['a shorter one is the longest it waits for its turn, and lets nobody send sooner', { maxWaitMs: 5 }, {}, { maxWaitMs: 5 }, { holdMs: 1000 }],
     ['a call has its own', { maxWaitMs: 5 }, { maxWaitMs: 0 }, { maxWaitMs: 1 }, { holdMs: 1000 }],
+    ['a longer wait of one call is accepted and held', { maxWaitMs: 5 }, { maxWaitMs: 2000 }, { maxWaitMs: 2000 }, { holdMs: 2000 }],
     ['a client that never sends again waits for its turn as any other', { limit: 0 }, {}, { maxWaitMs: 1000 }, { holdMs: 1000 }],
   ])('the shared pace under a retry of the app: %s', async (_name, retry, own, accepted, held) => {
     for (const [header, hold] of [['3', held], [undefined, { holdMs: 30 }]] as const) {
