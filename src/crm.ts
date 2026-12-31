@@ -1,4 +1,6 @@
-import { attioCrmFields, attioCrmForming, attioCrmShape, attioCrmWriting } from './crm-shape.js';
+import { attioCrmFields, attioCrmForming, attioCrmShape, attioCrmWriting } from './attio/attio.js';
+import { closeCrmFields, closeCrmForming, closeCrmShape, closeCrmWriting } from './close/close.js';
+import { refused, text, type CrmField, type CrmFielded, type CrmFieldList, type CrmFormField, type CrmForming, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream, type CrmValues, type CrmWriter, type CrmWriting, type Puts } from './crm-shape.js';
 import type { RequestOptions } from './client.js';
 import { ProviderHttpError } from './errors.js';
 import { classify } from './http-response.js';
