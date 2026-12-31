@@ -237,7 +237,8 @@ describe('client operations, paging & sync', () => {
     test.each<[string, object]>([['a read', { path: '/x', once: { name: 'k' } }], ['a search', { method: 'POST', kind: 'read', path: '/x', once: { name: 'k' } }], ['GraphQL', { graphql: 'mutation { a }', kind: 'write', once: { name: 'k' } }],
       ['the credential\'s header', { method: 'POST', path: '/x', once: { name: 'authorization' } }], ['no header name', { method: 'POST', path: '/x', once: { name: 'a key' } }],
       ['a parameter in the address', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'query', type: 'string' } } }], ['a number', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'body', type: 'integer' } } }],
-      ['a header that is a parameter by another spelling', { method: 'POST', path: '/x', once: { name: 'k' }, params: { K: { in: 'header', type: 'string' } } }]])('cannot be declared on %s', (_, op) => {
+      ['a header that is a parameter by another spelling', { method: 'POST', path: '/x', once: { name: 'k' }, params: { K: { in: 'header', type: 'string' } } }],
+      ['one of two parameters that are one header', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'header', type: 'string' }, K: { in: 'header', type: 'string' } } }]])('cannot be declared on %s', (_, op) => {
       expect(() => client(defineProvider({ ...acme, operations: { 'x.y': op } } as Entry), { token: 'k' })).toThrow(new TypeError('once_unplaced: x.y'));
     });
   });

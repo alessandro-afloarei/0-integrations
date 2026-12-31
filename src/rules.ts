@@ -127,8 +127,10 @@ export function placement(entry: Entry, op: Operation) {
 export const oncePlaced = (entry: Entry, op: Operation) => {
   if (op.once === undefined) return true;
   const { name } = op.once, param = op.params?.[name];
+  // A header is the same one however it is written, and another parameter would take the key's place.
+  if (Object.keys(op.params ?? {}).some(other => other !== name && other.toLowerCase() === name.toLowerCase())) return false;
   return !('graphql' in op) && !['GET', 'HEAD'].includes(op.method ?? 'GET') && !isRead(op) && op.paging === undefined
-    && (param === undefined ? /^[a-z0-9-]+$/u.test(name) && !Object.keys(op.params ?? {}).some(other => other.toLowerCase() === name) && placement(entry, op).placed(name, { in: 'header', type: 'string' }) : ['header', 'body'].includes(param.in) && param.type === 'string');
+    && (param === undefined ? /^[a-z0-9-]+$/u.test(name) && placement(entry, op).placed(name, { in: 'header', type: 'string' }) : ['header', 'body'].includes(param.in) && param.type === 'string');
 };
 
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
