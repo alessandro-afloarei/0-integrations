@@ -66,7 +66,7 @@ export type CrmWriting = { readonly entry: Pick<Entry, 'http' | 'errors'>;
 /**
  * A field to put on a form for one CRM account. `name` is the name `crmCreate` takes it by, in its `custom` where `custom` is true. `label` is what the people of the account call it.
  * `required` says whether the account, or the CRM, asks for it, and is absent where neither says. `type` is the provider's own word, and `options` are the values it may have.
- * `parts` are the places of one that the CRM keeps in several fields: each phone in its order, or each part of an address by its `name`.
+ * `parts` are the places of one that the CRM keeps in several fields: each phone in its order, or each part of an address by its `name`. A second `street` is its second line.
  */
 export type CrmFormField = { name: string; label: string; custom: boolean; required?: boolean; type?: string; options?: { value: string | number; label: string }[];
   parts?: { name?: keyof CrmAddress; label: string; required?: boolean }[] };

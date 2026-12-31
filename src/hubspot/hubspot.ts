@@ -488,7 +488,7 @@ const requiredOf = async (client: CrmReader, stream: CrmFielded) => {
 /** @internal Read through `crmForm`. A currency is a property only of an account with several. */
 export const hubspotCrmForming: CrmForming = { as: {
   contacts: { firstName: ['firstname'], lastName: ['lastname'], emails: ['email'], phones: ['phone', 'mobilephone'], jobTitle: ['jobtitle'], addresses: ['address', 'city', 'state', 'zip', 'country'], ownerId: ['hubspot_owner_id'] },
-  companies: { name: ['name'], website: ['website'], employees: ['numberofemployees'], industry: ['industry'], addresses: ['address', 'city', 'state', 'zip', 'country'], ownerId: ['hubspot_owner_id'] },
+  companies: { name: ['name'], website: ['website'], employees: ['numberofemployees'], industry: ['industry'], addresses: ['address', 'city', 'state', 'zip', 'country', 'address2'], ownerId: ['hubspot_owner_id'] },
   deals: { name: ['dealname'], amount: ['amount'], currency: ['deal_currency_code'], stageId: ['dealstage'], pipelineId: ['pipeline'], closeDate: ['closedate'], ownerId: ['hubspot_owner_id'] },
 }, needs: { contacts: [], companies: [], deals: ['name', 'stageId'] }, defined: async (client, stream) => {
   const [found, required] = await Promise.all([definedOf(client, stream), requiredOf(client, stream)]);

@@ -74,6 +74,16 @@ test('which phone or which part of an address the account asks for is said, with
     { name: 'city', label: 'HubSpot city', required: true }, { name: 'postalCode', label: 'HubSpot zip', required: false }] });
 });
 
+test('the second line of a company\'s street is a part of its address where the account requires it, and is written from there', async () => {
+  const company = async (required: string[]) => (await form('hubspot', 'companies', [answer(/schemas/u, { effectiveRequiredProperties: required }), answer(/properties/u, { results: ['name', 'address', 'address2', 'city'].map(name => property(name)) })])).fields;
+  const street = { name: 'street', label: 'HubSpot address' }, city = { name: 'city', label: 'HubSpot city', required: false };
+  expect((await company([])).map(({ name, parts }) => [name, parts])).toEqual([['name', undefined], ['addresses', [{ ...street, required: false }, city]]]);
+  expect((await company(['address2'])).map(({ name, parts }) => [name, parts])).toEqual([['name', undefined], ['addresses', [{ ...street, required: true }, city, { name: 'street', label: 'HubSpot address2', required: true }]]]);
+  const fake = fakeFetch([{ method: 'POST', url: /./u, respond: () => Response.json({ id: '7' }) }]);
+  await crmCreate('hubspot', 'companies', open.hubspot(fake.fetch), { name: 'Lumen', addresses: [{ street: 'Rua do Ouro 1\n2.º andar', city: 'Lisboa' }] });
+  expect(JSON.parse(fake.calls[0]?.body ?? '')).toMatchObject({ properties: { address: 'Rua do Ouro 1', address2: '2.º andar' } });
+});
+
 test('Salesforce: a field the person may not see is not on the form, and one that Salesforce fills in is not required', async () => {
   const { fields } = await form('salesforce', 'contacts', CONTACTS.salesforce);
   expect(fields.map(({ name, custom, required }) => [name, custom, required])).toEqual([['firstName', false, false], ['lastName', false, true], ['emails', false, true], ['companyId', false, false], ['ownerId', false, false], ['Tier__c', true, true]]);

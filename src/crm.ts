@@ -184,10 +184,12 @@ export async function crmForm<P extends string>(provider: Known<P, CrmProvider>,
     if (field === 'unsupported' || missing || (name === 'phones' && found.length > 0 && found[0]?.key !== keys[0])) return [];
     // The account's word is of one of its fields. A field that is several of them, or a part of one, has none.
     const [one] = keys.length === 1 && taken.filter(key => key === keys[0]).length === 1 ? found : [];
-    const parts = keys.length < 2 ? [] : found.map(({ key, label, required }, index) => {
-      // The phones are written in their order, so a second one takes a first.
-      const asked = required === true || (name === 'phones' && found.slice(index).some(later => later.required)) ? true : required;
-      return { ...name === 'addresses' && { name: ADDRESS[keys.indexOf(key)] }, label, ...asked !== undefined && { required: asked } };
+    // A sixth field of an address is the second line of its street, which few fill in: it is a part only when it is required.
+    const partOf = (key: string) => (name === 'addresses' ? ADDRESS[keys.indexOf(key)] ?? 'street' : undefined);
+    const parts = keys.length < 2 ? [] : found.filter(({ key, required }) => keys.indexOf(key) < ADDRESS.length || required).map(({ key, label, required }, index, all) => {
+      // The phones, and the lines of a street, are written in their order, so a second one takes a first.
+      const part = partOf(key), asked = all.slice(index).some(later => later.required === true && partOf(later.key) === part) ? true : required;
+      return { ...part && { name: part }, label, ...asked !== undefined && { required: asked } };
     });
     const required = needs[stream].includes(name) || found.some(each => each.required) || (found.some(each => each.required === false) ? false : undefined);
     return [{ name, label: one?.label ?? worded(name), custom: false, ...required !== undefined && { required }, ...one && { type: one.type, ...one.options && { options: one.options } }, ...parts.length > 0 && { parts } }];
