@@ -31,7 +31,7 @@ type Ask = (path: string, options: RequestOptions) => Promise<unknown>;
 type List = (ask: Ask) => (field: Dated, from: string | undefined, deeper: string | undefined) => Promise<{ records: unknown[]; next: string | null }>;
 const listSchema = z.object({ data: z.array(z.unknown()), has_more: z.boolean() });
 const searchSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });
-const fieldsSchema = z.object({ data: z.array(z.object({ id: z.string().min(1) })) });
+const fieldsSchema = z.object({ fields: z.array(z.object({ id: z.string().min(1) })) });
 
 // A list with filters and an order by date. `newest` is for the lists of activities, which have no other order: they are read from the newest down.
 // A request goes deeper by position, which stays far under the most a list allows: 15,000 for the least of them.
@@ -43,12 +43,13 @@ const listed = (path: string, limit: number, newest = false): List => ask => asy
 };
 
 // Leads and contacts have no filter by date on their lists, and a contact list stops at 15,000: https://developer.close.com/api/overview/pagination, read 2026-12-28.
-// So they are searched, with the fields named: the ones above and the custom fields of the organisation, asked for once a pass.
+// So they are searched, with the fields named: the ones above and the custom fields of the organisation, asked for once a pass. The schema of an object has the
+// fields it shares with others too, which the list of its own ones leaves out: https://developer.close.com/api/resources/custom-fields, read 2026-12-31.
 const searched = (object: 'lead' | 'contact', fields: readonly string[]): List => ask => {
   let names: string[] | undefined;
   const at = (name: string) => ({ type: 'regular_field', object_type: object, field_name: name });
   return async (field, from, deeper) => {
-    names ??= [...fields, ...parseAnswer(fieldsSchema, await ask(`/custom_field/${object}/`, {})).data.map(({ id }) => `custom.${id}`)];
+    names ??= [...fields, ...parseAnswer(fieldsSchema, await ask(`/custom_field_schema/${object}/`, {})).fields.map(({ id }) => `custom.${id}`)];
     const queries = [{ type: 'object_type', object_type: object },
       ...(from === undefined ? [] : [{ type: 'field_condition', field: at(field), condition: { type: 'moment_range', on_or_after: { type: 'fixed_utc', value: from } } }])];
     const { data, cursor } = parseAnswer(searchSchema, await ask('/data/search/', { method: 'POST', idempotent: true, json: { _limit: 200, _fields: { [object]: names },

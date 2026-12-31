@@ -16,6 +16,8 @@
 - **A customer's own CRM fields, under the names your app gives them.** `crmRecord` takes a fourth argument, `{ tier: 'Tier__c' }`, and answers with their values in
   `custom`. Keep one list per customer or per connection: it is read with the record, so a change needs no new sync. See the
   [CRM guide](docs/modules/crm.md#a-customers-own-fields).
+- **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
+  missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.
