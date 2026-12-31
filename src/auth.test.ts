@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { identifyAccount } from './account.js';
 import { credentialCache } from './cache.js';
-import { defineProvider, signInWith, withScopes } from './catalogue.js';
+import { defineProvider, signInWith, withScopes, type Entry } from './catalogue.js';
 import { hubspot } from './catalogue/hubspot.js';
 import { notion } from './catalogue/notion.js';
 import { client } from './client.js';
@@ -373,6 +373,16 @@ describe('oauth, connect & account', () => {
       onRevokeFailed: () => undefined,
     })).rejects.toMatchObject({ code: 'rejected', detail: 'scope_missing' });
 
+    // Scopes an account may lack are asked for apart from the others, so that HubSpot leaves them out instead of refusing the sign-in.
+    const paramsOf = (entry: Entry) => { const [auth] = entry.auth; return auth.kind === 'oauth2' ? auth.authorizeParams : undefined; };
+    const enterprise = withScopes(hubspot, ['custom', 'tickets']);
+    expect([enterprise.scopes.default, paramsOf(enterprise)]).toEqual([expanded.scopes.default, { optional_scope: 'crm.objects.custom.read' }]);
+    expect([paramsOf(expanded), paramsOf(withScopes(enterprise, ['tickets'])), enterprise.auth[1]]).toEqual([undefined, { optional_scope: 'crm.objects.custom.read' }, hubspot.auth[1]]);
+    const several = defineProvider({ ...hubspot, scopes: { default: ['a'], optional: { one: ['b', 'c'], two: ['c', 'd'] } } });
+    expect(paramsOf(withScopes(withScopes(several, ['one']), ['two']))).toEqual({ optional_scope: 'b c d' });
+    const { url } = await startConnect(enterprise, { clientId: 'c', redirectUri: 'https://app.test/cb', state: 's' });
+    const { searchParams: sent } = new URL(url);
+    expect([sent.get('optional_scope'), sent.get('scope')?.includes('custom')]).toEqual(['crm.objects.custom.read', false]);
     expect(() => withScopes(hubspot, ['unknown' as 'tickets'])).toThrow('scope_set_unknown');
     expect(() => withScopes(acme, [] as never)).toThrow('scope_sets_missing');
   });

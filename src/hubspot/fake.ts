@@ -19,6 +19,8 @@ export type HubSpotFakeData = {
   owners: readonly { id: string; email: string; firstName: string; lastName: string; archived?: boolean }[];
   /** The names of the account's properties: those its records have, where an object is left out. */
   properties?: Partial<Record<HubSpotObject | 'notes' | 'tasks' | 'calls' | 'meetings', readonly string[]>>;
+  /** The kinds of record the account made itself, by type id, such as `2-3465404`. `properties` are the names on the property list: by default those its records have. */
+  customObjects?: Readonly<Record<string, { name: string; label: string; records: readonly HubSpotRecord[]; properties?: readonly string[] }>>;
   cohort?: { deals: readonly HubSpotRecord[]; companies: readonly HubSpotRecord[]; contacts: readonly HubSpotRecord[];
     dealCompanies: DealCompanies; dealContacts: Readonly<Record<string, readonly string[]>> };
 };
@@ -33,6 +35,17 @@ const READ = [...OBJECTS, 'notes'] as const;
 const searched = (data: HubSpotFakeData, object: typeof SEARCHED[number]): readonly HubSpotRecord[] =>
   (object === 'tasks' || object === 'calls' || object === 'meetings' ? data.activities?.[object]?.records : data[object]) ?? [];
 const ACTIVITIES: readonly HubSpotActivityType[] = ['emails', 'communications', 'meetings', 'calls', 'tasks'];
+
+// The records a search finds, in the order of their ids: https://developers.hubspot.com/docs/api-reference/latest/crm/search-the-crm, read 2026-12-25.
+function found(records: readonly HubSpotRecord[], { filterGroups, limit, after }: z.infer<typeof searchBodySchema>): Response {
+  const matching = records.filter(r => (filterGroups?.[0]?.filters ?? []).every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
+    .sort((a, b) => Number(a.id) - Number(b.id));
+  const offset = Number(after ?? 0), end = offset + limit;
+  if (end > 10_000) return Response.json({ status: 'error', category: 'VALIDATION_ERROR' }, { status: 400 });
+  return Response.json({ total: matching.length, results: matching.slice(offset, end), ...(end < matching.length ? { paging: { next: { after: String(end) } } } : {}) });
+}
+const listed = (records: readonly HubSpotRecord[], names?: readonly string[]) =>
+  (names ?? [...new Set(records.flatMap(record => Object.keys(record.properties)))]).map(name => ({ name, label: name, type: 'string', options: [] }));
 
 export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): Route[] {
   const readData = () => typeof input === 'function' ? input() : input;
@@ -115,12 +128,22 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
         const closed = (data.cohort?.deals ?? []).filter(d => Date.parse(d.properties.closedate ?? '') >= since).sort((a, b) => Date.parse(b.properties.closedate ?? '') - Date.parse(a.properties.closedate ?? ''));
         return Response.json({ total: closed.length, results: closed.slice(0, search.limit) });
       }
-      const matching = searched(data, object).filter(r => filters.every(f => f.propertyName === 'hs_object_id' ? Number(r.id) > Number(f.value) : Date.parse(r.updatedAt) >= Number(f.value)))
-        .sort((a, b) => Number(a.id) - Number(b.id));
-      const offset = Number(search.after ?? 0), end = offset + search.limit;
-      if (end > 10_000) return Response.json({ status: 'error', category: 'VALIDATION_ERROR' }, { status: 400 });
-      return Response.json({ total: matching.length, results: matching.slice(offset, end), ...(end < matching.length ? { paging: { next: { after: String(end) } } } : {}) });
+      return found(searched(data, object), search);
     })),
+    route('GET', '/crm-object-schemas/2026-09/schemas', () => results(Object.entries(readData().customObjects ?? {})
+      .map(([objectTypeId, { name, label }]) => ({ id: objectTypeId, objectTypeId, name, fullyQualifiedName: `p${String(data.hubId)}_${name}`, labels: { singular: label, plural: label } })))),
+    // A kind of record the account made, under its type id. One it does not have is not found.
+    ...(['search', 'batch/read', 'properties'] as const).map((what): Route => ({ method: what === 'properties' ? 'GET' : 'POST',
+      url: what === 'properties' ? /^https:\/\/api\.hubapi\.com\/crm\/properties\/2026-09\/[1-9]\d*-\d+$/u : new RegExp(`^https://api\\.hubapi\\.com/crm/objects/2026-09/[1-9]\\d*-\\d+/${what}$`, 'u'),
+      async respond(request) {
+        const own = readData().customObjects?.[/[1-9]\d*-\d+(?=\/|$)/u.exec(new URL(request.url).pathname.split('/2026-09/')[1] ?? '')?.[0] ?? ''];
+        if (!own) return Response.json({ status: 'error', category: 'OBJECT_NOT_FOUND' }, { status: 404 });
+        if (what === 'properties') return results(listed(own.records, own.properties));
+        const body: unknown = await request.json();
+        if (what === 'search') return found(own.records, searchBodySchema.parse(body));
+        const ids = new Set(batchSchema.parse(body).inputs.map(({ id }) => id));
+        return results(own.records.filter(({ id }) => ids.has(id)));
+      } })),
     route('POST', '/crm/associations/2026-09/deals/companies/batch/read', async request => {
       const data = readData();
       return batch((await idsIn(request)).flatMap(id => {
@@ -170,7 +193,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
     })),
     ...SEARCHED.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
       const data = readData();
-      return results((data.properties?.[object] ?? [...new Set(searched(data, object).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name, label: name, type: 'string', options: [] })));
+      return results(listed(searched(data, object), data.properties?.[object]));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
     // The live owners, or with `archived=true` only the archived ones, a page at a time: `after` is how many came before.

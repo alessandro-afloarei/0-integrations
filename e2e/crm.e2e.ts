@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { expect, inject, onTestFinished, test } from 'vitest';
 import { attioCrm } from '0-integrations/attio';
 import { fakeAttio } from '0-integrations/attio/fake';
-import { defineProvider, signInWith } from '0-integrations/catalogue';
+import { defineProvider, signInWith, withScopes } from '0-integrations/catalogue';
 import { attio } from '0-integrations/catalogue/attio';
 import { close } from '0-integrations/catalogue/close';
 import { hubspot } from '0-integrations/catalogue/hubspot';
@@ -10,7 +10,7 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
 import { closeCrm } from '0-integrations/close';
 import { fakeClose } from '0-integrations/close/fake';
-import { crmFields, crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmFields, crmGaps, crmObjects, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmShape, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -328,4 +328,58 @@ test.skipIf(url === '')('a CRM the app added itself is synced beside HubSpot, an
   expect(new Set(asked)).toEqual(new Set(['?team=sales']));
   const [row] = await sql<{ payload: unknown }[]>`select payload from integrations.records where connection_id = ${onAcme} and stream = 'contacts'`;
   expect(crmRecord(acmeShape, 'contacts', row?.payload, { tier: 'extra.tier' })).toEqual(handed.acmecrm);
+});
+
+test.skipIf(url === '')('a customer of HubSpot and one of Salesforce choose a kind of record they made themselves, and it is synced, read and switched off as any other', { timeout: 60_000 }, async () => {
+  const enterprise = withScopes(hubspot, ['custom']), { url: databaseUrl, drop } = await testDatabase(url);
+  const world = await openWorld(), app = await openApp(world, [enterprise, salesforce], { databaseUrl }), sql = postgres(databaseUrl, { max: 4 });
+  onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
+  let price = '12000';
+  world.serve([
+    { method: 'GET', url: /\/sobjects\/Invoice__c\/describe$/u, respond: () => Response.json({ fields: [{ name: 'Total__c', label: 'Total', type: 'currency', custom: true, picklistValues: [] }] }) },
+    ...fakeHubSpot(() => ({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {}, pipelines: [], owners: [], companies: [], contacts: [], deals: [],
+      customObjects: { '2-3465404': { name: 'car', label: 'Cars', records: [{ id: '181308', updatedAt: new Date().toISOString(), properties: { model: 'Frontier', price, hubspot_owner_id: '77' } }] } } })),
+    ...fakeSalesforce({ domain: 'kit', token: GOOD_KEY, Invoice__c: [{ Id: 'a00000000000000012', Name: 'INV-1', Total__c: 5, OwnerId: '005000000000000077', CreatedDate: '2026-01-02T03:04:05.000+0000',
+      LastModifiedDate: '2026-02-03T04:05:06.000+0000', SystemModstamp: '2026-02-03T04:05:06.000+0000' }] }),
+    ...fakeProvider(salesforce, { key: GOOD_KEY, client: OAUTH_CLIENT, values: { instanceUrl: 'https://kit.my.salesforce.com' } })]);
+  const { connection: onHubspot = '' } = await outcome((await connectOAuth(app, world, enterprise)).done, enterprise);
+  const { connection: onSalesforce = '' } = await outcome((await connectOAuth(app, world, salesforce)).done, salesforce);
+
+  const handed: Record<string, unknown> = {}, errors: unknown[] = [];
+  const names: Record<string, Record<string, string>> = { hubspot: { total: 'price' }, salesforce: { total: 'Total__c' } };
+  const worker = syncWorker({ app: app.jobs, store: app.store, query: queryOf(sql), sources: [hubspotCrm(), salesforceCrm()], onError: error => { errors.push(error); },
+    onChanges: ({ provider, stream, records }) => {
+      for (const { raw } of records) handed[`${provider} ${stream}`] = crmRecord(provider, stream, raw, names[provider] ?? {});
+      return Promise.resolve();
+    } });
+  const stored = async (connection: string) => (await sql<{ stream: string; payload: unknown }[]>`select stream, payload from integrations.records where connection_id = ${connection}`).map(({ stream, payload }) => [stream, payload]);
+  const now = expect.any(String) as string;
+  for (const [entry, connection, chosen, field] of [[enterprise, onHubspot, { stream: 'custom:2-3465404', label: 'Cars' }, 'price'], [salesforce, onSalesforce, { stream: 'custom:Invoice__c', label: 'Invoices' }, 'Total__c']] as const) {
+    const api = await app.jobs.open(entry, connection, app.owner);
+    if (!api) throw new Error('missing connection');
+    expect(await crmObjects(entry.id, api)).toEqual([chosen]);
+    expect((await crmFields(entry.id, chosen.stream, api)).map(({ path }) => path)).toContain(field);
+    expect(await worker.enable(connection, app.owner, { streams: [chosen.stream] })).toBe(true);
+  }
+  await expect(worker.enable(onHubspot, app.owner, { streams: ['custom:Invoice__c'] })).rejects.toThrow('stream_unknown: custom:Invoice__c');
+  await worker.tick({ until: Date.now() + 30_000 });
+  expect(errors).toEqual([]);
+  expect(handed).toEqual({
+    'hubspot custom:2-3465404': { id: '181308', ownerId: '77', createdAt: null, updatedAt: now, custom: { total: '12000' }, raw: expect.anything() as unknown },
+    'salesforce custom:Invoice__c': { id: 'a00000000000000012', ownerId: '005000000000000077', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z', custom: { total: 5 }, raw: expect.anything() as unknown } });
+
+  // A change is read by the next pass, and a delivery that names the kind makes it due. A field of it is switched off by its path.
+  price = '9000';
+  await worker.onDelivery({ entry: enterprise, request: { method: 'POST', url: `${app.base}/webhooks/hubspot`, headers: new Headers(),
+    rawBody: new TextEncoder().encode(JSON.stringify([{ portalId: 42, subscriptionType: 'object.propertyChange', objectTypeId: '2-3465404' }])) } });
+  expect(await sql`select stream from integrations.syncs where next_run_at <= now() + interval '6 seconds'`).toEqual([{ stream: 'custom:2-3465404' }]);
+  await worker.syncNow(onHubspot, app.owner, ['custom:2-3465404']);
+  await sql`update integrations.syncs set next_run_at = now()`;
+  await worker.tick({ until: Date.now() + 30_000 });
+  expect(handed['hubspot custom:2-3465404']).toMatchObject({ custom: { total: '9000' } });
+  await worker.enable(onHubspot, app.owner, { streams: ['custom:2-3465404'], omit: { 'custom:2-3465404': ['price'] } });
+  await worker.tick({ until: Date.now() + 30_000 });
+  expect(await stored(onHubspot)).toEqual([['custom:2-3465404', { id: '181308', updatedAt: now, properties: { model: 'Frontier', hubspot_owner_id: '77' } }]]);
+  await worker.remove(onSalesforce, app.owner, ['custom:Invoice__c']);
+  expect([await stored(onSalesforce), errors]).toEqual([[], []]);
 });

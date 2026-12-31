@@ -7,14 +7,14 @@ import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { parseJson } from './rules.js';
 import { withoutFields } from './sync-records.js';
-import type { Known, MethodAt, Source } from './sync-source.js';
+import type { CustomStream, Known, MethodAt, Source } from './sync-source.js';
 import { syncStore, type SyncReason, type SyncRow, type SyncStatus } from './sync-store.js';
 import { outcomeOf, pageChanges, pageItems, passOf, TurnStopped } from './sync-turn.js';
 import type { Connection, ConnectionStore } from './vault.js';
 import { accountSecret, type WebhookSecret } from './webhooks.js';
 
 export type { Checkpoint, SyncReason, SyncStatus };
-export { catalogueSource, type Followed, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
+export { catalogueSource, type CustomStream, type Followed, type Source, type Stream, type StreamInput, type StreamPage } from './sync-source.js';
 
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
@@ -47,7 +47,7 @@ export async function sync<C extends Walking, K extends Parameters<C['walk']>[0]
 
 export type SyncChange<Provider extends string = string, Name extends string = string> = { connectionId: string; tenantId: string; ownerId: string;
   provider: Provider; stream: Name; records: { id: string; raw: unknown; kind: 'new' | 'changed' }[]; deleted: string[] };
-type NamesOf<S> = S extends { streams: infer T } ? keyof T & string : never;
+type NamesOf<S> = S extends { streams: infer T } ? keyof T & string | (S extends { custom: (object: string) => unknown } ? CustomStream : never) : never;
 // What the worker hands over from its sources: each provider with the streams its own source has.
 type ChangeOf<S> = S extends { entry: { id: infer P extends string }; streams: object } ? SyncChange<P, NamesOf<S>> : never;
 export type SyncEvent = { connectionId: string; tenantId: string; provider: string; stream: string } & (
@@ -61,7 +61,8 @@ const TURN_MS = 60_000, CLAIM_MS = 300_000, LOOKBACK_MS = 300_000, POLL_MS = 100
 // A deletion of more records than this waits for a person when it is also more than `holdShare` of the live ones.
 const HOLD_ABOVE = 20, HOLD_SHARE = 0.2, SWEEP_BATCH = 1000;
 
-const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream] : undefined);
+const streamOf = (source: Source | undefined, stream: string) => (source && Object.hasOwn(source.streams, stream) ? source.streams[stream]
+  : stream.startsWith('custom:') ? source?.custom?.(stream.slice('custom:'.length)) : undefined);
 
 const fieldsAt = ({ fieldAt }: Source, omit: readonly string[]) => omit.flatMap(path => fieldAt?.(path) ?? [path]);
 
@@ -310,7 +311,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
   };
 
   return {
-    async enable<N extends string>(connectionId: string, owner: Owner, { streams, args = {}, omit = {}, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly Known<N, Name>[];
+    async enable<N extends string>(connectionId: string, owner: Owner, { streams, args, omit, every, fullEvery = FULL_EVERY_SECONDS }: { streams?: readonly Known<N, Name>[];
       args?: Readonly<Partial<Record<Name, Readonly<Record<string, unknown>>>>>;
       /** By stream, the fields to switch off, as `crmRecord` takes their paths: neither stored nor handed over. A stream left out keeps the ones it has. */
       omit?: Readonly<Partial<Record<Name, readonly string[]>>>; every?: number; fullEvery?: number } = {}): Promise<boolean> {
@@ -319,10 +320,10 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       const { provider } = connection;
       const source = byProvider.get(provider);
       if (!source) return false;
-      const names: readonly string[] = streams ?? Object.keys(source.streams), given: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>> = args;
-      const off: Readonly<Record<string, readonly string[] | undefined>> = omit;
+      const names: readonly string[] = streams ?? Object.keys(source.streams), given: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>> = args ?? {};
+      const off: Readonly<Record<string, readonly string[] | undefined>> = omit ?? {};
       // Left out in silence, a filter with a misspelt name, or for a stream not enabled here, would copy the records it was meant to keep out.
-      for (const stream of [...Object.keys(args), ...Object.keys(off)]) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
+      for (const stream of [...Object.keys(given), ...Object.keys(off)]) if (!names.includes(stream)) throw new TypeError(`stream_unknown: ${stream}`);
       const rows = names.map(stream => {
         const declared = streamOf(source, stream);
         if (!declared) throw new TypeError(`stream_unknown: ${stream}`);

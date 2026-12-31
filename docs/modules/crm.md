@@ -69,7 +69,7 @@ custom.tier; // 'gold'
 | Attio | the attribute's slug, then the first value | `tier.0.option.title`, `seats.0.value` |
 | Close | `custom.` and the field's id | `custom.cf_abc` |
 
-`crmFields` lists the fields an account has on its `contacts`, `companies` or `deals`, so that a customer can choose one by its label:
+`crmFields` lists the fields an account has on its `contacts`, `companies` or `deals`, or on a [kind of record of its own](#records-of-a-customers-own-kind), so that a customer can choose one by its label:
 
 ```ts
 import { crmFields } from '0-integrations/crm';
@@ -115,6 +115,29 @@ const worker = syncWorker({ app, store, query, sources: [hubspotCrm(), catalogue
 - **What a function gets:** the record's fields, then the whole record. They are the same unless the shape has `at`, which says where the fields are: `at: raw => raw.data`. Its answer is used as it is, so give times as ISO 8601 text and ids as text, as the other CRMs' records have them.
 - **`null` or absent:** answer `null`, or `[]` for a list, for a field the record left empty, and `undefined` for one that a record of its kind cannot have.
 - **A customer's own fields** work as above: the paths start where the fields are. `crmFields` lists only the five CRMs' fields.
+
+## Records of a customer's own kind
+
+A HubSpot or a Salesforce account can have kinds of record it made itself: cars, projects, invoices. `crmObjects` lists them, so that a customer can choose which to sync:
+
+```ts
+import { crmFields, crmObjects, crmRecord } from '0-integrations/crm';
+
+const api = await app.open(hubspot, connectionId, owner);
+await crmObjects('hubspot', api);                              // [{ stream: 'custom:2-3465404', label: 'Cars' }]
+await crmFields('hubspot', 'custom:2-3465404', api);           // the fields of a car, as for a contact
+await worker.enable(connectionId, owner, { streams: ['contacts', 'custom:2-3465404'] });
+
+const car = crmRecord('hubspot', 'custom:2-3465404', raw, { price: 'price' });
+car.custom.price; // '12000'
+```
+
+- **The stream** is `custom:` and the provider's name for the kind: the type id in HubSpot, such as `2-3465404`, and the API name in Salesforce, such as `Invoice__c`. Another name throws `stream_unknown`.
+- **It is synced only when you name it:** `enable` without `streams` starts the eight common ones.
+- **What is in common** is `ownerId`, `createdAt` and `updatedAt` (`CrmObject`). The rest is in `raw`, and in `custom` for the fields you ask for. A Salesforce record that belongs to another has no owner of its own, so `ownerId` is `null`.
+- **Everything else works as for a contact:** only what changed is read between full passes, [fields can be switched off](sync.md#switch-off-fields-and-kinds-of-record), and a [HubSpot webhook](hubspot.md#webhooks) about the kind wakes its stream.
+- **HubSpot needs one more scope,** which [only an Enterprise account can give](hubspot.md#custom-objects). Without it `crmObjects` throws a `ProviderHttpError` with the detail `MISSING_SCOPES`.
+- **Salesforce** lists what the connected person may see. The settings of a package are left out.
 
 ## What each provider fills
 
@@ -207,7 +230,7 @@ crmGaps('hubspot', 'deals', raw, ['dealname', 'amount']);
 
 ## Limits to know
 
-- **Five providers by name:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, Attio and Close: the type `CrmProvider`. Any other needs [a shape of your own](#a-crm-of-your-own). A misspelt name does not compile. One that is only known as text, such as a column of a stored row, throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight.
+- **Five providers by name:** HubSpot, Pipedrive, Salesforce, whose sandboxes are the provider `salesforcesandbox`, Attio and Close: the type `CrmProvider`. Any other needs [a shape of your own](#a-crm-of-your-own). A misspelt name does not compile. One that is only known as text, such as a column of a stored row, throws `crm_unsupported: <provider> <stream>`, as does a stream other than the eight and those of [a customer's own kind](#records-of-a-customers-own-kind).
 - **A deleted record** has a null payload, and `crmRecord` throws `crm_record_invalid` for it. Filter on `payload is not null`.
 - **Reading only.** Writing a contact or a deal goes through each entry's own operations.
 - **HubSpot with a property list:** `hubspotCrm({ properties })` stores only the properties you name, and a common field whose property is not stored reads as empty: [`crmGaps`](#why-a-field-has-no-value) says `unread` for it when you pass that list. A deal's `status` needs `hs_is_closed` and `hs_is_closed_won`.

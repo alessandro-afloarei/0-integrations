@@ -30,7 +30,7 @@ Only `id`, `name`, `auth`, and `http.baseUrl` are required. State only what diff
 | `categories` | 1–2 categories from the closed list (`crm`, `tasks`, `chat`, `mail`, etc.), primary first. |
 | `fields` | Form fields (`{ name, title, secret?, default?, choices?, optional?, app?, help? }`). Key/token entries have one secret field. |
 | `auth` | Ordered sign-in modes (`oauth2`, `key`, `token`). First is the default; narrow later modes with `signInWith(entry, kind)` ([`connect`](connect.md#an-entry-with-two-sign-ins)). Later modes may override `fields`, `http.{baseUrl,host}`, `identify`, and `save`. OAuth 2 can set `grantedScopes: 'scopes'` ([`oauth`](oauth.md#key-behaviors)). |
-| `scopes` | `{ default, sets?, requireGranted? }` for OAuth 2. Merge optional named sets with `withScopes(entry, ['tickets'])`. |
+| `scopes` | `{ default, sets?, optional?, requireGranted? }` for OAuth 2. Merge optional named sets with `withScopes(entry, ['tickets'])`. A set in `optional` is asked for as `optional_scope`: the provider leaves out what an account has no access to, where a scope in `scope` would stop the sign-in. |
 | `identify` | Request + paths for account `id` and `name`, plus `rejectWhen` rules. `identify.request` runs when a lookup needs the answer, when both `id` and `name` are omitted, or when the entry uses callback values. |
 | `save` | Primitive values (never objects/arrays) kept on the connection from token answers, identify answers, or callbacks (including dynamic hosts; see [`connect`](connect.md#oauth-2-on-the-host-its-token-answer-names)). |
 | `revoke` | RFC 7009 `{ url, token }`, API `{ request }`, or client-authenticated `{ client }` revoke, plus `goneErrors`. |

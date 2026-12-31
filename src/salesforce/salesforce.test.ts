@@ -35,7 +35,7 @@ const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true,
 describe('the Salesforce source', () => {
   test('it has the eight common streams, none stated stable, all but the stages able to read only what changed, with no pace of its own', () => {
     const { streams, ...source } = salesforceCrm();
-    expect(source).toEqual({ entry: salesforce });
+    expect(source).toEqual({ entry: salesforce, custom: expect.any(Function) as unknown });
     expect(salesforceCrm({ sandbox: true }).entry).toBe(salesforcesandbox);
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
       .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', true, false], ['stages', false, false], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);
@@ -54,6 +54,23 @@ describe('the Salesforce source', () => {
     expect(changed.raw.map(task => task.id)).toEqual([tasks[4], tasks[5]].map(task => task?.Id));
     const resumed = await read(routes, { stream: 'tasks', from: { page: tasks[0]?.Id ?? '', started: '2026-01-01T11:00:00Z' } });
     expect(resumed.asked).toEqual([`SELECT FIELDS(ALL) FROM Task WHERE ${toDos} AND Id > '${tasks[0]?.Id ?? ''}' ORDER BY Id LIMIT 200`]);
+  });
+
+  test('an object the org made is read by its API name with every field, and by what changed, and a name that is none has no stream', async () => {
+    const invoice = (n: number, fields: Record<string, unknown> = {}) => ({ Id: `a00${String(n).padStart(15, '0')}`, SystemModstamp: '2026-01-01T09:58:00.000+0000', ...fields });
+    const routes = fakeSalesforce({ ...org, Invoice__c: [invoice(1, { Total__c: 5, Paid__c: null }), invoice(2, { SystemModstamp: '2025-01-01T00:00:00.000+0000' })] });
+    const pagesOf = async (from: Checkpoint | null) => {
+      const fake = fakeFetch(routes), raw: unknown[] = [];
+      for await (const page of salesforceCrm({ fields: { contacts: ['Email'] } }).custom('Invoice__c')?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) raw.push(...page.raw);
+      return { raw, asked: fake.calls.map(({ url }) => new URL(url).searchParams.get('q')) };
+    };
+    expect(await pagesOf(null)).toEqual({ asked: ['SELECT FIELDS(ALL) FROM Invoice__c ORDER BY Id LIMIT 200'],
+      raw: [{ id: invoice(1).Id, ...invoice(1, { Total__c: 5 }) }, { id: invoice(2).Id, ...invoice(2, { SystemModstamp: '2025-01-01T00:00:00.000+0000' }) }] });
+    const changed = await pagesOf({ page: null, since: '2026-01-01T10:00:00Z' });
+    expect(changed.asked).toEqual(['SELECT FIELDS(ALL) FROM Invoice__c WHERE SystemModstamp >= 2026-01-01T09:55:00Z ORDER BY Id LIMIT 200']);
+    expect(changed.raw).toHaveLength(1);
+    expect(salesforceCrm().custom('pkg__Invoice__c')?.changes).toBe(true);
+    for (const name of ['', 'Contact', 'Invoice', 'Invoice__c WHERE Id != null', 'Invoice__c, User', '__c', '1nvoice__c', 'Invoice__mdt', 'Invoice__c\n']) expect([name, salesforceCrm().custom(name)]).toEqual([name, undefined]);
   });
 
   const event = (n: number, fields: Record<string, unknown> = {}) => ({ Id: `00U${String(n).padStart(15, '0')}`, IsChild: false, SystemModstamp: '2026-01-01T09:58:00.000+0000', ...fields });
