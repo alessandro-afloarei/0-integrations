@@ -46,11 +46,12 @@ Optional keys (`?`) are omitted when absent or null.
 | `email` | query | `string` | no |  |
 | `posting_id` | query | `string` | no |  |
 | `stage_id` | query | `string` | no |  |
+| `updated_at_start` | query | `integer` | no | A time in milliseconds: only opportunities with any change from then on, which is more than their `updatedAt` follows. |
 | `limit` | query | `integer` | no | 1 to 100, 100 by default. |
 
 Yields `{ id: string; name?: string; headline?: string; emails?: string[]; stage?: string; origin?: string; createdAt?: number; updatedAt?: number }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at_start`, sent as Unix milliseconds.
 
 ### `api.opportunities.get(…)`
 

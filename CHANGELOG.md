@@ -23,6 +23,13 @@
   (`updated_at_begin_time`) and 7shifts `shifts.list` (`modified_since`). Each follows the provider's reference: none has been read on a real account yet.
   A finished walk of one of them now hands back a `next` that holds the time to read from, where it handed back `null`: tell the end of a walk by `done`.
   The parameter is new on all but the 7shifts list.
+- **A list's change filter can take a Unix time or a day.** An operation's `since` may declare a `unit` of `'epochSeconds'`, `'epochMs'` or `'date'`, and the walk
+  writes the time it reads from in that form. Eight more lists read only what changed with it: Chargebee `customers.list`, `invoices.list`,
+  `transactions.list`, `subscriptions.list` and `items.list` (`updated_at[after]`, Unix seconds), Lever `opportunities.list` (`updated_at_start`, Unix
+  milliseconds), Factorial `employees.list` (`updated_at_gteq`, a day) and 7shifts `users.list` (`modified_since`, a day). A day is sent 12 hours early, so
+  such a list reads up to a day and a half of changes again each pass. Each follows the provider's reference: none has been read on a real account yet.
+  As with the eight above, a finished walk of one of them now hands back a `next` that holds the time to read from. See
+  [the client guide](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret
   as `webhooks.secrets.hubspot`), and `hubspotCrm()` has `wakes`: a delivery wakes the streams of the objects its events are about, for every connection to
   the account each event names. HubSpot's webhooks belong to your app, so you set them there once, with `<baseUrl>/webhooks/hubspot` as the target URL, and

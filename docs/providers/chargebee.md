@@ -32,11 +32,12 @@ Optional keys (`?`) are omitted when absent or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `updated_at[after]` | query | `integer` | no | A UTC time in seconds: only what was updated after it. |
 | `email[is]` | query | `string` | no | Only the customers with this email. |
 
 Yields `{ customer: { id: string; first_name?: string; last_name?: string; email?: string; company?: string; phone?: string; created_at: integer; updated_at?: integer } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[after]`, sent as Unix seconds.
 
 ### `api.customers.get(…)`
 
@@ -70,10 +71,11 @@ Returns `{ customer: { id: string; first_name?: string; last_name?: string; emai
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `updated_at[after]` | query | `integer` | no | A UTC time in seconds: only what was updated after it. |
 
 Yields `{ invoice: { id: string; customer_id: string; subscription_id?: string; status: string; date?: integer; total?: integer; amount_due?: integer; currency_code: string } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[after]`, sent as Unix seconds.
 
 ### `api.invoices.get(…)`
 
@@ -92,10 +94,11 @@ Returns `{ invoice: { id: string; customer_id: string; subscription_id?: string;
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `updated_at[after]` | query | `integer` | no | A UTC time in seconds: only what was updated after it. |
 
 Yields `{ transaction: { id: string; customer_id?: string; subscription_id?: string; type: string; date?: integer; amount?: integer; currency_code: string; status?: string } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[after]`, sent as Unix seconds.
 
 ### `api.transactions.get(…)`
 
@@ -114,10 +117,11 @@ Returns `{ transaction: { id: string; customer_id?: string; subscription_id?: st
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `updated_at[after]` | query | `integer` | no | A UTC time in seconds: only what was updated after it. |
 
 Yields `{ subscription: { id: string; customer_id: string; status: string; currency_code: string; current_term_end?: integer; created_at?: integer; updated_at?: integer } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[after]`, sent as Unix seconds.
 
 ### `api.subscriptions.get(…)`
 
@@ -136,10 +140,11 @@ Returns `{ subscription: { id: string; customer_id: string; status: string; curr
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `limit` | query | `integer` | no | 10 by default, at most 100. |
+| `updated_at[after]` | query | `integer` | no | A UTC time in seconds: only what was updated after it. |
 
 Yields `{ item: { id: string; name: string; description?: string; status?: string; type: string; item_family_id?: string; updated_at?: integer } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_at[after]`, sent as Unix seconds.
 
 ## Webhook
 

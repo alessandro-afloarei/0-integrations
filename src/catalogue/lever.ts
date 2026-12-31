@@ -15,7 +15,7 @@ export const lever = defineProvider({
   identify: { request: { path: '/stages', query: { limit: '1' } } },
   paging: { cursor: { kind: 'cursor', next: 'next', more: 'hasNext', send: { query: 'offset' } } },
   operations: {
-    'opportunities.list': { docs: `${ref}#list-all-opportunities`, path: '/opportunities', paging: 'cursor', records: 'data', params: { email: queryStr, posting_id: queryStr, stage_id: queryStr, ...limit }, result: { data: [opportunity] } },
+    'opportunities.list': { docs: `${ref}#list-all-opportunities`, path: '/opportunities', paging: 'cursor', records: 'data', params: { email: queryStr, posting_id: queryStr, stage_id: queryStr, updated_at_start: { in: 'query', type: 'integer', description: 'A time in milliseconds: only opportunities with any change from then on, which is more than their `updatedAt` follows.' }, ...limit }, since: { param: 'updated_at_start', unit: 'epochMs' }, result: { data: [opportunity] } },
     'opportunities.get': { docs: `${ref}#retrieve-a-single-opportunity`, path: '/opportunities/{id}', notFound: 'null', params: id, result: { data: opportunity } },
     'postings.list': { docs: `${ref}#list-all-postings`, path: '/postings', paging: 'cursor', records: 'data', params: { state: { in: 'query', type: 'string', enum: ['published', 'internal', 'closed', 'draft', 'pending', 'rejected'] }, ...limit }, result: { data: [posting] } },
     'postings.get': { docs: `${ref}#retrieve-a-single-posting`, path: '/postings/{id}', notFound: 'null', params: id, result: { data: posting } },

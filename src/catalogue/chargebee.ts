@@ -5,6 +5,7 @@ const transaction = { id: 'string', 'customer_id?': 'string', 'subscription_id?'
 const subscription = { id: 'string', customer_id: 'string', status: 'string', currency_code: 'string', 'current_term_end?': 'integer', 'created_at?': 'integer', 'updated_at?': 'integer' } as const;
 const item = { id: 'string', name: 'string', 'description?': 'string', 'status?': 'string', type: 'string', 'item_family_id?': 'string', 'updated_at?': 'integer' } as const;
 const limit = { limit: { in: 'query', type: 'integer', description: '10 by default, at most 100.' } } as const;
+const updated = { params: { ...limit, 'updated_at[after]': { in: 'query', type: 'integer', description: 'A UTC time in seconds: only what was updated after it.' } }, since: { param: 'updated_at[after]', unit: 'epochSeconds' } } as const;
 const ref = 'https://apidocs.chargebee.com/docs/api';
 export const chargebee = defineProvider({
   id: 'chargebee', name: 'Chargebee', docs: `${ref}/auth`, categories: ['finance'],
@@ -16,15 +17,15 @@ export const chargebee = defineProvider({
   paging: { nextOffset: { kind: 'cursor', next: 'next_offset', send: { query: 'offset' } } },
   webhook: { kind: 'basic', deliveryId: { body: ['id'] } },
   operations: {
-    'customers.list': { docs: `${ref}/customers/list-customers`, path: '/customers', paging: 'nextOffset', records: 'list', params: { ...limit, 'email[is]': { in: 'query', type: 'string', description: 'Only the customers with this email.' } }, result: { list: [{ customer }] } },
+    'customers.list': { docs: `${ref}/customers/list-customers`, path: '/customers', paging: 'nextOffset', records: 'list', params: { ...updated.params, 'email[is]': { in: 'query', type: 'string', description: 'Only the customers with this email.' } }, since: updated.since, result: { list: [{ customer }] } },
     'customers.get': { docs: `${ref}/customers/retrieve-a-customer`, path: '/customers/{customer_id}', notFound: 'null', params: { customer_id: pathStr }, result: { customer } },
     'customers.create': { docs: `${ref}/customers/create-a-customer`, method: 'POST', path: '/customers', kind: 'write', params: { id: { in: 'form', type: 'string', description: 'Chargebee makes one when left out.' }, first_name: { in: 'form', type: 'string' }, last_name: { in: 'form', type: 'string' }, email: { in: 'form', type: 'string', description: 'Configured email notifications are sent to this email address: a site that has switched on its "Customer created" welcome email (Welcome email for customer creation) emails it when this call creates the customer.' }, phone: { in: 'form', type: 'string' }, company: { in: 'form', type: 'string' } }, result: { customer } },
-    'invoices.list': { docs: `${ref}/invoices/list-invoices`, path: '/invoices', paging: 'nextOffset', records: 'list', params: limit, result: { list: [{ invoice }] } },
+    'invoices.list': { docs: `${ref}/invoices/list-invoices`, path: '/invoices', paging: 'nextOffset', records: 'list', ...updated, result: { list: [{ invoice }] } },
     'invoices.get': { docs: `${ref}/invoices/retrieve-an-invoice`, path: '/invoices/{invoice_id}', notFound: 'null', params: { invoice_id: pathStr }, result: { invoice } },
-    'transactions.list': { docs: `${ref}/transactions/list-transactions`, path: '/transactions', paging: 'nextOffset', records: 'list', params: limit, result: { list: [{ transaction }] } },
+    'transactions.list': { docs: `${ref}/transactions/list-transactions`, path: '/transactions', paging: 'nextOffset', records: 'list', ...updated, result: { list: [{ transaction }] } },
     'transactions.get': { docs: `${ref}/transactions/retrieve-a-transaction`, path: '/transactions/{transaction_id}', notFound: 'null', params: { transaction_id: pathStr }, result: { transaction } },
-    'subscriptions.list': { docs: `${ref}/subscriptions/list-subscriptions`, path: '/subscriptions', paging: 'nextOffset', records: 'list', params: limit, result: { list: [{ subscription }] } },
+    'subscriptions.list': { docs: `${ref}/subscriptions/list-subscriptions`, path: '/subscriptions', paging: 'nextOffset', records: 'list', ...updated, result: { list: [{ subscription }] } },
     'subscriptions.get': { docs: `${ref}/subscriptions/retrieve-a-subscription`, path: '/subscriptions/{subscription_id}', notFound: 'null', params: { subscription_id: pathStr }, result: { subscription } },
-    'items.list': { docs: `${ref}/items/list-items`, path: '/items', paging: 'nextOffset', records: 'list', params: limit, result: { list: [{ item }] } },
+    'items.list': { docs: `${ref}/items/list-items`, path: '/items', paging: 'nextOffset', records: 'list', ...updated, result: { list: [{ item }] } },
   },
 });

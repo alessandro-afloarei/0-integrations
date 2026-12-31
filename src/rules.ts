@@ -167,7 +167,8 @@ export const linkCursorPlaced = (shape: Paging) => shape.linkCursor === undefine
 export function sinceRefused(op: Operation, shape: Paging | undefined): boolean {
   const param = op.since && Object.hasOwn(op.params ?? {}, op.since.param) ? op.params?.[op.since.param] : undefined;
   return op.since !== undefined && (shape === undefined || (shape.kind !== 'cursor' && shape.kind !== 'last' && !linkCursored(shape))
-    || param === undefined || param.required === true || (param.in !== 'query' && param.in !== 'body') || param.type !== 'string'
+    || param === undefined || param.required === true || (param.in !== 'query' && param.in !== 'body')
+    || param.type !== (op.since.unit === 'epochSeconds' || op.since.unit === 'epochMs' ? 'integer' : 'string')
     || param.enum !== undefined || param.firstPage === true || (param.in === 'body' && op.since.param.includes('.')));
 }
 

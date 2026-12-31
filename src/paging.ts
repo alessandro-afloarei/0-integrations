@@ -17,6 +17,9 @@ export type Checkpoint = { page: string | null; read?: number; seen?: string; fi
 const END = { items: [], skipped: [], cursor: null };
 const digest = (text: string) => sha256(text).slice(0, 16);
 export const instant = (time: number) => `${new Date(time).toISOString().slice(0, 19)}Z`;
+// A day is the one 12 hours before the time: a provider may read it in the account's time zone, where the day can begin up to 12 hours after it does in UTC.
+const stamped = (time: number, unit: NonNullable<Operation['since']>['unit']) => (unit === 'epochSeconds' ? Math.floor(time / 1000) : unit === 'epochMs' ? time
+  : unit === 'date' ? new Date(time - 43_200_000).toISOString().slice(0, 10) : instant(time));
 
 export function nextCursor(shape: Cursor, answer: unknown, record: unknown = answer): string | null {
   const value = readPath(record, shape.next);
@@ -166,7 +169,7 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     }
     completed = bind(stable);
   }
-  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, instant(Date.parse(resume.since) - lookbackMs));
+  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, stamped(Date.parse(resume.since) - lookbackMs, since?.unit));
   const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };
