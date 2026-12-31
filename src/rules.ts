@@ -165,11 +165,15 @@ const linkCursored = (shape: Paging) => (shape.kind === 'nextUrl' || shape.kind 
 export const linkCursorPlaced = (shape: Paging) => shape.linkCursor === undefined || linkCursored(shape);
 
 export function sinceRefused(op: Operation, shape: Paging | undefined): boolean {
-  const param = op.since && Object.hasOwn(op.params ?? {}, op.since.param) ? op.params?.[op.since.param] : undefined;
-  return op.since !== undefined && (shape === undefined || (shape.kind !== 'cursor' && shape.kind !== 'last' && !linkCursored(shape))
-    || param === undefined || param.required === true || (param.in !== 'query' && param.in !== 'body')
-    || param.type !== (op.since.unit === 'epochSeconds' || op.since.unit === 'epochMs' ? 'integer' : 'string')
-    || param.enum !== undefined || param.firstPage === true || (param.in === 'body' && op.since.param.includes('.')));
+  if (op.since === undefined) return false;
+  const { param: name, unit, value } = op.since;
+  const param = Object.hasOwn(op.params ?? {}, name) ? op.params?.[name] : undefined;
+  const typed = value === undefined ? param?.type === (unit === 'epochSeconds' || unit === 'epochMs' ? 'integer' : 'string')
+    : typeof value === 'string' ? param?.type === 'string' : param?.in !== 'query' && (param?.type === 'unknown' || isRecord(param?.type));
+  return shape === undefined || (shape.kind !== 'cursor' && shape.kind !== 'last' && !linkCursored(shape))
+    || param === undefined || param.required === true || !(param.in === 'query' || param.in === 'body' || (param.in === 'variables' && value !== undefined))
+    || !typed || param.enum !== undefined || (param.in === 'body' && name.includes('.'))
+    || (value !== undefined && JSON.stringify(value).split('{since}').length !== 2);
 }
 
 export const firstPagePlaced = (entry: Entry, op: Operation, param: Param) => param.firstPage === undefined

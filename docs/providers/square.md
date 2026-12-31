@@ -194,11 +194,12 @@ Paged (`cursor`), read with `for await`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `location_ids` | body | `string[]` | yes | The locations to search, at most 10, of one seller. |
+| `query` | body | `unknown` | no | { filter, sort }: a SearchOrdersQuery (states, a time range, …); a time range wants `sort.sort_field` on the same time. |
 | `limit` | body | `integer` | no | 500 by default, at most 1000. |
 
 Yields `{ id: string; location_id: string; customer_id?: string; state?: string; total_money?: { amount?: integer; currency?: string }; line_items?: { uid?: string; name?: string; quantity: string; catalog_object_id?: string }[]; created_at?: string; updated_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `query`, sent as `{"filter":{"date_time_filter":{"updated_at":{"start_at":"{since}"}}},"sort":{"sort_field":"UPDATED_AT"}}`.
 
 ### `api.orders.get(…)`
 
@@ -224,11 +225,12 @@ Returns `{ locations?: { id: string; name?: string; status?: string; type?: stri
 |---|---|---|---|---|
 | `location_ids` | body | `string[]` | no | Only these locations. |
 | `catalog_object_ids` | body | `string[]` | no | Only these catalog objects. |
+| `updated_after` | body | `string` | no | RFC 3339: only counts calculated after it. |
 | `limit` | body | `integer` | no | 1 to 1000. |
 
 Yields `{ catalog_object_id?: string; catalog_object_type?: string; state?: string; location_id?: string; quantity?: string; calculated_at?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `updated_after`.
 
 ## Webhook
 

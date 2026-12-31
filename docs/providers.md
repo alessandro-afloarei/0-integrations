@@ -38,7 +38,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [Baremetrics](providers/baremetrics.md) | finance | key | sources.list, customers.list, customers.get, customers.create, subscriptions.list, subscriptions.get, plans.list, charges.list, charges.get, refunds.list, refunds.get | — |
 | [Better Stack](providers/betterstack.md) | monitoring | key | incidents.list, incidents.get, incidents.create, incidents.update, monitors.list | — |
 | [BigCommerce](providers/bigcommerce.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | token |
-| [BILL](providers/bill.md) | finance | token | customers.list, customers.get, invoices.list, invoices.get, chartOfAccounts.list, bills.list, bills.get, items.list | — |
+| [BILL](providers/bill.md) | finance | token | customers.list (since), customers.get, invoices.list (since), invoices.get, chartOfAccounts.list (since), bills.list (since), bills.get, items.list (since) | — |
 | [Bitbucket](providers/bitbucket.md) | code | OAuth 2, key | repositories.list, repositories.get, pullRequests.list, pullRequests.get, pullRequests.create | hmac |
 | [Bitly](providers/bitly.md) | marketing | OAuth 2, key | groups.list, bitlinks.list, bitlinks.get, bitlinks.create, bsds.list | — |
 | [Bonusly](providers/bonusly.md) | hr | key | users.list, users.get, bonuses.list | — |
@@ -252,7 +252,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [Personio](providers/personio.md) | hr | token | persons.list, persons.get, orgUnits.list, workplaces.list, absencePeriods.list, absencePeriods.get, absenceTypes.list | hmac |
 | [Pinpoint](providers/pinpoint.md) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, applications.list, hiringWorkflows.list, users.list | hmac |
 | [Pipedrive](providers/pipedrive.md) | crm | OAuth 2, key | persons.list (since), persons.search, persons.get, persons.create, persons.update, organizations.list (since), deals.list (since), stages.list, activities.list (since), [typed module](modules/pipedrive.md) | basic |
-| [Plain](providers/plain.md) | support | key | threads.list, threads.search, threads.get, timelineEntries.list, customers.list | hmac |
+| [Plain](providers/plain.md) | support | key | threads.list (since), threads.search, threads.get, timelineEntries.list, customers.list (since) | hmac |
 | [Pleo](providers/pleo.md) | finance | OAuth 2 | accounts.list, transactions.list, transactions.get, users.list, vendors.list, vendors.get | — |
 | [Polar](providers/polar.md) | finance | OAuth 2, key | customers.list, customers.get, customers.create, orders.list, orders.get, subscriptions.list, subscriptions.get, products.list | standard |
 | [Postmark](providers/postmark.md) | mail | key | messages.list, messages.get, messages.create | basic |
@@ -280,7 +280,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [RocketReach](providers/rocketreach.md) | sales | key | people.search, people.get, companies.search, companies.get | hmac |
 | [Rollbar](providers/rollbar.md) | monitoring | key | items.list, items.get, items.update | — |
 | [Sage Accounting](providers/sage.md) | finance | OAuth 2 | contacts.list, contacts.get, contacts.create, salesInvoices.list, salesInvoices.get, salesInvoices.create, ledgerAccounts.list, purchaseInvoices.list, purchaseInvoices.get, products.list, taxRates.list | — |
-| [Saleor](providers/saleor.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, warehouses.list | jwt |
+| [Saleor](providers/saleor.md) | ecommerce | key | products.list (since), products.get, orders.list (since), orders.get, customers.list (since), customers.get, warehouses.list | jwt |
 | [Salesflare](providers/salesflare.md) | crm | key | contacts.list, contacts.get, contacts.create, contacts.update, accounts.list, opportunities.list | — |
 | [Salesforce](providers/salesforce.md) | crm | OAuth 2 | query, objects.list, objects.describe, records.get, records.delete, contacts.create, contacts.update, accounts.create, accounts.update, opportunities.create, opportunities.update, [typed module](modules/salesforce.md) | — |
 | [Salesforce Sandbox](providers/salesforcesandbox.md) | crm | OAuth 2 | query, objects.list, objects.describe, records.get, records.delete, contacts.create, contacts.update, accounts.create, accounts.update, opportunities.create, opportunities.update | — |
@@ -299,7 +299,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [ShipStation API (ShipEngine)](providers/shipengine.md) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list | publicKey |
 | [Shippo](providers/shippo.md) | ecommerce | OAuth 2, key | orders.list, orders.get, shipments.list, shipments.get, carrierAccounts.list | hmac |
 | [ShipStation](providers/shipstation.md) | ecommerce | key | shipments.list, shipments.get, carriers.list, warehouses.list, inventory.list, products.list, products.get | publicKey |
-| [Shopify](providers/shopify.md) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac |
+| [Shopify](providers/shopify.md) | ecommerce | OAuth 2, key | products.list (since), products.get, orders.list (since), orders.get, customers.list (since), customers.get | hmac |
 | [Shortcut](providers/shortcut.md) | tasks | key | stories.search, stories.get, stories.create, stories.update, workflows.list | hmac |
 | [Short.io](providers/shortio.md) | marketing | key | domains.list, links.list, links.get, links.create | — |
 | [SimpleTexting](providers/simpletexting.md) | marketing | key | contactLists.list, contacts.list, contacts.get, campaigns.list, campaigns.get | hmac |
@@ -313,7 +313,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [SparkPost](providers/sparkpost.md) | mail | key | sendingDomains.list, transmissions.create | basic |
 | [Spendesk](providers/spendesk.md) | finance | OAuth 2, token | users.list, suppliers.list, suppliers.get | — |
 | [Sprout Social](providers/sproutsocial.md) | marketing | key, token | profiles.list, publishingPosts.get, publishingPosts.create | — |
-| [Square](providers/square.md) | finance, ecommerce | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list (since), payments.get, subscriptions.search, subscriptions.get, items.list, orders.search, orders.get, locations.list, inventoryCounts.list | hmac |
+| [Square](providers/square.md) | finance, ecommerce | OAuth 2, key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, payments.list (since), payments.get, subscriptions.search, subscriptions.get, items.list, orders.search (since), orders.get, locations.list, inventoryCounts.list (since) | hmac |
 | [Squarespace](providers/squarespace.md) | ecommerce | OAuth 2, key | products.list, products.get, orders.list, orders.get, customers.list, customers.get | hmac |
 | [Streak](providers/streak.md) | crm | key | contacts.search, contacts.get, contacts.create, contacts.update, boxes.list, pipelines.list, teams.list | token |
 | [Stripe](providers/stripe.md) | finance | key | customers.list, customers.get, customers.create, customers.update, invoices.list, invoices.get, invoices.create, charges.list, charges.get, subscriptions.list, subscriptions.get, products.list | hmac |
@@ -351,7 +351,7 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [Whereby](providers/whereby.md) | meetings | key | meetings.list, meetings.get, recordings.list, meetings.create | hmac |
 | [Wise](providers/wise.md) | finance | key | profiles.list, accounts.list | — |
 | [Wistia](providers/wistia.md) | storage | OAuth 2, key | medias.list, medias.get, folders.list | hmac |
-| [Wix](providers/wix.md) | ecommerce | key | products.list, products.get, orders.search, orders.get, customers.list, customers.get | jwt |
+| [Wix](providers/wix.md) | ecommerce | key | products.list, products.get, orders.search (since), orders.get, customers.list, customers.get | jwt |
 | [WooCommerce](providers/woocommerce.md) | ecommerce | key | products.list, products.get, orders.list, orders.get, customers.list, customers.get, reviews.list, reviews.get | hmac |
 | [Woodpecker](providers/woodpecker.md) | sales | key | campaigns.list, prospects.create, prospects.update, campaignProspects.create | — |
 | [Workable](providers/workable.md) | hr | key | jobs.list, jobs.get, candidates.list, candidates.get, candidates.create, stages.list, members.list | — |
@@ -372,4 +372,4 @@ Webhook schemes: basic 9, ed25519 1, hmac 115, jwt 3, publicKey 4, standard 15, 
 | [Zoom](providers/zoom.md) | meetings | OAuth 2, token | meetings.list, meetings.get, recordings.list, meetings.create, meetings.update, meetings.delete | hmac |
 | [ZoomInfo](providers/zoominfo.md) | sales | token | contacts.search, contacts.get, companies.search, companies.get | — |
 | [Zulip](providers/zulip.md) | chat | key | channels.list, messages.list, messages.create, users.list | — |
-| [Zuora](providers/zuora.md) | finance | token | accounts.list, accounts.get, accounts.create, accounts.update, invoices.list, invoices.get, invoices.create, payments.list, payments.get, subscriptions.list, subscriptions.get, products.list | — |
+| [Zuora](providers/zuora.md) | finance | token | accounts.list (since), accounts.get, accounts.create, accounts.update, invoices.list (since), invoices.get, invoices.create, payments.list (since), payments.get, subscriptions.list (since), subscriptions.get, products.list (since) | — |

@@ -30,17 +30,18 @@ Optional keys (`?`) are omitted when absent or null.
 GraphQL (`POST` to base) · [docs](<https://docs.saleor.io/api-reference/products/queries/products>)
 
 ```graphql
-query Products($first: Int!, $after: String, $channel: String) { products(first: $first, after: $after, channel: $channel) { edges { node { id name slug created updatedAt } } pageInfo { hasNextPage endCursor } } }
+query Products($first: Int!, $after: String, $channel: String, $filter: ProductFilterInput) { products(first: $first, after: $after, channel: $channel, filter: $filter) { edges { node { id name slug created updatedAt } } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
 | `channel` | variables | `string` | no | The slug of the channel whose data is returned; Saleor says only a staff user may leave it out. |
+| `filter` | variables | `unknown` | no | The list's own filter input, as { "updatedAt": { "gte": "2026-01-01T00:00:00Z" } }. |
 
 Yields `{ node: { id: string; name: string; slug: string; created: string; updatedAt: string } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter`, sent as `{"updatedAt":{"gte":"{since}"}}`.
 
 ### `api.products.get(…)`
 
@@ -62,16 +63,17 @@ Returns `{ data: { product?: { id: string; name: string; slug: string; created: 
 GraphQL (`POST` to base) · [docs](<https://docs.saleor.io/api-reference/orders/queries/orders>)
 
 ```graphql
-query Orders($first: Int!, $after: String) { orders(first: $first, after: $after) { edges { node { id number status created updatedAt total { gross { amount currency } } user { id } lines { id productSku quantity } } } pageInfo { hasNextPage endCursor } } }
+query Orders($first: Int!, $after: String, $filter: OrderFilterInput) { orders(first: $first, after: $after, filter: $filter) { edges { node { id number status created updatedAt total { gross { amount currency } } user { id } lines { id productSku quantity } } } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
+| `filter` | variables | `unknown` | no | The list's own filter input, as { "updatedAt": { "gte": "2026-01-01T00:00:00Z" } }. |
 
 Yields `{ node: { id: string; number: string; status: string; created: string; updatedAt: string; total: { gross: { amount: number; currency: string } }; user?: { id: string }; lines: { id: string; productSku?: string; quantity: integer }[] } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter`, sent as `{"updatedAt":{"gte":"{since}"}}`.
 
 ### `api.orders.get(…)`
 
@@ -92,16 +94,17 @@ Returns `{ data: { order?: { id: string; number: string; status: string; created
 GraphQL (`POST` to base) · [docs](<https://docs.saleor.io/api-reference/users/queries/customers>)
 
 ```graphql
-query Customers($first: Int!, $after: String) { customers(first: $first, after: $after) { edges { node { id email firstName lastName isActive dateJoined updatedAt defaultBillingAddress { phone streetAddress1 city postalCode country { code } } } } pageInfo { hasNextPage endCursor } } }
+query Customers($first: Int!, $after: String, $filter: CustomerFilterInput) { customers(first: $first, after: $after, filter: $filter) { edges { node { id email firstName lastName isActive dateJoined updatedAt defaultBillingAddress { phone streetAddress1 city postalCode country { code } } } } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many a page holds, at most 100; `hasNextPage` is calculated only with `first`. |
+| `filter` | variables | `unknown` | no | The list's own filter input, as { "updatedAt": { "gte": "2026-01-01T00:00:00Z" } }. |
 
 Yields `{ node: { id: string; email: string; firstName: string; lastName: string; isActive: boolean; dateJoined: string; updatedAt: string; defaultBillingAddress?: { phone?: string; streetAddress1: string; city: string; postalCode: string; country: { code: string } } } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter`, sent as `{"updatedAt":{"gte":"{since}"}}`.
 
 ### `api.customers.get(…)`
 

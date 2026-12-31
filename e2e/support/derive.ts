@@ -227,7 +227,7 @@ export function sentFor(op: Operation): (call: RecordedCall) => boolean {
 }
 export function sampleArgs(op: Operation): Record<string, unknown> {
   const params = Object.entries(op.params ?? {});
-  const args: Record<string, unknown> = Object.fromEntries(params.filter(([, param]) => param.required || param.firstPage)
+  const args: Record<string, unknown> = Object.fromEntries(params.filter(([name, param]) => param.required || (param.firstPage && name !== op.since?.param))
     .map(([name, param]) => [name, param.enum?.[0] ?? (param.segments ? 'kit-1/kit-2' : sampled(param.type))]));
   for (const path of op.anyOf?.[0] ?? []) {
     const [name = '', ...keys] = path.split('.');

@@ -57,7 +57,7 @@ Returns `{ product: { id: string; name?: string; slug?: string; visible?: boolea
 
 Yields `{ id: string; status?: string; paymentStatus?: string; currency?: string; priceSummary?: { total?: { amount?: string } }; createdDate?: string; updatedDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `search`, sent as `{"filter":{"updatedDate":{"$gte":"{since}"}}}`.
 
 ### `api.orders.get(…)`
 

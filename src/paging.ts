@@ -1,4 +1,4 @@
-import type { Entry, Operation, Paging, Where } from './catalogue.js';
+import type { Entry, Operation, Paging, SinceValue, Where } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import type { HttpClient, RequestOptions } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
@@ -67,7 +67,15 @@ function written(record: unknown, [key = '', ...rest]: readonly string[], value:
   return { ...object, [key]: rest.length === 0 ? value : written(Object.hasOwn(object, key) ? object[key] : undefined, rest, value) };
 }
 
-function withCursor(where: Where, options: RequestOptions, cursor: string | number): RequestOptions {
+// The declared value with the time in it, joined with what the call gives that parameter. `undefined` where the call gives the same place a value of its own.
+function filtered(value: SinceValue, time: string, given: unknown): unknown {
+  if (typeof value === 'string') return given === undefined ? value.replace('{since}', time) : undefined;
+  if (given !== undefined && (!isRecord(given) || isRawJSON(given))) return undefined;
+  const joined = Object.entries(value).map(([key, inner]) => [key, filtered(inner, time, given?.[key])] as const);
+  return joined.some(([, inner]) => inner === undefined) ? undefined : { ...given, ...Object.fromEntries(joined) };
+}
+
+function withCursor(where: Where, options: RequestOptions, cursor: unknown): RequestOptions {
   if ('query' in where) return { ...options, query: { ...options.query, [where.query]: String(cursor) } };
   if (options.form || (options.method ?? 'GET') === 'GET') throw new ProviderHttpError('request_failed', null);
   return { ...options, json: written(options.json, 'body' in where ? where.body.split('.') : ['variables', where.variables], cursor) };
@@ -134,14 +142,19 @@ const declared = frozenMemo((op: Operation) => {
 export async function* pages(client: HttpClient, shape: Paging, path: string, given: RequestOptions = {}, noContent?: Pick<Entry, 'http' | 'errors'>,
   firstPage: readonly string[] = [], from?: Checkpoint | null, call?: readonly [entry: string, operation: string, declared: Operation], lookbackMs = 0): AsyncGenerator<{ items: unknown[]; next: Checkpoint | null; done: boolean }, void, undefined> {
   if (!(Number.isSafeInteger(lookbackMs) && lookbackMs >= 0 && lookbackMs <= 86_400_000)) throw new TypeError('lookback_invalid');
-  const since = call?.[2].since;
-  const resume = restored(shape, from, call !== undefined, since !== undefined);
   const http = client.once();
   const { method, query, headers, idempotent, signal, json, form } = given;
   const text = json === undefined ? undefined : JSON.stringify(json);
   const kept = (_key: string, value: unknown, context?: { source: string }) => (typeof value !== 'object' && context ? rawJSON(context.source) : value);
   const asked = { method, query: query && { ...query }, headers: headers && { ...headers }, idempotent, signal,
     json: text === undefined ? json && Symbol('nothing') : JSON.parse(text, kept) as unknown, form: form && { ...form } } as RequestOptions;
+  const op = call?.[2], seed = op?.since?.param, value = op?.since?.value;
+  const place = seed === undefined ? undefined : op?.params?.[seed]?.in;
+  const inBody = place === 'body';
+  const fields = inBody ? asked.json : place === 'variables' ? readPath(asked.json, 'variables') : asked.query;
+  const own = seed !== undefined && isRecord(fields) && Object.hasOwn(fields, seed) ? fields[seed] : undefined;
+  const since = value !== undefined && filtered(value, '', own) === undefined ? undefined : op?.since;
+  const resume = restored(shape, from, call !== undefined, since !== undefined);
   if ('send' in shape) withCursor(shape.send, asked, 0);
   const { headers: sent, url } = http.route;
   const base = url.replace(/\/$/u, '');
@@ -153,11 +166,8 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     return digest(`[2,${JSON.stringify(call[0])},${JSON.stringify(call[1])},${declared(call[2])},${JSON.stringify([shape, ...rest], sorted).slice(1)}`);
   };
   const bound = bind(asked);
-  const seed = since?.param;
-  const inBody = seed !== undefined && call?.[2].params?.[seed]?.in === 'body';
-  const fields = inBody ? asked.json : asked.query;
   let completed = bound;
-  if (seed !== undefined && isRecord(fields) && Object.hasOwn(fields, seed)) {
+  if (seed !== undefined && value === undefined && isRecord(fields) && Object.hasOwn(fields, seed)) {
     if (resume?.since !== undefined) throw new TypeError(`param_invalid: ${seed}`);
     // Only the completed checkpoint drops the seed. Empty queries are omitted, empty JSON bodies are sent.
     const stable = { ...asked };
@@ -169,7 +179,11 @@ export async function* pages(client: HttpClient, shape: Paging, path: string, gi
     }
     completed = bind(stable);
   }
-  const options = seed === undefined || resume?.since === undefined ? asked : withCursor(inBody ? { body: seed } : { query: seed }, asked, stamped(Date.parse(resume.since) - lookbackMs, since?.unit));
+  let options = asked;
+  if (seed !== undefined && resume?.since !== undefined) {
+    const time = stamped(Date.parse(resume.since) - lookbackMs, since?.unit);
+    options = withCursor(inBody ? { body: seed } : place === 'variables' ? { variables: seed } : { query: seed }, asked, value === undefined ? time : filtered(value, String(time), own));
+  }
   const without = (record: unknown) => (isRecord(record) ? Object.fromEntries(Object.entries(record).filter(([key]) => !firstPage.includes(key))) : record);
   const later = firstPage.length === 0 ? options : { ...options, query: without(options.query), json: without(options.json) } as RequestOptions;
   const progress = { read: resume?.read ?? 0, seen: resume?.seen, first: resume?.first };

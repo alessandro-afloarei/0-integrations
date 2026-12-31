@@ -17,7 +17,7 @@ export const wix = defineProvider({
   operations: {
     'products.list': { docs: `${ref}/stores/catalog-v3/products-v3/query-products`, method: 'POST', path: '/stores/v3/products/query', kind: 'read', paging: 'products', records: 'products', params: { query: { in: 'body', ...limit } }, result: { products: [product] } },
     'products.get': { docs: `${ref}/stores/catalog-v3/products-v3/get-product`, path: '/stores/v3/products/{productId}', params: { productId: pathStr }, result: { product } },
-    'orders.search': { docs: `${ref}/e-commerce/orders/orders/search-orders`, method: 'POST', path: '/ecom/v1/orders/search', kind: 'read', paging: 'orders', records: 'orders', params: { search: { in: 'body', ...limit } }, result: { orders: [order] } },
+    'orders.search': { docs: `${ref}/e-commerce/orders/orders/search-orders`, method: 'POST', path: '/ecom/v1/orders/search', kind: 'read', paging: 'orders', records: 'orders', params: { search: { in: 'body', ...limit } }, since: { param: 'search', value: { filter: { updatedDate: { $gte: '{since}' } } } }, result: { orders: [order] } },
     'orders.get': { docs: `${ref}/e-commerce/orders/orders/get-order`, path: '/ecom/v1/orders/{id}', params: { id: pathStr }, result: { order } },
     'customers.list': { docs: `${contacts}/list-contacts`, path: '/contacts/v4/contacts', paging: 'contacts', records: 'contacts', params: { 'paging.limit': { in: 'query', type: 'integer', description: 'How many contacts a page holds, at most 1,000 (50 by default).' } }, result: { contacts: [contact] } },
     'customers.get': { docs: `${contacts}/get-contact`, path: '/contacts/v4/contacts/{id}', params: { id: pathStr }, result: { contact } },

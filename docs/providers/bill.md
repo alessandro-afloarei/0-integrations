@@ -38,7 +38,7 @@ Optional keys (`?`) are omitted when absent or null.
 
 Yields `{ id: string; name: string; email: string; companyName?: string; archived?: boolean; invoiceCurrency?: string; createdTime?: string; updatedTime?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `updatedTime:gte:"{since}"`.
 
 ### `api.customers.get(…)`
 
@@ -62,7 +62,7 @@ Returns `{ id: string; name: string; email: string; companyName?: string; archiv
 
 Yields `{ id: string; invoiceNumber?: string; invoiceDate?: string; dueDate?: string; customerId?: string; totalAmount?: number; dueAmount?: number; status?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `updatedTime:gte:"{since}"`.
 
 ### `api.invoices.get(…)`
 
@@ -86,7 +86,7 @@ Returns `{ id: string; invoiceNumber?: string; invoiceDate?: string; dueDate?: s
 
 Yields `{ id: string; name?: string; archived?: boolean; parentId?: string; updatedTime?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `updatedTime:gte:"{since}"`.
 
 ### `api.bills.list(…)`
 
@@ -100,7 +100,7 @@ Paged (`cursor`), read with `for await`.
 
 Yields `{ id: string; archived: boolean; vendorId: string; vendorName: string; amount?: number; dueAmount?: number; dueDate?: string; paymentStatus?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `updatedTime:gte:"{since}"`.
 
 ### `api.bills.get(…)`
 
@@ -124,4 +124,4 @@ Returns `{ id: string; archived: boolean; vendorId: string; vendorName: string; 
 
 Yields `{ id: string; name?: string; type?: string; price?: number; archived?: boolean; updatedTime?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `updatedTime:gte:"{since}"`.

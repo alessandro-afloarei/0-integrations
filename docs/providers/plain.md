@@ -39,7 +39,7 @@ query Threads($filters: ThreadsFilter, $first: Int, $after: String) { threads(fi
 
 Yields `{ node: { id: string; ref: string; title: string; status: string; priority: integer; customer: { id: string }; createdAt: { iso8601: string }; updatedAt: { iso8601: string } } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `{"updatedAt":{"after":"{since}"}}`.
 
 ### `api.threads.search(…)`
 
@@ -95,16 +95,17 @@ Paged (`cursor`), read with `for await`.
 GraphQL (`POST` to base) · [docs](<https://www.plain.com/docs/graphql-reference/queries/customers>)
 
 ```graphql
-query Customers($first: Int, $after: String) { customers(first: $first, after: $after) { edges { node { id externalId fullName shortName email { email } createdAt { iso8601 } updatedAt { iso8601 } } } pageInfo { hasNextPage endCursor } } }
+query Customers($filters: CustomersFilter, $first: Int, $after: String) { customers(filters: $filters, first: $first, after: $after) { edges { node { id externalId fullName shortName email { email } createdAt { iso8601 } updatedAt { iso8601 } } } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
+| `filters` | variables | `unknown` | no | A CustomersFilter (company, tenant, when it last changed, …). |
 | `first` | variables | `integer` | yes | 25 by default, at most 100. |
 
 Yields `{ node: { id: string; externalId?: string; fullName: string; shortName?: string; email: { email: string }; createdAt: { iso8601: string }; updatedAt: { iso8601: string } } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filters`, sent as `{"updatedAt":{"after":"{since}"}}`.
 
 ## Webhook
 
