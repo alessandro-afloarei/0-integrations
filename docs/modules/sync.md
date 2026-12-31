@@ -255,6 +255,8 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 | `sync.recovered` | The trouble is over. |
 | `sync.deletions_held` | A deletion is held, with its `count`. |
 
+To have these sent to a service of your own, signed and retried, give [`eventOutbox`](events.md)'s `add` as `onEvent`.
+
 ### When something goes wrong
 
 A failed turn keeps the pages it saved, and a later turn goes on from there. "Growing wait" starts at 15 to 30 seconds and doubles with each failure in a row, up to 30 to 60 minutes.
