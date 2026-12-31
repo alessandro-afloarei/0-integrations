@@ -188,6 +188,19 @@ describe('client operations, paging & sync', () => {
       expect(sent).toEqual([{ key: 'order-7', body: '{"name":"a"}' }, { key: uuid, body: '' }, { key: null, body: '{"name":"a","request_id":"order-7","more":1}' }, { key: null, body: '{"name":"a","request_id":"mine"}' }, { key: null, body: '{"name":"a"}' }]);
     });
 
+    test('takes the place of an argument the entry requires', async () => {
+      const sent: string[] = [], strict = defineProvider({ ...shop, operations: { 'orders.create': { method: 'POST', path: '/orders', once: { name: 'request_id' },
+        params: { name: { in: 'body', type: 'string', required: true }, request_id: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } } } });
+      const { orders } = client(strict, { token: 'k', fetch: async input => { sent.push(await (input as Request).text()); return Response.json({ id: 'o1' }); } });
+      await orders.create({ name: 'a' }, { idempotencyKey: 'order-7' });
+      await orders.create({ name: 'a', request_id: 'mine' });
+      // @ts-expect-error neither given
+      await expect(orders.create({ name: 'a' })).rejects.toThrow('param_missing: request_id');
+      // @ts-expect-error another argument is still required
+      await expect(orders.create({}, { idempotencyKey: 'order-7' })).rejects.toThrow('param_missing: name');
+      expect(sent).toEqual(['{"name":"a","request_id":"order-7"}', '{"name":"a","request_id":"mine"}']);
+    });
+
     test('is sent again by itself with the same key where its answer was lost, and without one it is not', async () => {
       for (const first of [lost, () => new Response('{}', { status: 502 })]) {
         const keyed = answering(first()), argued = answering(first()), bare = answering(first());
@@ -212,6 +225,10 @@ describe('client operations, paging & sync', () => {
       for (const key of ['', 'x'.repeat(21), 'has a space', 'line\n', 'è', 7 as unknown as string]) await refused(api.orders.create({ name: 'a' }, { idempotencyKey: key }), 'idempotency_key_invalid: orders.create');
       await refused(api.orders.sync({}, { idempotencyKey: 'order-7' }), 'idempotency_key_invalid: orders.sync');
       await refused(api.orders.old({ request_id: 'mine' }, { idempotencyKey: 'other' }), 'idempotency_key_twice: orders.old');
+      // A list takes none either, and says so to a caller without types.
+      const list = client(acme, { token: 'k', fetch: () => Promise.reject(new Error('sent')) }), keyed = { idempotencyKey: 'k' } as object;
+      await refused(list.items.cursor({}, keyed).next(), 'idempotency_key_unsupported: items.cursor');
+      await refused(list.walk('items.cursor', {}, keyed).next(), 'idempotency_key_unsupported: items.cursor');
       expect(sent).toEqual([]);
       await expect(api.orders.old({}, { idempotencyKey: 'x'.repeat(255) })).resolves.toEqual({ id: 'o1' });
       await refused(api.orders.old({}, { idempotencyKey: 'x'.repeat(256) }), 'idempotency_key_invalid: orders.old');
@@ -219,7 +236,8 @@ describe('client operations, paging & sync', () => {
 
     test.each<[string, object]>([['a read', { path: '/x', once: { name: 'k' } }], ['a search', { method: 'POST', kind: 'read', path: '/x', once: { name: 'k' } }], ['GraphQL', { graphql: 'mutation { a }', kind: 'write', once: { name: 'k' } }],
       ['the credential\'s header', { method: 'POST', path: '/x', once: { name: 'authorization' } }], ['no header name', { method: 'POST', path: '/x', once: { name: 'a key' } }],
-      ['a parameter in the address', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'query', type: 'string' } } }], ['a number', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'body', type: 'integer' } } }]])('cannot be declared on %s', (_, op) => {
+      ['a parameter in the address', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'query', type: 'string' } } }], ['a number', { method: 'POST', path: '/x', once: { name: 'k' }, params: { k: { in: 'body', type: 'integer' } } }],
+      ['a header that is a parameter by another spelling', { method: 'POST', path: '/x', once: { name: 'k' }, params: { K: { in: 'header', type: 'string' } } }]])('cannot be declared on %s', (_, op) => {
       expect(() => client(defineProvider({ ...acme, operations: { 'x.y': op } } as Entry), { token: 'k' })).toThrow(new TypeError('once_unplaced: x.y'));
     });
   });

@@ -108,7 +108,7 @@ await api.invoices.create(draft, { idempotencyKey: `order-${order.id}` });
 - **A key does not last:** Xero keeps it for 6 minutes, Mollie for an hour, Zendesk for two, most others for a day. A repeat after that is a new write.
 - **The same key with other arguments** is refused by most providers. A changed write needs a key of its own.
 - **A repeat that is refused:** LINE and Ayrshare answer a repeat of a write that was made with an error, and any provider may answer `409` while the first is still running. When the first answer was lost, the `outcome` is then `unknown`.
-- A key too long or in a form the provider does not take throws `idempotency_key_invalid`, before anything is sent. Entries that have the key as an argument, as Brex, take it there too, and `idempotency_key_twice` says that you gave both.
+- A key too long or in a form the provider does not take throws `idempotency_key_invalid`, before anything is sent. Entries that have the key as an argument, as Brex, take it there or here, and `idempotency_key_twice` says that you gave both.
 
 ### Records that are not as declared
 

@@ -34,8 +34,12 @@ type Keyed = {
   idempotencyKey?: string };
 type Held<P> = P extends { whole: true } | { type: 'bytes' } ? never : P extends { in: 'body' | 'form' | 'variables' } ? P : never;
 type TakesExtra<O> = O extends { multipart: true } ? false : O extends { json: true } ? true : O extends { params: infer Ps } ? [Held<Ps[keyof Ps]>] extends [never] ? false : true : false;
-type CallArgs<O, Own = O extends { paging: string } ? Paged : (TakesExtra<O> extends true ? Extra : unknown) & (O extends { once: object } ? Keyed : unknown)> = Record<string, never> extends Args<O>
+type Asked<O, Own = O extends { paging: string } ? Paged : (TakesExtra<O> extends true ? Extra : unknown) & (O extends { once: object } ? Keyed : unknown)> = Record<string, never> extends Args<O>
   ? [args?: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own] : [args: Args<O>, options?: Pick<RequestOptions, 'signal'> & Own];
+// An argument that is the key may be given as the option instead.
+type KeyArgument<O> = O extends { once: { name: infer N }; params: infer Ps } ? N & keyof Ps : never;
+type CallArgs<O, Own = never> = ([Own] extends [never] ? Asked<O> : Asked<O, Own>)
+  | ([KeyArgument<O>] extends [never] ? never : [args: Omit<Args<O>, KeyArgument<O>>, options: Pick<RequestOptions, 'signal'> & Extra & Required<Keyed>]);
 type Index<H> = H extends `-${string}` ? false : H extends `${infer N extends bigint}` ? `${N}` extends H ? true : false : false;
 type Get<T, P> = T extends readonly (infer E)[] ? P extends `${infer H}.${infer R}` ? Index<H> extends true ? Get<NonNullable<E>, R> : never
   : Index<P> extends true ? NonNullable<E> : never
@@ -342,8 +346,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const { shape, holder, item, counted, firstNames } = paged;
-    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient }: { signal?: AbortSignal | undefined } & Resume = {}) {
-      const [path, request] = operationRequest(id, op, args, undefined, signed);
+    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Resume & Keyed = {}) {
+      const [path, request] = operationRequest(id, op, args, undefined, signed, undefined, idempotencyKey);
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
@@ -366,8 +370,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       }
     };
     walkers.set(id, walked);
-    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const { records, skipped, misread } of walked(args, { signal, lenient })) {
+    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false, idempotencyKey }: Pick<RequestOptions, 'signal'> & Paged & Keyed = {}) {
+      for await (const { records, skipped, misread } of walked(args, { signal, lenient, ...idempotencyKey !== undefined && { idempotencyKey } })) {
         if (skipped.length > 0) onSkipped?.(skipped);
         if (misread.length > 0) onMisread?.(misread);
         yield* records;
