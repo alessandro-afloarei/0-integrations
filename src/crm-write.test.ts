@@ -119,7 +119,7 @@ test('each request is the one the provider\'s reference shows', async () => {
 });
 
 test('a field only a new record takes, and one with no stated way to be emptied, are refused in an update', async () => {
-  const refusals: [Name, keyof CrmValues, object][] = [['hubspot', 'contacts', { companyId: '9' }], ['hubspot', 'deals', { contactId: '9' }], ['salesforce', 'deals', { contactId: '9' }], ['close', 'contacts', { companyId: '9' }],
+  const refusals: [Name, keyof CrmValues, object][] = [['hubspot', 'contacts', { companyId: '9' }], ['hubspot', 'companies', { website: null }], ['hubspot', 'deals', { contactId: '9' }], ['salesforce', 'deals', { contactId: '9' }], ['close', 'contacts', { companyId: '9' }],
     ['close', 'deals', { companyId: '9' }], ['close', 'deals', { pipelineId: '9' }], ['attio', 'deals', { contactId: '9' }], ['pipedrive', 'companies', { website: null }], ['pipedrive', 'deals', { amount: null }],
     ['attio', 'contacts', { jobTitle: null }], ['attio', 'companies', { addresses: null }], ['close', 'contacts', { jobTitle: null }], ['close', 'deals', { amount: null }]];
   for (const [provider, stream, values] of refusals) {

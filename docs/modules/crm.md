@@ -111,7 +111,7 @@ await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] 
 
 | CRM | Not written | Only in a create | Cannot be emptied |
 |---|---|---|---|
-| HubSpot | a deal's `status`, which follows its stage | `companyId`, `contactId` | |
+| HubSpot | a deal's `status`, which follows its stage | `companyId`, `contactId` | a company's `website`: without one its domain is read |
 | Salesforce | a deal's `status` and `pipelineId` | a deal's `contactId` | |
 | Pipedrive | | | everything but the names of a person, `emails`, `phones`, `addresses`, `companyId` and `contactId` |
 | Attio | `ownerId` of a contact or a company, a company's `employees` and `industry`, a deal's `currency`, `status`, `pipelineId` and `closeDate` | a deal's `contactId` | everything but `emails` and `phones` |

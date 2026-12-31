@@ -451,7 +451,8 @@ const asText = (value: unknown) => (value === null ? '' : typeof value === 'stri
 export const hubspotCrmWriting: CrmWriting = { entry: hubspot, fields: {
   contacts: { firstName: put('firstname', ''), lastName: put('lastname', ''), emails: putEach('emails', ['email'], ''), phones: putEach('phones', ['phone', 'mobilephone'], ''),
     jobTitle: put('jobtitle', ''), companyId: putLink(1), addresses: postalPut(['address']), ownerId: put('hubspot_owner_id', '') },
-  companies: { name: put('name', ''), website: put('website', ''), employees: put('numberofemployees', ''), industry: put('industry', ''), addresses: postalPut(['address', 'address2']),
+  // Without its website a company is read with its domain, which HubSpot tells companies apart by, so the website cannot be emptied.
+  companies: { name: put('name', ''), website: put('website'), employees: put('numberofemployees', ''), industry: put('industry', ''), addresses: postalPut(['address', 'address2']),
     ownerId: put('hubspot_owner_id', '') },
   // The day is a time in HubSpot: its start in UTC, as `closeDate` is read.
   deals: { name: put('dealname', ''), amount: put('amount', ''), currency: put('deal_currency_code', ''), status: 'unsupported', stageId: put('dealstage', ''), pipelineId: put('pipeline', ''),
