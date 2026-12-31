@@ -34,6 +34,7 @@ try {
 
 - **`unknown` is said whenever it is not sure.** A `503` often means that nothing was done, and is `unknown` all the same.
 - **A call that was tried again** is `unknown` once any of its attempts was, whatever the last answer said.
+- **A write with an [`idempotencyKey`](client.md#a-write-that-is-made-once)** can be sent again with the same key instead of looking, for as long as the provider keeps it.
 - **`GrantRevoked`, `RefreshBusy` and `SecretUnavailable`** have an `outcome` too, when a call ends with one. It is `unknown` where the token had to be renewed after a first request that may have been done.
 - **An assistant** that calls a write through [`mcpHandler`](mcp.md) is told so in words when the outcome is `unknown`.
 

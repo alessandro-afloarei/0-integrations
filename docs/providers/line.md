@@ -36,6 +36,8 @@ Optional keys (`?`) are omitted when absent or null.
 
 Returns `{ sentMessages?: { id: unknown; quoteToken?: string }[] }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), a UUID, sent as `x-line-retry-key`.
+
 ### `api.followers.list(…)`
 
 `GET /v2/bot/followers/ids` · [docs](<https://developers.line.biz/en/reference/messaging-api/#get-follower-ids>)

@@ -8,6 +8,8 @@ const size = { 'page[size]': { in: 'query', type: 'integer', required: true, des
 const ticketId = { ticket_id: pathInt } as const;
 const subdomain = { name: 'subdomain', title: 'Zendesk subdomain', help: 'The part before .zendesk.com in your Zendesk address: your core subdomain, not a host-mapped one.' } as const;
 const ref = 'https://developer.zendesk.com/api-reference/ticketing';
+// Only the creation of a ticket takes one, for 2 hours: https://developer.zendesk.com/api-reference/ticketing/introduction/#idempotency, read 2026-12-31.
+const once = { name: 'idempotency-key' } as const;
 export const zendesk = defineProvider({
   id: 'zendesk', name: 'Zendesk', docs: 'https://developer.zendesk.com/api-reference/introduction/security-and-auth/', categories: ['support'],
   fields: [subdomain],
@@ -22,7 +24,7 @@ export const zendesk = defineProvider({
   operations: {
     'tickets.list': { docs: `${ref}/tickets/tickets/#list-tickets`, path: '/tickets', paging: 'cursor', records: 'tickets', params: { ...size, external_id: queryStr, sort: { in: 'query', type: 'string', description: 'updated_at, id or status; a leading - sorts descending.' } }, result: { tickets: [ticket] } },
     'tickets.get': { docs: `${ref}/tickets/tickets/#show-ticket`, path: '/tickets/{ticket_id}', params: ticketId, result: { ticket } },
-    'tickets.create': { docs: `${ref}/tickets/tickets/#create-ticket`, method: 'POST', path: '/tickets', params: { ticket: { in: 'body', required: true, type: { comment, ...written }, description: fields } }, result: { ticket } },
+    'tickets.create': { docs: `${ref}/tickets/tickets/#create-ticket`, method: 'POST', path: '/tickets', once, params: { ticket: { in: 'body', required: true, type: { comment, ...written }, description: fields } }, result: { ticket } },
     'tickets.update': { docs: `${ref}/tickets/tickets/#update-ticket`, method: 'PUT', path: '/tickets/{ticket_id}', params: { ...ticketId, ticket: { in: 'body', required: true, type: { 'comment?': comment, ...written }, description: fields } }, result: { ticket } },
     'comments.list': { docs: `${ref}/tickets/ticket_comments/#list-comments`, path: '/tickets/{ticket_id}/comments', paging: 'cursor', records: 'comments', params: { ...ticketId, ...size }, result: { comments: [{ id: 'integer', 'type?': 'string', 'author_id?': 'integer', 'body?': 'unknown', 'public?': 'boolean', 'created_at?': 'string' }] } },
     'users.list': { docs: `${ref}/users/users/#list-users`, path: '/users', paging: 'users', records: 'users', params: { ...size, role: { in: 'query', type: 'string', description: 'end-user, agent, admin or a custom role name.' } }, result: { users: [user] } },

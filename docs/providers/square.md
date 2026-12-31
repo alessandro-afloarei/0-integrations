@@ -84,6 +84,8 @@ Require at least one set: `given_name`; or `family_name`; or `company_name`; or 
 
 Returns `{ customer: { id: string; given_name?: string; family_name?: string; company_name?: string; email_address?: string; phone_number?: string; created_at?: string; updated_at?: string } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency_key`.
+
 ### `api.customers.update(…)`
 
 `PUT /customers/{customer_id}` · [docs](<https://developer.squareup.com/reference/square/customers-api/update-customer>)

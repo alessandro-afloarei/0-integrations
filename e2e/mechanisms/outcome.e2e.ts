@@ -7,8 +7,10 @@ import { client } from '0-integrations/client';
 import { ProviderHttpError, type Outcome } from '0-integrations/errors';
 import { loopbackFetch } from '../support/world.js';
 
-const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test' },
-  operations: { 'contacts.create': { method: 'POST', path: '/contacts', params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } } } });
+const crm = defineProvider({ id: 'crm', name: 'CRM', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.crm.test', retry: { limit: 1, maxWaitMs: 10 } },
+  // The provider knows a write again by its key.
+  operations: { 'contacts.add': { method: 'POST', path: '/contacts', once: { name: 'x-once' }, params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
+    'contacts.create': { method: 'POST', path: '/contacts', params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } } } });
 
 // A provider on a socket of its own, which counts the contacts it made, whatever it answers.
 async function openCrm() {
@@ -70,4 +72,26 @@ test('a write to a provider that is down was not sent', async () => {
   const provider = await openCrm();
   await provider.close();
   expect(await outcomeOf(provider.create('done'))).toEqual({ outcome: 'not_sent', requestId: null });
+});
+
+test('a write with a key is made once, though its answer was lost and it was sent again', async () => {
+  const made = new Map<string, string>(), sent: string[] = [];
+  const server = createServer((request, response) => {
+    request.resume().on('end', () => {
+      const key = String(request.headers['x-once']), known = made.get(key);
+      sent.push(key);
+      if (known === undefined) { made.set(key, `c${String(made.size + 1)}`); response.destroy(); return; }
+      response.writeHead(201).end(JSON.stringify({ id: known }));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onTestFinished(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => { resolve(); }); }));
+  const { port } = server.address() as AddressInfo;
+  const api = client(crm, { token: 'k', fetch: async input => { const { url, method, headers } = input as Request; return loopbackFetch(`http://127.0.0.1:${String(port)}${new URL(url).pathname}`, { method, headers, body: await (input as Request).text() }); } });
+  expect(await api.contacts.add({ name: 'Ana' }, { idempotencyKey: 'signup-1' })).toEqual({ id: 'c1' });
+  // The app itself, later, after a restart.
+  expect(await api.contacts.add({ name: 'Ana' }, { idempotencyKey: 'signup-1' })).toEqual({ id: 'c1' });
+  await expect(api.contacts.add({ name: 'Ana' })).rejects.toMatchObject({ outcome: 'unknown' });
+  expect([made.get('signup-1'), sent]).toEqual(['c1', ['signup-1', 'signup-1', 'signup-1', 'undefined']]);
 });

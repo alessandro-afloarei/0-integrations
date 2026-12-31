@@ -49,6 +49,8 @@ Require at least one set: `content.text`; or `content.html`.
 
 Returns `{ results: { id: string; total_accepted_recipients?: integer; total_rejected_recipients?: integer } }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `idempotency-key`.
+
 ## Webhook
 
 HTTP Basic: `authorization` is `Basic ` + base64(`user:password`).

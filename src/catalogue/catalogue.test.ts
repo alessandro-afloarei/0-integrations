@@ -10,7 +10,7 @@ import { callBase, credentialOf, filledBase } from '../http.js';
 import { refreshGrant, revokeGrant } from '../oauth.js';
 import { retryPolicy } from '../http-response.js';
 import { BAD_KEY, catalogueEntries, catalogueRecordings, GOOD_KEY, recordedSignIn, replayEvidence, replayProblem, signIn } from '../kit.test-support.js';
-import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, isImmutable, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, shapeAt, sinceRefused } from '../rules.js';
+import { appKeyPlaced, appPlaced, argumentShape, bytesPlaced, isImmutable, linkCursorPlaced, linkPlaced, callbackDerived, multipartPlaced, oncePlaced, callbackNames, callbackRefused, clashing, declaredUrls, ENGINE_PARAMS, EXCHANGE_PARAMS, exchangeName, headPlaced, hostPart, hostSplit, isLiteral, isRead, jsonPlaced, firstPagePlaced, OAUTH_FORBIDDEN_HEADERS, optionalIn, optionalRecords, keepsPath, namedHosts, oauthUrls, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, shapeAt, sinceRefused } from '../rules.js';
 import { fakeDelivery, fakeFetch, fakeProvider, kitValues } from '../testing.js';
 import { challengeAnswer, verifyWebhook } from '../webhooks.js';
 
@@ -70,6 +70,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
     .refine(params => Object.entries(params).every(([name, param]) => param.in !== 'header' || headerName.safeParse(name).success), headerMessage)
     .optional(),
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
+  once: z.strictObject({ name: z.string(), max: z.number().int().positive().optional(), uuid: z.literal(true).optional() }).optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional(),
   link: z.union([z.string(), z.literal(true)]).optional(),
   since: z.strictObject({ param: z.string(), unit: z.enum(['epochSeconds', 'epochMs', 'date']).optional(), value: sinceValue.optional() }).optional() };
@@ -454,6 +455,7 @@ const PLACED = "a `params[].in` the operation's request has (a path parameter in
 const MULTIPART_PLACED = '`multipart` only on a write with a path and a `method` other than GET, never paged, with no `json` or `body` parameter, its part names HTTP tokens (`form` parameters are its parts)';
 const BYTES_PLACED = "`'bytes'` only as a read's whole `result` (a download: a GET, or a POST declared `kind: 'read'`), never paged, beside `records` or on GraphQL, and inside no other shape; an upload (a parameter of type `'bytes'`) never paged";
 const LINK_PLACED = "`link` only beside `result: 'bytes'` (a download whose answer names its file's link), on an entry with no `http.xml`, beside no `notFound`, at a path through no list index (`true`: the whole answer is the link)";
+const ONCE_PLACED = "`once` only on a call that changes something and is not paged: the name of its `header` or `body` text parameter for the key, or else of a header the call can carry";
 const NO_CONTENT_READ = "`noContent` only on a read (a GET, or `kind: 'read'`)";
 const NO_CONTENT_RESULT = "`noContent` only beside a `result` that is no `'bytes'` (an operation without one already answers an empty 2xx with null, and a download hands its 2xx over unread)";
 const APP_FIELD = "`app` only on a plain, required field an OAuth 2 sign-in alone reads (the entry's own `fields`, which a later key or token sign-in reads too unless it declares its own): its value is the app's client registration, which the app must set, and a key or token sign-in has no client, so there it is the person's";
@@ -644,6 +646,7 @@ const runnable = {
   },
   [OPTIONAL_WHOLE]: (entry: Entry) => Object.values(entry.http.headers ?? {})
     .every(template => optionalIn(entry, template) !== undefined || !placeholders(template).some(name => optionals(entry).includes(name))),
+  [ONCE_PLACED]: (entry: Entry) => operations(entry).every(op => oncePlaced(entry, op)),
   [NO_CONTENT_READ]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || isRead(op)),
   [NO_CONTENT_RESULT]: (entry: Entry) => operations(entry).every(op => op.noContent === undefined || (op.result !== undefined && op.result !== 'bytes')),
   "`save` keys apart from the fields' names": (entry: Entry) =>

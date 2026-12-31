@@ -64,6 +64,8 @@ Returns `{ id: string; accountNumber?: string; name?: string; status?: string; c
 
 Returns `{ success?: boolean; accountId?: string; accountNumber?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 254 characters, sent as `idempotency-key`.
+
 ### `api.accounts.update(…)`
 
 `PUT /v1/accounts/{account_key}` · [docs](<https://developer.zuora.com/v1-api-reference/api/accounts/put_account>)
@@ -115,6 +117,8 @@ Returns `{ id: string; invoiceNumber?: string; status?: string; accountId?: stri
 Require at least one set: `accountId`; or `accountNumber`.
 
 Returns `{ id: string; invoiceNumber?: string; status?: string; accountId?: string; amount?: number; balance?: number; currency?: string; invoiceDate?: string }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 254 characters, sent as `idempotency-key`.
 
 ### `api.payments.list(…)`
 

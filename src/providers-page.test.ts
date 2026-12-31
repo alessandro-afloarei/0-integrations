@@ -154,6 +154,7 @@ function operation(entry: Entry, id: string, op: Operation): string[] {
     ...table(['Parameter', 'In', 'Type', 'Required', 'Description'], params),
     ...op.anyOf ? [`Require at least one set: ${op.anyOf.map(set => set.map(code).join(' and ')).join('; or ')}.`, ''] : [],
     returns(op), '',
+    ...op.once ? [`Takes an [\`idempotencyKey\`](../modules/client.md#a-write-that-is-made-once)${op.once.uuid ? ', a UUID' : op.once.max === undefined ? '' : ` of up to ${String(op.once.max)} characters`}, sent as ${code(op.once.name)}.`, ''] : [],
     ...paging ? [`Paged (${code(paging.kind)}), read with ${code('for await')}.${op.since
       ? ` [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via ${code(op.since.param)}${op.since.unit ? `, sent as ${{ epochSeconds: 'Unix seconds', epochMs: 'Unix milliseconds', date: 'a day' }[op.since.unit]}` : ''}${op.since.value === undefined ? ''
       : `, sent as ${code(typeof op.since.value === 'string' ? op.since.value : JSON.stringify(op.since.value))}`}.` : ''}`, ''] : []];

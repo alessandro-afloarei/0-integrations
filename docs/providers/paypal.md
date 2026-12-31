@@ -60,6 +60,8 @@ Returns `{ id: string; status?: string; detail?: { invoice_number?: string; invo
 
 Returns provider response as-is (or `null` when empty).
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 38 characters, sent as `paypal-request-id`.
+
 ### `api.transactions.list(…)`
 
 `GET /v1/reporting/transactions` · [docs](<https://developer.paypal.com/api/transaction-search/v1/search-get>)

@@ -73,6 +73,8 @@ Returns `{ id: string; name?: string; email?: string; mode?: string; createdAt?:
 
 Returns `{ id: string; name?: string; email?: string; mode?: string; createdAt?: string }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency-key`.
+
 ### `api.salesInvoices.list(…)`
 
 `GET /sales-invoices` · [docs](<https://docs.mollie.com/reference/list-sales-invoices>)
@@ -114,6 +116,8 @@ Returns `{ id: string; invoiceNumber?: string; status?: string; recipientIdentif
 | `testmode` | body | `boolean` | no | true creates it in test mode. |
 
 Returns `{ id: string; invoiceNumber?: string; status?: string; recipientIdentifier?: string; totalAmount?: { currency?: string; value?: string }; profileId?: string; createdAt?: string; issuedAt?: string }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once), sent as `idempotency-key`.
 
 ### `api.payments.list(…)`
 

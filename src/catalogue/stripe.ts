@@ -9,6 +9,8 @@ const limit = { in: 'query', type: 'integer', description: '1 to 100, 10 by defa
 const byCustomer = { in: 'query', type: 'string', description: 'Only those of this customer ID.' } as const;
 const contact = { name: { in: 'form', type: 'string' }, email: { in: 'form', type: 'string' }, phone: { in: 'form', type: 'string' }, description: { in: 'form', type: 'string' }, 'address[line1]': { in: 'form', type: 'string' }, 'address[line2]': { in: 'form', type: 'string' }, 'address[city]': { in: 'form', type: 'string' }, 'address[state]': { in: 'form', type: 'string' }, 'address[postal_code]': { in: 'form', type: 'string' }, 'address[country]': { in: 'form', type: 'string', description: 'A two-letter country code for tax features.' } } as const;
 const ref = 'https://docs.stripe.com/api';
+// Every POST takes one, for 24 hours or more: https://docs.stripe.com/api/idempotent_requests, read 2026-12-31.
+const once = { name: 'idempotency-key', max: 255 } as const;
 export const stripe = defineProvider({
   id: 'stripe', name: 'Stripe', docs: 'https://docs.stripe.com/api/authentication', categories: ['finance'],
   fields: [{ name: 'secretKey', title: 'Secret key', secret: true, help: 'A restricted key (rk_…) with Read on Balance, which sign-in reads; Write on Customers and Invoices and Read on Charges and Refunds, Subscriptions and Products for the declared calls. Write on Invoices also lets the key finalize, send and pay an invoice, which the entry does not declare. Stripe recommends it over a secret key (sk_…).' }],
@@ -21,11 +23,11 @@ export const stripe = defineProvider({
   operations: {
     'customers.list': { docs: `${ref}/customers/list`, path: '/customers', paging: 'after', records: 'data', params: { email: { in: 'query', type: 'string', description: 'Only the customers with this exact email (case-sensitive).' }, limit }, result: { data: [customer] } },
     'customers.get': { docs: `${ref}/customers/retrieve`, path: '/customers/{id}', params: { id: pathStr }, result: customer },
-    'customers.create': { docs: `${ref}/customers/create`, method: 'POST', path: '/customers', kind: 'write', params: contact, result: customer },
-    'customers.update': { docs: `${ref}/customers/update`, method: 'POST', path: '/customers/{id}', kind: 'write', params: { id: pathStr, ...contact }, result: customer },
+    'customers.create': { docs: `${ref}/customers/create`, method: 'POST', path: '/customers', kind: 'write', once, params: contact, result: customer },
+    'customers.update': { docs: `${ref}/customers/update`, method: 'POST', path: '/customers/{id}', kind: 'write', once, params: { id: pathStr, ...contact }, result: customer },
     'invoices.list': { docs: `${ref}/invoices/list`, path: '/invoices', paging: 'after', records: 'data', params: { customer: byCustomer, status: { in: 'query', type: 'string', enum: ['draft', 'open', 'paid', 'uncollectible', 'void'] }, limit }, result: { data: [invoice] } },
     'invoices.get': { docs: `${ref}/invoices/retrieve`, path: '/invoices/{id}', params: { id: pathStr }, result: invoice },
-    'invoices.create': { docs: `${ref}/invoices/create`, method: 'POST', path: '/invoices', kind: 'write', params: { customer: { in: 'form', type: 'string', required: true, description: 'The ID of the customer to bill.' }, auto_advance: { in: 'form', type: false, required: true }, currency: { in: 'form', type: 'string', description: 'The customer\'s currency by default.' }, description: { in: 'form', type: 'string' } }, result: invoice },
+    'invoices.create': { docs: `${ref}/invoices/create`, method: 'POST', path: '/invoices', kind: 'write', once, params: { customer: { in: 'form', type: 'string', required: true, description: 'The ID of the customer to bill.' }, auto_advance: { in: 'form', type: false, required: true }, currency: { in: 'form', type: 'string', description: 'The customer\'s currency by default.' }, description: { in: 'form', type: 'string' } }, result: invoice },
     'charges.list': { docs: `${ref}/charges/list`, path: '/charges', paging: 'after', records: 'data', params: { customer: byCustomer, limit }, result: { data: [charge] } },
     'charges.get': { docs: `${ref}/charges/retrieve`, path: '/charges/{id}', params: { id: pathStr }, result: charge },
     'subscriptions.list': { docs: `${ref}/subscriptions/list`, path: '/subscriptions', paging: 'after', records: 'data', params: { customer: byCustomer, limit, status: { in: 'query', type: 'string', enum: ['active', 'all', 'canceled', 'ended', 'incomplete', 'incomplete_expired', 'past_due', 'paused', 'trialing', 'unpaid'], description: 'Those not canceled by default.' } }, result: { data: [subscription] } },

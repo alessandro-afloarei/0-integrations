@@ -66,6 +66,8 @@ Returns `{ id: string; name?: string; email?: string; phone?: string; descriptio
 
 Returns `{ id: string; name?: string; email?: string; phone?: string; description?: string; address?: { line1?: string; line2?: string; city?: string; state?: string; postal_code?: string; country?: string }; created?: integer }`.
 
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `idempotency-key`.
+
 ### `api.customers.update(…)`
 
 `POST /customers/{id}` · [docs](<https://docs.stripe.com/api/customers/update>)
@@ -85,6 +87,8 @@ Returns `{ id: string; name?: string; email?: string; phone?: string; descriptio
 | `address[country]` | form | `string` | no | A two-letter country code for tax features. |
 
 Returns `{ id: string; name?: string; email?: string; phone?: string; description?: string; address?: { line1?: string; line2?: string; city?: string; state?: string; postal_code?: string; country?: string }; created?: integer }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `idempotency-key`.
 
 ### `api.invoices.list(…)`
 
@@ -122,6 +126,8 @@ Returns `{ id: string; customer?: string; status?: string; number?: string; curr
 | `description` | form | `string` | no |  |
 
 Returns `{ id: string; customer?: string; status?: string; number?: string; currency?: string; total?: integer; hosted_invoice_url?: string; created?: integer }`.
+
+Takes an [`idempotencyKey`](../modules/client.md#a-write-that-is-made-once) of up to 255 characters, sent as `idempotency-key`.
 
 ### `api.charges.list(…)`
 

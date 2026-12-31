@@ -123,6 +123,14 @@ export function placement(entry: Entry, op: Operation) {
   return { params, placed };
 }
 
+// Only on a call that changes something, and under a name that can be a header of the call where it is no parameter.
+export const oncePlaced = (entry: Entry, op: Operation) => {
+  if (op.once === undefined) return true;
+  const { name } = op.once, param = op.params?.[name];
+  return !('graphql' in op) && !['GET', 'HEAD'].includes(op.method ?? 'GET') && !isRead(op) && op.paging === undefined
+    && (param === undefined ? /^[a-z0-9-]+$/u.test(name) && placement(entry, op).placed(name, { in: 'header', type: 'string' }) : ['header', 'body'].includes(param.in) && param.type === 'string');
+};
+
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
   && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !paramsOf(op).some(param => param.in === 'body'));
 
