@@ -69,7 +69,7 @@ export type CrmWriting = { readonly entry: Pick<Entry, 'http' | 'errors'>;
  */
 export type CrmFormField = { name: string; label: string; custom: boolean; required?: boolean; type?: string; options?: { value: string | number; label: string }[] };
 /** @internal A field as the account lists it: `key` is its name there, and `writable` says whether a create takes it, in `custom` for one that is no common field. */
-export type CrmDefined = CrmField & { key: string; writable: boolean; required?: boolean };
+type CrmDefined = CrmField & { key: string; writable: boolean; required?: boolean };
 type Names<V> = { readonly [S in CrmFielded]: V };
 /**
  * @internal How the common fields of one provider are found in the list of an account's fields. `as` has the names they are listed under. One that is not listed is not on the form, but for
