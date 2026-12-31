@@ -548,6 +548,14 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     }
   });
 
+  test('retries that only the app turned on hold the shared pace too', async () => {
+    const { asked, pace } = recordingPace();
+    const respond = sequence(() => new Response(null, { status: 429 }), () => Response.json({ ok: true }));
+    const http = createClient(baseEntry, { token: 'k', pace, retry: { limit: 1, maxWaitMs: 10 }, fetch: () => Promise.resolve(respond()) });
+    await expect(http.json('/a')).resolves.toEqual({ ok: true });
+    expect(asked).toEqual([{ maxWaitMs: 10 }, { holdMs: 1000 }, { maxWaitMs: 10 }]);
+  });
+
   test('a rate limit that states no wait holds the shared pace for the default wait', async () => {
     const { asked, pace } = recordingPace();
     const http = createClient(retrying({ limit: 1, defaultWaitMs: 30 }), { token: 'k', pace,
