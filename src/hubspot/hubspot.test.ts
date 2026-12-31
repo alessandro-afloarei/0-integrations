@@ -351,7 +351,7 @@ describe('the HubSpot source', () => {
   { object?: HubSpotObject | 'notes' | 'tasks' | 'activities'; from?: Checkpoint | null; signal?: AbortSignal } & Parameters<typeof hubspotCrm>[0] = {}) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: dated(fake.fetch) });
-    for await (const page of hubspotCrm(options).streams[object]?.pages(api, { args: {}, from, lookbackMs: 300_000, signal }) ?? []) pages.push(page);
+    for await (const page of hubspotCrm(options).streams[object].pages(api, { args: {}, from, lookbackMs: 300_000, signal })) pages.push(page);
     const sent = (path: string) => fake.calls.filter(call => call.url.endsWith(path)).map(call => JSON.parse(call.body) as unknown);
     return { pages, searches: sent('/search') as Search[], reads: sent('/batch/read') as BatchRead[], raw: pages.flatMap(page => page.raw) as HubSpotRecord[], paths: fake.calls.map(call => `${call.method} ${new URL(call.url).pathname}`) };
   };
@@ -401,7 +401,7 @@ describe('the HubSpot source', () => {
   const readOwners = async (routes: readonly Route[], from: Checkpoint | null = null) => {
     const fake = fakeFetch(routes), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: fake.fetch });
-    for await (const page of hubspotCrm().streams.owners?.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+    for await (const page of hubspotCrm().streams.owners.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal })) pages.push(page);
     return { pages, asked: fake.calls.map(({ url }) => new URL(url).search) };
   };
 
@@ -410,7 +410,7 @@ describe('the HubSpot source', () => {
   const readStages = async (pipelines: unknown, args: Record<string, unknown> = {}) => {
     const fake = fakeFetch([{ method: 'GET', url: 'https://api.hubapi.com/crm/pipelines/2026-09/deals', respond: () => Response.json({ results: pipelines }) }]), pages: StreamPage[] = [];
     const api = client(hubspot, { token: 'token', fetch: fake.fetch });
-    for await (const page of hubspotCrm().streams.stages?.pages(api, { args, from: null, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+    for await (const page of hubspotCrm().streams.stages.pages(api, { args, from: null, lookbackMs: 300_000, signal: new AbortController().signal })) pages.push(page);
     return { pages, asked: fake.calls.length };
   };
 
@@ -421,7 +421,7 @@ describe('the HubSpot source', () => {
     expect((await readStages([])).pages).toEqual([{ raw: [], next: null, done: true }]);
     // The fake account answers its pipelines as given.
     const fake = fakeFetch(fakeHubSpot({ ...data, pipelines })), pages: StreamPage[] = [];
-    for await (const page of hubspotCrm().streams.stages?.pages(client(hubspot, { token: 'token', fetch: fake.fetch }), { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+    for await (const page of hubspotCrm().streams.stages.pages(client(hubspot, { token: 'token', fetch: fake.fetch }), { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal })) pages.push(page);
     expect(pages.flatMap(page => page.raw)).toHaveLength(3);
   });
 
@@ -455,8 +455,8 @@ describe('the HubSpot source', () => {
 
   test('the owners take no arguments, and refuse a bookmark that is not theirs, an owner with no id and a cursor that comes back', async () => {
     const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
-    const pages = hubspotCrm().streams.owners?.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
-    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: owners'));
+    const pages = hubspotCrm().streams.owners.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: owners'));
     expect(fake.calls).toEqual([]);
     for (const page of ['200', 'maybe:', 'not-true:1', '']) await expect(readOwners([], { page })).rejects.toThrow(new TypeError('from_invalid'));
     const answering = (body: unknown): Route[] => [{ method: 'GET', url: () => true, respond: () => Response.json(body) }];
@@ -466,8 +466,8 @@ describe('the HubSpot source', () => {
 
   test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {
     const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
-    const pages = hubspotCrm().streams.contacts?.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
-    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
+    const pages = hubspotCrm().streams.contacts.pages(api, { args: { email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
     expect(fake.calls).toEqual([]);
   });
 
@@ -590,8 +590,8 @@ describe('the HubSpot source', () => {
 
   test('the activities take no arguments, and refuse a bookmark that names no object of theirs', async () => {
     const fake = fakeFetch([]), api = client(hubspot, { token: 'token', fetch: fake.fetch });
-    const pages = hubspotCrm().streams.activities?.pages(api, { args: { type: 'call' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
-    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: activities'));
+    const pages = hubspotCrm().streams.activities.pages(api, { args: { type: 'call' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: activities'));
     for (const page of ['200', 'emails:', 'calls:x', 'calls', 'not calls:1', '']) await expect(read([], { object: 'activities', from: { page } })).rejects.toThrow(new TypeError('from_invalid'));
     expect(fake.calls).toEqual([]);
   });
@@ -600,7 +600,7 @@ describe('the HubSpot source', () => {
     const routes = fakeHubSpot({ ...data, contacts: records(1, 250) }), since = '2026-01-01T09:00:00Z';
     const undated = async (from: Checkpoint | null) => {
       const api = client(hubspot, { token: 'token', fetch: fakeFetch(routes).fetch }), bookmarks: StreamPage['next'][] = [];
-      for await (const { next } of hubspotCrm().streams.contacts?.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) bookmarks.push(next);
+      for await (const { next } of hubspotCrm().streams.contacts.pages(api, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal })) bookmarks.push(next);
       return bookmarks;
     };
     expect(await undated(null)).toEqual([{ page: '200' }, null]);
@@ -708,7 +708,7 @@ describe('the HubSpot source', () => {
     const fake = fakeFetch(strict(three, answer)), pages: StreamPage[] = [];
     const walked = async () => {
       const api = client(hubspot, { token: 'token', fetch: fake.fetch });
-      for await (const page of hubspotCrm().streams.contacts?.pages(api, { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal }) ?? []) pages.push(page);
+      for await (const page of hubspotCrm().streams.contacts.pages(api, { args: {}, from: null, lookbackMs: 0, signal: new AbortController().signal })) pages.push(page);
     };
     await expect(walked()).rejects.toMatchObject({ code: 'invalid_response' });
     expect(pages).toEqual([]);

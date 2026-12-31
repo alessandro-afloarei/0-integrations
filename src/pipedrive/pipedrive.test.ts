@@ -42,7 +42,7 @@ const readStream = async (stream: 'owners' | 'stages' | 'notes' | 'tasks' | 'act
 { args?: Record<string, unknown>; token?: string; from?: Checkpoint | null } = {}) => {
   const fake = fakeFetch(routes), pages: StreamPage[] = [];
   const api = client(signInWith(pipedrive, 'key'), { token, values: { companyDomain: 'acme' }, fetch: fake.fetch });
-  for await (const page of pipedriveCrm().streams[stream]?.pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+  for await (const page of pipedriveCrm().streams[stream].pages(api, { args, from, lookbackMs: 300_000, signal: new AbortController().signal })) pages.push(page);
   return { pages, asked: fake.calls.map(({ url }) => url) };
 };
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -208,7 +208,7 @@ const stream = (stable: boolean, ...lists: readonly List[]): Stream<Attio> => ({
  * People, companies, deals, workspace members, deal stages, notes, tasks, meetings and phone calls for `syncWorker`, under the stream names `crmRecord` reads:
  * `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`. Every pass reads the whole list.
  */
-export function attioCrm(): Source<typeof attio> {
+export function attioCrm(): Source<typeof attio, CrmStream> {
   const records = (object: string) => stream(false, queried(`/objects/${object}/records/query`, 'created_at', 'record_id'));
   return { entry: attio, minIntervalMs: INTERVAL_MS, streams: {
     contacts: records('people'), companies: records('companies'), deals: records('deals'),

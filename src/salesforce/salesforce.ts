@@ -50,7 +50,7 @@ export const salesforceCrmFields: CrmFieldList = async (client, stream) => parse
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
-Source<typeof salesforce | typeof salesforcesandbox> {
+Source<typeof salesforce | typeof salesforcesandbox, CrmStream> {
   const stream = (name: CrmStream): Source<typeof salesforce>['streams'][string] => {
     // Only a stream stored under `Id` reads changes: the stages are read in full.
     const named = fields[name], { id = 'Id', then, ...first } = STREAMS[name], parts = then ? [first, then] : [first], changes = id === 'Id', always = [...new Set(['Id', id])];

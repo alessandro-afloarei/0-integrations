@@ -20,6 +20,13 @@
   each, its options, and the path `crmRecord` takes, so that a customer can choose from a list.
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
+- **A CRM of your own in the common shape.** `crmRecord` and `crmGaps` take a `CrmShape` in place of the provider's name: write how the records of a CRM you added with
+  `defineProvider` read, and its contacts, companies and deals come out as HubSpot's do. See the [CRM guide](docs/modules/crm.md#a-crm-of-your-own).
+- **A misspelt name in the sync or in the CRM shape no longer compiles.** The operation and `args` of `catalogueSource`, the streams given to `enable`, `syncNow`, `restart` and
+  `confirmDeletions`, and the provider given to `crmRecord`, `crmGaps` and `crmFields` are checked by the compiler, and `onChanges` is told which `provider` and
+  `stream` it can get. Before, each failed as the app ran, and a misspelt filter in `args` of `catalogueSource` was left out in silence. A name typed as `string` compiles as before.
+  To upgrade: a new compile error here names something that failed or did nothing. `hubspotCrm().streams[name]` and the same on the other ready sources now need a `name` typed as
+  `CrmStream`.
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.

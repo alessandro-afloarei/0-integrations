@@ -14,13 +14,15 @@ import { zoom } from './catalogue/zoom.js';
 import { client, type Checkpoint as ClientCheckpoint, type Client, type ClientOptions, type ProviderResponse } from './client.js';
 import { finishConnect, startConnect, type Account as ConnectAccount } from './connect.js';
 import { accessToken, type Keys, type WithLock } from './credentials.js';
+import { crmFields, crmGaps, crmRecord, type CrmContact, type CrmDeal, type CrmReader, type CrmShape, type CrmStream } from './crm.js';
 import type { FirefliesTranscript } from './fireflies/fireflies.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
+import { hubspotCrm } from './hubspot/hubspot.js';
 import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource, type Grant, type OAuthClient } from './oauth.js';
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor } from './screen.js';
-import { catalogueSource, sync, type Checkpoint, type Source } from './sync.js';
+import { catalogueSource, sync, syncWorker, type Checkpoint, type Source, type SyncChange } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type Account as VaultAccount, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -139,7 +141,77 @@ function checkTypes() {
   ];
 }
 
+declare const text: string;
+declare const texts: string[];
+declare const everyEntry: Entry;
+declare const ownCrm: CrmShape<'contacts' | 'deals'>;
+declare const reader: CrmReader;
+declare const base: Pick<Parameters<typeof syncWorker>[0], 'app' | 'store' | 'query'>;
+
+function checkNames() {
+  const issues = catalogueSource(acme, { issues: { operation: 'issues.list', args: { teamId: '1', limit: 5 }, stable: true } });
+  expectTypeOf<keyof typeof issues.streams>().toEqualTypeOf<'issues'>();
+  // @ts-expect-error no such operation
+  catalogueSource(acme, { issues: { operation: 'issue.list' } });
+  // @ts-expect-error an operation that is not paged
+  catalogueSource(acme, { issues: { operation: 'issues.get' } });
+  // @ts-expect-error a filter the operation does not have
+  catalogueSource(acme, { issues: { operation: 'issues.list', args: { team: '1' } } });
+  // @ts-expect-error a value the filter does not take
+  catalogueSource(acme, { issues: { operation: 'issues.list', args: { state: 'done' } } });
+  // What the compiler knows only as text still compiles, and is checked as the app runs.
+  catalogueSource(acme, { issues: { operation: text, args: { team: '1' } } });
+  expectTypeOf(catalogueSource(everyEntry, { issues: { operation: 'issues.list', args: { team: '1' } } })).toExtend<Source>();
+
+  const worker = syncWorker({ ...base, sources: [issues, hubspotCrm()], onChanges: ({ provider, stream, records }) => {
+    expectTypeOf(provider).toEqualTypeOf<'acme' | 'hubspot'>();
+    expectTypeOf(stream).toEqualTypeOf<'issues' | CrmStream>();
+    // The stream says which provider it is of.
+    if (stream !== 'issues') for (const { raw } of records) crmRecord(provider, stream, raw);
+    // @ts-expect-error neither source has it
+    if (stream === 'invoices') return Promise.resolve();
+    return Promise.resolve();
+  } });
+  void worker.enable('c1', owner, { streams: ['issues', 'contacts'], args: { issues: { teamId: '1' } } });
+  void worker.enable('c1', owner, { streams: texts });
+  void worker.syncNow('c1', owner, texts);
+  void worker.restart('c1', owner, text);
+  // A stream that has left the sources is stopped by its name.
+  void worker.disable('c1', owner, ['tickets']);
+  // @ts-expect-error no such stream
+  void worker.enable('c1', owner, { streams: ['issues', 'contact'] });
+  // @ts-expect-error no such stream to filter
+  void worker.enable('c1', owner, { args: { issue: { teamId: '1' } } });
+  // @ts-expect-error no such stream
+  void worker.syncNow('c1', owner, ['contact']);
+  // @ts-expect-error no such stream
+  void worker.restart('c1', owner, 'contact');
+  // @ts-expect-error no such stream
+  void worker.confirmDeletions('c1', owner, 'contact', 1);
+  // An app that wrote its own function for any change, or keeps its sources in a list, goes on as it was.
+  void syncWorker({ ...base, sources: [issues], onChanges: async (change: SyncChange) => { await Promise.resolve(change); } });
+  void syncWorker({ ...base, sources: [issues] as readonly Source[], onChanges: ({ stream }) => { expectTypeOf(stream).toEqualTypeOf<string>(); return Promise.resolve(); } }).enable('c1', owner, { streams: ['any'] });
+
+  expectTypeOf(crmRecord('hubspot', 'contacts', {})).toEqualTypeOf<CrmContact>();
+  expectTypeOf(crmRecord(text, 'contacts', {})).toEqualTypeOf<CrmContact>();
+  expectTypeOf(crmRecord(ownCrm, 'deals', {})).toEqualTypeOf<CrmDeal>();
+  expectTypeOf(crmRecord(ownCrm, 'deals', {}, { tier: 'Tier' }).custom).toEqualTypeOf<Record<'tier', unknown>>();
+  void crmFields(text, 'deals', reader);
+  // @ts-expect-error no such provider
+  crmRecord('hubspoot', 'contacts', {});
+  // @ts-expect-error no such provider, with fields too
+  crmRecord('hubspoot', 'contacts', {}, { tier: 'tier' });
+  // @ts-expect-error no such provider
+  crmGaps('hubspoot', 'contacts', {});
+  // @ts-expect-error no such provider
+  void crmFields('hubspoot', 'contacts', reader);
+  // @ts-expect-error a kind of record the app's own shape leaves out
+  crmRecord(ownCrm, 'notes', {});
+  // @ts-expect-error a shape says of every common field how it reads
+  ({ streams: { owners: { name: 'unmapped' } } }) satisfies CrmShape<'owners'>;
+}
+
 test('public API types compile cleanly', () => {
-  expect(typeof checkTypes).toBe('function');
+  for (const check of [checkTypes, checkNames]) expect(typeof check).toBe('function');
   expect(acme.id).toBe('acme');
 });

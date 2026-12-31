@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { crmGaps, crmRecord, type CrmStream } from './crm.js';
+import { crmGaps, crmRecord, type CrmShape, type CrmStream } from './crm.js';
 
 const lisbon = { street: 'Rua do Ouro 1', city: 'Lisboa', region: 'Lisboa', postalCode: '1100-060', country: 'Portugal' };
 
@@ -568,8 +568,7 @@ test('a Close call, meeting and email read as activities: only a meeting has an 
 });
 
 test('refuses a provider or a stream it has no mapping for, and a record with no id', () => {
-  expect(() => crmRecord('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
-  expect(() => crmRecord('toString', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: toString contacts'));
+  for (const provider of ['zohocrm', 'toString']) expect(() => crmRecord(provider, 'contacts', { id: '1' })).toThrow(new TypeError(`crm_unsupported: ${provider} contacts`));
   expect(() => crmRecord('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
   // A deleted record's payload is null.
   for (const raw of [null, 'x', [], {}, { id: '' }, { id: {} }]) expect(() => crmRecord('pipedrive', 'deals', raw)).toThrow(new TypeError('crm_record_invalid'));
@@ -655,7 +654,7 @@ test('the fields with a value and the fields with a reason are all the common fi
 });
 
 test('the reasons refuse what the record does: a provider or a stream with no mapping, and a record with no id', () => {
-  expect(() => crmGaps('zohocrm', 'contacts', { id: '1' })).toThrow(new TypeError('crm_unsupported: zohocrm contacts'));
+  for (const provider of ['zohocrm', 'toString']) expect(() => crmGaps(provider, 'contacts', { id: '1' })).toThrow(new TypeError(`crm_unsupported: ${provider} contacts`));
   expect(() => crmGaps('hubspot', 'tickets' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot tickets'));
   for (const raw of [null, {}, { id: '' }]) expect(() => crmGaps('pipedrive', 'deals', raw)).toThrow(new TypeError('crm_record_invalid'));
 });
@@ -678,4 +677,27 @@ test('a customer\'s own fields are under the names the app gives them, wherever 
 test('no name or path of a customer reaches past the record', () => {
   const { custom } = crmRecord('salesforce', 'contacts', { id: '1', Tier__c: 'Gold' }, { ['__proto__']: 'Tier__c', made: 'constructor', length: 'Tier__c.length' });
   expect([Object.getPrototypeOf(custom), Object.entries(custom)]).toEqual([Object.prototype, [['__proto__', 'Gold'], ['made', null], ['length', null]]]);
+});
+
+// A CRM the app added itself, which keeps a record's fields under `data`.
+const known = (value: unknown) => (typeof value === 'string' ? value : null);
+const acme: CrmShape<'contacts' | 'owners'> = { at: raw => raw.data as Record<string, unknown>, streams: {
+  contacts: { firstName: ({ first }) => known(first), lastName: ({ last }) => known(last), emails: ({ mail }) => (typeof mail === 'string' ? [mail] : []), phones: 'unmapped', jobTitle: 'unsupported',
+    companyId: 'unsupported', addresses: 'unsupported', ownerId: 'unmapped', createdAt: (_, { made }) => known(made), updatedAt: 'unsupported' },
+  owners: { name: ({ name }) => known(name), email: 'unsupported', active: 'unsupported', createdAt: 'unsupported', updatedAt: 'unsupported' } } };
+
+test('a CRM of the app\'s own is read through the shape the app wrote for it, a customer\'s own fields and the reasons too', () => {
+  const raw = { id: 7, made: '2026-01-02T03:04:05.000Z', data: { first: 'Ana', last: '', mail: 'ana@lumen.test', extra: { tier: 'gold' } } };
+  const read = { id: '7', firstName: 'Ana', lastName: '', emails: ['ana@lumen.test'], createdAt: '2026-01-02T03:04:05.000Z', raw };
+  expect(crmRecord(acme, 'contacts', raw)).toEqual(read);
+  expect(crmRecord(acme, 'contacts', raw, { tier: 'extra.tier', seats: 'extra.seats' })).toEqual({ ...read, custom: { tier: 'gold', seats: null } });
+  expect(crmRecord(acme, 'owners', { id: 'o1', data: { name: 'Sam Lee' } })).toMatchObject({ id: 'o1', name: 'Sam Lee' });
+
+  const absent = { phones: 'unmapped', jobTitle: 'unsupported', companyId: 'unsupported', addresses: 'unsupported', ownerId: 'unmapped', updatedAt: 'unsupported' };
+  expect(crmGaps(acme, 'contacts', { id: 7, data: { first: 'Ana' } }, ['first', 'last'])).toEqual({ ...absent, lastName: 'empty', emails: 'unread', createdAt: 'empty' });
+
+  // From JavaScript, or for a stream known only as text: a kind of record the shape leaves out, and one with no id.
+  expect(() => crmRecord(acme as CrmShape, 'deals', raw)).toThrow(new TypeError('crm_unsupported: deals'));
+  expect(() => crmGaps(acme as CrmShape, 'deals', raw)).toThrow(new TypeError('crm_unsupported: deals'));
+  expect(() => crmRecord(acme, 'contacts', { data: {} })).toThrow(new TypeError('crm_record_invalid'));
 });

@@ -23,7 +23,7 @@ const dated = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async
 const api = (fetch: typeof globalThis.fetch, token = org.token) => client(salesforce, { token, values: { instanceUrl: 'https://acme.my.salesforce.com' }, fetch: dated(fetch) });
 const read = async (routes: readonly Route[], { stream = 'contacts', from = null, ...options }: { stream?: CrmStream; from?: Checkpoint | null } & Parameters<typeof salesforceCrm>[0] = {}) => {
   const fake = fakeFetch(routes), pages: StreamPage[] = [];
-  for await (const page of salesforceCrm(options).streams[stream]?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+  for await (const page of salesforceCrm(options).streams[stream].pages(api(fake.fetch), { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal })) pages.push(page);
   // A query by its text, the rest of an answer by its path.
   const asked = fake.calls.map(({ url }) => new URL(url)).map(({ pathname, searchParams }) => searchParams.get('q') ?? pathname);
   return { pages, asked, raw: pages.flatMap(page => page.raw) as { id: string }[] };
@@ -129,8 +129,8 @@ describe('the Salesforce source', () => {
 
   test('arguments given to a stream, which takes none, are refused before anything is asked', async () => {
     const fake = fakeFetch([]);
-    const pages = salesforceCrm().streams.contacts?.pages(api(fake.fetch), { args: { Email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
-    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
+    const pages = salesforceCrm().streams.contacts.pages(api(fake.fetch), { args: { Email: 'a@example.com' }, from: null, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('args_unsupported: contacts'));
     expect(fake.calls).toEqual([]);
   });
 
@@ -187,7 +187,7 @@ describe('the Salesforce source', () => {
     const routes = fakeSalesforce({ ...org, Contact: rows(1, 250) }), since = '2026-01-01T09:00:00Z';
     const undated = async (from: Checkpoint | null) => {
       const undatedApi = client(salesforce, { token: org.token, values: { instanceUrl: 'https://acme.my.salesforce.com' }, fetch: fakeFetch(routes).fetch }), bookmarks: StreamPage['next'][] = [];
-      for await (const { next } of salesforceCrm().streams.contacts?.pages(undatedApi, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) bookmarks.push(next);
+      for await (const { next } of salesforceCrm().streams.contacts.pages(undatedApi, { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal })) bookmarks.push(next);
       return bookmarks;
     };
     expect(await undated(null)).toEqual([{ page: id(200) }, null]);
@@ -236,8 +236,8 @@ describe('the Salesforce source', () => {
   test.each([[{ page: "1' OR Id != '", started: '2026-01-01T11:00:00Z' }], [{ page: null, since: 'soon' }], [{ page: '', started: '2026-01-01T11:00:00Z' }],
     [{ page: 'Contact:', started: '2026-01-01T11:00:00Z' }]])('a bookmark that would change the query, or is no id, is refused before anything is asked: %j', async from => {
     const fake = fakeFetch([]);
-    const pages = salesforceCrm().streams.contacts?.pages(api(fake.fetch), { args: {}, from, lookbackMs: 0, signal: new AbortController().signal });
-    await expect(pages?.[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('from_invalid'));
+    const pages = salesforceCrm().streams.contacts.pages(api(fake.fetch), { args: {}, from, lookbackMs: 0, signal: new AbortController().signal });
+    await expect(pages[Symbol.asyncIterator]().next()).rejects.toThrow(new TypeError('from_invalid'));
     expect(fake.calls).toEqual([]);
   });
 });
