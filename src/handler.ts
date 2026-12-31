@@ -8,7 +8,7 @@ import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
 import { ConnectionChanged, GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
-import { defaultFetch } from './http.js';
+import { defaultFetch, type RetryOptions } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
@@ -58,7 +58,7 @@ export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'ac
 };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
-  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number }) => Promise<Client<E> | null>;
+  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number; retry?: RetryOptions }) => Promise<Client<E> | null>;
   /** `false` when the owner has no such connection. Throws `ConnectionChanged` when a refresh or a reconnect saved a new grant meanwhile: it is still connected. */
   disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
@@ -442,7 +442,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
-  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number }): Promise<Client<E> | null> {
+  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number; retry?: RetryOptions }): Promise<Client<E> | null> {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
@@ -451,7 +451,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const sharedPace = keys.pace?.bind(keys);
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
       ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
-    const clientOptions = { ...options(entry.id), minIntervalMs, pace };
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {

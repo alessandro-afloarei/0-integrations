@@ -20,6 +20,11 @@
   each, its options, and the path `crmRecord` takes, so that a customer can choose from a list.
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
+- **A burst of writes survives a rate limit.** Where an entry declares retries, a write is sent again after a `429`, or a rate limit the entry declares on another `4xx`: the provider
+  said that it did not do it. Before, only reads were, and the app had to. It is still never repeated after a timeout, a lost connection or a `5xx`.
+  To upgrade: a write that must be sent once whatever is answered takes `{ retry: { limit: 0 } }`.
+- **Retries of your own.** `retry: { limit, maxWaitMs }` on a client, on `app.open` or on one call says how often it is sent again and how long it may wait. See the
+  [client guide](docs/modules/client.md#retries-of-your-own).
 - **A write that is made once, however often it is sent.** A write to a provider that knows a repeat by a key takes `{ idempotencyKey: 'order-7' }`: 29 writes of 20 providers, among
   them Stripe, Xero, Zendesk, PayPal, Square and Resend, each sent the provider's own way. With a key, the client sends a write whose answer was lost again by itself. Where the provider
   has none, the option throws `idempotency_key_unsupported`. Entries of your own declare it with `once`. See the [client guide](docs/modules/client.md#a-write-that-is-made-once).

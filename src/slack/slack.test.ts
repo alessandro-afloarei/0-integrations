@@ -52,6 +52,6 @@ test('Slack client lists channels, posts messages, maps HTTP-200 errors, and rev
   await expect(api.postMessage({ channel: 'C0GONE', text: 'hi' })).rejects.toMatchObject({ code: 'request_failed', status: 200, detail: 'channel_not_found' });
   await expect(revokeGrant(slack, { accessToken: 'xoxb-fixture', fetch, values: { domain: 'slack.com' } })).resolves.toBeUndefined();
 
-  const limited = fakeFetch([{ url: /^https:\/\/slack\.com\/api\//u, respond: () => new Response('limited', { status: 429, headers: { 'Retry-After': '30' } }) }]);
+  const limited = fakeFetch([{ url: /^https:\/\/slack\.com\/api\//u, respond: () => new Response('limited', { status: 429, headers: { 'Retry-After': '61' } }) }]);
   await expect(slackClient({ token: 'xoxb-1', fetch: limited.fetch }).postMessage({ channel: 'C1', text: 'hi' })).rejects.toMatchObject({ code: 'rate_limited', status: 429 });
 });

@@ -43,7 +43,11 @@ const gmail = client(google, {
 ## Request lifecycle, retries, and errors
 
 - **Origin safety:** Credentials never leave the base origin (`TypeError('url_outside_origin')`). General redirects follow same-origin only (max 5 hops). Downloads (`result: 'bytes'`) may follow cross-origin redirects within 5 hops, stripping credentials and headers on every hop after leaving the original origin or following a `link`. SigV4 requests re-sign on every authenticated attempt and same-origin redirect.
-- **Retries (idempotent calls only):** Active only when `http.retry` is declared, and the call is idempotent (`GET`/`HEAD`, an operation's `DELETE` with `notFound: 'null'`, or `idempotent: true`, or a write with an [`idempotencyKey`](#a-write-that-is-made-once)). A caller's `signal` ends the wait before a retry as well as the request. Retries `429`/rate-limit rules, `408`/`500`/`502`/`503`/`504`, and network errors up to `retry.limit`. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips retry without one, and waits longer than `retry.maxWaitMs` are not retried. Never retries non-idempotent writes, timeouts, `501`, `retry.unless`, or `address_blocked`.
+- **Retries:** Active when `http.retry` is declared, or for a [limit of your own](#retries-of-your-own). What is sent again depends on whether the call may be repeated:
+  - **A read** (`GET`/`HEAD`, a call with `kind: 'read'`), an operation's `DELETE` with `notFound: 'null'`, a call with `idempotent: true` and a write with an [`idempotencyKey`](#a-write-that-is-made-once): after a `429` or a declared rate limit, a `408`/`500`/`502`/`503`/`504` and a network error.
+  - **Any other write:** only after a `429`, or a declared rate limit on another `4xx`, which say that it was not done. Never after anything that may come once it was: a timeout, a lost connection, a `5xx`.
+  - **An upload, any other `multipart` call and a call with `idempotent: false`:** never.
+  - A caller's `signal` ends the wait before a retry as well as the request. Only a **positive** `Retry-After` or `retry.wait` counts as a stated wait (zero or past dates state no wait); `retry.onlyStated` skips a retry without one, and waits longer than `retry.maxWaitMs` are not retried. Timeouts, `501`, `retry.unless` and `address_blocked` are never retried.
 - **Error classification order:** (1) `errors.revoked` → `GrantRevoked`, (2) `errors.rules` in declared order, (3) `http.rateLimit.when` → `rate_limited`, (4) HTTP status mapping (failed 2xx → `request_failed`). Unexpected `fetch` rejections become `unavailable` without leaking headers or URLs ([`errors`](errors.md)).
 
 ### Calls a person waits on
@@ -51,13 +55,21 @@ const gmail = client(google, {
 The default suits background work: a rate-limited call can wait up to 60 seconds before its retry. Where a person is waiting, choose one:
 
 - **One call:** pass `signal: AbortSignal.timeout(5_000)`. It ends the request and any wait for a retry, and the call fails with `unavailable`. Reading the stored token, and renewing one that has expired, are not bounded by it.
-- **Every call of an entry:** give [`integrations`](handler.md) or `client` the entry with a lower `retry.maxWaitMs`. When the provider asks for a longer wait, the call fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
+- **Every call of a client:** pass `retry: { maxWaitMs: 2_000 }` to `client` or [`app.open`](handler.md#open-disconnect--lifecycle-helpers), or to one call. When the provider asks for a longer wait, the call fails at once with `rate_limited`, and `retryAfterMs` says when to try again.
+
+### Retries of your own
+
+`retry: { limit, maxWaitMs }` sets how often a call is sent again and the longest wait before each. Give it to a client, to `app.open`, or to one call, which wins:
 
 ```ts
-import { linear } from '0-integrations/catalogue/linear';
-
-export const impatient = { ...linear, http: { ...linear.http, retry: { ...linear.http.retry, maxWaitMs: 2_000 } } };
+const api = await app.open(linear, connectionId, owner, { retry: { maxWaitMs: 2_000 } });
+await api.issues.create({ title }, { retry: { limit: 5 } }); // a nightly job can wait out a burst
+await api.issues.list({}, { retry: { limit: 0 } }).next();   // sent once
 ```
+
+- What you leave out is as the entry has it. An entry that declares no retry sends again only for a `limit` of yours.
+- `limit` is from 0 to 10 and `maxWaitMs` from 0 to a day. Anything else throws `retry_invalid`.
+- It changes how often a call is sent, never which ones may be: a write is still not repeated when it may have been done.
 
 ## The address guard
 

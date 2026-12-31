@@ -159,6 +159,30 @@ describe('client operations, paging & sync', () => {
     await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
+  test('the limit of a call reaches one answer, a list and a walk, and no checkpoint', async () => {
+    const eager = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } } }), body = { items: [{ id: 'a' }], meta: { next: 'n' } };
+    const sent = async (run: (api: ReturnType<typeof client<typeof eager>>) => Promise<unknown>) => {
+      let count = 0;
+      const end = await run(client(eager, { token: 'k', fetch: () => { count += 1; return Promise.resolve(count === 1 ? new Response('{}', { status: 503 }) : Response.json({ id: 'a', ...body })); } })).then(() => 'done', () => 'failed');
+      return [end, count];
+    };
+    const refused = (retry?: { limit: number }) => { let count = 0; return client(eager, { token: 'k', fetch: () => { count += 1; return Promise.resolve(count === 1 ? new Response('{}', { status: 429 }) : Response.json({ id: 'a' })); } })
+      .items.create({ title: 't' }, retry && { retry }).then(() => ['done', count], () => ['failed', count]); };
+    expect([await refused(), await refused({ limit: 0 })]).toEqual([['done', 2], ['failed', 1]]);
+    // A bookmark of a list that may not be repeated, from before a refused call was sent again, still fits.
+    const spent = defineProvider({ ...eager, operations: { 'people.search': { method: 'POST', path: '/people', kind: 'write', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], meta: { 'next?': 'string' } } } } });
+    let asked = 0;
+    const search = client(spent, { token: 'k', fetch: () => { asked += 1; return Promise.resolve(asked === 1 ? new Response('{}', { status: 429 }) : Response.json(body)); } });
+    const { value: found } = await search.walk('people.search').next();
+    expect([asked, found?.next]).toEqual([2, { page: 'n', call: 'fc252237a13c3734' }]);
+    const retry = { limit: 0 };
+    expect(await Promise.all([sent(api => api.items.get({ id: 'a' })), sent(api => api.items.get({ id: 'a' }, { retry })), sent(api => api.items.cursor({}, { retry }).next()), sent(api => api.walk('items.cursor', {}, { retry }).next())]))
+      .toEqual([['done', 2], ['failed', 1], ['failed', 1], ['failed', 1]]);
+    // A walk goes on from a page that was read with another limit.
+    const pages = [body, { items: [], meta: {} }], api = client(eager, { token: 'k', fetch: () => Promise.resolve(Response.json(pages.shift())) }), { value } = await api.walk('items.cursor', {}, { retry: { limit: 3 } }).next();
+    await expect(api.walk('items.cursor', {}, { from: value?.next ?? null }).next()).resolves.toMatchObject({ value: { done: true } });
+  });
+
   describe('a write with a key', () => {
     const shop = defineProvider({ ...acme, http: { ...acme.http, retry: { limit: 1, maxWaitMs: 1, defaultWaitMs: 1 } }, operations: {
       'orders.create': { method: 'POST', path: '/orders', kind: 'write', once: { name: 'idempotency-key', max: 20 }, params: { name: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },

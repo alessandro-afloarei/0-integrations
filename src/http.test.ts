@@ -146,6 +146,57 @@ describe('what became of a call', () => {
   });
 });
 
+describe('sending again', () => {
+  const answers = (...each: (number | Error | Response)[]) => {
+    const bodies: string[] = [];
+    return { bodies, fetch: async (input: string | URL | Request) => {
+      bodies.push(await (input as Request).text());
+      const next = each.shift() ?? 200;
+      if (next instanceof Error) throw next;
+      return next instanceof Response ? next : new Response('{"ok":true}', { status: next });
+    } };
+  };
+  const waiting = { maxWaitMs: 1, defaultWaitMs: 1 }, entry = retrying({ limit: 2, ...waiting }), write = { method: 'POST', json: { a: 1 } } as const;
+  const ends = async (each: (number | Error | Response)[], call: object = write, { on = entry, retry }: { on?: Entry; retry?: { limit?: number; maxWaitMs?: number } } = {}) => {
+    const { bodies, fetch } = answers(...each);
+    const end = await createClient(on, { token: 'k', fetch, retry }).json('/x', call).then(() => 'done', (error: unknown) => (error instanceof ProviderHttpError ? error.status : error));
+    return [end, bodies.length];
+  };
+
+  test('a write goes again when the provider says it was too much, whole, and never when it may have been done', async () => {
+    const { bodies, fetch } = answers(429, 429, 200);
+    await createClient(entry, { token: 'k', fetch }).json('/x', write);
+    expect(bodies).toEqual(['{"a":1}', '{"a":1}', '{"a":1}']);
+    expect(await ends([429, 429, 429])).toEqual([429, 3]);
+    const lost = new TypeError('fetch failed');
+    for (const [answer, end] of [[500, 500], [503, 503], [408, 408], [lost, null], [400, 400]] as const) expect([answer, await ends([answer])]).toEqual([answer, [end, 1]]);
+    expect(await ends([429, 500])).toEqual([500, 2]);
+    // A limit the entry declares on another status: a 403 was refused, and a 503 may come after the work.
+    const limited = (status: number) => defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status }] } } });
+    expect([await ends([403], write, { on: limited(403) }), await ends([503], write, { on: limited(503) })]).toEqual([['done', 2], [503, 1]]);
+    // Not by an entry that declares no retry, nor for a wait longer than it takes.
+    expect([await ends([429], write, { on: baseEntry }), await ends([new Response('{}', { status: 429, headers: { 'retry-after': '60' } })])]).toEqual([[429, 1], [429, 1]]);
+  });
+
+  test('an upload, and a call that says it must not be repeated, are sent once', async () => {
+    expect([await ends([429], { method: 'POST', file: new Blob(['x']) }), await ends([429], { ...write, idempotent: false })]).toEqual([[429, 1], [429, 1]]);
+  });
+
+  test('how often and how long is the caller\'s to say, for one call or for the client', async () => {
+    expect([await ends([500, 500, 500], {}), await ends([500, 500, 500], { retry: { limit: 1 } }), await ends([500], { retry: { limit: 0 } }), await ends([500, 500, 500, 500], { retry: { limit: 4 } })]).toEqual([[500, 3], [500, 2], [500, 1], ['done', 5]]);
+    expect([await ends([500], {}, { retry: { limit: 0 } }), await ends([500], { retry: { limit: 1 } }, { retry: { limit: 0 } })]).toEqual([[500, 1], ['done', 2]]);
+    const stated = () => new Response('{}', { status: 429, headers: { 'retry-after': '0.05' } });
+    expect([await ends([stated()], {}), await ends([stated()], { retry: { maxWaitMs: 100 } }), await ends([stated()], {}, { retry: { maxWaitMs: 100 } })]).toEqual([[429, 1], ['done', 2], ['done', 2]]);
+    // An entry that declares none is sent again only for a limit of the caller's own.
+    expect([await ends([500], { retry: { maxWaitMs: 1 } }, { on: baseEntry }), await ends([500], { retry: { limit: 1, maxWaitMs: 1 } }, { on: baseEntry })]).toEqual([[500, 1], ['done', 2]]);
+  });
+
+  test.each([{ limit: -1 }, { limit: 11 }, { limit: 1.5 }, { maxWaitMs: -1 }, { maxWaitMs: 86_400_001 }, { maxWaitMs: NaN }])('a limit of %j is refused before anything is sent', async retry => {
+    expect(await ends([], { retry })).toEqual([new TypeError('retry_invalid'), 0]);
+    expect(() => createClient(entry, { token: 'k', fetch: () => Promise.reject(new Error('sent')), retry })).toThrow(new TypeError('retry_invalid'));
+  });
+});
+
 describe('errors, rules, xml, normal & retry-after', () => {
   test('error classes keep codes, status, and messages', () => {
     expect(new ProviderHttpError('rate_limited', 429, 'slow_down', { retryAfterMs: 5000 })).toMatchObject({
@@ -437,11 +488,11 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     const respond = sequence(() => new Response(null, { status: 429, headers: { 'retry-after': '2' } }), () => new Response(null, { status: 429 }));
     const http = createClient(retrying({ limit: 1, defaultWaitMs: 30 }), { token: 'k', pace,
       fetch: () => Promise.resolve(respond()) });
-    const call = http.json('/a', { method: 'POST', json: {} });
+    const call = http.json('/a', { method: 'POST', json: {}, retry: { limit: 0 } });
     await expect(call).rejects.toMatchObject({ code: 'rate_limited' });
     expect(asked.at(-1)).toEqual({ holdMs: 2000 });
     expect(asked).toHaveLength(2);
-    await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: null });
+    await expect(http.json('/a', { method: 'POST', json: {}, retry: { limit: 0 } })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: null });
     expect(asked.at(-1)).toEqual({ holdMs: 30 });
   });
 
@@ -464,7 +515,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
       const { asked, pace } = recordingPace();
       const http = createClient(retry ? retrying(retry) : baseEntry, { token: 'k', pace,
         fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } })) });
-      await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: seconds * 1000 });
+      await expect(http.json('/a', { method: 'POST', json: {}, retry: { limit: 0 } })).rejects.toMatchObject({ code: 'rate_limited', retryAfterMs: seconds * 1000 });
       return asked;
     };
     expect([await held(), await held({ limit: 1 }), await held({ limit: 1, maxWaitMs: 5000 })])
@@ -480,7 +531,7 @@ describe('http client: credentials, base URLs, retries, redirects, downloads & s
     const { asked, pace } = recordingPace();
     const http = createClient(retrying({ limit: 1, defaultWaitMs: 30 }), { token: 'k', pace,
       fetch: () => Promise.resolve(new Response(null, { status: 429, headers: { 'retry-after': '0' } })) });
-    await expect(http.json('/a', { method: 'POST', json: {} })).rejects.toMatchObject({ code: 'rate_limited' });
+    await expect(http.json('/a', { method: 'POST', json: {}, retry: { limit: 0 } })).rejects.toMatchObject({ code: 'rate_limited' });
     expect(asked.at(-1)).toEqual({ holdMs: 30 });
   });
 

@@ -12,7 +12,10 @@ import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
 
+/** How often a call is sent again, at most 10 times, and the longest it waits before each, at most a day. What is left out is as the entry has it; `limit: 0` sends once. */
+export type RetryOptions = { limit?: number; maxWaitMs?: number };
 export type RequestOptions = {
+  retry?: RetryOptions;
   method?: Method;
   query?: Readonly<Record<string, string>>;
   headers?: Readonly<Record<string, string>>;
@@ -142,8 +145,10 @@ function redirectTarget(url: URL, method: string, status: number, read: () => UR
 
 type Credential = { header?: [name: string, value: string]; query?: [name: string, value: string][]; taken?: string[];
   sign?: (method: string, url: URL, headers: Headers) => [string, string][]; signed?: string[] };
-type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined;
+type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; retry: Policy; signal: AbortSignal | undefined;
   download: boolean; appKey: string | undefined; link: Path | true | undefined; progress: Progress };
+// `refusedOnly`: a write is sent again only where the provider said that it was too much, and so did not do it.
+type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
 // `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
 type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined };
@@ -398,10 +403,17 @@ export type HttpOptions = {
   token: string | ((rejected?: string) => Promise<string>); fetch: typeof fetch;
   values?: Values | undefined; clientId?: string | undefined; appKey?: string | undefined;
   baseUrl?: string | undefined; headers?: Readonly<Record<string, string>> | undefined;
-  minIntervalMs?: number | undefined; timeoutMs?: number | undefined;
+  minIntervalMs?: number | undefined; timeoutMs?: number | undefined; retry?: RetryOptions | undefined;
   foreignFetch?: typeof fetch | undefined; beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
   pace?: ((ask: PaceAsk) => Promise<number>) | undefined;
 };
+
+const within = (value: number | undefined, most: number) => value === undefined || (Number.isSafeInteger(value) && value >= 0 && value <= most);
+function given(retry: RetryOptions | undefined): RetryOptions {
+  const { limit, maxWaitMs } = retry ?? {};
+  if (!within(limit, 10) || !within(maxWaitMs, 86_400_000)) throw new TypeError('retry_invalid');
+  return { ...limit !== undefined && { limit }, ...maxWaitMs !== undefined && { maxWaitMs } };
+}
 
 export function createClient(entry: Entry, input: HttpOptions, beforeSave = false): HttpClient {
   let base: ReturnType<typeof homeOf> | undefined;
@@ -409,7 +421,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const sigv4 = signsEach(entry);
   const xml = entry.http.xml === true;
   const parse = xml ? readXml : parseJson;
-  const retry = retryPolicy(entry.http.retry);
+  const chosen = (own?: RetryOptions) => {
+    const asked = { ...entry.http.retry, ...given(input.retry), ...given(own) };
+    // A wait alone turns nothing on for an entry that declares no retry.
+    return retryPolicy(entry.http.retry === undefined && asked.limit === undefined ? undefined : asked);
+  };
+  const retry = chosen();
   const onlyStated = entry.http.retry?.onlyStated === true;
   const wait = entry.http.retry?.wait;
   const limits = entry.http.rateLimit?.when ?? [];
@@ -447,7 +464,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     try { await hold(error, progress, signal); } catch (cause) { error.cause = cause; throw error; }
   };
 
-  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download, progress }: Prepared,
+  async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, retry: { limit, maxWaitMs: longest, defaultWaitMs, refusedOnly }, signal, download, progress }: Prepared,
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
     for (let retryCount = 0; ; retryCount++) {
@@ -506,8 +523,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         if (invalid) throw error;
         if (refused(error)) throw error;
         if (isForeign) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
-        if (!attempt.signal.aborted && isNetworkError(error) && !onlyStated && retryCount < limit) {
-          await sleep(backoffMs(retry.maxWaitMs, retryCount), signal);
+        if (!attempt.signal.aborted && isNetworkError(error) && !onlyStated && !refusedOnly && retryCount < limit) {
+          await sleep(backoffMs(longest, retryCount), signal);
           continue;
         }
         throw unavailable(outcome);
@@ -516,7 +533,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
       try {
         const mayLimit = status >= 400 && limits.some(rule => [undefined, 'error', status].includes(rule.status));
-        if (retryCount < limit && (RETRIED.includes(status) || mayLimit)) {
+        if (retryCount < limit && (RETRIED.includes(status) || mayLimit) && !(refusedOnly && maybeDone(status))) {
           const now = Date.now();
           const mayStop = unless.some(rule => (rule.path !== undefined || rule.detail !== undefined) && [undefined, 'error', status].includes(rule.status));
           const needBody = mayLimit || mayStop || (wait !== undefined && 'path' in wait && !retryAfterMs(respHeaders, now));
@@ -530,9 +547,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
               if (limited || RETRIED.includes(status)) {
                 const stated = retryAfterMs(respHeaders, now, declaredWait(wait, { status: limited ? 429 : status, headers: respHeaders, body: parsed }, now)) || undefined;
                 const own = Math.ceil(declared?.own ?? 0);
-                if ((stated === undefined ? !onlyStated : stated <= retry.maxWaitMs) && own <= retry.maxWaitMs) {
-                  const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
-                  const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
+                if ((stated === undefined ? !onlyStated : stated <= longest) && own <= longest) {
+                  const fallback = limited ? defaultWaitMs : backoffMs(longest, retryCount);
+                  const waitMs = Math.min(Math.max(stated ?? fallback, own), longest);
                   release();
                   if (limited && error instanceof ProviderHttpError) await hold(error, progress, signal);
                   await sleep(waitMs, signal);
@@ -588,7 +605,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         ...app];
     };
     let forms: (readonly [raws: string[], readings: Buffer[]])[] | undefined;
-    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, limit: 0, download: true });
+    const away = () => ({ ...prepared, method: 'GET' as const, headers: new Headers(), body: undefined, retry: { limit: 0, maxWaitMs: 0, defaultWaitMs: 0, refusedOnly: false }, download: true });
     const linkIn = (response: ProviderResponse, at: Path | true): { text: string; url: URL } => {
       const text = at === true ? responseJson(entry, response) : readPath(responseJson(entry, response), at);
       const parsed = typeof text === 'string' ? parseUrl(text) : null;
@@ -632,7 +649,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
   const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false, link?: Path | true): Promise<ProviderResponse> => {
-    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
+    const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call, policy = chosen(call.retry);
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
     if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw unsent();
@@ -657,8 +674,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     }
     if (named === undefined) base ??= home;
     const progress: Progress = { sent: false, unsure: false, shown: () => [] };
-    const read = (idempotent ?? bodiless(method)) && !(body instanceof Blob);
-    const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link, progress };
+    // An upload is not sent again, nor what the caller says must not be.
+    const once = idempotent === false || body instanceof Blob;
+    const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: !(idempotent ?? bodiless(method)) }, signal, download: download && link === undefined, appKey, link, progress };
     await input.beforeRequest?.(new URL(url));
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const reader = readToken ??= tokenReader(input.token);
