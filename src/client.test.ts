@@ -208,6 +208,10 @@ describe('client operations, paging & sync', () => {
         await expect(argued.api.orders.old({ request_id: 'mine' })).resolves.toEqual({ id: 'o1' });
         await expect(bare.api.orders.create({ name: 'a' })).rejects.toMatchObject({ outcome: 'unknown' });
         expect([keyed.sent.map(({ key }) => key), argued.sent.length, bare.sent.length]).toEqual([['order-7', 'order-7'], 2, 1]);
+        // One that is not among the arguments themselves is not sent.
+        const inherited = answering(first());
+        await expect(inherited.api.orders.old(Object.create({ request_id: 'mine' }) as object)).rejects.toMatchObject({ outcome: 'unknown' });
+        expect(inherited.sent).toHaveLength(1);
         // An argument that is no key the provider could know it by.
         for (const request_id of ['', ' ', 'x'.repeat(256)]) {
           const blank = answering(first());

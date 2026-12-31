@@ -201,7 +201,7 @@ function added(held: Given, shape: Readonly<Record<string, Shape>>, extra: Given
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
 function withKey(id: string, { once, params }: Operation, args: Given, key: string | undefined): { args: Given; header: Record<string, string>; keyed: boolean } {
   if (once === undefined) return key === undefined ? { args, header: {}, keyed: false } : refuse(`idempotency_key_unsupported: ${id}`);
-  const { name, max = 255, uuid } = once, argument = params !== undefined && Object.hasOwn(params, name), given = argument ? args[name] : undefined;
+  const { name, max = 255, uuid } = once, argument = params !== undefined && Object.hasOwn(params, name), given = argument && Object.hasOwn(args, name) ? args[name] : undefined;
   const usable = (value: unknown) => typeof value === 'string' && value.length <= max && /^[\x21-\x7e]+$/u.test(value) && (!uuid || UUID.test(value));
   // A blank argument is no key, and a write with it is not safe to send again.
   if (key === undefined) return { args, header: {}, keyed: usable(given) };
