@@ -48,16 +48,17 @@ Optional keys (`?`) are omitted when absent or null.
 GraphQL (`POST` to base) · [docs](<https://shopify.dev/docs/api/admin-graphql/latest/queries/products>)
 
 ```graphql
-query Products($first: Int!, $after: String) { products(first: $first, after: $after) { nodes { id title status updatedAt } pageInfo { hasNextPage endCursor } } }
+query Products($first: Int!, $after: String, $query: String) { products(first: $first, after: $after, query: $query) { nodes { id title status updatedAt } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many records a page holds, at most 250. |
+| `query` | variables | `string` | no | A search in Shopify's search syntax, as `updated_at:>='2026-01-01T00:00:00Z'`. |
 
 Yields `{ id: string; title?: string; status?: string; updatedAt?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `query`, sent as `updated_at:>='{since}'`.
 
 ### `api.products.get(…)`
 
@@ -78,16 +79,17 @@ Returns `{ data: { product?: { id: string; title?: string; status?: string; upda
 GraphQL (`POST` to base) · [docs](<https://shopify.dev/docs/api/admin-graphql/latest/queries/orders>)
 
 ```graphql
-query Orders($first: Int!, $after: String) { orders(first: $first, after: $after) { nodes { id name createdAt updatedAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } customer { id } } pageInfo { hasNextPage endCursor } } }
+query Orders($first: Int!, $after: String, $query: String) { orders(first: $first, after: $after, query: $query) { nodes { id name createdAt updatedAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } customer { id } } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many records a page holds, at most 250. |
+| `query` | variables | `string` | no | A search in Shopify's search syntax, as `updated_at:>='2026-01-01T00:00:00Z'`. |
 
 Yields `{ id: string; name?: string; createdAt?: string; updatedAt?: string; displayFinancialStatus?: string; displayFulfillmentStatus?: string; totalPriceSet?: { shopMoney?: { amount?: string; currencyCode?: string } }; customer?: { id: string } }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `query`, sent as `updated_at:>='{since}'`.
 
 ### `api.orders.get(…)`
 
@@ -108,16 +110,17 @@ Returns `{ data: { order?: { id: string; name?: string; createdAt?: string; upda
 GraphQL (`POST` to base) · [docs](<https://shopify.dev/docs/api/admin-graphql/latest/queries/customers>)
 
 ```graphql
-query Customers($first: Int!, $after: String) { customers(first: $first, after: $after) { nodes { id firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } defaultAddress { address1 city country zip } createdAt updatedAt } pageInfo { hasNextPage endCursor } } }
+query Customers($first: Int!, $after: String, $query: String) { customers(first: $first, after: $after, query: $query) { nodes { id firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } defaultAddress { address1 city country zip } createdAt updatedAt } pageInfo { hasNextPage endCursor } } }
 ```
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `first` | variables | `integer` | yes | How many records a page holds, at most 250. |
+| `query` | variables | `string` | no | A search in Shopify's search syntax, as `updated_at:>='2026-01-01T00:00:00Z'`. |
 
 Yields `{ id: string; firstName?: string; lastName?: string; defaultEmailAddress?: { emailAddress?: string }; defaultPhoneNumber?: { phoneNumber?: string }; defaultAddress?: { address1?: string; city?: string; country?: string; zip?: string }; createdAt?: string; updatedAt?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `query`, sent as `updated_at:>='{since}'`.
 
 ### `api.customers.get(…)`
 

@@ -73,10 +73,12 @@ export type Shape = 'string' | 'integer' | 'number' | 'boolean' | 'unknown' | 'b
   | readonly [Shape] | { readonly [key: string]: Shape };
 export type Param = { in: 'path' | 'query' | 'body' | 'form' | 'variables' | 'header'; type: Shape; required?: true; nullable?: true;
   enum?: readonly string[]; description?: string; segments?: true; firstPage?: true; whole?: true };
+/** What a parameter holds when it filters by the time of a change: the text `{since}` stands for the time. */
+export type SinceValue = string | { readonly [key: string]: SinceValue };
 export type Operation = ({ method?: Method; path: Template } | { graphql: string }) & { docs?: string;
   kind?: 'read' | 'write' | 'delete'; params?: Readonly<Record<string, Param>>; result?: Shape; records?: Path;
   paging?: string; notFound?: 'null'; anyOf?: readonly (readonly Path[])[]; json?: true; base?: string; multipart?: true;
-  noContent?: 'null'; since?: { param: string; unit?: 'epochSeconds' | 'epochMs' | 'date' }; link?: Path | true };
+  noContent?: 'null'; since?: { param: string; unit?: 'epochSeconds' | 'epochMs' | 'date'; value?: SinceValue }; link?: Path | true };
 export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm' | 'sales' | 'mail' | 'calendar' | 'meetings'
   | 'support' | 'marketing' | 'finance' | 'hr' | 'storage' | 'ecommerce' | 'phone' | 'design' | 'analytics' | 'search';
 export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify; save?: Readonly<Record<string, Value>> };

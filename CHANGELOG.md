@@ -28,6 +28,14 @@
   `transactions.list`, `subscriptions.list` and `items.list` (`updated_at[after]`, Unix seconds), Lever `opportunities.list` (`updated_at_start`, Unix
   milliseconds), Factorial `employees.list` (`updated_at_gteq`, a day) and 7shifts `users.list` (`modified_since`, a day). A day is sent 12 hours early, so
   such a list reads again what changed in up to 50 hours before, depending on the account's time zone. Each follows the provider's reference: none has been read on a real account yet.
+- **A list's change filter can sit inside a larger one.** An operation's `since` may declare a `value`, a text or an object with `{since}` where the time goes, and
+  its parameter may be a GraphQL variable or one sent on the first page only. Twenty more lists read only what changed with it: Zuora `accounts.list`,
+  `invoices.list`, `payments.list`, `subscriptions.list` and `products.list` (`filter[]`), Bill `customers.list`, `invoices.list`, `bills.list`, `items.list` and
+  `chartOfAccounts.list` (`filters`), Shopify `products.list`, `orders.list` and `customers.list` (`query`), Saleor `products.list`, `orders.list` and
+  `customers.list` (`filter`), Plain `threads.list` and `customers.list` (`filters`), Square `orders.search` (`query`) and Wix `orders.search` (`search`). Square
+  `inventoryCounts.list` does too, with a plain `updated_after`. Each follows the provider's reference: none has been read on a real account yet.
+  A finished walk of one of them now hands back a `next`, as above. With a filter of your own in the same place, as Bill's `filters`, the list is still read in full
+  and ends with `null`; in the sync worker, give such a stream an `every`, since the default for these lists is now five minutes instead of an hour.
   As with the eight above, a finished walk of one of them now hands back a `next` that holds the time to read from. See
   [the client guide](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret

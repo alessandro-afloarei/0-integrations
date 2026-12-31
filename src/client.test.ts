@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineProvider, signInWith, type Entry } from './catalogue.js';
+import { defineProvider, signInWith, type Entry, type Param, type SinceValue } from './catalogue.js';
 import { encharge } from './catalogue/encharge.js';
 import { helpscout } from './catalogue/helpscout.js';
 import { sevenshifts } from './catalogue/sevenshifts.js';
@@ -385,6 +385,71 @@ describe('client operations, paging & sync', () => {
         params: { updated: { in: 'query', type } } } } } as Entry;
       expect(() => client(entry, { token: 'k', fetch: fakeFetch([]).fetch })).toThrow('since_unplaced: items.list');
     });
+
+  describe('a time inside a larger value', () => {
+    const SINCE = '2026-01-01T10:00:00Z';
+    const shaped = (param: Param, value: SinceValue) => defineProvider({ ...acme,
+      paging: { cursor: { kind: 'cursor', next: 'meta.next', send: param.in === 'query' ? { query: 'cursor' } : param.in === 'variables' ? { variables: 'after' } : { body: 'cursor' } } },
+      operations: { 'items.list': { ...param.in === 'variables' ? { graphql: 'query Items($filter: Filter, $after: String) { items }' } : { path: '/items', method: param.in === 'query' ? 'GET' : 'POST' },
+        kind: 'read', paging: 'cursor', records: 'items', params: { filter: param }, result: { items: [{ id: 'string' }] }, since: { param: 'filter', value } } } });
+    const page = (next?: string) => () => Response.json({ items: [{ id: 'i' }], meta: { next } }, { headers: { date: 'Thu, 01 Jan 2026 09:00:00 GMT' } });
+    type Walks = { walk(id: string, args: object, options?: { from?: unknown; lookbackMs?: number }): AsyncGenerator<{ next: Record<string, unknown> | null; done: boolean }> };
+    // A finished walk, then a changes walk of two pages from it.
+    const read = async (param: Param, value: SinceValue, args: object = {}) => {
+      const fake = fakeFetch([{ url: /./u, respond: sequence(page(), page('p2'), page()) }]);
+      const api = client(shaped(param, value), { token: 'k', fetch: fake.fetch }) as unknown as Walks;
+      const [completed] = await collect(api.walk('items.list', args));
+      const sent = () => fake.calls.map(({ url, body }) => (param.in === 'query' ? Object.fromEntries(new URL(url).searchParams)
+        : param.in === 'variables' ? (JSON.parse(body) as { variables: unknown }).variables : JSON.parse(body === '' ? '{}' : body) as unknown));
+      return { api, sent, completed };
+    };
+
+    test('is sent as the declared text, on every page', async () => {
+      const { api, sent, completed } = await read({ in: 'query', type: 'string' }, 'updated.GE:"{since}"');
+      await collect(api.walk('items.list', {}, { from: { ...completed?.next, since: SINCE }, lookbackMs: 60_000 }));
+      expect(sent()).toEqual([{}, { filter: 'updated.GE:"2026-01-01T09:59:00Z"' }, { filter: 'updated.GE:"2026-01-01T09:59:00Z"', cursor: 'p2' }]);
+    });
+
+    test('is sent on the first page only where the parameter is, also when the walk stopped in between', async () => {
+      const { api, sent, completed } = await read({ in: 'query', type: 'string', firstPage: true }, 'updated:{since}');
+      const { value } = await api.walk('items.list', {}, { from: { ...completed?.next, since: SINCE } }).next() as { value: { next: Record<string, unknown> } };
+      expect(value.next).toMatchObject({ page: 'p2', since: SINCE });
+      const [last] = await collect(api.walk('items.list', {}, { from: value.next }));
+      expect([sent(), last?.next]).toMatchObject([[{}, { filter: `updated:${SINCE}` }, { cursor: 'p2' }], { page: null }]);
+    });
+
+    test.each(['body', 'variables'] as const)('is joined with the other conditions the call gives in %s, on every page', async place => {
+      const args = { filter: { status: ['open'], updated: { before: 'x' } } };
+      const { api, sent, completed } = await read({ in: place, type: 'unknown' }, { updated: { after: '{since}' }, sort: 'UPDATED' }, args);
+      await collect(api.walk('items.list', args, { from: { ...completed?.next, since: SINCE } }));
+      const joined = { filter: { status: ['open'], updated: { before: 'x', after: SINCE }, sort: 'UPDATED' } };
+      expect(sent()).toEqual([args, joined, { ...joined, [place === 'body' ? 'cursor' : 'after']: 'p2' }]);
+    });
+
+    test.each([['query', 'string', 'updated:{since}', 'status:open'], ['body', 'unknown', { updated: { after: '{since}' } }, { updated: { after: '2020-01-01' } }],
+      ['body', 'unknown', { updated: { after: '{since}' } }, { updated: 'today' }], ['body', 'unknown', { updated: { after: '{since}' } }, 7],
+      ['variables', 'unknown', { updated: { after: '{since}' } }, { updated: null }]] as const)(
+      'gives way to a value of the call\'s own in the same place: %s %s %j beside %j reads the whole list each time', async (place, type, value, own) => {
+        const { api, sent, completed } = await read({ in: place, type }, value, { filter: own });
+        expect(completed).toMatchObject({ next: null, done: true });
+        await collect(api.walk('items.list', { filter: own }, { from: completed?.next ?? null }));
+        expect(sent()).toMatchObject([{ filter: own }, { filter: own }, { filter: own }]);
+        await expect(api.walk('items.list', { filter: own }, { from: { page: null, since: SINCE } }).next()).rejects.toThrow('from_invalid');
+      });
+
+    test.each<[string, Param, SinceValue]>([['no place for the time', { in: 'query', type: 'string' }, 'updated'], ['two places', { in: 'query', type: 'string' }, '{since}/{since}'],
+      ['a text for an integer', { in: 'query', type: 'integer' }, 'updated:{since}'], ['an object in the query', { in: 'query', type: 'unknown' }, { after: '{since}' }],
+      ['an object for a string', { in: 'body', type: 'string' }, { after: '{since}' }], ['a text for an object', { in: 'body', type: 'unknown' }, 'updated:{since}'],
+      ['a required parameter', { in: 'body', type: 'unknown', required: true }, { after: '{since}' }]])('is refused with %s', (_, param, value) => {
+      expect(() => client(shaped(param, value), { token: 'k', fetch: fakeFetch([]).fetch })).toThrow('since_unplaced: items.list');
+    });
+
+    test('a GraphQL variable without a value is refused', () => {
+      const entry = shaped({ in: 'variables', type: 'string' }, '{since}');
+      const { 'items.list': op } = entry.operations;
+      expect(() => client({ ...entry, operations: { 'items.list': { ...op, since: { param: 'filter' } } } }, { token: 'k', fetch: fakeFetch([]).fetch })).toThrow('since_unplaced: items.list');
+    });
+  });
 
   test.each([-1, 1.5, 86_400_001, Number.NaN])('a lookback of %s is refused', async lookbackMs => {
     const fake = fakeFetch([]);

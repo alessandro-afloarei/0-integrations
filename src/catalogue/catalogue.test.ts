@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { lookupNames } from '../account.js';
-import { signInWith, type Category, type Entry, type Field, type Shape, type Value } from '../catalogue.js';
+import { signInWith, type Category, type Entry, type Field, type Shape, type SinceValue, type Value } from '../catalogue.js';
 import { finishConnect, startConnect } from '../connect.js';
 import { ProviderHttpError } from '../errors.js';
 import { callBase, credentialOf, filledBase } from '../http.js';
@@ -54,6 +54,7 @@ const ONE_VALUE_ENUM = 'an enum lists two or more values: write the one value as
 const EMPTY_LITERAL = 'a literal type is the one value a caller sends: an empty string is none';
 const shape: z.ZodType<Shape> = z.lazy(() =>
   z.union([z.string().min(1, EMPTY_LITERAL), z.boolean(), z.tuple([shape]), z.record(z.string(), shape)]));
+const sinceValue: z.ZodType<SinceValue> = z.lazy(() => z.union([z.string(), z.record(z.string(), sinceValue)]));
 const stringLiterals = (item: Shape): string[] => (typeof item === 'object' ? Object.values(item as Record<string, Shape>).flatMap(stringLiterals)
   : typeof item === 'string' && isLiteral(item) ? [item] : []);
 const oneEdit = (a: string, b: string) => { let at = 0; while (at < a.length && a[at] === b[at]) at++;
@@ -71,7 +72,7 @@ const operationParts = { docs: https.optional(), kind: z.enum(['read', 'write', 
   result: shape.optional(), records: z.string().optional(), paging: z.string().optional(), notFound: z.literal('null').optional(), noContent: z.literal('null').optional(),
   anyOf: z.array(z.array(z.string())).optional(), json: z.literal(true).optional(), base: z.string().optional(), multipart: z.literal(true).optional(),
   link: z.union([z.string(), z.literal(true)]).optional(),
-  since: z.strictObject({ param: z.string(), unit: z.enum(['epochSeconds', 'epochMs', 'date']).optional() }).optional() };
+  since: z.strictObject({ param: z.string(), unit: z.enum(['epochSeconds', 'epochMs', 'date']).optional(), value: sinceValue.optional() }).optional() };
 const toleranceSeconds = z.number().int().positive().optional();
 const STAMP_UNIT = "a webhook timestamp's `unit` is 'epochMs' or 'iso8601', or on a header 'httpDate', or left out (epoch seconds)";
 const unit = z.string().refine(value => ['epochMs', 'iso8601'].includes(value), STAMP_UNIT).optional();
@@ -118,7 +119,7 @@ const pathPrefix = z.string().regex(/^\/(?:.*\/)?$/u, '`pathPrefix` is a whole d
 const linkCursorMark = z.literal(true, "`linkCursor` is `true` or left out: only where the provider's page shows the link carries a cursor").optional();
 const firstPaged = (op: { params?: Readonly<Record<string, { firstPage?: true }>> }) => Object.values(op.params ?? {}).some(param => param.firstPage);
 const PAGING_PLACED = 'a GraphQL operation paged only on a shape whose `send` is `variables`, and a path operation never on one';
-const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself, or on a `nextUrl` or `linkHeader` list marked `linkCursor: true` (on a page number, an offset or a provider's link with no such mark, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `query` or `body` parameters, a `string` or with a `unit` of 'epochSeconds' or 'epochMs' an `integer`, with no `enum` or `firstPage` (a `body` one with no `.` in its name): the walk sends the bound there on every page and leaves it out of a full pass (on a link list, a `query` bound goes on the first page only, then the provider's link is followed as given; a `body` bound is sent on every page)";
+const SINCE_PLACED = "an `operations[].since` only on a `cursor` or `last` list, whose next page the walk asks for with the value it sends itself, or on a `nextUrl` or `linkHeader` list marked `linkCursor: true` (on a page number, an offset or a provider's link with no such mark, which may page by number underneath, a record changed during a pass moves, and those behind it shift past the reader), its `param` one of the operation's own optional `query` or `body` parameters, a `string` or with a `unit` of 'epochSeconds' or 'epochMs' an `integer`, with no `enum` (a `body` one with no `.` in its name); or with a `value`, which holds `{since}` once, a `string` for a text, and for an object an `unknown` or an object in `body` or `variables`: the walk sends the bound there on every page, or on the first where the parameter is `firstPage`, and leaves it out of a full pass (on a link list, a `query` bound goes on the first page only, then the provider's link is followed as given; a `body` bound is sent on every page)";
 const LINK_CURSOR_PLACED = "`linkCursor: true` only on a `nextUrl` or `linkHeader` shape, whose next page is the provider's link: on a `cursor`, `page`, `offset` or `last` shape the walk sends its own next value, and the mark would let a `since` through on a page number or an offset";
 const FIRST_PAGE_PAGED = 'a `firstPage` parameter only on a paged operation: an unpaged call has no later page to leave it out of';
 const FIRST_PAGE_PLACE = 'a `firstPage` parameter in `query` or `body` only, never named in its path\'s own query: a later page leaves it out of those';

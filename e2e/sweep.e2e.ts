@@ -292,7 +292,8 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const last = pages.at(-1)?.next ?? null;
       expect([first, rest, pages.length]).toEqual([[{ next: pages[0]?.next, done: false }, 1], [{ next: last, done: true }, (called.get(id) ?? Number.NaN) - 1], called.get(id)]);
       if (op.since === undefined) return;
-      const { param, unit } = op.since;
+      const { param, unit, value } = op.since;
+      const declared = op.params?.[param];
       const since = String(last?.since);
       const earliest = Math.floor((began - ((answered ?? began) - began)) / 1000) * 1000 - 2000;
       expect([last, Date.parse(since) >= earliest && Date.parse(since) <= Date.now() - 1000])
@@ -300,10 +301,17 @@ describe.each(signIns)('$label', ({ entry, kind, first, one, label }) => {
       const before = world.seen.length;
       const next = await run(one, last, Date.now() + 600_000);
       const sent = world.seen.slice(before).filter(call => !credential(call) && sentFor(op)(call) && origins.has(new URL(call.url).origin))
-        .map(call => String(op.params?.[param]?.in === 'query' ? new URL(call.url).searchParams.get(param) : (JSON.parse(call.body) as Record<string, unknown>)[param]));
+        .map(call => {
+          if (declared?.in === 'query') return new URL(call.url).searchParams.get(param);
+          const body = JSON.parse(call.body) as Record<string, unknown>;
+          const held = (declared?.in === 'variables' ? body.variables as Record<string, unknown> : body)[param];
+          return typeof held === 'number' ? String(held) : held;
+        });
       const at = Date.parse(since);
       const written = unit === 'epochSeconds' ? String(at / 1000) : unit === 'epochMs' ? String(at) : unit === 'date' ? new Date(at - 43_200_000).toISOString().slice(0, 10) : since;
-      expect([next, sent]).toEqual([[{ next: expect.objectContaining({ page: null }) as unknown, done: true }, called.get(id)], sent.map(() => written)]);
+      const filter = value === undefined ? written : JSON.parse(JSON.stringify(value).replace('{since}', written)) as unknown;
+      expect(next).toEqual([{ next: expect.objectContaining({ page: null }) as unknown, done: true }, called.get(id)]);
+      expect({ sent }).toMatchObject({ sent: sent.map((_, page) => (page > 0 && declared?.firstPage ? null : filter)) });
     });
   }
 

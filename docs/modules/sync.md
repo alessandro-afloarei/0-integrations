@@ -172,7 +172,7 @@ Adding `onChanges` to a worker that has already synced does not hand over the re
 | Wait when nothing is due | 1 second | `pollMs` |
 | Share of a stream's live records that may be deleted without asking | `0.2` | `holdShare`, a fraction from 0 to 1 (`hold_share_invalid`) |
 
-A catalogue stream reads changes when its operation declares [`since`](client.md#a-list-that-reads-only-what-changed), as Pipedrive's three lists do. The next run is counted from the end of the last one. `every` and `fullEvery` are whole seconds, at least 60, and `fullEvery` may not be shorter than `every`. Otherwise `enable` throws `every_invalid`. `fullEvery` is one day unless you pass it, so for an `every` above a day, pass both.
+A catalogue stream reads changes when its operation declares [`since`](client.md#a-list-that-reads-only-what-changed), as Pipedrive's three lists do. If its `args` hold a filter of your own [where the time would go](client.md#a-list-that-reads-only-what-changed), every pass is a full one: give that stream an `every`, or it reads the whole filtered list every five minutes. The next run is counted from the end of the last one. `every` and `fullEvery` are whole seconds, at least 60, and `fullEvery` may not be shorter than `every`. Otherwise `enable` throws `every_invalid`. `fullEvery` is one day unless you pass it, so for an `every` above a day, pass both.
 
 ### Run a stream now: `syncNow`
 

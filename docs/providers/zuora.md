@@ -33,10 +33,11 @@ Optional keys (`?`) are omitted when absent or null.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
+| `filter[]` | query | `string` | no | One condition, `{field}.{op}:{value}` (`updateddate.GE:2024-01-01T00:00:00Z`); `op` is EQ, NE, LT, LE, GT, GE, SW or IN. |
 
 Yields `{ id: string; accountNumber?: string; name?: string; status?: string; currency?: string; balance?: number; createdDate?: string; updatedDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter[]`, sent as `updateddate.GE:{since}`.
 
 ### `api.accounts.get(…)`
 
@@ -82,10 +83,11 @@ Returns `{ success?: boolean }`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
+| `filter[]` | query | `string` | no | One condition, `{field}.{op}:{value}` (`updateddate.GE:2024-01-01T00:00:00Z`); `op` is EQ, NE, LT, LE, GT, GE, SW or IN. |
 
 Yields `{ id: string; invoiceNumber?: string; status?: string; accountId?: string; amount?: number; balance?: number; currency?: string; invoiceDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter[]`, sent as `updateddate.GE:{since}`.
 
 ### `api.invoices.get(…)`
 
@@ -121,10 +123,11 @@ Returns `{ id: string; invoiceNumber?: string; status?: string; accountId?: stri
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
+| `filter[]` | query | `string` | no | One condition, `{field}.{op}:{value}` (`updateddate.GE:2024-01-01T00:00:00Z`); `op` is EQ, NE, LT, LE, GT, GE, SW or IN. |
 
 Yields `{ id: string; paymentNumber?: string; status?: string; accountId?: string; amount?: number; currency?: string; effectiveDate?: string; createdDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter[]`, sent as `updateddate.GE:{since}`.
 
 ### `api.payments.get(…)`
 
@@ -143,10 +146,11 @@ Returns `{ id: string; paymentNumber?: string; status?: string; accountId?: stri
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
+| `filter[]` | query | `string` | no | One condition, `{field}.{op}:{value}` (`updateddate.GE:2024-01-01T00:00:00Z`); `op` is EQ, NE, LT, LE, GT, GE, SW or IN. |
 
 Yields `{ id: string; name?: string; status?: string; accountId?: string; termType?: string; termEndDate?: string; currency?: string; createdDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter[]`, sent as `updateddate.GE:{since}`.
 
 ### `api.subscriptions.get(…)`
 
@@ -165,7 +169,8 @@ Returns `{ id: string; name?: string; status?: string; accountId?: string; termT
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `pageSize` | query | `integer` | no | 1 to 99; 10 by default. |
+| `filter[]` | query | `string` | no | One condition, `{field}.{op}:{value}` (`updateddate.GE:2024-01-01T00:00:00Z`); `op` is EQ, NE, LT, LE, GT, GE, SW or IN. |
 
 Yields `{ id: string; name?: string; description?: string; effectiveStartDate?: string; effectiveEndDate?: string; createdDate?: string; updatedDate?: string }`.
 
-Paged (`cursor`), read with `for await`.
+Paged (`cursor`), read with `for await`. [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via `filter[]`, sent as `updateddate.GE:{since}`.

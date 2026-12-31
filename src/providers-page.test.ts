@@ -154,7 +154,8 @@ function operation(entry: Entry, id: string, op: Operation): string[] {
     ...op.anyOf ? [`Require at least one set: ${op.anyOf.map(set => set.map(code).join(' and ')).join('; or ')}.`, ''] : [],
     returns(op), '',
     ...paging ? [`Paged (${code(paging.kind)}), read with ${code('for await')}.${op.since
-      ? ` [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via ${code(op.since.param)}${op.since.unit ? `, sent as ${{ epochSeconds: 'Unix seconds', epochMs: 'Unix milliseconds', date: 'a day' }[op.since.unit]}` : ''}.` : ''}`, ''] : []];
+      ? ` [Reads only what changed](../modules/client.md#a-list-that-reads-only-what-changed) via ${code(op.since.param)}${op.since.unit ? `, sent as ${{ epochSeconds: 'Unix seconds', epochMs: 'Unix milliseconds', date: 'a day' }[op.since.unit]}` : ''}${op.since.value === undefined ? ''
+      : `, sent as ${code(typeof op.since.value === 'string' ? op.since.value : JSON.stringify(op.since.value))}`}.` : ''}`, ''] : []];
 }
 
 function webhook(entry: Entry, hook: Webhook): string[] {

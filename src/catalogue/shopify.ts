@@ -7,6 +7,8 @@ const orderFields = 'id name createdAt updatedAt displayFinancialStatus displayF
 const customerFields = 'id firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } defaultAddress { address1 city country zip } createdAt updatedAt';
 const pageInfo = { 'hasNextPage?': 'boolean', 'endCursor?': 'string' } as const;
 const first = { first: { in: 'variables', type: 'integer', required: true, description: 'How many records a page holds, at most 250.' } } as const;
+const listed = { params: { ...first, query: { in: 'variables', type: 'string', description: 'A search in Shopify\'s search syntax, as `updated_at:>=\'2026-01-01T00:00:00Z\'`.' } },
+  since: { param: 'query', value: "updated_at:>='{since}'" } } as const;
 const id = { id: { in: 'variables', type: 'string', required: true, description: 'The global ID, as gid://shopify/<type>/<number>.' } } as const;
 const shop = { name: 'shop', title: 'Shop', help: 'The name before .myshopify.com in your store\'s admin address: acme for acme.myshopify.com.' } as const;
 const ref = 'https://shopify.dev/docs/api/admin-graphql/latest/queries';
@@ -23,11 +25,11 @@ export const shopify = defineProvider({
   paging: { products: cursor('products'), orders: cursor('orders'), customers: cursor('customers') },
   webhook: { kind: 'hmac', header: 'x-shopify-hmac-sha256', encoding: 'base64' },
   operations: {
-    'products.list': { docs: `${ref}/products`, kind: 'read', paging: 'products', records: 'data.products.nodes', graphql: `query Products($first: Int!, $after: String) { products(first: $first, after: $after) { nodes { ${productFields} } pageInfo { hasNextPage endCursor } } }`, params: first, result: { data: { products: { nodes: [product], pageInfo } } } },
+    'products.list': { docs: `${ref}/products`, kind: 'read', paging: 'products', records: 'data.products.nodes', graphql: `query Products($first: Int!, $after: String, $query: String) { products(first: $first, after: $after, query: $query) { nodes { ${productFields} } pageInfo { hasNextPage endCursor } } }`, ...listed, result: { data: { products: { nodes: [product], pageInfo } } } },
     'products.get': { docs: `${ref}/product`, kind: 'read', graphql: `query Product($id: ID!) { product(id: $id) { ${productFields} } }`, params: id, result: { data: { 'product?': product } } },
-    'orders.list': { docs: `${ref}/orders`, kind: 'read', paging: 'orders', records: 'data.orders.nodes', graphql: `query Orders($first: Int!, $after: String) { orders(first: $first, after: $after) { nodes { ${orderFields} } pageInfo { hasNextPage endCursor } } }`, params: first, result: { data: { orders: { nodes: [order], pageInfo } } } },
+    'orders.list': { docs: `${ref}/orders`, kind: 'read', paging: 'orders', records: 'data.orders.nodes', graphql: `query Orders($first: Int!, $after: String, $query: String) { orders(first: $first, after: $after, query: $query) { nodes { ${orderFields} } pageInfo { hasNextPage endCursor } } }`, ...listed, result: { data: { orders: { nodes: [order], pageInfo } } } },
     'orders.get': { docs: `${ref}/order`, kind: 'read', graphql: `query Order($id: ID!) { order(id: $id) { ${orderFields} } }`, params: id, result: { data: { 'order?': order } } },
-    'customers.list': { docs: `${ref}/customers`, kind: 'read', paging: 'customers', records: 'data.customers.nodes', graphql: `query Customers($first: Int!, $after: String) { customers(first: $first, after: $after) { nodes { ${customerFields} } pageInfo { hasNextPage endCursor } } }`, params: first, result: { data: { customers: { nodes: [customer], pageInfo } } } },
+    'customers.list': { docs: `${ref}/customers`, kind: 'read', paging: 'customers', records: 'data.customers.nodes', graphql: `query Customers($first: Int!, $after: String, $query: String) { customers(first: $first, after: $after, query: $query) { nodes { ${customerFields} } pageInfo { hasNextPage endCursor } } }`, ...listed, result: { data: { customers: { nodes: [customer], pageInfo } } } },
     'customers.get': { docs: `${ref}/customer`, kind: 'read', graphql: `query Customer($id: ID!) { customer(id: $id) { ${customerFields} } }`, params: id, result: { data: { 'customer?': customer } } },
   },
 });
