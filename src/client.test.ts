@@ -6,7 +6,7 @@ import { sevenshifts } from './catalogue/sevenshifts.js';
 import { stripe } from './catalogue/stripe.js';
 import { zohocrm } from './catalogue/zohocrm.js';
 import { zoom } from './catalogue/zoom.js';
-import { client, rawOf } from './client.js';
+import { client, rawOf, type Misread } from './client.js';
 import type { PaceAsk } from './credentials.js';
 import { paginate } from './paginate.js';
 import { type Checkpoint, sync } from './sync.js';
@@ -157,6 +157,115 @@ describe('client operations, paging & sync', () => {
     const data = has_more === true ? [] : [{ id: 'cus_1' }];
     const api = client(stripe, { token: 'k', fetch: () => Promise.resolve(Response.json({ data, has_more })) });
     await expect(api.walk('customers.list').next()).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  describe('a record that is not as declared', () => {
+    const deals = defineProvider({ ...acme, operations: {
+      'deals.list': { path: '/deals', paging: 'cursor', records: 'items', result: { items: [{ id: 'string', 'amount?': 'number', 'count?': 'integer', 'open?': 'boolean', 'kind?': 'DEAL',
+        'owner?': { id: 'string', 'email?': 'string' }, 'lines?': [{ sku: 'string', 'price?': 'number' }] }], meta: { 'next?': 'string' } } },
+      'deals.get': { path: '/deal', result: { deal: { id: 'string', lines: [{ price: 'number' }] } } },
+      'things.list': { path: '/things', paging: 'cursor', result: { total: 'integer' } },
+      'list.get': { path: '/list', result: ['string'] },
+    } });
+    const answering = (body: unknown) => client(deals, { token: 'k', fetch: () => Promise.resolve(Response.json(body)) });
+    const listing = (...items: unknown[]) => answering({ items, meta: {} });
+    const pageOf = async (items: unknown[], lenient?: boolean) => {
+      const { value } = await listing(...items).walk('deals.list', {}, lenient === undefined ? {} : { lenient }).next();
+      return { records: value?.records, skipped: value?.skipped, misread: value?.misread };
+    };
+    const why = (id: string | null, field: string, expected: string, got: string, skipped = true): Misread => ({ id, field, expected, got, skipped });
+
+    test.each<[unknown, Misread]>([
+      [{ id: 'a', amount: 'secret' }, why('a', 'amount', 'number', 'text')],
+      [{ id: 7 }, why('7', 'id', 'text', 'number')],
+      [{ amount: 1 }, why(null, 'id', 'text', 'missing')],
+      [{ id: null }, why(null, 'id', 'text', 'null')],
+      [{ id: 'a', count: 1.5 }, why('a', 'count', 'integer', 'number')],
+      [{ id: 'a', open: 'yes' }, why('a', 'open', 'boolean', 'text')],
+      [{ id: 'a', kind: 'secret' }, why('a', 'kind', '"DEAL"', 'text')],
+      [{ id: 'a', owner: 'secret' }, why('a', 'owner', 'object', 'text')],
+      [{ id: 'a', owner: ['secret'] }, why('a', 'owner', 'object', 'list')],
+      [{ id: 'a', owner: { id: 'u', email: { secret: 1 } } }, why('a', 'owner.email', 'text', 'object')],
+      [{ id: 'a', lines: { 0: 'secret' } }, why('a', 'lines', 'list', 'object')],
+      [{ id: 'a', lines: [{ sku: 's' }, { sku: 's', price: true }] }, why('a', 'lines.1.price', 'number', 'boolean')],
+      [{ id: 'a', lines: [{ sku: 's' }, null] }, why('a', 'lines.1', 'object', 'null')],
+      ['secret', why(null, '', 'object', 'text')],
+    ])('is left out with the field, what was declared and the kind of what came, and never the value: %j', async (record, expected) => {
+      const page = await pageOf([{ id: 'ok' }, record]);
+      expect(page).toEqual({ records: [{ id: 'ok' }], skipped: [expected.id], misread: [expected] });
+      expect(JSON.stringify(page)).not.toContain('secret');
+      expect(await pageOf([{ id: 'ok' }, record], false)).toEqual(page);
+    });
+
+    test('is kept without its odd optional fields where the call is lenient, each reported, and is still left out for one it must have', async () => {
+      const odd = { id: 'a', amount: 'secret', count: 2, owner: { id: 'u', email: 5 }, lines: [{ sku: 's', price: 'secret' }, { sku: 't', price: 3 }] };
+      expect(await pageOf([odd, { id: 'ok', amount: 1 }], true)).toEqual({ skipped: [],
+        records: [{ id: 'a', count: 2, owner: { id: 'u' }, lines: [{ sku: 's' }, { sku: 't', price: 3 }] }, { id: 'ok', amount: 1 }],
+        misread: [why('a', 'amount', 'number', 'text', false), why('a', 'owner.email', 'text', 'number', false), why('a', 'lines.0.price', 'number', 'text', false)] });
+      // What must be there in an optional object or list takes that whole field with it, and what was already left out inside it is told no more.
+      expect(await pageOf([{ id: 'a', owner: { email: 5 }, lines: [{ sku: 's', price: 'x' }, { price: 3 }] }], true)).toEqual({ skipped: [], records: [{ id: 'a' }],
+        misread: [why('a', 'owner.id', 'text', 'missing', false), why('a', 'lines.1.sku', 'text', 'missing', false)] });
+      // The one reason of a record that is left out, though optional fields before it were odd too.
+      const late = defineProvider({ ...deals, operations: { 'deals.list': { path: '/deals', paging: 'cursor', records: 'items', result: { items: [{ 'amount?': 'number', id: 'string' }], meta: { 'next?': 'string' } } } } });
+      const { value } = await client(late, { token: 'k', fetch: () => Promise.resolve(Response.json({ items: [{ id: 7, amount: 'x' }], meta: {} })) }).walk('deals.list', {}, { lenient: true }).next();
+      expect(value).toMatchObject({ records: [], skipped: ['7'], misread: [why('7', 'id', 'text', 'number')] });
+    });
+
+    test('the declaration is read once a page, however many records it has', async () => {
+      let read = 0;
+      const item = { get id() { read += 1; return 'string' as const; } };
+      const counted = defineProvider({ ...acme, operations: { 'deals.list': { path: '/deals', paging: 'cursor', records: 'items', result: { items: [item], meta: { 'next?': 'string' } } } } });
+      const readFor = async (count: number) => {
+        const walk = client(counted, { token: 'k', fetch: () => Promise.resolve(Response.json({ items: Array.from({ length: count }, () => ({ id: 'a' })), meta: {} })) }).walk('deals.list');
+        read = 0;
+        expect((await walk.next()).value).toMatchObject({ misread: [] });
+        return read;
+      };
+      expect(await readFor(500)).toBe(await readFor(1));
+    });
+
+    test('a record with very many odd fields is told of each', async () => {
+      const { misread } = await pageOf([{ id: 'a', lines: Array.from({ length: 200_000 }, () => ({ sku: 's', price: 'x' })) }], true);
+      expect([misread?.length, misread?.at(-1)?.field]).toEqual([200_000, 'lines.199999.price']);
+    });
+
+    test('kept without a field, it still has all that was sent in `rawOf` and in `raw`', async () => {
+      const odd = { id: 'a', amount: 'x', owner: { id: 'u', email: 5 } };
+      const { value } = await listing(odd).walk('deals.list', {}, { lenient: true }).next(), [record] = value?.records ?? [];
+      expect([value?.raw, record && rawOf(record), record?.owner && rawOf(record.owner)]).toEqual([[odd], odd, odd.owner]);
+    });
+
+    test('is told to `onMisread` of a list, once a page that has any, and to `onSkipped` only when it is left out', async () => {
+      const items = [{ id: 'a', amount: 'x' }, { id: 7 }, { id: 'ok' }], told: unknown[] = [];
+      const read = async (lenient?: boolean, records: unknown[] = items) => {
+        told.length = 0;
+        const ids: string[] = [];
+        for await (const { id } of listing(...records).deals.list({}, { ...lenient !== undefined && { lenient }, onMisread: found => { told.push(found); }, onSkipped: left => { told.push(left); } })) ids.push(id);
+        return [ids, ...told];
+      };
+      expect(await read()).toEqual([['ok'], ['a', '7'], [why('a', 'amount', 'number', 'text'), why('7', 'id', 'text', 'number')]]);
+      expect(await read(true)).toEqual([['a', 'ok'], ['7'], [why('a', 'amount', 'number', 'text', false), why('7', 'id', 'text', 'number')]]);
+      expect(await read(true, [items[0]])).toEqual([['a'], [why('a', 'amount', 'number', 'text', false)]]);
+      expect(await read(true, [items[2]])).toEqual([['ok']]);
+    });
+
+    test('reaches `sync` page by page, and `lenient` with it', async () => {
+      const pagesOf = async (lenient?: boolean) => {
+        const pages: unknown[] = [];
+        await sync({ client: listing({ id: 'a', amount: 'x' }), operation: 'deals.list', ...lenient !== undefined && { lenient }, from: null, key: 'job', lock: memoryLock(), until: Date.now() + 60_000,
+          onPage: ({ records, misread }) => { pages.push([records, misread.map(({ field, skipped }) => [field, skipped])]); return Promise.resolve(); } });
+        return pages;
+      };
+      expect([await pagesOf(), await pagesOf(true)]).toEqual([[[[], [['amount', true]]]], [[[{ id: 'a' }], [['amount', false]]]]]);
+    });
+
+    test('is named by the error of a call that answers with one', async () => {
+      const refused = (detail: string) => ({ code: 'invalid_response', status: null, detail });
+      await expect(answering({ deal: { id: 'a', lines: [{ price: 1 }, { price: 'secret' }] } }).deals.get()).rejects.toMatchObject(refused('deal.lines.1.price: expected number, got text'));
+      await expect(answering(['a', null]).list.get()).rejects.toMatchObject(refused('1: expected text, got null'));
+      await expect(answering('secret').deals.get()).rejects.toMatchObject(refused('answer: expected object, got text'));
+      await expect(answering({ total: 'secret' }).walk('things.list').next()).rejects.toMatchObject(refused('total: expected integer, got text'));
+    });
   });
 
   describe('a walk page carries raw', () => {

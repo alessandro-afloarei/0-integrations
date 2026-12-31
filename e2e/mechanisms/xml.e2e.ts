@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { defineProvider } from '0-integrations/catalogue';
-import { client } from '0-integrations/client';
+import { client, type Misread } from '0-integrations/client';
 import { ProviderHttpError } from '0-integrations/errors';
 import { openWorld, type World } from '../support/world.js';
 
@@ -98,14 +98,18 @@ test("a HEAD whose app's fetch hands over a body held open reads its headers, an
   expect(world.seen.map(call => [call.method, new URL(call.url).pathname])).toEqual([['GET', '/kit/a.txt'], ['GET', '/kit/a.txt']]);
 });
 
-test('an XML list whose Size is no canonical integer skips that record and reports it', async () => {
+test('an XML list whose Size is no canonical integer skips that record and says why, or keeps it without its size where the call is lenient', async () => {
   const listed = defineProvider({ ...sized, paging: { token: { kind: 'cursor', next: 'ListBucketResult.NextContinuationToken', send: { query: 'continuation-token' } } },
     operations: { 'objects.list': { path: '/kit', paging: 'token', records: 'ListBucketResult.Contents',
       result: { ListBucketResult: { Contents: [{ Key: 'string', 'Size?': 'integer' }], 'NextContinuationToken?': 'string' } } } } });
   world.serve([{ url: `${base}/kit`, respond: xml(`<ListBucketResult><Contents><Key>a</Key><Size>13</Size></Contents><Contents><Key>b</Key><Size>01</Size></Contents></ListBucketResult>`) }]);
-  const items: unknown[] = [];
-  const skipped: unknown[] = [];
-  for await (const item of client(listed, { token: 'kit-secret', values: { region: 'fr-par', accessKeyId: 'KITACCESSKEY' }, fetch: world.fetch })
-    .objects.list({}, { onSkipped: ids => skipped.push(...ids) })) items.push(item);
-  expect({ items, skipped }).toEqual({ items: [{ Key: 'a', Size: 13 }], skipped: [null] });
+  const read = async (lenient: boolean) => {
+    const items: unknown[] = [], skipped: unknown[] = [], misread: Misread[] = [];
+    for await (const item of client(listed, { token: 'kit-secret', values: { region: 'fr-par', accessKeyId: 'KITACCESSKEY' }, fetch: world.fetch })
+      .objects.list({}, { lenient, onSkipped: ids => skipped.push(...ids), onMisread: found => misread.push(...found) })) items.push(item);
+    return { items, skipped, misread };
+  };
+  const why = { id: null, field: 'Size', expected: 'integer', got: 'text' };
+  expect(await read(false)).toEqual({ items: [{ Key: 'a', Size: 13 }], skipped: [null], misread: [{ ...why, skipped: true }] });
+  expect(await read(true)).toEqual({ items: [{ Key: 'a', Size: 13 }, { Key: 'b' }], skipped: [], misread: [{ ...why, skipped: false }] });
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Misread } from './client.js';
 import type { WithLock } from './credentials.js';
 import { ProviderHttpError } from './errors.js';
 import type { Delivery, Integrations, Owner } from './handler.js';
@@ -19,23 +20,25 @@ export { catalogueSource, type CustomStream, type Followed, type Source, type St
 const MARGIN_SECONDS = 240, MAX_LEASE_SECONDS = 2_147_483_647;
 type Walking = { walk: (...call: never) => unknown };
 type Method<C extends Walking, K> = string extends Parameters<C['walk']>[0] ? (args?: Readonly<Record<string, unknown>>) => AsyncGenerator : MethodAt<C, K>;
-type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
+type Page<M> = { records: (M extends (...call: never) => AsyncGenerator<infer R, unknown> ? R : unknown)[]; raw: unknown[]; skipped: (string | null)[]; misread: Misread[]; next: Checkpoint | null; done: boolean };
 type Operation<C extends Walking, K> = K extends unknown ? { operation: K; onPage: (page: Page<Method<C, K>>) => Promise<unknown> }
   & (Method<C, K> extends (...call: infer A extends unknown[]) => unknown ? [] extends A ? { args?: A[0] } : { args: A[0] } : never) : never;
-type Read = { client: { walk: (id: string, args: unknown, options: { from: Checkpoint | null }) => AsyncIterable<Page<unknown>> };
-  operation: string; args?: unknown; from: Checkpoint | null; lock: WithLock; key: string; until: number; onPage: (page: Page<unknown>) => Promise<unknown> };
+type Read = { client: { walk: (id: string, args: unknown, options: { from: Checkpoint | null; lenient: boolean }) => AsyncIterable<Page<unknown>> };
+  operation: string; args?: unknown; lenient?: boolean; from: Checkpoint | null; lock: WithLock; key: string; until: number; onPage: (page: Page<unknown>) => Promise<unknown> };
 
 export async function sync<C extends Walking, K extends Parameters<C['walk']>[0] & string>(input: {
   client: C; from: Checkpoint | null; lock: WithLock; key: string; until: number;
+  /** Keeps a record whose only trouble is in optional fields, without those fields. */
+  lenient?: boolean;
 } & Operation<C, K>): Promise<{ next: Checkpoint | null; done: boolean } | 'busy'> {
-  const { client, operation, args, from, lock, key, until, onPage } = input as unknown as Read;
+  const { client, operation, args, lenient = false, from, lock, key, until, onPage } = input as unknown as Read;
   const left = until - Date.now(), start = performance.now(), past = () => performance.now() - start >= left;
   const lease = Math.max(1, Math.ceil(left / 1000) + MARGIN_SECONDS);
   if (!Number.isFinite(until) || lease > MAX_LEASE_SECONDS) throw new TypeError('until_invalid');
   return lock(key, lease, async () => {
     let next = from;
     if (past()) return { next, done: false };
-    for await (const page of client.walk(operation, args, { from })) {
+    for await (const page of client.walk(operation, args, { from, lenient })) {
       await onPage(page);
       next = page.next;
       if (page.done) break;

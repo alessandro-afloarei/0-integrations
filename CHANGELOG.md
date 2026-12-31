@@ -20,6 +20,9 @@
   each, its options, and the path `crmRecord` takes, so that a customer can choose from a list.
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
+- **A skipped record says which field was wrong.** A list takes `onMisread`, and a page of `walk` and of `sync` has `misread`: the record's id, the path of the field, what was declared and the
+  kind of what came, never the value. With `lenient: true` a record whose trouble is only in optional fields is kept without them. A call that answers with one object
+  and throws `invalid_response` names the field in `detail`, which was `null`. See the [client guide](docs/modules/client.md#records-that-are-not-as-declared).
 - **The kinds of record a customer made itself, in HubSpot and Salesforce.** `crmObjects(provider, client)` lists them, such as Cars or Invoices, and `enable` syncs one by its
   stream, `custom:2-3465404` or `custom:Invoice__c`, with every field and only what changed between full passes. `crmFields` lists their fields and `crmRecord` reads them. For
   HubSpot, ask for the scope with `withScopes(hubspot, ['custom'])`: it is sent as an optional one, so an account that has no custom objects still connects. See the

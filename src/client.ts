@@ -3,7 +3,7 @@ import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
-import { parseAnswer, parseEntries } from './parse.js';
+import { entryId } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
 export type { Checkpoint, ProviderResponse, RequestOptions };
@@ -15,9 +15,17 @@ type Args<O> = O extends { params: infer Ps }
   ? { -readonly [K in keyof Ps as Ps[K] extends { required: true } ? K : never]: ArgOf<Ps[K]> }
     & { -readonly [K in keyof Ps as Ps[K] extends { required: true } ? never : K]?: ArgOf<Ps[K]> }
   : Record<string, never>;
-type Paged = { onSkipped?: (ids: (string | null)[]) => void };
-type Resume = { from?: Checkpoint | null; lookbackMs?: number };
-type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; next: Checkpoint | null; done: boolean };
+/**
+ * A field of a record that is not as the entry declares it. `field` is its path in the record, or `''` for the record itself. `got` is the kind of what was there, as
+ * `null`, `text` or `missing`, and never the value. `skipped` says that the record was left out for it. Otherwise only the field was, by `lenient`.
+ */
+export type Misread = { id: string | null; field: string; expected: string; got: string; skipped: boolean };
+type Lenient = {
+  /** Keeps a record whose only trouble is in optional fields, without those fields. */
+  lenient?: boolean };
+type Paged = Lenient & { onSkipped?: (ids: (string | null)[]) => void; onMisread?: (found: Misread[]) => void };
+type Resume = Lenient & { from?: Checkpoint | null; lookbackMs?: number };
+type Walked<R> = { records: R[]; raw: unknown[]; skipped: (string | null)[]; misread: Misread[]; next: Checkpoint | null; done: boolean };
 type Extra = {
   /** Fields of the provider that the entry does not declare, such as an account's custom ones, sent beside the declared arguments. */
   extra?: Readonly<Record<string, unknown>> };
@@ -70,7 +78,17 @@ function platformBlob(value: unknown): Blob | typeof INVALID {
   } catch { return INVALID; }
 }
 
-type Check = (value: unknown) => unknown;
+type Miss = { path: string; expected: string; got: string };
+// What a check found wrong: `failed` with an answer of INVALID, `left` for the optional fields it went on without.
+type Misses = { lenient: boolean; failed?: Miss | undefined; left: Miss[] };
+type Check = (value: unknown, misses: Misses) => unknown;
+const noted = (lenient = false): Misses => ({ lenient, left: [] });
+const kindOf = (value: unknown) => (value === undefined ? 'missing' : value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value === 'string' ? 'text' : typeof value);
+const wanted = (shape: Shape) => (typeof shape === 'object' ? Array.isArray(shape) ? 'list' : 'object' : typeof shape === 'string' && Object.hasOwn(scalars, shape) ? shape === 'string' ? 'text' : shape : JSON.stringify(shape));
+const missed = ({ failed }: Misses, shape: Shape, value: unknown): Miss => failed ?? { path: '', expected: wanted(shape), got: kindOf(value) };
+// The same miss, seen from the object or the list that holds the value.
+const under = (key: string, miss: Miss): Miss => ({ ...miss, path: miss.path === '' ? key : `${key}.${miss.path}` });
+const leftUnder = ({ left }: Misses, key: string, before: number) => { if (left.length > before) for (const miss of left.splice(before)) left.push(under(key, miss)); };
 // What the provider sent for each object of a typed answer.
 const sources = new WeakMap<object, unknown>();
 
@@ -87,37 +105,48 @@ const scalars = {
   integer: value => (Number.isSafeInteger(value) ? value : INVALID),
   number: value => (Number.isFinite(value) ? value : INVALID),
   boolean: value => (typeof value === 'boolean' ? value : INVALID),
-} satisfies Record<string, Check>;
+} satisfies Record<string, (value: unknown) => unknown>;
 // XML is text: an integer or a boolean is read only in its canonical form.
-const xmlInteger: Check = value => scalars.integer(typeof value === 'string' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value) : value);
-const xmlBoolean: Check = value => (value === 'true' || value === 'false' ? value === 'true' : scalars.boolean(value));
+const xmlInteger = (value: unknown) => scalars.integer(typeof value === 'string' && /^(?:0|[1-9]\d*)$/u.test(value) ? Number(value) : value);
+const xmlBoolean = (value: unknown) => (value === 'true' || value === 'false' ? value === 'true' : scalars.boolean(value));
 
 function compiled(shape: Exclude<Shape, string | boolean>, xml: boolean): Check {
   if (Array.isArray(shape)) {
-    const check = checkOf((shape as readonly [Shape])[0], xml);
-    return value => {
+    const inner = (shape as readonly [Shape])[0], check = checkOf(inner, xml);
+    return (value, misses) => {
       if (!Array.isArray(value)) return INVALID;
       const items: unknown[] = [];
       for (let index = 0; index < value.length; index++) {
-        const read = check(value[index]);
-        if (read === INVALID) return INVALID;
+        const before = misses.left.length, read = check(value[index], misses);
+        if (read === INVALID) { misses.failed = under(String(index), missed(misses, inner, value[index])); return INVALID; }
+        leftUnder(misses, String(index), before);
         items.push(read);
       }
       return items;
     };
   }
   const fields = Object.entries(shape).map(([key, inner]) => ({ name: key.endsWith('?') ? key.slice(0, -1) : key, optional: key.endsWith('?'),
-    listed: xml && Array.isArray(inner), check: checkOf(inner, xml) }));
-  return value => {
+    listed: xml && Array.isArray(inner), inner, check: checkOf(inner, xml) }));
+  return (value, misses) => {
     const object = xml && value === '' ? {} : value;
     if (!isRecord(object)) return INVALID;
     const kept: Record<string, unknown> = {};
-    for (const { name, optional, listed, check } of fields) {
+    for (const { name, optional, listed, inner, check } of fields) {
       const raw = Object.hasOwn(object, name) ? object[name] : undefined;
       const found = listed ? [raw ?? []].flat() : raw;
       if (optional && (found === undefined || found === null)) continue;
-      const read = Object.hasOwn(object, name) || listed ? check(found) : INVALID;
-      if (read === INVALID) return INVALID;
+      const before = misses.left.length, read = Object.hasOwn(object, name) || listed ? check(found, misses) : INVALID;
+      if (read === INVALID) {
+        const miss = under(name, missed(misses, inner, found));
+        // What was left out inside it goes with it.
+        misses.left.length = before;
+        misses.failed = miss;
+        if (!misses.lenient || !optional) return INVALID;
+        misses.left.push(miss);
+        misses.failed = undefined;
+        continue;
+      }
+      leftUnder(misses, name, before);
       setOwn(kept, name, read);
     }
     sources.set(kept, value);
@@ -134,12 +163,11 @@ function checkOf(shape: Shape, xml = false): Check {
   return typeof shape === 'string' && Object.hasOwn(scalars, shape) ? scalars[shape as keyof typeof scalars] : value => (value === shape ? value : INVALID);
 }
 
-function schemaOf(shape: Shape, xml = false) {
-  const check = checkOf(shape, xml);
-  return { safeParse(data: unknown) {
-    const value = check(data);
-    return value === INVALID ? { success: false as const } : { success: true as const, data: value };
-  } };
+function answerOf(shape: Shape, xml: boolean, data: unknown): unknown {
+  const misses = noted(), value = checkOf(shape, xml)(data, misses);
+  if (value !== INVALID) return value;
+  const { path, expected, got } = missed(misses, shape, data);
+  throw new ProviderHttpError('invalid_response', null, `${path === '' ? 'answer' : path}: expected ${expected}, got ${got}`);
 }
 
 function refuse(cause: string): never { throw new TypeError(cause); }
@@ -154,7 +182,7 @@ function added(held: Given, shape: Readonly<Record<string, Shape>>, extra: Given
     if (typeof value === 'function') refuse(`extra_invalid: ${at}${name}`);
     const declared = Object.hasOwn(shape, name) ? shape[name] : Object.hasOwn(shape, `${name}?`) ? shape[`${name}?`] : undefined;
     // An object the call leaves out may only begin here if none of its fields is required, or fixed.
-    const inner = Object.hasOwn(held, name) ? held[name] : declared !== undefined && checkOf(declared)({});
+    const inner = Object.hasOwn(held, name) ? held[name] : declared !== undefined && checkOf(declared)({}, noted());
     if (declared === undefined) setOwn(joined, name, value);
     else if (isRecord(declared) && isRecord(value) && isRecord(inner)) setOwn(joined, name, added(inner, declared, value, `${at}${name}.`));
     else refuse(`extra_declared: ${at}${name}`);
@@ -175,7 +203,7 @@ function operationRequest(id: string, op: Operation, args: Given, signal: AbortS
       if (param.required) refuse(`param_missing: ${name}`);
       continue;
     }
-    const checked = value === null ? null : checkOf(param.type)(value);
+    const checked = value === null ? null : checkOf(param.type)(value, noted());
     const scalar = typeof checked === 'string' || typeof checked === 'number' || typeof checked === 'boolean';
     const segments = param.in !== 'path' || !scalar ? [] : param.segments ? String(checked).split('/') : [String(checked)];
     if (checked === INVALID || (checked !== null && param.enum !== undefined && !(typeof checked === 'string' && param.enum.includes(checked)))
@@ -284,11 +312,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           const request = operationRequest(id, op, args, signal, signed, extra);
           const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
-          if (head && classify(entry, response) === null) return { ...parseAnswer(schemaOf(result ?? {}, true), Object.fromEntries(response.headers)) as object };
+          if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers)) as object };
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
             && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
-          return result === undefined || result === 'bytes' ? answer : parseAnswer(schemaOf(result, xml), answer);
+          return result === undefined || result === 'bytes' ? answer : answerOf(result, xml, answer);
         } catch (error) {
           if (op.notFound === 'null' && error instanceof ProviderHttpError && error.code === 'not_found') return null;
           throw error;
@@ -296,28 +324,34 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
       };
     }
     const { shape, holder, item, counted, firstNames } = paged;
-    const walked = async function* (args: Given = {}, { signal, from, lookbackMs }: { signal?: AbortSignal | undefined } & Resume = {}) {
+    const walked = async function* (args: Given = {}, { signal, from, lookbackMs, lenient }: { signal?: AbortSignal | undefined } & Resume = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed);
       for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}) }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
-        const page: Walked<unknown> = { records: [], raw: [], skipped: [], next, done };
+        const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
-          if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : parseAnswer(schemaOf(result, xml), answer)); continue; }
+          if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : answerOf(result, xml, answer)); continue; }
           const read = records === undefined ? answer : readPath(answer, records);
           const found = xml && (read !== undefined || holder === undefined) ? [read ?? []].flat() : read;
-          if ((found === undefined || found === null) && (counted || (holder !== undefined && checkOf({}, xml)(holder.reduce<unknown>((value, key) => readPath(value, key), answer)) !== INVALID))) continue;
+          if ((found === undefined || found === null) && (counted || (holder !== undefined && checkOf({}, xml)(holder.reduce<unknown>((value, key) => readPath(value, key), answer), noted()) !== INVALID))) continue;
           if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
           page.raw = page.raw.concat(found);
-          const parsed = parseEntries(schemaOf(item, xml), found);
-          page.records = page.records.concat(parsed.items);
-          page.skipped = page.skipped.concat(parsed.skipped);
+          // Once for the page: an entry that is not frozen has its checks built anew at each call.
+          const check = checkOf(item, xml);
+          for (const entry of found as unknown[]) {
+            const misses = noted(lenient), record = check(entry, misses), id = entryId(entry), skipped = record === INVALID;
+            if (skipped) page.skipped.push(id);
+            else page.records.push(record);
+            for (const { path, expected, got } of skipped ? [missed(misses, item, entry)] : misses.left) page.misread.push({ id, field: path, expected, got, skipped });
+          }
         }
         yield page;
       }
     };
     walkers.set(id, walked);
-    return async function* (args: Given = {}, { signal, onSkipped }: Pick<RequestOptions, 'signal'> & Paged = {}) {
-      for await (const { records, skipped } of walked(args, { signal })) {
+    return async function* (args: Given = {}, { signal, onSkipped, onMisread, lenient = false }: Pick<RequestOptions, 'signal'> & Paged = {}) {
+      for await (const { records, skipped, misread } of walked(args, { signal, lenient })) {
         if (skipped.length > 0) onSkipped?.(skipped);
+        if (misread.length > 0) onMisread?.(misread);
         yield* records;
       }
     };

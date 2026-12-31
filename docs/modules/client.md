@@ -89,9 +89,25 @@ Raw methods take a path starting with `/`, `?`, or `''` plus optional `RequestOp
 Dotted operation IDs become nested methods (`'pages.markdown'` → `api.pages.markdown(args, { signal })`). See [`docs/providers.md`](../providers.md) for every entry's operations.
 
 - **Validation:** Arguments are validated before sending (`param_missing`, `param_invalid`, `param_group_missing`); undeclared or `undefined` keys are ignored (send undeclared ones with [`extra`](#custom-fields)). A single `in: 'body'` array marked `whole: true` sends that array directly as the JSON body.
-- **Results:** Declared `result` keeps only listed fields ([`rawOf`](#custom-fields) has the rest) and rejects invalid shapes (`invalid_response`). Without a declaration, the answer is `unknown` (`null` on empty success). `noContent: 'null'` allows `204` for typed results; `notFound: 'null'` maps `404` to `null`.
+- **Results:** Declared `result` keeps only listed fields ([`rawOf`](#custom-fields) has the rest) and rejects invalid shapes: `invalid_response`, whose `detail` [names the field](#records-that-are-not-as-declared). Without a declaration, the answer is `unknown` (`null` on empty success). `noContent: 'null'` allows `204` for typed results; `notFound: 'null'` maps `404` to `null`.
 - **Uploads & downloads:** Pass `Blob` or `File` (`fs.openAsBlob(path)` streams from disk) for `'bytes'`/`multipart` uploads (never retried; raise `timeoutMs` for large files). Downloads (`result: 'bytes'`) return the unread `Response`.
-- **Paged operations:** Iterate with `for await`. Malformed records are skipped and reported via `{ onSkipped }`.
+- **Paged operations:** Iterate with `for await`. A record that is not as declared is skipped and [reported](#records-that-are-not-as-declared).
+
+### Records that are not as declared
+
+A provider now and then sends a record with a field missing, or of another kind than its reference says. One such record does not stop a list: it is left out, and you are told which field it was.
+
+```ts
+for await (const deal of api.deals.list({}, { onMisread: found => { log.warn(found); } })) await save(deal);
+// [{ id: '81', field: 'amount', expected: 'number', got: 'text', skipped: true }]
+```
+
+- **`field`** is the path in the record, such as `lines.1.price`, or `''` when the record itself is no object. `got` is the kind of what came: `text`, `number`, `boolean`, `list`, `object`, `null` or `missing`. The value is never in it, so it can go to a log.
+- **`lenient: true`** keeps a record whose trouble is only in optional fields. It comes without them, and each is reported with `skipped: false`. A field the record must have still leaves it out. Inside an optional object or list, that takes the whole object or list.
+- **`onSkipped`** gets the ids of the records that were left out, as before, and `null` for one with no id.
+- **[`walk`](#a-walk-that-resumes)** takes `lenient` too and has `misread` on each page, and so has [`sync`](sync.md).
+- **A call that answers with one object** throws `invalid_response`, with the field in `detail`: `deal.amount: expected number, got text`.
+- **[`syncWorker`](sync.md#syncworker)** stores what the provider sent and leaves nothing out for its shape. The provider modules with methods of their own, such as [`notion`](notion.md), report the ids in `skipped` and no field.
 
 ### Custom fields
 
@@ -137,7 +153,7 @@ Invalid entries (clashing method names like `json`/`request`/`paginate`/`walk`/`
 
 ## A walk that resumes
 
-`api.walk(id, args, { from })` yields `{ records, raw, skipped, next, done }` one page at a time so you can pause and resume across jobs:
+`api.walk(id, args, { from })` yields `{ records, raw, skipped, misread, next, done }` one page at a time so you can pause and resume across jobs:
 
 ```ts
 const api = client(tasks, { token });
@@ -150,7 +166,7 @@ for await (const { records, next } of api.walk('issues.list', { teamId }, { from
 - **`next`** is an opaque JSON checkpoint bound to the entry, operation, args, and base/headers. Pass `from: null` to start from page 1.
 - **`from_invalid`** is thrown before sending if the call, paging rules, or operation schema changed (doc URLs and param descriptions may change safely). Reset to `null` and restart.
 - A repeated cursor stops the walk before delivering the offending page.
-- **`raw`** holds every item the provider returned for the page, before it is trimmed to the declared shape. An item that fails its shape is in `raw` and is reported in `skipped`.
+- **`raw`** holds every item the provider returned for the page, before it is trimmed to the declared shape. An item that fails its shape is in `raw`, with its id in `skipped` and [the field](#records-that-are-not-as-declared) in `misread`.
 - Inside background jobs, prefer [`sync`](sync.md), which wraps `walk` with a deadline and a lease.
 
 ### A list that reads only what changed
