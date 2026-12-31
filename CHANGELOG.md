@@ -27,7 +27,7 @@
   writes the time it reads from in that form. Eight more lists read only what changed with it: Chargebee `customers.list`, `invoices.list`,
   `transactions.list`, `subscriptions.list` and `items.list` (`updated_at[after]`, Unix seconds), Lever `opportunities.list` (`updated_at_start`, Unix
   milliseconds), Factorial `employees.list` (`updated_at_gteq`, a day) and 7shifts `users.list` (`modified_since`, a day). A day is sent 12 hours early, so
-  such a list reads up to a day and a half of changes again each pass. Each follows the provider's reference: none has been read on a real account yet.
+  such a list reads again what changed in up to 50 hours before, depending on the account's time zone. Each follows the provider's reference: none has been read on a real account yet.
   As with the eight above, a finished walk of one of them now hands back a `next` that holds the time to read from. See
   [the client guide](docs/modules/client.md#a-list-that-reads-only-what-changed).
 - **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret

@@ -367,6 +367,8 @@ describe('client operations, paging & sync', () => {
       const [last] = await collect(api.walk('items.list', {}, { from: { page: null, ...completed.value?.next, since }, lookbackMs }));
       // The stored time keeps its form, whatever the provider is sent.
       expect([new URL(fake.calls[1]?.url ?? '').searchParams.get('updated'), last?.next?.since]).toEqual([sent, since]);
+      // Where the day begins last, 12 hours behind UTC, it has still begun by the time asked from.
+      if (unit === 'date') expect(Date.parse(`${sent}T00:00:00-12:00`)).toBeLessThanOrEqual(Date.parse(since) - lookbackMs);
     });
 
   test('a time in the body is sent as a number where the unit is one', async () => {
