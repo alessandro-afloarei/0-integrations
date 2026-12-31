@@ -17,6 +17,12 @@
   Postgres and sends each to the addresses you name, signed as Standard Webhooks, until the receiver answers 2xx: after 5 seconds, then at growing waits up
   to 4 hours apart, for a day. Give its `add` as `onEvent`, and call `run` or `tick`. An event that is given up stays in its table and goes to `onError`.
   It needs the new [postgres-007.sql](src/postgres-007.sql), which adds `integrations.outbox`. See the [events guide](docs/modules/events.md).
+- **Eight more lists read only what changed.** They declare [`since`](docs/modules/client.md#a-list-that-reads-only-what-changed), so a walk that resumes from a
+  finished one, and the sync worker between full passes, asks only for what changed: Asana `tasks.list` (`modified_since`), Loyverse `items.list`,
+  `receipts.list`, `customers.list` and `inventoryLevels.list` (`updated_at_min`), Paddle `transactions.list` (`updated_at[GTE]`), Square `payments.list`
+  (`updated_at_begin_time`) and 7shifts `shifts.list` (`modified_since`). Each follows the provider's reference: none has been read on a real account yet.
+  A finished walk of one of them now hands back a `next` that holds the time to read from, where it handed back `null`: tell the end of a walk by `done`.
+  The parameter is new on all but the 7shifts list.
 - **HubSpot's webhooks wake the sync.** The HubSpot entry declares how HubSpot signs a webhook (`X-HubSpot-Signature-v3`, with the app's client secret
   as `webhooks.secrets.hubspot`), and `hubspotCrm()` has `wakes`: a delivery wakes the streams of the objects its events are about, for every connection to
   the account each event names. HubSpot's webhooks belong to your app, so you set them there once, with `<baseUrl>/webhooks/hubspot` as the target URL, and
