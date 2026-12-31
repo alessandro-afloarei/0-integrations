@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { close } from '../catalogue/close.js';
 import type { Client } from '../client.js';
-import { address, day, lines, number, put, putNew, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, day, filled, lines, number, put, putAs, putNew, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -196,9 +196,9 @@ export const closeCrmWriting: CrmWriting = { entry: close, fields: {
   companies: { name: put('name'), website: put('url'), employees: 'unsupported', industry: 'unsupported',
     addresses: given => ({ addresses: (given ?? []).map(({ street, city, region, postalCode, country }) => {
       const [line1, line2] = lines(street, 2);
-      return Object.fromEntries(Object.entries({ address_1: line1, address_2: line2, city, state: region, zipcode: postalCode, country }).filter(([, value]) => value));
+      return filled([['address_1', line1], ['address_2', line2], ['city', city], ['state', region], ['zipcode', postalCode], ['country', country]]);
     }) }), ownerId: 'unsupported' },
-  deals: { name: 'unsupported', amount: value => (value === null ? undefined : { value: Math.round(value * 100) }), currency: 'unsupported', status: 'unsupported', stageId: put('status_id'),
+  deals: { name: 'unsupported', amount: putAs('value', amount => Math.round(amount * 100)), currency: 'unsupported', status: 'unsupported', stageId: put('status_id'),
     pipelineId: putNew('pipeline_id'), closeDate: put('date_won'), companyId: putNew('lead_id'), contactId: put('contact_id'), ownerId: put('user_id') },
 }, own: (path, value) => (/^custom\.\w+$/u.test(path) ? { [path]: value } : undefined),
-request: (stream, json, id) => [`/${OBJECTS[stream]}/${id === undefined ? '' : `${id}/`}`, { method: id === undefined ? 'POST' : 'PUT', json }], id: answer => answer.id };
+request: (stream, json, id) => [`/${OBJECTS[stream]}/${id === undefined ? '' : `${id}/`}`, { method: id === undefined ? 'POST' : 'PUT', json }], id: 'id' };

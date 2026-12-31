@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, day, lines, not, number, put, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, lines, not, number, put, putAs, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -345,15 +345,15 @@ export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.
     ownerId: (fields, raw) => (call(raw) ? referenced(first(fields.created_by)) : author(raw)), ...made },
 } };
 
-const linkTo = (object: string) => (id: string) => [{ target_object: object, target_record_id: id }];
+const linkTo = (object: string) => (id: string) => ({ target_object: object, target_record_id: id });
+const byMember = (id: unknown) => ({ referenced_actor_type: 'workspace-member', referenced_actor_id: id });
 const putPersonName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => {
   const { first: firstName, last, full } = wholeName(all, creating);
   return { name: { first_name: firstName, last_name: last, full_name: full } };
 };
 // A location takes all its parts: https://docs.attio.com/rest-api/attribute-types/attribute-types-location, read 2026-12-31.
 const putLocation = (given: CrmValues['contacts']['addresses']): CrmRaw | undefined => {
-  if ((given?.length ?? 0) > 1) refused('addresses');
-  const at = given?.[0];
+  const [at] = atMost('addresses', 1, given);
   if (at === undefined) return undefined;
   const [line1, line2, line3, line4] = lines(at.street, 4);
   return { primary_location: { line_1: line1, line_2: line2, line_3: line3, line_4: line4, locality: at.city ?? null, region: at.region ?? null, postcode: at.postalCode ?? null,
@@ -365,16 +365,21 @@ const putLocation = (given: CrmValues['contacts']['addresses']): CrmRaw | undefi
  */
 export const attioCrmWriting: CrmWriting = { entry: attio, fields: {
   contacts: { firstName: putPersonName, lastName: putPersonName, emails: values => ({ email_addresses: values ?? [] }), phones: values => ({ phone_numbers: values ?? [] }), jobTitle: put('job_title'),
-    companyId: id => (id === null ? undefined : { company: linkTo('companies')(id) }), addresses: putLocation, ownerId: 'unsupported' },
-  companies: { name: put('name'), website: value => (value === null ? undefined : { domains: [value] }), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
-  deals: { name: put('name'), amount: put('value'), currency: 'unsupported', status: 'unsupported', stageId: id => (id === null ? undefined : { stage: { status: id } }), pipelineId: 'unsupported',
-    closeDate: 'unsupported', companyId: id => (id === null ? undefined : { associated_company: linkTo('companies')(id) }),
-    contactId: (id, creating) => (id === null || !creating ? undefined : { associated_people: linkTo('people')(id) }),
-    ownerId: id => (id === null ? undefined : { owner: { referenced_actor_type: 'workspace-member', referenced_actor_id: id } }) },
+    companyId: putAs('company', linkTo('companies')), addresses: putLocation, ownerId: 'unsupported' },
+  companies: { name: put('name'), website: putAs('domains', domain => [domain]), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
+  deals: { name: put('name'), amount: put('value'), currency: 'unsupported', status: 'unsupported', stageId: putAs('stage', status => ({ status })), pipelineId: 'unsupported',
+    closeDate: 'unsupported', companyId: putAs('associated_company', linkTo('companies')),
+    contactId: (id, creating) => (id === null || !creating ? undefined : { associated_people: [linkTo('people')(id)] }),
+    ownerId: putAs('owner', byMember) },
 }, own: (path, value) => {
-  const [slug = ''] = path.split('.');
-  return value === null || !/^[\w-]+$/u.test(slug) ? undefined : { [slug]: value };
-}, request: (stream, values, id) => [`/objects/${OBJECTS[stream]}/records${id === undefined ? '' : `/${id}`}`, { json: { data: { values } },
+  const [, slug, said] = /^([\w-]+)\.0(?:\.(.+))?$/u.exec(path) ?? [];
+  // A link needs the kind of record it leads to, which the path does not say.
+  if (value === null || slug === undefined || said === 'target_record_id') return undefined;
+  return { [slug]: said === 'referenced_actor_id' ? byMember(value) : value };
+}, request: (stream, values, id) => {
   // `PATCH` adds to a list, and `PUT` replaces it: https://docs.attio.com/rest-api/endpoint-reference/records/update-a-record-overwrite-multiselect-values, read 2026-12-31.
-  method: id === undefined ? 'POST' : 'email_addresses' in values || 'phone_numbers' in values ? 'PUT' : 'PATCH' }],
-id: answer => readPath(answer, 'data.id.record_id') };
+  // A website is one of a company's domains, so it goes before the others: with a list to replace beside it, they would be lost.
+  const whole = Object.entries(values).some(([slug, value]) => slug !== 'domains' && Array.isArray(value));
+  if (id !== undefined && whole && 'domains' in values) refused('website');
+  return [`/objects/${OBJECTS[stream]}/records${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : whole ? 'PUT' : 'PATCH', json: { data: { values } } }];
+}, id: 'data.id.record_id' };

@@ -121,7 +121,7 @@ await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] 
 - **Names:** Attio and Close keep a person's name whole, so an update takes `firstName` and `lastName` together.
 - **Without a `companyId`** Close makes a new lead for a contact or a deal. Attio links a person to the company of their email's domain, and makes it when there is none.
 - **In Pipedrive** a `jobTitle` and a contact's `addresses` are refused with a `403` where the account has no contact sync. Its reference does not say whether an update of `emails` or `phones` takes the old ones away. An `industry` is the number of an option.
-- **In Attio** a phone number starts with `+`, and a `country` has two letters. A Salesforce org may take only the countries and regions on its own list.
+- **In Attio** a phone number starts with `+`, and a `country` has two letters. A `website` is added before a company's other domains, so it cannot be given together with a list of the workspace's own. A link to a record in a field of its own is not written. A Salesforce org may take only the countries and regions on its own list.
 
 ## A CRM of your own
 

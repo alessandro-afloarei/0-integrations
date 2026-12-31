@@ -24,6 +24,7 @@ const OBJECTS: Readonly<Record<CrmWithObjects, CrmObjectList>> = { hubspot: hubs
 const WRITING: Readonly<Record<CrmProvider, CrmWriting>> = { attio: attioCrmWriting, close: closeCrmWriting, hubspot: hubspotCrmWriting, pipedrive: pipedriveCrmWriting,
   salesforce: salesforceCrmWriting, salesforcesandbox: salesforceCrmWriting };
 const hasObjects = (provider: string): provider is CrmWithObjects => Object.hasOwn(OBJECTS, provider);
+const isFielded = (stream: string): stream is CrmFielded => ['contacts', 'companies', 'deals'].includes(stream);
 const isProvider = (provider: string): provider is CrmProvider => Object.hasOwn(SHAPES, provider);
 
 // Any field of any stream: the shapes are checked field by field where they are written.
@@ -69,8 +70,8 @@ export function crmRecord<S extends Kind>(crm: string | CrmShape<never>, stream:
 export function crmFields<P extends string>(provider: Known<P, CrmProvider>, stream: CrmFielded | CustomStream, client: CrmReader): Promise<CrmField[]> {
   const object = stream.startsWith('custom:') ? stream.slice('custom:'.length) : undefined;
   if (object !== undefined && hasObjects(provider) && OBJECTS[provider].is(object)) return OBJECTS[provider].fields(client, object);
-  if (!isProvider(provider) || !['contacts', 'companies', 'deals'].includes(stream)) return Promise.reject(new TypeError(`crm_unsupported: ${provider} ${stream}`));
-  return FIELDS[provider](client, stream as CrmFielded);
+  if (!isProvider(provider) || !isFielded(stream)) return Promise.reject(new TypeError(`crm_unsupported: ${provider} ${stream}`));
+  return FIELDS[provider](client, stream);
 }
 
 /**
@@ -106,14 +107,16 @@ export function crmGaps<S extends Kind, P extends string = string>(crm: Crm<P, S
   return Object.fromEntries(gaps) as Partial<Record<Exclude<keyof CrmRecordOf<S>, 'id' | 'raw'>, CrmGap>>;
 }
 
-async function write<S extends CrmFielded>(provider: string, stream: S, client: CrmWriter, values: CrmValues[S], options: Pick<RequestOptions, 'signal' | 'retry'>, id?: string): Promise<CrmRaw> {
-  if (!isProvider(provider) || !['contacts', 'companies', 'deals'].includes(stream)) throw new TypeError(`crm_unsupported: ${provider} ${stream}`);
-  const { entry, fields, own, request } = WRITING[provider], creating = id === undefined;
+type WriteOptions = Pick<RequestOptions, 'signal' | 'retry'>;
+// Answers with the id of the record that was made, where the answer has one.
+async function write<S extends CrmFielded>(provider: string, stream: S, client: CrmWriter, values: CrmValues[S], options: WriteOptions, id?: string): Promise<string | null> {
+  if (!isProvider(provider) || !isFielded(stream)) throw new TypeError(`crm_unsupported: ${provider} ${stream}`);
+  const { entry, fields, own, request, id: at } = WRITING[provider], creating = id === undefined;
   // It goes into the address of the request.
   if (id !== undefined && !/^[\w-]+$/u.test(id)) throw new TypeError('crm_id_invalid');
   const { custom = {}, ...common } = values, puts = new Map(Object.entries<Puts<never, CrmValues[S]> | 'unsupported'>(fields[stream]));
   // What a form leaves empty is empty text, or a list of nothing. A new record is empty there without it, whatever the CRM has a place for.
-  const given = (all: object) => Object.entries(all).map(([name, value]: [string, unknown]) => [name, value === '' ? null : value] as const)
+  const given = (all: object) => Object.entries(all).map(([name, value]: [string, unknown]) => [name, value === '' ? null : Array.isArray(value) ? value.filter(item => item !== '') : value] as const)
     .filter(([, value]) => value !== undefined && !(creating && (value === null || (Array.isArray(value) && value.length === 0))));
   const body: Record<string, unknown> = {};
   for (const [name, value] of given(common)) {
@@ -131,7 +134,7 @@ async function write<S extends CrmFielded>(provider: string, stream: S, client: 
   if (Object.keys(body).length === 0) throw new TypeError('crm_values_missing');
   const [path, asked] = request(stream, body, id), response = await client.request(path, { ...asked, ...options }), error = classify(entry, response);
   if (error) throw error;
-  return isRecord(response.data) ? response.data : {};
+  return text(readPath(response.data, at));
 }
 
 /**
@@ -140,8 +143,8 @@ async function write<S extends CrmFielded>(provider: string, stream: S, client: 
  * What the account itself requires is refused by the provider, as a `ProviderHttpError`.
  */
 export async function crmCreate<S extends CrmFielded, P extends string>(provider: Known<P, CrmProvider>, stream: S, client: CrmWriter, values: CrmValues[S],
-  options: Pick<RequestOptions, 'signal' | 'retry'> = {}): Promise<{ id: string }> {
-  const answer = await write(provider, stream, client, values, options), id = isProvider(provider) ? text(WRITING[provider].id(answer)) : null;
+  options: WriteOptions = {}): Promise<{ id: string }> {
+  const id = await write(provider, stream, client, values, options);
   // Made, with an answer that does not say which.
   if (id === null) throw new ProviderHttpError('invalid_response', null);
   return { id };
@@ -152,6 +155,6 @@ export async function crmCreate<S extends CrmFielded, P extends string>(provider
  * Throws as `crmCreate` does, also for a field the CRM takes only when a record is made, or has no stated way to empty.
  */
 export async function crmUpdate<S extends CrmFielded, P extends string>(provider: Known<P, CrmProvider>, stream: S, client: CrmWriter, id: string, values: CrmValues[S],
-  options: Pick<RequestOptions, 'signal' | 'retry'> = {}): Promise<void> {
+  options: WriteOptions = {}): Promise<void> {
   await write(provider, stream, client, values, options, id);
 }

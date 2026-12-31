@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, day, flag, not, number, percent, put, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, filled, flag, not, number, percent, put, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
@@ -202,17 +202,13 @@ export const pipedriveCrmShape: CrmShape = { streams: {
 } };
 
 // An id is a whole number in Pipedrive, which refuses one sent as text: https://pipedrive.readme.io/docs/pipedrive-api-v2-migration-guide, read 2026-12-31.
-const putId = (field: string, name: string, empty?: null) => (value: string | null): CrmRaw | undefined => {
-  if (value === null) return empty === undefined ? undefined : { [name]: null };
-  return { [name]: /^\d{1,15}$/u.test(value) ? Number(value) : refused(field) };
-};
+const putId = (field: string, name: string, empty?: null) => (value: string | null) =>
+  put(name, empty)(value === null ? null : /^\d{1,15}$/u.test(value) ? Number(value) : refused(field));
 const putAll = (name: string) => (values: readonly string[] | null) => ({ [name]: (values ?? []).map((value, index) => ({ value, primary: index === 0 })) });
 // The whole address as one text, without which its parts are refused. An empty one is emptied.
 const putAddress = (name: string) => (given: CrmValues['contacts']['addresses']): CrmRaw => {
-  if ((given?.length ?? 0) > 1) refused('addresses');
-  const { street, city, region, postalCode, country } = given?.[0] ?? {}, value = texts([street?.replaceAll('\n', ', '), postalCode, city, region, country]).join(', ');
-  return { [name]: value === '' ? {} : { value, ...street && { route: street }, ...city && { locality: city }, ...region && { admin_area_level_1: region },
-    ...postalCode && { postal_code: postalCode }, ...country && { country } } };
+  const { street, city, region, postalCode, country } = atMost('addresses', 1, given)[0] ?? {}, value = texts([street?.replaceAll('\n', ', '), postalCode, city, region, country]).join(', ');
+  return { [name]: value === '' ? {} : filled([['value', value], ['route', street], ['locality', city], ['admin_area_level_1', region], ['postal_code', postalCode], ['country', country]]) };
 };
 /**
  * @internal Written through `crmCreate` and `crmUpdate`. A new person takes both parts of a name or neither, and only the fields that say so can be emptied. A job title and a
@@ -233,4 +229,4 @@ export const pipedriveCrmWriting: CrmWriting = { entry: pipedrive, fields: {
   const custom = Object.entries(fields).filter(([name]) => name.startsWith('custom_fields.')).map(([name, value]): [string, unknown] => [name.slice('custom_fields.'.length), value]);
   const json = { ...Object.fromEntries(Object.entries(fields).filter(([name]) => !name.startsWith('custom_fields.'))), ...custom.length > 0 && { custom_fields: Object.fromEntries(custom) } };
   return [`/v2/${PATHS[stream]}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json }];
-}, id: answer => (isRecord(answer.data) ? answer.data.id : null) };
+}, id: 'data.id' };

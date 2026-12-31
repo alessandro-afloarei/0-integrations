@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, day, flag, number, percent, put, putEach, putNew, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
+import { address, atMost, day, filled, flag, number, percent, put, putEach, putNew, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
@@ -164,12 +164,11 @@ export const salesforceCrmShape: CrmShape = { streams: {
 }, custom: shared };
 
 const postalPut = (kinds: readonly string[]) => (given: CrmValues['contacts']['addresses'], creating: boolean): CrmRaw => {
-  if ((given?.length ?? 0) > kinds.length) refused('addresses');
-  return Object.fromEntries(kinds.flatMap((kind, index) => {
-    const { street, city, region, postalCode, country } = given?.[index] ?? {};
-    return Object.entries({ Street: street, City: city, State: region, PostalCode: postalCode, Country: country })
-      .flatMap(([part, value]): [string, string | null][] => (value ? [[`${kind}${part}`, value]] : creating ? [] : [[`${kind}${part}`, null]]));
-  }));
+  const addresses = atMost('addresses', kinds.length, given);
+  return filled(kinds.flatMap((kind, index) => {
+    const { street, city, region, postalCode, country } = addresses[index] ?? {};
+    return [[`${kind}Street`, street], [`${kind}City`, city], [`${kind}State`, region], [`${kind}PostalCode`, postalCode], [`${kind}Country`, country]] as const;
+  }), creating ? undefined : null);
 };
 /**
  * @internal Written through `crmCreate` and `crmUpdate`. `null` empties a field: https://developer.salesforce.com/docs/platform/api-rest/guide/dome-update-fields.html.
@@ -186,4 +185,4 @@ export const salesforceCrmWriting: CrmWriting = { entry: salesforce, fields: {
 }, // Several values of one field are joined with a semicolon.
 own: (path, value) => (FIELD.test(path) ? { [path]: Array.isArray(value) ? value.join(';') : value } : undefined),
 request: (stream, fields, id) => [`${salesforce.operations['objects.list'].path}/${STREAMS[stream].object}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json: fields }],
-id: answer => answer.id };
+id: 'id' };

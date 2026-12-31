@@ -65,7 +65,7 @@ describe.each(PROVIDERS)('writing to %s', provider => {
     expect(read).toMatchObject(without(values, unread));
     for (const name of lacks) await expect(crmCreate(provider, stream, api, { [name]: (WHOLE[stream] as Json)[name] })).rejects.toThrow(new TypeError(`crm_field_unsupported: ${provider} ${stream} ${name}`));
     await expect(crmCreate(provider, stream, api, { nmae: 'x' } as CrmValues[typeof stream])).rejects.toThrow(`crm_field_unsupported: ${provider} ${stream} nmae`);
-    for (const nothing of [{}, { name: undefined }, { ownerId: null }, { ownerId: '' }, { addresses: [] }, { custom: {} }, { custom: { a: '' } }]) await expect(crmCreate(provider, stream, api, nothing as CrmValues[typeof stream])).rejects.toThrow(new TypeError('crm_values_missing'));
+    for (const nothing of [{}, { name: undefined }, { ownerId: null }, { ownerId: '' }, { addresses: [] }, { emails: [''] }, { custom: {} }, { custom: { a: '' } }]) await expect(crmCreate(provider, stream, api, nothing as CrmValues[typeof stream])).rejects.toThrow(new TypeError('crm_values_missing'));
     expect(sent).toHaveLength(1);
   });
 
@@ -95,6 +95,7 @@ test('each request is the one the provider\'s reference shows', async () => {
   expect(await wrote('hubspot', api => crmUpdate('hubspot', 'contacts', api, '7', { phones: ['1'], jobTitle: null }))).toEqual({
     method: 'PATCH', path: '/crm/objects/2026-09/contacts/7', body: { properties: { phone: '1', mobilephone: '', jobtitle: '' } } });
   expect(await wrote('hubspot', api => crmUpdate('hubspot', 'contacts', api, '7', { jobTitle: '' }))).toMatchObject({ body: { properties: { jobtitle: '' } } });
+  expect(await wrote('close', api => crmUpdate('close', 'contacts', api, 'cont_1', { emails: ['a@b.test', ''], phones: [''] }))).toMatchObject({ body: { emails: [{ email: 'a@b.test' }], phones: [] } });
   expect(await wrote('salesforce', api => crmUpdate('salesforce', 'contacts', api, '7', { jobTitle: '' }))).toMatchObject({ body: { Title: null } });
   expect(await wrote('salesforce', api => crmCreate('salesforce', 'contacts', api, { lastName: 'Doe' }))).toEqual({ method: 'POST', path: '/services/data/v67.0/sobjects/Contact', body: { LastName: 'Doe' } });
   expect(await wrote('pipedrive', api => crmCreate('pipedrive', 'contacts', api, { firstName: 'Jane', emails: ['a@b.test', 'c@d.test'], companyId: '9' }))).toEqual({
@@ -135,12 +136,20 @@ test('a value that would lose something is refused: more than the provider keeps
 test('the account\'s own fields go by the path a customer chose, and never over a common one', async () => {
   const cases: [Name, string, unknown, Json][] = [['hubspot', 'my_tier', ['a', 'b'], { properties: { my_tier: 'a;b' }, associations: [] }], ['hubspot', 'contact', true, { properties: { contact: 'true' }, associations: [] }],
     ['salesforce', 'Tier__c', 'gold', { Tier__c: 'gold' }], ['pipedrive', 'custom_fields.abc1', 7, { custom_fields: { abc1: 7 } }], ['pipedrive', 'custom_fields.abc1.value', 7, { custom_fields: { abc1: { value: 7 } } }],
-    ['attio', 'my_tier.0.value', 'gold', { data: { values: { my_tier: 'gold' } } }], ['close', 'custom.cf_1', 'gold', { 'custom.cf_1': 'gold' }]];
+    ['attio', 'my_tier.0.value', 'gold', { data: { values: { my_tier: 'gold' } } }], ['attio', 'sponsor.0.referenced_actor_id', 'm1', { data: { values: { sponsor: { referenced_actor_type: 'workspace-member', referenced_actor_id: 'm1' } } } }], ['close', 'custom.cf_1', 'gold', { 'custom.cf_1': 'gold' }]];
   for (const [provider, path, value, body] of cases) {
     const { api, last } = account(provider);
     await crmCreate(provider, 'companies', api, { custom: { [path]: value } });
     expect(last().body).toEqual(body);
   }
+  // A list of the workspace's own replaces the old one too, and must not take a company's other domains with it.
+  const workspace = account('attio');
+  await crmUpdate('attio', 'companies', workspace.api, '7', { custom: { 'tags.0.option.title': ['a', 'b'] } });
+  expect(workspace.last()).toMatchObject({ method: 'PUT', body: { data: { values: { tags: ['a', 'b'] } } } });
+  await expect(crmUpdate('attio', 'companies', workspace.api, '7', { website: 'lumen.test', custom: { 'tags.0.option.title': ['a'] } })).rejects.toThrow('crm_value_invalid: website');
+  await expect(crmUpdate('attio', 'companies', workspace.api, '7', { custom: { 'parent.0.target_record_id': 'r1' } })).rejects.toThrow('crm_field_unsupported: attio companies parent.0.target_record_id');
+  await crmUpdate('attio', 'companies', workspace.api, '7', { website: 'lumen.test' });
+  expect([workspace.last().method, workspace.sent.length]).toEqual(['PATCH', 2]);
   const { api, sent } = account('salesforce');
   await expect(crmCreate('salesforce', 'companies', api, { name: 'Lumen', custom: { Name: 'Other' } })).rejects.toThrow(new TypeError('crm_field_twice: Name'));
   await expect(crmCreate('salesforce', 'companies', api, { custom: { 'a.b': 1 } })).rejects.toThrow('crm_field_unsupported: salesforce companies a.b');
