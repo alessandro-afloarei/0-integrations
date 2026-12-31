@@ -31,10 +31,11 @@ export class ProviderHttpError extends Error {
   }
 }
 
-/** @internal The same error, of a call that became something else. The first may be another call's too, so it is left as it is. */
-export function withOutcome(error: ProviderHttpError, outcome: Outcome): ProviderHttpError {
-  const { code, status, detail, retryAfterMs, requestId, cause } = error;
-  return Object.assign(new ProviderHttpError(code, status, detail, { retryAfterMs, requestId, outcome }), { cause: cause ?? error });
+/** @internal What an error from outside the call, such as that of a token's renewal, is to the call. It may be another call's too, so it is left as it is and is the cause. */
+export function withOutcome(error: unknown, outcome: Outcome): unknown {
+  if (!(error instanceof ProviderHttpError) || error.outcome === outcome) return error;
+  const { code, status, detail, retryAfterMs, requestId } = error;
+  return Object.assign(new ProviderHttpError(code, status, detail, { retryAfterMs, requestId, outcome }), { cause: error });
 }
 
 export class GrantRevoked extends Error {

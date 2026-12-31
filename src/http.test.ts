@@ -105,7 +105,12 @@ describe('what became of a call', () => {
     expect(await answers([status(500)], { pace: () => (paces++ === 0 ? Promise.resolve(0) : Promise.reject(limited)) })).toBe('unknown');
     expect(limited.outcome).toBe('refused');
     let sent = 0;
-    expect(await outcomeOf(api(() => (sent++ === 0 ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(refusal())), {}, entry).json('/x', again))).toBe('unknown');
+    const guarded = await api(() => (sent++ === 0 ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(refusal())), {}, entry).json('/x', again).catch((error: unknown) => error);
+    expect([refused(guarded), guarded]).toEqual([true, expect.objectContaining({ outcome: 'unknown', detail: 'address_blocked' })]);
+    // Another's error is never written on, and is the cause with a cause of its own.
+    const inner = new Error('inner'), renewal = Object.assign(new ProviderHttpError('unavailable', 503), { cause: inner });
+    await expect(api(() => Promise.resolve(new Response('{}')), { token: () => Promise.reject(renewal) }).json('/x', write)).rejects.toMatchObject({ outcome: 'not_sent', cause: renewal });
+    expect([renewal.outcome, renewal.cause]).toEqual(['unknown', inner]);
   });
 
   test('the error has what the provider calls the request, where that is an id and holds no secret', async () => {

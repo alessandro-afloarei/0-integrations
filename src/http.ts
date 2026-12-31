@@ -423,9 +423,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   // A provider's stated wait moves every caller's clock, so it is held no longer than a client itself would wait for it.
   const holdCap = paceMs(entry.http.retry?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS);
   const maxWaitMs = holdCap || DEFAULT_MAX_WAIT_MS;
-  async function pace(signal?: AbortSignal): Promise<void> {
+  const askPace = (ask: PaceAsk, progress: Progress, signal?: AbortSignal) => unlessAborted(input.pace?.(ask).catch((error: unknown) => {
+    throw progress.unsure ? withOutcome(error, 'unknown') : error;
+  }) ?? Promise.resolve(0), signal);
+  async function pace(progress: Progress, signal?: AbortSignal): Promise<void> {
     if (input.pace) {
-      const shared = await unlessAborted(input.pace({ maxWaitMs }), signal);
+      const shared = await askPace({ maxWaitMs }, progress, signal);
       if (shared > maxWaitMs) throw new ProviderHttpError('rate_limited', null, 'paced', { retryAfterMs: shared, outcome: 'not_sent' });
       if (shared > 0) await sleep(shared, signal);
       return;
@@ -434,14 +437,14 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     nextSend = Math.max(nextSend, Date.now()) + minIntervalMs;
     if (gap > 0) await sleep(gap, signal);
   }
-  const hold = async (error: ProviderHttpError, signal?: AbortSignal) => {
+  const hold = async (error: ProviderHttpError, progress: Progress, signal?: AbortSignal) => {
     const holdMs = Math.min(paceMs(error.retryAfterMs || retry.defaultWaitMs), holdCap);
-    if (input.pace && holdMs > 0) await unlessAborted(input.pace({ holdMs }), signal);
+    if (input.pace && holdMs > 0) await askPace({ holdMs }, progress, signal);
   };
-  const holdLimit = async (response: ProviderResponse, signal?: AbortSignal) => {
+  const holdLimit = async (response: ProviderResponse, progress: Progress, signal?: AbortSignal) => {
     const error = classify(entry, response);
     if (!(error instanceof ProviderHttpError) || error.code !== 'rate_limited') return;
-    try { await hold(error, signal); } catch (cause) { error.cause = cause; throw error; }
+    try { await hold(error, progress, signal); } catch (cause) { error.cause = cause; throw error; }
   };
 
   async function send(url: URL, { header: credential, sign }: Credential, { method, headers: prepared, body, limit, signal, download, progress }: Prepared,
@@ -449,7 +452,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
     for (let retryCount = 0; ; retryCount++) {
       if (signal?.aborted) throw unavailable('not_sent');
-      await pace(signal);
+      await pace(progress, signal);
       if (signal?.aborted) throw unavailable('not_sent');
       const headers = sign === undefined ? baseHeaders : new Headers(baseHeaders);
       if (sign !== undefined) for (const [name, value] of sign(method, url, headers)) headers.set(name, value);
@@ -529,7 +532,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
                   const fallback = limited ? retry.defaultWaitMs : backoffMs(retry.maxWaitMs, retryCount);
                   const waitMs = Math.min(Math.max(stated ?? fallback, own), retry.maxWaitMs);
                   release();
-                  if (limited && error instanceof ProviderHttpError) await hold(error, signal);
+                  if (limited && error instanceof ProviderHttpError) await hold(error, progress, signal);
                   await sleep(waitMs, signal);
                   continue;
                 }
@@ -596,7 +599,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!left) for (const [name, value] of query) sent.searchParams.set(name, value);
       else if (query.length > 0) sent.search = sent.search.slice(1).split('&').filter(pair => !query.some(([name]) => new URLSearchParams(pair).has(name))).join('&');
       const response: ProviderResponse = await (left ? send(sent, {}, away(), input.foreignFetch ?? guardedFetch, true) : send(sent, credential, prepared));
-      if (!left && input.pace && (response.status < 200 || response.status > 299 || entry.errors?.failed !== undefined)) await holdLimit(sentWith(response, rendered()), prepared.signal);
+      if (!left && input.pace && (response.status < 200 || response.status > 299 || entry.errors?.failed !== undefined)) await holdLimit(sentWith(response, rendered()), prepared.progress, prepared.signal);
       const link: { text: string; url: URL } | undefined = !left && response.status >= 200 && response.status <= 299 && prepared.link !== undefined
         ? linkIn(sentWith(response, rendered()), prepared.link) : undefined;
       const next: URL | null = hop < MAX_REDIRECTS ? redirectTarget(url, left || link !== undefined ? 'GET' : prepared.method,
@@ -658,7 +661,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const reader = readToken ??= tokenReader(input.token);
     // What a renewal fails with is about the renewal. The call itself was not sent, or was refused for its old token.
     const token = (rejected?: Parameters<typeof reader>[0]) => reader(rejected).catch((error: unknown) => {
-      throw error instanceof ProviderHttpError ? withOutcome(error, progress.sent ? 'refused' : 'not_sent') : error;
+      throw withOutcome(error, progress.unsure ? 'unknown' : progress.sent ? 'refused' : 'not_sent');
     });
     try {
       let used = await token();
@@ -676,7 +679,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (used.revoked && entry.errors?.revoked && classify(entry, response) instanceof GrantRevoked) await used.revoked();
       return response;
     } catch (error) {
-      throw progress.unsure && error instanceof ProviderHttpError && error.outcome !== 'unknown' ? withOutcome(error, 'unknown') : error;
+      // Made for this call, and still what it was: the guard's refusal, or a limit with its own wait.
+      throw progress.unsure && error instanceof ProviderHttpError ? Object.assign(error, { outcome: 'unknown' }) : error;
     }
   };
 
