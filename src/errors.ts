@@ -7,8 +7,12 @@ export type ProviderErrorCode = 'rejected' | 'rate_limited' | 'unavailable' | 'n
 export type Outcome = 'not_sent' | 'refused' | 'unknown';
 
 // Sure only where the provider said no. A 408, a 5xx or a redirect may come after the work was done, and so may an answer that cannot be read. A 501 is of a call it does not have.
-const outcomeOf = (code: ProviderErrorCode, status: number | null): Outcome => (status === 501 ? 'refused'
-  : code === 'unavailable' || code === 'invalid_response' || (status === null ? code === 'request_failed' : status >= 500 || (status >= 300 && status < 400)) ? 'unknown' : 'refused');
+function outcomeOf(code: ProviderErrorCode, status: number | null): Outcome {
+  if (status === 501) return 'refused';
+  if (code === 'unavailable' || code === 'invalid_response') return 'unknown';
+  if (status === null) return code === 'request_failed' ? 'unknown' : 'refused';
+  return status >= 500 || (status >= 300 && status < 400) ? 'unknown' : 'refused';
+}
 
 export class ProviderHttpError extends Error {
   readonly retryAfterMs: number | null;

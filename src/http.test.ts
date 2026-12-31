@@ -61,7 +61,9 @@ describe('what became of a call', () => {
     expect(await outcomeOf(api(never).json('/x', { ...write, headers: { 'bad name': 'x' } }))).toBe('not_sent');
     expect(await outcomeOf(api(guardedFetch, {}, defineProvider({ ...baseEntry, http: { baseUrl: 'https://127.0.0.1' } })).json('/x', write))).toBe('not_sent');
     // The renewal of its token may have been done, and it was not.
-    expect([refresh.outcome, await outcomeOf(api(never, { token: () => Promise.reject(refresh) }).json('/x', write))]).toEqual(['unknown', 'not_sent']);
+    const renewing = api(never, { token: () => Promise.reject(refresh) }).json('/x', write);
+    await expect(renewing).rejects.toMatchObject({ code: 'unavailable', status: 503, outcome: 'not_sent', cause: refresh });
+    expect(refresh.outcome).toBe('unknown');
     expect(never).not.toHaveBeenCalled();
     const stale = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
     expect(await outcomeOf(api(stale, { token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(new ProviderHttpError('unavailable', 503))) }).json('/x', write))).toBe('refused');
@@ -85,7 +87,7 @@ describe('what became of a call', () => {
 
   test('the error has what the provider calls the request, where that is an id and holds no secret', async () => {
     const idOf = (headers: Record<string, string>) => api(() => Promise.resolve(new Response('{}', { status: 400, headers })), { token: 'sek-ret' }).json('/x').catch((error: unknown) => (error as ProviderHttpError).requestId);
-    expect(await Promise.all([idOf({ 'request-id': 'req_a.1' }), idOf({ 'x-hubspot-correlation-id': '0-1:2' }), idOf({ 'cf-ray': 'ray', 'x-request-id': 'own' }), idOf({}),
+    expect(await Promise.all([idOf({ 'request-id': 'req_a.1' }), idOf({ 'x-hubspot-correlation-id': '0-1:2' }), idOf({ 'x-correlation-id': 'other', 'x-request-id': 'own' }), idOf({}),
       idOf({ 'x-request-id': 'has a space' }), idOf({ 'x-request-id': 'x'.repeat(129) }), idOf({ 'x-request-id': 'for-sek-ret' }), idOf({ 'x-request-id': '' , 'request-id': 'second' })]))
       .toEqual(['req_a.1', '0-1:2', 'own', null, null, null, null, 'second']);
   });

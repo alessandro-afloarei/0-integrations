@@ -8,11 +8,12 @@ import { holds, readPath, textOf, type Answer } from './rules.js';
 const statusCode = (s: number): ProviderErrorCode => s === 401 || s === 403 ? 'rejected'
   : s === 404 ? 'not_found' : s === 429 ? 'rate_limited' : s === 408 || s >= 500 ? 'unavailable' : 'request_failed';
 
+// As it is, trimmed, and as `safeDetail` writes it.
+const holdsSecret = (text: string, secrets: readonly string[]) => secrets.flatMap(secret => [secret, secret.trim(), secret.trim().replaceAll('/', '.')])
+  .some(secret => secret.trim() !== '' && text.includes(secret));
 export function safeDetail(code: string, secrets: readonly string[] = []): string | null {
   const detail = code.replaceAll('/', '.');
-  const holdsSecret = secrets.flatMap(secret => [secret, secret.trim().replaceAll('/', '.')])
-    .some(secret => secret.trim() !== '' && (code.includes(secret) || detail.includes(secret)));
-  return /^[\w.-]{1,64}$/u.test(detail) && !holdsSecret ? detail : null;
+  return /^[\w.-]{1,64}$/u.test(detail) && !holdsSecret(code, secrets) && !holdsSecret(detail, secrets) ? detail : null;
 }
 
 const credentials = new WeakMap<ProviderResponse, readonly string[]>();
@@ -24,10 +25,10 @@ export const sentWith = (response: ProviderResponse, sent: readonly string[]): P
 
 // The names providers give the header with the id of a request.
 const REQUEST_ID = ['x-request-id', 'request-id', 'x-requestid', 'x-hubspot-correlation-id', 'x-github-request-id', 'x-slack-req-id', 'x-amzn-requestid', 'x-amz-request-id',
-  'x-ms-request-id', 'x-zendesk-request-id', 'twilio-request-id', 'xero-correlation-id', 'intuit_tid', 'x-correlation-id', 'cf-ray'];
+  'x-ms-request-id', 'x-zendesk-request-id', 'twilio-request-id', 'xero-correlation-id', 'intuit_tid', 'x-correlation-id'];
 export function requestIdOf(response: ProviderResponse): string | null {
-  const id = REQUEST_ID.map(name => response.headers.get(name)).find(value => value !== null && value !== '') ?? null;
-  return id !== null && /^[\w.:+/=-]{1,128}$/u.test(id) && !(credentials.get(response) ?? []).some(secret => secret.trim() !== '' && id.includes(secret.trim())) ? id : null;
+  const id = REQUEST_ID.map(name => textOf(response.headers.get(name))).find(value => value !== null) ?? '';
+  return /^[\w.:+/=-]{1,128}$/u.test(id) && !holdsSecret(id, credentials.get(response) ?? []) ? id : null;
 }
 
 export function responseJson(entry: Pick<Entry, 'http' | 'errors'>, response: ProviderResponse): unknown {

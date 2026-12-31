@@ -94,9 +94,8 @@ const neverConnected = (error: unknown): boolean => {
     return code === 'UND_ERR_CONNECT_TIMEOUT' || syscall === 'connect' || syscall === 'getaddrinfo' || (Array.isArray(errors) && errors.length > 0 && errors.every(neverConnected)) || neverConnected(cause);
   } catch { return false; }
 };
-// The requests that were handed to `fetch`.
-const handed = new WeakSet<Request>();
-const unsent = (code: 'unavailable' | 'request_failed') => new ProviderHttpError(code, null, null, { outcome: 'not_sent' });
+const unsent = () => new ProviderHttpError('request_failed', null, null, { outcome: 'not_sent' });
+const unavailable = (outcome: Outcome) => new ProviderHttpError('unavailable', null, null, { outcome });
 const isErrorResponse = (answer: Response) => {
   try { return Reflect.get(Response.prototype, 'type', answer) === 'error' && Reflect.get(Response.prototype, 'status', answer) === 0; }
   catch { return false; }
@@ -184,7 +183,7 @@ function headerSet(...lists: Iterable<[string, string]>[]): Headers {
     for (const list of lists) for (const [name, value] of list) headers.set(name, value);
     return headers;
   } catch {
-    throw unsent('request_failed');
+    throw unsent();
   }
 }
 
@@ -361,7 +360,7 @@ function callUrl(entry: Entry, { url: baseUrl, origin }: { url: string; origin: 
   if (path !== '' && !path.startsWith('/') && !path.startsWith('?')) throw new TypeError('url_path_relative');
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   for (const name of credentialQuery(entry)) url.searchParams.delete(name);
-  if (signsEach(entry) && !signable(url)) throw unsent('request_failed');
+  if (signsEach(entry) && !signable(url)) throw unsent();
   return url;
 }
 
@@ -448,10 +447,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // Of the attempts before this one: once one may have been done, no later one makes that sure.
     let before: Outcome = 'not_sent';
     for (let retryCount = 0; ; retryCount++) {
-      const ending = (outcome: Outcome) => new ProviderHttpError('unavailable', null, null, { outcome: before === 'unknown' ? before : outcome });
-      if (signal?.aborted) throw ending(before);
+      if (signal?.aborted) throw unavailable(before);
       await pace(before, signal);
-      if (signal?.aborted) throw ending(before);
+      if (signal?.aborted) throw unavailable(before);
       const headers = sign === undefined ? baseHeaders : new Headers(baseHeaders);
       if (sign !== undefined) for (const [name, value] of sign(method, url, headers)) headers.set(name, value);
       const attempt = new AbortController();
@@ -459,6 +457,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       let timer: ReturnType<typeof setTimeout> | undefined;
       let ended = false;
       let invalid = false;
+      let sent = false as boolean;
       let kept: Response | undefined;
       const clear = () => { clearTimeout(timer); timer = undefined; };
       // A body being read is locked, and cancelling it only rejects: the reader ends it.
@@ -468,8 +467,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       let respHeaders: Headers;
       try {
         const fetched = Promise.resolve().then(() => {
-          if (combined.aborted) throw ending(before);
-          handed.add(req);
+          if (combined.aborted) throw unavailable(before);
+          sent = true;
           return fetch(req);
         }).then(raw => {
           if (ended && Object.prototype.toString.call(raw) === '[object Response]') void raw.body?.cancel().catch(() => undefined);
@@ -494,8 +493,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         clear();
         ended = true;
         release();
-        const outcome: Outcome = !handed.has(req) ? before : neverConnected(error) ? 'not_sent' : 'unknown';
-        if (signal?.aborted) throw ending(outcome);
+        const outcome: Outcome = before === 'unknown' || !sent ? before : neverConnected(error) ? 'not_sent' : 'unknown';
+        if (signal?.aborted) throw unavailable(outcome);
         if (invalid) throw error;
         if (refused(error)) throw error;
         if (isForeign) throw new ProviderHttpError('request_failed', null, 'redirect_host_answered');
@@ -504,7 +503,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
           await sleep(backoffMs(retry.maxWaitMs, retryCount), signal);
           continue;
         }
-        throw ending(outcome);
+        throw unavailable(outcome);
       }
       let reading: Promise<string | null | undefined> | undefined;
       const answered = (maxBytes = MAX_ANSWER_BYTES) => (reading ??= kept ? bodyText(kept, timeoutMs, maxBytes) : Promise.resolve(''));
@@ -631,11 +630,11 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const { method = 'GET', query = {}, headers: own = {}, idempotent, signal, json, form, parts, file } = call;
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
-    if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw unsent('request_failed');
+    if ([json, form, parts, file].filter(body => body !== undefined).length > 1) throw unsent();
     const boundary = parts === undefined ? undefined : `0-integrations-${randomUUID()}`;
     const body = form !== undefined ? new URLSearchParams(form).toString() : boundary !== undefined ? multipartBody(parts ?? [], boundary)
       : file ?? (json === undefined ? undefined : JSON.stringify(json));
-    if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw unsent('request_failed');
+    if ((body !== undefined && bodiless(method)) || (sigv4 && body instanceof Blob)) throw unsent();
     checkCredential(entry, values);
     const checked = filledHeaders(entry, values, beforeSave, 'client', 'app-key');
     const { clientId, appKey } = input;
@@ -659,7 +658,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const reader = readToken ??= tokenReader(input.token);
     // What a renewal fails with is about the renewal. The call itself was not sent, or was refused for its old token.
     const token = (rejected?: Parameters<typeof reader>[0]) => reader(rejected).catch((error: unknown) => {
-      throw error instanceof ProviderHttpError ? Object.assign(error, { outcome: rejected === undefined ? 'not_sent' : 'refused' }) : error;
+      if (!(error instanceof ProviderHttpError)) throw error;
+      const { code, status, detail, retryAfterMs, requestId } = error;
+      throw Object.assign(new ProviderHttpError(code, status, detail, { retryAfterMs, requestId, outcome: rejected === undefined ? 'not_sent' : 'refused' }), { cause: error });
     });
     let used = await token();
     let response = await sendAs(used.token);
