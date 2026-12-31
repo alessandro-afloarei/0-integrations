@@ -361,7 +361,7 @@ describe('the HubSpot source', () => {
 
   test('it has six streams that read changes, and the owners and the stages, read in full each time, at five searches a second', () => {
     const { streams, wakes, ...source } = hubspotCrm();
-    expect(source).toEqual({ entry: hubspot, fieldAt: expect.any(Function) as unknown, minIntervalMs: 200 });
+    expect(source).toEqual({ entry: hubspot, fieldAt: expect.any(Function) as unknown, custom: expect.any(Function) as unknown, minIntervalMs: 200 });
     expect(wakes).toBeTypeOf('function');
     expect(Object.entries(streams).map(([name, { changes, stable }]) => [name, changes, stable]))
       .toEqual([['contacts', true, false], ['companies', true, false], ['deals', true, false], ['owners', false, false], ['stages', false, true], ['notes', true, false], ['tasks', true, false], ['activities', true, false]]);
@@ -394,6 +394,29 @@ describe('the HubSpot source', () => {
       { portalId: 33, subscriptionType: 'conversation.newMessage' }, { portalId: 33, subscriptionType: 'constructor.creation' }, { portalId: 33, subscriptionType: 'contacts' },
       { portalId: 33 }, { subscriptionType: 'contact.creation' }, { portalId: null, subscriptionType: 'contact.creation' }, 'contact.creation', null)).toEqual([]);
     for (const body of [undefined, null, 'text', { portalId: 33, subscriptionType: 'contact.creation' }]) expect(hubspotCrm().wakes?.(body)).toEqual([]);
+  });
+
+  test('a kind of record the account made is searched by its type id and read with every property, as the others are, and a name that is no type id has no stream', async () => {
+    const cars = [record(1, { make: 'Nissan', price: '' }), record(2, { make: 'Ford' }, '2025-01-01T00:00:00.000Z')], routes = fakeHubSpot({ ...data, customObjects: { '2-3465404': { name: 'car', label: 'Cars', records: cars, properties: ['make', 'price', 'hs_v2_time_in_current_stage'] } } });
+    const pagesOf = async (from: Checkpoint | null) => {
+      const fake = fakeFetch(routes), pages: StreamPage[] = [];
+      for await (const page of hubspotCrm({ properties: { contacts: ['email'] } }).custom('2-3465404')?.pages(client(hubspot, { token: 'token', fetch: dated(fake.fetch) }), { args: {}, from, lookbackMs: 300_000, signal: new AbortController().signal }) ?? []) pages.push(page);
+      return { raw: pages.flatMap(page => page.raw), next: pages.at(-1)?.next, asked: fake.calls.map(({ method, url, body }) => [`${method} ${new URL(url).pathname}`, body === '' ? null : JSON.parse(body) as unknown]) };
+    };
+    const full = await pagesOf(null), sorts = [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }];
+    expect(full.raw).toEqual([{ ...cars[0], properties: { make: 'Nissan' } }, cars[1]]);
+    expect(full.asked).toEqual([['POST /crm/objects/2026-09/2-3465404/search', { sorts, properties: [], limit: 200 }], ['GET /crm/properties/2026-09/2-3465404', null],
+      ['POST /crm/objects/2026-09/2-3465404/batch/read', { inputs: [{ id: '1' }, { id: '2' }], properties: ['make', 'price'] }]]);
+    expect(full.next).toMatchObject({ page: null });
+    const changed = await pagesOf({ page: null, since: '2026-01-01T10:00:00Z' });
+    expect(changed.asked[0]?.[1]).toMatchObject({ filterGroups: [{ filters: [changedFrom('2026-01-01T09:55:00Z', 'hs_lastmodifieddate')] }] });
+    expect(changed.raw).toHaveLength(1);
+    for (const name of ['', 'cars', 'p33_cars', '0-1', '2-', '2-1/../0-1', 'contacts/2-1', '2-1?x', '2-1\n', 'contacts']) expect([name, hubspotCrm().custom(name)]).toEqual([name, undefined]);
+  });
+
+  test('a webhook about a kind of record the account made wakes its stream', () => {
+    expect(woken({ portalId: 33, subscriptionType: 'object.creation', objectTypeId: '2-3465404' }, { portalId: 33, subscriptionType: 'object.associationChange', fromObjectTypeId: '2-3465404', toObjectTypeId: '0-1' }))
+      .toEqual([{ account: '33', streams: ['custom:2-3465404', 'contacts'] }]);
   });
 
   const owner = (n: number, archived = false) => ({ id: `o${String(n)}`, email: `rep${String(n)}@co.test`, firstName: 'Rep', lastName: String(n), archived });

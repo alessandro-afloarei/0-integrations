@@ -19,6 +19,7 @@ The user consents at `https://app.hubspot.com/oauth/authorize`; the code is exch
 - Redirect URI: `<baseUrl>/callback/hubspot`.
 - Scopes: `oauth`, `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.objects.deals.read`, `crm.objects.owners.read`.
 - Optional scope sets (`withScopes`): `tickets` (`crm.objects.tickets.read`).
+- Scope sets an account may lack (`withScopes`, asked for as `optional_scope`): `custom` (`crm.objects.custom.read`).
 - Refresh: `https://api.hubapi.com/oauth/2026-03/token`.
 - Revoke: RFC 7009 at `https://api.hubapi.com/oauth/2026-03/token/revoke`, sending refresh token.
 

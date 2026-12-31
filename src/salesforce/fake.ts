@@ -2,14 +2,14 @@ import type { Route } from '../testing.js';
 
 type Row = Readonly<Record<string, unknown>> & { Id: string };
 type SalesforceObject = 'Contact' | 'Account' | 'Opportunity' | 'User' | 'OpportunityStage' | 'Note' | 'Task' | 'Event';
-/** `domain` is the acme of acme.my.salesforce.com. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. */
-export type FakeSalesforceOrg = { domain: string; token: string; batch?: number } & { readonly [O in SalesforceObject]?: readonly Row[] };
+/** An object the org made is under its API name, such as `Invoice__c`. `domain` is the acme of acme.my.salesforce.com. `batch` is the most rows of one answer: the rest of a query is at its `nextRecordsUrl`. */
+export type FakeSalesforceOrg = { domain: string; token: string; batch?: number } & { readonly [O in SalesforceObject | `${string}__c`]?: readonly Row[] };
 
-const QUERY = /^SELECT (.+) FROM (Contact|Account|OpportunityStage|Opportunity|User|Note|Task|Event)(?: WHERE (.+))? ORDER BY Id LIMIT (\d+)$/u;
+const QUERY = /^SELECT (.+) FROM (Contact|Account|OpportunityStage|Opportunity|User|Note|Task|Event|[a-zA-Z]\w*__c)(?: WHERE (.+))? ORDER BY Id LIMIT (\d+)$/u;
 const API = '/services/data/v67.0';
 
 /**
- * An org reached with an access token: who is signed in, and the queries `salesforceCrm` sends, with their fields, `SystemModstamp >=`, `Id >` and `LIMIT`.
+ * An org reached with an access token: who is signed in, the list of its objects, and the queries `salesforceCrm` sends, with their fields, `SystemModstamp >=`, `Id >` and `LIMIT`.
  * Pass a function to change what the org holds between requests.
  */
 export function fakeSalesforce(input: FakeSalesforceOrg | (() => FakeSalesforceOrg)): Route[] {
@@ -39,14 +39,21 @@ export function fakeSalesforce(input: FakeSalesforceOrg | (() => FakeSalesforceO
       // The subtypes a query leaves out.
       const left = (conditions.map(found => found?.[3]).find(Boolean) ?? '').split(', '), kept = conditions.map(found => found?.[4]).find(Boolean)?.split(', ');
       const parents = conditions.some(found => found?.[5] !== undefined);
+      const held = org()[object as SalesforceObject];
+      if (held === undefined && object.endsWith('__c')) return Response.json([{ message: `sObject type '${object}' is not supported.`, errorCode: 'INVALID_TYPE' }], { status: 400 });
       // In the order of the ids, as text.
-      const rows = [...org()[object as SalesforceObject] ?? []].sort((a, b) => (a.Id < b.Id ? -1 : 1))
+      const rows = [...held ?? []].sort((a, b) => (a.Id < b.Id ? -1 : 1))
         .filter(row => row.Id > after && (Date.parse(String(row.SystemModstamp)) || 0) >= since && !left.includes(`'${String(row.TaskSubtype)}'`)
           && (kept === undefined || kept.includes(`'${String(row.TaskSubtype)}'`)) && !(parents && row.IsChild === true)).slice(0, Number(limit));
       const names = select === 'FIELDS(ALL)' ? null : select.split(', ');
       return answer(rows.map(row => ({ attributes: { type: object, url: `${API}/sobjects/${object}/${row.Id}` },
         ...(names === null ? row : Object.fromEntries(names.map(name => [name, row[name] ?? null]))), Id: row.Id })));
     }) },
+    // Its own objects, labelled by their names, beside one of every org and the settings of a package.
+    { method: 'GET', url: at(`${API}/sobjects`), respond: request => signedIn(request, () => Response.json({ sobjects: [
+      { name: 'Account', label: 'Account', labelPlural: 'Accounts', custom: false, customSetting: false, queryable: true },
+      { name: 'pkg__Settings__c', label: 'Settings', labelPlural: 'Settings', custom: true, customSetting: true, queryable: true },
+      ...Object.keys(org()).filter(name => name.endsWith('__c')).map(name => ({ name, label: name.slice(0, -3), labelPlural: `${name.slice(0, -3)}s`, custom: true, customSetting: false, queryable: true }))] })) },
     { method: 'GET', url: at(new RegExp(`^${API}/query/[\\w-]+$`, 'u')), respond: request => signedIn(request, () => {
       const locator = new URL(request.url).pathname.split('/').at(-1) ?? '', rows = owed.get(locator);
       owed.delete(locator);

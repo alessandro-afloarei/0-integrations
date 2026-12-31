@@ -2,14 +2,14 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
 import { instant, walk } from '../paging.js';
 import { isRecord, parseJson } from '../rules.js';
 import { datetime } from '../shapes.js';
-import { passStart, type Source } from '../sync-source.js';
+import { passStart, type CustomSource, type CustomStream, type Source } from '../sync-source.js';
 
 export type HubSpotObject = 'companies' | 'contacts' | 'deals';
 export type HubSpotRecord = { id: string; properties: Record<string, string | null>; updatedAt: string };
@@ -30,6 +30,10 @@ const DATE_PROPERTY: Record<HubSpotObject, string> = { companies: 'hs_lastmodifi
 type Searched = HubSpotObject | 'notes' | 'tasks' | 'calls' | 'meetings';
 const CHANGED: Record<Searched, string> = { ...DATE_PROPERTY, notes: 'hs_lastmodifieddate', tasks: 'hs_lastmodifieddate', calls: 'hs_lastmodifieddate',
   meetings: 'hs_lastmodifieddate' };
+// The type id of an object the account made, as `2-3465404`. Those of HubSpot's own objects begin with 0. One is searched and read as the others are:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/objects/custom-objects/guide, read 2026-12-31.
+type OwnType = `${number}-${number}`;
+const isOwnType = (object: string): object is OwnType => /^[1-9]\d*-\d+$/u.test(object);
 type BatchInput = { id: string; after?: string };
 const PAGE_SIZE = 200, ASSOCIATION_BATCH = 1_000, READ_BATCH = 100, HISTORY_BATCH = 50, PRIMARY_COMPANY_TYPE = 5;
 
@@ -106,9 +110,9 @@ const caller = (http: Pick<HttpClient, 'request'>, signal?: AbortSignal) =>
     return parseAnswer(schema, responseJson(hubspot, response));
   };
 
-function searchBody(object: Searched, since: string | null, properties: readonly string[], limit: number, afterId?: string) {
+function searchBody(object: Searched | OwnType, since: string | null, properties: readonly string[], limit: number, afterId?: string) {
   const filters = [
-    ...(since === null ? [] : [{ propertyName: CHANGED[object], operator: 'GTE', value: String(Date.parse(since)) }]),
+    ...(since === null ? [] : [{ propertyName: isOwnType(object) ? 'hs_lastmodifieddate' : CHANGED[object], operator: 'GTE', value: String(Date.parse(since)) }]),
     ...(afterId === undefined ? [] : [{ propertyName: 'hs_object_id', operator: 'GT', value: afterId }]),
   ];
   return { ...(filters.length ? { filterGroups: [{ filters }] } : {}),
@@ -262,22 +266,27 @@ const WOKEN = new Map(Object.entries<CrmStream>({ contact: 'contacts', company: 
 
 const definedSchema = z.object({ results: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), hidden: z.boolean().optional(), hubspotDefined: z.boolean().optional(),
   options: z.array(z.object({ value: z.string(), label: z.string() })) })) });
-/**
- * @internal Read through `crmFields`. A property hidden from HubSpot's own screens is left out, and so is the one the sync does not read:
- * https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-31.
- */
-export const hubspotCrmFields: CrmFieldList = async (client, stream) => parseAnswer(definedSchema, await client.json(`/crm/properties/2026-09/${stream}`)).results
+// A property hidden from HubSpot's own screens is left out, and so is the one the sync does not read:
+// https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-31.
+const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => parseAnswer(definedSchema, await client.json(`/crm/properties/2026-09/${object}`)).results
   .filter(({ name, hidden }) => hidden !== true && name !== MOVING_PROPERTY)
   .map(({ name, label, type, hubspotDefined, options }) => ({ path: name, label, type, custom: hubspotDefined !== true, ...options.length > 0 && { options } }));
+/** @internal Read through `crmFields`. */
+export const hubspotCrmFields: CrmFieldList = fieldsOf;
+const typesSchema = z.object({ results: z.array(z.object({ objectTypeId: z.string(), name: z.string(), labels: z.object({ singular: z.string().nullish(), plural: z.string().nullish() }) })) });
+/** @internal Read through `crmObjects` and `crmFields`: https://developers.hubspot.com/docs/api-reference/latest/crm/objects/schemas/get-schemas, read 2026-12-31. */
+export const hubspotCrmObjects: CrmObjectList = { is: isOwnType, fields: fieldsOf, list: async client => parseAnswer(typesSchema,
+  await client.json('/crm-object-schemas/2026-09/schemas', { query: { includePropertyDefinitions: 'false', includeAssociationDefinitions: 'false', includeAuditMetadata: 'false' } })).results
+  .filter(({ objectTypeId }) => isOwnType(objectTypeId)).map(({ objectTypeId, name, labels }) => ({ stream: `custom:${objectTypeId}`, label: labels.plural ?? labels.singular ?? name })) };
 
 /**
  * Contacts, companies, deals, notes, tasks and activities (calls and meetings) for `syncWorker`, with every property of the account, or only the ones named here,
- * and the account's owners and deal stages.
+ * and the account's owners and deal stages. A stream `custom:<type id>` is a kind of record the account made, as `crmObjects` lists them, with every property.
  */
-export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): Source<typeof hubspot, CrmStream> {
+export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Searched, readonly string[]>> } = {}): CustomSource<typeof hubspot, CrmStream> {
   // Not stable: the ids keep their order, but a live record may be missing from the search for a few moments: SEARCH_INTERVAL_MS has the page.
   // A stream of several objects reads them one after the other, and stores each record with the object it is.
-  const stream = (name: string, first: Searched, ...others: readonly Searched[]): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
+  const stream = (name: string, first: Searched | OwnType, ...others: readonly Searched[]): Source<typeof hubspot>['streams'][string] => ({ changes: true, stable: false,
     async *pages(client, { args, from, lookbackMs, signal }) {
       // Ignored, a filter would copy the records it was meant to keep out.
       if (Object.keys(args).length > 0) throw new TypeError(`args_unsupported: ${name}`);
@@ -294,7 +303,7 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
       for (let start = several && last === '' ? undefined : last; part < objects.length; part += 1, start = undefined) {
         const object = objects[part] ?? first, following = objects[part + 1];
         // Asked for by the first page that has records, so an idle changes pass is one request an object.
-        let names = properties[object];
+        let names = isOwnType(object) ? undefined : properties[object];
 
         // At most 100 ids. A limit on the properties or the length of the body is not stated, on the page of the batch read or on
         // https://developers.hubspot.com/docs/api-reference/latest/crm/using-object-apis#limits, read 2026-12-25.
@@ -357,16 +366,16 @@ export function hubspotCrm({ properties = {} }: { properties?: Partial<Record<Se
     if (new Set(raw.map(({ id }) => id)).size < raw.length) throw new ProviderHttpError('invalid_response', null);
     yield { raw, next: null, done: true };
   } };
-  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, fieldAt: path => [`properties.${path}`, path],
+  return { entry: hubspot, minIntervalMs: SEARCH_INTERVAL_MS, fieldAt: path => [`properties.${path}`, path], custom: object => (isOwnType(object) ? stream(`custom:${object}`, object) : undefined),
     // A delivery is a list of events, each with its account in `portalId`. HubSpot's own pages name an event's kind `subscriptionType` in the field table
     // and `eventType` in an example, so either is read.
     wakes: body => {
-      const woken = new Map<string, Set<CrmStream>>();
+      const woken = new Map<string, Set<CrmStream | CustomStream>>();
       for (const event of Array.isArray(body) ? body : []) {
         if (!isRecord(event)) continue;
         const account = text(event.portalId), kind = text(event.subscriptionType) ?? text(event.eventType) ?? '';
         for (const object of kind.startsWith('object.') ? [event.objectTypeId, event.fromObjectTypeId, event.toObjectTypeId] : [kind.split('.')[0]]) {
-          const stream = WOKEN.get(text(object) ?? '');
+          const type = text(object) ?? '', stream = isOwnType(type) ? `custom:${type}` as const : WOKEN.get(type);
           if (account !== null && stream !== undefined) woken.set(account, (woken.get(account) ?? new Set()).add(stream));
         }
       }
@@ -421,4 +430,4 @@ export const hubspotCrmShape: CrmShape = { at: raw => (isRecord(raw.properties) 
   stages: { name: (_p, raw) => text(raw.label), pipelineId: (_p, raw) => text(isRecord(raw.pipeline) ? raw.pipeline.id : null), order: (_p, raw) => number(raw.displayOrder),
     probability: (_p, raw) => likely(raw), active: (_p, raw) => not(raw.archived), ...stamped,
     status: (_p, raw) => { const probability = likely(raw); return probability === null ? null : probability === 1 ? 'won' : probability === 0 ? 'lost' : 'open'; } },
-} };
+}, custom: owned };

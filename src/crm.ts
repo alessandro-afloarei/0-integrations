@@ -1,43 +1,50 @@
 import { attioCrmFields, attioCrmShape } from './attio/attio.js';
 import { closeCrmFields, closeCrmShape } from './close/close.js';
-import { text, type CrmField, type CrmFielded, type CrmFieldList, type CrmRaw, type CrmReader, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
-import { hubspotCrmFields, hubspotCrmShape } from './hubspot/hubspot.js';
+import { text, type CrmField, type CrmFielded, type CrmFieldList, type CrmObjectList, type CrmObjectType, type CrmRaw, type CrmReader, type CrmRecordOf, type CrmShape, type CrmStream } from './crm-shape.js';
+import { hubspotCrmFields, hubspotCrmObjects, hubspotCrmShape } from './hubspot/hubspot.js';
 import { pipedriveCrmFields, pipedriveCrmShape } from './pipedrive/pipedrive.js';
 import { isRecord, readPath } from './rules.js';
-import { salesforceCrmFields, salesforceCrmShape } from './salesforce/salesforce.js';
-import type { Known } from './sync-source.js';
+import { salesforceCrmFields, salesforceCrmObjects, salesforceCrmShape } from './salesforce/salesforce.js';
+import type { CustomStream, Known } from './sync-source.js';
 
-export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmField, CrmFielded, CrmNote, CrmOwner, CrmRaw, CrmReader, CrmRecords, CrmShape, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
+export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmField, CrmFielded, CrmNote, CrmObject, CrmObjectType, CrmOwner, CrmRaw, CrmReader, CrmRecordOf, CrmRecords, CrmShape, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
 /** The CRMs whose records the library reads in the common shape. */
 export type CrmProvider = 'attio' | 'close' | 'hubspot' | 'pipedrive' | 'salesforce' | 'salesforcesandbox';
+/** The CRMs whose accounts' own kinds of record the library reads. */
+export type CrmWithObjects = 'hubspot' | 'salesforce' | 'salesforcesandbox';
 
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
 const SHAPES: Readonly<Record<CrmProvider, CrmShape>> = { attio: attioCrmShape, close: closeCrmShape, hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
 const FIELDS: Readonly<Record<CrmProvider, CrmFieldList>> = { attio: attioCrmFields, close: closeCrmFields, hubspot: hubspotCrmFields, pipedrive: pipedriveCrmFields,
   salesforce: salesforceCrmFields, salesforcesandbox: salesforceCrmFields };
+const OBJECTS: Readonly<Record<CrmWithObjects, CrmObjectList>> = { hubspot: hubspotCrmObjects, salesforce: salesforceCrmObjects, salesforcesandbox: salesforceCrmObjects };
+const hasObjects = (provider: string): provider is CrmWithObjects => Object.hasOwn(OBJECTS, provider);
 const isProvider = (provider: string): provider is CrmProvider => Object.hasOwn(SHAPES, provider);
 
 // Any field of any stream: the shapes are checked field by field where they are written.
 type Field = ((fields: CrmRaw, raw: CrmRaw) => unknown) | 'unsupported' | 'unmapped';
-const shapeOf = <S extends CrmStream>(crm: string | CrmShape<S>, stream: S) => {
+const shapeOf = (crm: string | CrmShape<never>, stream: string) => {
   const shape = typeof crm !== 'string' ? crm : isProvider(crm) ? SHAPES[crm] : undefined;
-  if (!shape || !Object.hasOwn(shape.streams, stream)) throw new TypeError(`crm_unsupported: ${typeof crm === 'string' ? `${crm} ` : ''}${stream}`);
-  return { at: shape.at, fields: Object.entries<Field>(shape.streams[stream]) };
+  const fields = shape && (stream.startsWith('custom:') ? shape.custom : new Map<string, Readonly<Record<string, Field>>>(Object.entries(shape.streams)).get(stream));
+  if (!fields) throw new TypeError(`crm_unsupported: ${typeof crm === 'string' ? `${crm} ` : ''}${stream}`);
+  return { at: shape.at, fields: Object.entries<Field>(fields) };
 };
 
-type Crm<P extends string, S extends CrmStream> = Known<P, CrmProvider> | CrmShape<NoInfer<S>>;
+type Kind = CrmStream | CustomStream;
+type Crm<P extends string, S extends Kind> = Known<P, CrmProvider> | CrmShape<Extract<NoInfer<S>, CrmStream>>;
 
 /**
  * One shape for a contact, a company, a deal, an owner, a deal stage, a note, a task and an activity, whichever CRM the record came from: `crm` and `stream` as a change or a stored row has them.
+ * A kind of record the account made itself, `custom:` and its name, reads as `CrmObject`.
  * For a CRM that is not one of `CrmProvider`, `crm` is the shape the app wrote for it.
  * A field the CRM has no place for is absent. One it has and left empty is `null`, or `[]` for a list. `raw` is the record as the sync source handed it over.
  * Throws `crm_unsupported` for a provider or stream that has no shape, and `crm_record_invalid` for a record with no id, such as the null payload of a deleted one.
  * `fields` are the customer's own ones: the name the app gives each, and where the provider keeps it, as `custom_fields.<key>` in Pipedrive. They are in `custom`,
  * each as the provider has it, or `null` where the record has none.
  */
-export function crmRecord<S extends CrmStream, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown): CrmRecords[S];
-export function crmRecord<S extends CrmStream, F extends string, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown, fields: Readonly<Record<F, string>>): CrmRecords[S] & { custom: Record<F, unknown> };
-export function crmRecord<S extends CrmStream>(crm: string | CrmShape<S>, stream: S, raw: unknown, own?: Readonly<Record<string, string>>): CrmRecords[S] {
+export function crmRecord<S extends Kind, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown): CrmRecordOf<S>;
+export function crmRecord<S extends Kind, F extends string, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown, fields: Readonly<Record<F, string>>): CrmRecordOf<S> & { custom: Record<F, unknown> };
+export function crmRecord<S extends Kind>(crm: string | CrmShape<never>, stream: S, raw: unknown, own?: Readonly<Record<string, string>>): CrmRecordOf<S> {
   const { at, fields } = shapeOf(crm, stream), id = isRecord(raw) ? text(raw.id) : null;
   if (!isRecord(raw) || id === null) throw new TypeError('crm_record_invalid');
   const from = at?.(raw) ?? raw;
@@ -46,17 +53,27 @@ export function crmRecord<S extends CrmStream>(crm: string | CrmShape<S>, stream
     return value === undefined ? [] : [[name, value]];
   });
   // The cast only joins what each shape is already checked to return with the id and the record.
-  return { id, ...Object.fromEntries(read), ...own && { custom: Object.fromEntries(Object.entries(own).map(([name, path]) => [name, readPath(from, path) ?? null])) }, raw } as CrmRecords[S];
+  return { id, ...Object.fromEntries(read), ...own && { custom: Object.fromEntries(Object.entries(own).map(([name, path]) => [name, readPath(from, path) ?? null])) }, raw } as CrmRecordOf<S>;
 }
 
 /**
- * The fields a customer's account has on its contacts, companies or deals, for the customer to choose from: `path` is what `crmRecord` takes for a field of its own.
+ * The fields a customer's account has on its contacts, companies or deals, or on a kind of record of its own, for the customer to choose from: `path` is what `crmRecord` takes for a field of its own.
  * `client` is that of the connection, from `app.open`. Pipedrive and Close answer with the fields the account added, the other three with every field.
  * Throws `crm_unsupported` for a provider or stream that has no such list.
  */
-export function crmFields<P extends string>(provider: Known<P, CrmProvider>, stream: CrmFielded, client: CrmReader): Promise<CrmField[]> {
+export function crmFields<P extends string>(provider: Known<P, CrmProvider>, stream: CrmFielded | CustomStream, client: CrmReader): Promise<CrmField[]> {
+  const object = stream.startsWith('custom:') ? stream.slice('custom:'.length) : undefined;
+  if (object !== undefined && hasObjects(provider) && OBJECTS[provider].is(object)) return OBJECTS[provider].fields(client, object);
   if (!isProvider(provider) || !['contacts', 'companies', 'deals'].includes(stream)) return Promise.reject(new TypeError(`crm_unsupported: ${provider} ${stream}`));
-  return FIELDS[provider](client, stream);
+  return FIELDS[provider](client, stream as CrmFielded);
+}
+
+/**
+ * The kinds of record a customer's account made itself, for the customer to choose from: `stream` is what `enable` takes to sync one. `client` is that of the connection.
+ * Throws `crm_unsupported` for a provider whose own kinds are not read.
+ */
+export function crmObjects<P extends string>(provider: Known<P, CrmWithObjects>, client: CrmReader): Promise<CrmObjectType[]> {
+  return hasObjects(provider) ? OBJECTS[provider].list(client) : Promise.reject(new TypeError(`crm_unsupported: ${provider} objects`));
 }
 
 /** Why a common field has no value: the CRM has no place for it, keeps it in a form the field does not read, was not asked for it, or left it empty. */
@@ -68,7 +85,7 @@ export type CrmGap = 'unsupported' | 'unmapped' | 'unread' | 'empty';
  * them is `unread`. Without `read`, such a field counts as `empty`: a stored record does not say which of its fields were left out.
  * Throws as `crmRecord` does.
  */
-export function crmGaps<S extends CrmStream, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown, read?: readonly string[]): Partial<Record<Exclude<keyof CrmRecords[S], 'id' | 'raw'>, CrmGap>> {
+export function crmGaps<S extends Kind, P extends string = string>(crm: Crm<P, S>, stream: S, raw: unknown, read?: readonly string[]): Partial<Record<Exclude<keyof CrmRecordOf<S>, 'id' | 'raw'>, CrmGap>> {
   const { at, fields } = shapeOf(crm, stream);
   if (!isRecord(raw) || text(raw.id) === null) throw new TypeError('crm_record_invalid');
   const from = at?.(raw) ?? raw;
@@ -81,5 +98,5 @@ export function crmGaps<S extends CrmStream, P extends string = string>(crm: Crm
     if (value !== null && !(Array.isArray(value) && value.length === 0)) return [];
     return [[name, read !== undefined && asked.size > 0 && !read.some(asking => asked.has(asking.toLowerCase())) ? 'unread' : 'empty']];
   });
-  return Object.fromEntries(gaps) as Partial<Record<Exclude<keyof CrmRecords[S], 'id' | 'raw'>, CrmGap>>;
+  return Object.fromEntries(gaps) as Partial<Record<Exclude<keyof CrmRecordOf<S>, 'id' | 'raw'>, CrmGap>>;
 }

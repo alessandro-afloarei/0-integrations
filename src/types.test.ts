@@ -14,7 +14,7 @@ import { zoom } from './catalogue/zoom.js';
 import { client, type Checkpoint as ClientCheckpoint, type Client, type ClientOptions, type ProviderResponse } from './client.js';
 import { finishConnect, startConnect, type Account as ConnectAccount } from './connect.js';
 import { accessToken, type Keys, type WithLock } from './credentials.js';
-import { crmFields, crmGaps, crmRecord, type CrmContact, type CrmDeal, type CrmReader, type CrmShape, type CrmStream } from './crm.js';
+import { crmFields, crmGaps, crmObjects, crmRecord, type CrmContact, type CrmDeal, type CrmObject, type CrmReader, type CrmShape, type CrmStream } from './crm.js';
 import type { FirefliesTranscript } from './fireflies/fireflies.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
 import { hubspotCrm } from './hubspot/hubspot.js';
@@ -22,7 +22,7 @@ import { authorizeUrl, exchangeCode, refreshGrant, revokeGrant, tokenSource, typ
 import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { connectKey, connectPath, controlOf, listProviders, readLanding, wordsFor } from './screen.js';
-import { catalogueSource, sync, syncWorker, type Checkpoint, type Source, type SyncChange } from './sync.js';
+import { catalogueSource, sync, syncWorker, type Checkpoint, type CustomStream, type Source, type SyncChange } from './sync.js';
 import { fakeDelivery, fakeFetch, fakeProvider } from './testing.js';
 import { keySource, type Account as VaultAccount, type Vault } from './vault.js';
 import { challengeAnswer, deliveryId, readCappedBody, verifyWebhook } from './webhooks.js';
@@ -168,7 +168,7 @@ function checkNames() {
 
   const worker = syncWorker({ ...base, sources: [issues, hubspotCrm()], onChanges: ({ provider, stream, records }) => {
     expectTypeOf(provider).toEqualTypeOf<'acme' | 'hubspot'>();
-    expectTypeOf(stream).toEqualTypeOf<'issues' | CrmStream>();
+    expectTypeOf(stream).toEqualTypeOf<'issues' | CrmStream | CustomStream>();
     // The stream says which provider it is of.
     if (stream !== 'issues') for (const { raw } of records) crmRecord(provider, stream, raw);
     // @ts-expect-error neither source has it
@@ -181,6 +181,10 @@ function checkNames() {
   void worker.restart('c1', owner, text);
   // A stream that has left the sources is stopped by its name.
   void worker.disable('c1', owner, ['tickets']);
+  // A kind of record that one account made is named after it.
+  void worker.enable('c1', owner, { streams: ['contacts', 'custom:2-7'], omit: { 'custom:2-7': ['price'] } });
+  // @ts-expect-error only a source that has such kinds takes one
+  void syncWorker({ ...base, sources: [issues] }).enable('c1', owner, { streams: ['custom:2-7'] });
   // @ts-expect-error no such stream
   void worker.enable('c1', owner, { streams: ['issues', 'contact'] });
   // @ts-expect-error no such stream to filter
@@ -204,7 +208,12 @@ function checkNames() {
   expectTypeOf(crmRecord(text, 'contacts', {})).toEqualTypeOf<CrmContact>();
   expectTypeOf(crmRecord(ownCrm, 'deals', {})).toEqualTypeOf<CrmDeal>();
   expectTypeOf(crmRecord(ownCrm, 'deals', {}, { tier: 'Tier' }).custom).toEqualTypeOf<Record<'tier', unknown>>();
+  expectTypeOf(crmRecord('hubspot', 'custom:2-7', {}, { price: 'price' })).toEqualTypeOf<CrmObject & { custom: Record<'price', unknown> }>();
   void crmFields(text, 'deals', reader);
+  void crmFields('salesforce', 'custom:Invoice__c', reader);
+  void crmObjects('salesforcesandbox', reader);
+  // @ts-expect-error a provider whose own kinds of record are not read
+  void crmObjects('pipedrive', reader);
   // @ts-expect-error no such provider
   crmRecord('hubspoot', 'contacts', {});
   // @ts-expect-error no such provider, with fields too

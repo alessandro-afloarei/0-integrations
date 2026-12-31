@@ -1,3 +1,5 @@
+import type { CustomStream } from './sync-source.js';
+
 type Dated = { id: string; createdAt?: string | null; updatedAt?: string | null; raw: unknown };
 type Shared = Dated & { ownerId?: string | null };
 export type CrmAddress = { street: string | null; city: string | null; region: string | null; postalCode: string | null; country: string | null };
@@ -22,6 +24,12 @@ export type CrmActivity = Shared & { type?: 'call' | 'meeting' | 'email' | null;
 export type CrmRecords = { contacts: CrmContact; companies: CrmCompany; deals: CrmDeal; owners: CrmOwner; stages: CrmStage; notes: CrmNote; tasks: CrmTask;
   activities: CrmActivity };
 export type CrmStream = keyof CrmRecords;
+/** A record of a kind the account made itself. What else it has is in `raw`, and in `custom` for the fields that are asked for. */
+export type CrmObject = Shared;
+/** The record a stream reads as. */
+export type CrmRecordOf<S extends CrmStream | CustomStream> = S extends CrmStream ? CrmRecords[S] : CrmObject;
+/** A kind of record the account made: the stream it is synced as, and what the people of the account call its records. */
+export type CrmObjectType = { stream: CustomStream; label: string };
 
 /**
  * A field of one CRM account. `path` is where a record has its value, as `crmRecord` takes it, and `label` is what the people of the account call it.
@@ -34,18 +42,22 @@ export type CrmReader = { json(path: string, options?: { query?: Record<string, 
 export type CrmFielded = 'contacts' | 'companies' | 'deals';
 /** @internal The fields of one kind of record, asked of the provider with the connection's own client. */
 export type CrmFieldList = (client: CrmReader, stream: CrmFielded) => Promise<CrmField[]>;
+/** @internal The kinds of record an account made, and the fields of one, by the provider's name for it. `is` tells such a name: it goes into the address of a request. */
+export type CrmObjectList = { is: (object: string) => boolean; list: (client: CrmReader) => Promise<CrmObjectType[]>; fields: (client: CrmReader, object: string) => Promise<CrmField[]> };
 
 export type CrmRaw = Readonly<Record<string, unknown>>;
-type Common<S extends CrmStream> = Omit<CrmRecords[S], 'id' | 'raw'>;
+type Common<R> = Omit<R, 'id' | 'raw'>;
 /** One common field, read from the provider's fields with the whole record beside them. `undefined` is a record of a kind that has no place for the field. */
 type Reads<V> = (fields: CrmRaw, raw: CrmRaw) => V | undefined;
+type Fields<R> = { readonly [F in keyof Common<R>]-?: Reads<Exclude<Common<R>[F], undefined>> | 'unsupported' | 'unmapped' };
 /**
  * How one provider's records read in the common shape, field by field. Every common field is stated: how it reads, `unsupported` where the provider has no place
  * for it, or `unmapped` where it keeps the thing in a form the field does not read. `at` is where a record has the provider's fields: the record itself by default.
+ * `custom` is how a kind of record that an account made itself reads.
  * An app writes one for a CRM of its own, with the streams it reads: `CrmShape<'contacts' | 'deals'>`.
  */
 export type CrmShape<Streams extends CrmStream = CrmStream> = { readonly at?: (raw: CrmRaw) => CrmRaw;
-  readonly streams: { readonly [S in Streams]: { readonly [F in keyof Common<S>]-?: Reads<Exclude<Common<S>[F], undefined>> | 'unsupported' | 'unmapped' } } };
+  readonly streams: { readonly [S in Streams]: Fields<CrmRecords[S]> }; readonly custom?: Fields<CrmObject> };
 
 // An id is text in the common shape, whether the provider sends text or a whole number.
 export const text = (value: unknown) => (typeof value === 'number' ? String(value) : typeof value === 'string' && value !== '' ? value : null);

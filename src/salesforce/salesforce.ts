@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { salesforce } from '../catalogue/salesforce.js';
 import { salesforcesandbox } from '../catalogue/salesforcesandbox.js';
-import { address, day, flag, number, percent, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, flag, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmObjectList, type CrmRaw, type CrmReader, type CrmShape, type CrmStream } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
 import { instant } from '../paging.js';
 import { parseAnswer } from '../parse.js';
-import { passStart, type Source } from '../sync-source.js';
+import { passStart, type CustomSource, type Source } from '../sync-source.js';
 
 // A deal names its stage by `ApiName`, so that is the id a stage is stored under. The stages are few and their reference states no time of change, so every pass
 // reads them all: https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunitystage.htm, read 2026-12-28.
@@ -16,7 +16,8 @@ const LOGGED = "'Call', 'Email', 'ListEmail'";
 // The activities are two objects read one after the other: the events, without the copies an event has for each person invited, and the logged calls and emails:
 // https://developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_event.htm, read 2026-12-28.
 type Part = { object: string; only?: string };
-const STREAMS: Record<CrmStream, Part & { id?: 'ApiName'; then?: Part }> = { contacts: { object: 'Contact' }, companies: { object: 'Account' },
+type Read = Part & { id?: 'Id' | 'ApiName'; then?: Part };
+const STREAMS: Record<CrmStream, Read> = { contacts: { object: 'Contact' }, companies: { object: 'Account' },
   deals: { object: 'Opportunity' }, owners: { object: 'User' }, stages: { object: 'OpportunityStage', id: 'ApiName' }, notes: { object: 'Note' },
   tasks: { object: 'Task', only: `(TaskSubtype NOT IN (${LOGGED}) OR TaskSubtype = null)` },
   activities: { object: 'Event', only: 'IsChild = false', then: { object: 'Task', only: `TaskSubtype IN (${LOGGED})` } } };
@@ -27,6 +28,9 @@ const QUERY = salesforce.operations.query.path;
 const ALL_LIMIT = 200, NAMED_LIMIT = 2000;
 // Both go into the text of a query.
 const ID = /^[a-zA-Z0-9]{18}$/u, FIELD = /^[a-zA-Z]\w*$/u;
+// The name of an object the org made, or that a package brought: https://developer.salesforce.com/docs/platform/object-reference/guide/sforce-api-objects-custom-objects.html,
+// read 2026-12-31. It has the same `SystemModstamp`.
+const OWN_OBJECT = /^[a-zA-Z]\w*__c$/u;
 const answerSchema = z.object({ done: z.boolean(), nextRecordsUrl: z.string().optional(), records: z.array(z.object({ Id: z.string().regex(ID) }).loose()) });
 // Where the rest of an answer is, as a path under the entry's base. Anything else is not followed.
 const REST = new RegExp(`^/services(${QUERY}/[\\w-]+)$`, 'u');
@@ -36,24 +40,35 @@ const stored = (id: 'Id' | 'ApiName') => (row: { Id: string } & CrmRaw) =>
 
 const describedSchema = z.object({ fields: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), custom: z.boolean(),
   picklistValues: z.array(z.object({ value: z.string(), label: z.string().nullish(), active: z.boolean() })).nullish() })) });
-/** @internal Read through `crmFields`. An option that is no longer offered is left out. */
-export const salesforceCrmFields: CrmFieldList = async (client, stream) => parseAnswer(describedSchema,
-  await client.json(salesforce.operations['objects.describe'].path.replace('{object}', STREAMS[stream].object))).fields
+// An option that is no longer offered is left out.
+const fieldsOf = async (client: CrmReader, object: string): Promise<CrmField[]> => parseAnswer(describedSchema,
+  await client.json(salesforce.operations['objects.describe'].path.replace('{object}', object))).fields
   .map(({ name, label, type, custom, picklistValues }) => {
     const options = (picklistValues ?? []).filter(({ active }) => active).map(({ value, label: named }) => ({ value, label: named ?? value }));
     return { path: name, label, type, custom, ...options.length > 0 && { options } };
   });
+/** @internal Read through `crmFields`. */
+export const salesforceCrmFields: CrmFieldList = (client, stream) => fieldsOf(client, STREAMS[stream].object);
+const objectsSchema = z.object({ sobjects: z.array(z.object({ name: z.string(), labelPlural: z.string(), customSetting: z.boolean(), queryable: z.boolean() })) });
+/**
+ * @internal Read through `crmObjects` and `crmFields`. A custom setting is an object by its name, and holds the settings of a package:
+ * https://developer.salesforce.com/docs/platform/api-rest/guide/dome-describeglobal.html, read 2026-12-31.
+ */
+export const salesforceCrmObjects: CrmObjectList = { is: object => OWN_OBJECT.test(object), fields: fieldsOf, list: async client =>
+  parseAnswer(objectsSchema, await client.json(salesforce.operations['objects.list'].path)).sobjects
+    .filter(({ name, customSetting, queryable }) => queryable && !customSetting && OWN_OBJECT.test(name)).map(({ name, labelPlural }) => ({ stream: `custom:${name}`, label: labelPlural })) };
 
 /**
  * Contacts, accounts, opportunities, users, opportunity stages, notes, tasks and activities (events and logged calls and emails) for `syncWorker`, under the
  * stream names `crmRecord` reads: `contacts`, `companies`, `deals`, `owners`, `stages`, `notes`, `tasks` and `activities`.
+ * A stream `custom:<API name>`, such as `custom:Invoice__c`, is an object the org made, as `crmObjects` lists them.
  * Every field of the org, 200 records a request, or only the ones named here, up to 2,000 a request. `sandbox: true` is the source for the sandbox entry.
  */
 export function salesforceCrm({ fields = {}, sandbox = false }: { fields?: Partial<Record<CrmStream, readonly string[]>>; sandbox?: boolean } = {}):
-Source<typeof salesforce | typeof salesforcesandbox, CrmStream> {
-  const stream = (name: CrmStream): Source<typeof salesforce>['streams'][string] => {
+CustomSource<typeof salesforce | typeof salesforcesandbox, CrmStream> {
+  const stream = (name: string, { id = 'Id', then, ...first }: Read, named?: readonly string[]): Source<typeof salesforce>['streams'][string] => {
     // Only a stream stored under `Id` reads changes: the stages are read in full.
-    const named = fields[name], { id = 'Id', then, ...first } = STREAMS[name], parts = then ? [first, then] : [first], changes = id === 'Id', always = [...new Set(['Id', id])];
+    const parts = then ? [first, then] : [first], changes = id === 'Id', always = [...new Set(['Id', id])];
     // Two objects do not have the same fields.
     if (named?.some(field => !FIELD.test(field)) === true || (named !== undefined && then !== undefined)) throw new TypeError(`fields_invalid: ${name}`);
     // Salesforce refuses a field named twice, in any case, and the id is always read.
@@ -96,7 +111,9 @@ Source<typeof salesforce | typeof salesforcesandbox, CrmStream> {
       }
     } };
   };
-  return { entry: sandbox ? salesforcesandbox : salesforce, streams: { contacts: stream('contacts'), companies: stream('companies'), deals: stream('deals'), owners: stream('owners'), stages: stream('stages'), notes: stream('notes'), tasks: stream('tasks'), activities: stream('activities') } };
+  const ready = (name: CrmStream) => stream(name, STREAMS[name], fields[name]);
+  return { entry: sandbox ? salesforcesandbox : salesforce, custom: object => (OWN_OBJECT.test(object) ? stream(`custom:${object}`, { object }) : undefined),
+    streams: { contacts: ready('contacts'), companies: ready('companies'), deals: ready('deals'), owners: ready('owners'), stages: ready('stages'), notes: ready('notes'), tasks: ready('tasks'), activities: ready('activities') } };
 }
 
 const postal = (kind: 'Mailing' | 'Other' | 'Billing' | 'Shipping') => (raw: CrmRaw) => address({ street: raw[`${kind}Street`], city: raw[`${kind}City`],
@@ -144,4 +161,4 @@ export const salesforceCrmShape: CrmShape = { streams: {
     startAt: (raw, stored) => (meeting(stored) ? time(raw.StartDateTime) : time(raw.CompletedDateTime) ?? time(raw.ActivityDate)),
     endAt: (raw, stored) => (meeting(stored) ? time(raw.EndDateTime) : undefined),
     direction: (raw, stored) => (meeting(stored) ? undefined : raw.CallType === 'Inbound' ? 'inbound' : raw.CallType === 'Outbound' ? 'outbound' : null), ...about, ...shared },
-} };
+}, custom: shared };

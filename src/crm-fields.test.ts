@@ -6,7 +6,7 @@ import { hubspot } from './catalogue/hubspot.js';
 import { pipedrive } from './catalogue/pipedrive.js';
 import { salesforce } from './catalogue/salesforce.js';
 import { client } from './client.js';
-import { crmFields, crmRecord, type CrmFielded } from './crm.js';
+import { crmFields, crmObjects, crmRecord, type CrmFielded } from './crm.js';
 import { fakeFetch } from './testing.js';
 
 const token = 't';
@@ -78,5 +78,31 @@ test('a provider or a kind of record with no list of fields is refused, asking n
   const api = { json: vi.fn() };
   for (const provider of ['zohocrm', 'toString']) await expect(crmFields(provider, 'contacts', api)).rejects.toThrow(`crm_unsupported: ${provider} contacts`);
   await expect(crmFields('hubspot', 'owners' as 'deals', api)).rejects.toThrow('crm_unsupported: hubspot owners');
+  expect(api.json).not.toHaveBeenCalled();
+});
+
+test('the kinds of record an account made are listed with what it calls them, and the fields of one as of any other', async () => {
+  const asked = (fake: ReturnType<typeof fakeFetch>) => fake.calls.map(({ url }) => new URL(url).pathname + new URL(url).search);
+  const cars = fakeFetch([{ url: /schemas/u, respond: () => Response.json({ results: [{ objectTypeId: '2-3465404', name: 'car', labels: { singular: 'Car', plural: 'Cars' } },
+    { objectTypeId: '2-8', name: 'boat', labels: { singular: 'Boat' } }, { objectTypeId: '2-9', name: 'plane', labels: {} }, { objectTypeId: '0-1', name: 'contact', labels: {} }] }) },
+  { url: /properties/u, respond: () => Response.json({ results: [{ name: 'price', label: 'Price', type: 'number', options: [] }] }) }]);
+  expect(await crmObjects('hubspot', open.hubspot(cars.fetch))).toEqual([{ stream: 'custom:2-3465404', label: 'Cars' }, { stream: 'custom:2-8', label: 'Boat' }, { stream: 'custom:2-9', label: 'plane' }]);
+  expect(await crmFields('hubspot', 'custom:2-3465404', open.hubspot(cars.fetch))).toEqual([{ path: 'price', label: 'Price', type: 'number', custom: true }]);
+  expect(asked(cars)).toEqual(['/crm-object-schemas/2026-09/schemas?includePropertyDefinitions=false&includeAssociationDefinitions=false&includeAuditMetadata=false', '/crm/properties/2026-09/2-3465404']);
+
+  const object = (name: string, more: object = {}) => ({ name, label: name, labelPlural: `${name} all`, custom: true, customSetting: false, queryable: true, ...more });
+  const org = fakeFetch([{ url: /describe$/u, respond: () => Response.json({ fields: [{ name: 'Total__c', label: 'Total', type: 'currency', custom: true, picklistValues: [] }] }) },
+    { url: /sobjects$/u, respond: () => Response.json({ sobjects: [object('Account', { custom: false }), object('Invoice__c'), object('pkg__Setting__c', { customSetting: true }), object('Hidden__c', { queryable: false }), object('Kind__mdt')] }) }]);
+  for (const provider of ['salesforce', 'salesforcesandbox'] as const) expect(await crmObjects(provider, open.salesforce(org.fetch))).toEqual([{ stream: 'custom:Invoice__c', label: 'Invoice__c all' }]);
+  expect(await crmFields('salesforce', 'custom:Invoice__c', open.salesforce(org.fetch))).toEqual([{ path: 'Total__c', label: 'Total', type: 'currency', custom: true }]);
+  expect(asked(org).at(-1)).toBe('/services/data/v67.0/sobjects/Invoice__c/describe');
+});
+
+test('a name that is no kind of record an account made is refused before anything is asked, and so is a provider without them', async () => {
+  const api = { json: vi.fn() };
+  for (const [provider, name] of [['hubspot', '2-1/../../0-1'], ['hubspot', 'cars'], ['hubspot', '0-1'], ['salesforce', 'Contact'], ['salesforce', '../x__c'], ['pipedrive', '2-1'], ['toString', '2-1']] as [string, string][]) {
+    await expect(crmFields(provider, `custom:${name}`, api)).rejects.toThrow(`crm_unsupported: ${provider} custom:${name}`);
+  }
+  for (const provider of ['pipedrive', 'toString']) await expect(crmObjects(provider, api)).rejects.toThrow(`crm_unsupported: ${provider} objects`);
   expect(api.json).not.toHaveBeenCalled();
 });

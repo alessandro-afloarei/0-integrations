@@ -726,3 +726,15 @@ test('a record with every one of its fields switched off is still read', () => {
     for (const stream of ['contacts', 'companies', 'deals', 'owners', 'stages', 'notes', 'tasks', 'activities'] as const) expect(crmRecord(provider, stream, { id: '1' })).toMatchObject({ id: '1' });
   }
 });
+
+test('a kind of record the account made has its owner and times in common, and the fields that are asked for', () => {
+  const car = { id: '7', createdAt: '2026-01-02T03:04:05.678Z', updatedAt: '2026-02-03T04:05:06.789Z', properties: { price: '12000', hubspot_owner_id: '77' } };
+  expect(crmRecord('hubspot', 'custom:2-3465404', car, { price: 'price', color: 'color' })).toEqual({ id: '7', ownerId: '77', createdAt: car.createdAt, updatedAt: car.updatedAt, custom: { price: '12000', color: null }, raw: car });
+  const invoice = { id: 'a001', Id: 'a001', Total__c: 5, OwnerId: '005', CreatedDate: '2026-01-02T03:04:05.000+0000', LastModifiedDate: '2026-02-03T04:05:06.000+0000' };
+  for (const provider of ['salesforce', 'salesforcesandbox'] as const) expect(crmRecord(provider, 'custom:Invoice__c', invoice)).toEqual({ id: 'a001', ownerId: '005', createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z', raw: invoice });
+  // An object that hangs on another has no owner of its own.
+  expect(crmGaps('salesforce', 'custom:Line__c', { ...invoice, OwnerId: undefined })).toEqual({ ownerId: 'empty' });
+  expect(crmRecord({ streams: {}, custom: { ownerId: 'unsupported', createdAt: 'unsupported', updatedAt: ({ changed }) => String(changed) } }, 'custom:thing', { id: 1, changed: 'x' })).toEqual({ id: '1', updatedAt: 'x', raw: { id: 1, changed: 'x' } });
+  for (const provider of ['pipedrive', 'attio', 'close']) expect(() => crmRecord(provider, 'custom:thing', { id: '1' })).toThrow(new TypeError(`crm_unsupported: ${provider} custom:thing`));
+  expect(() => crmRecord('hubspot', 'toString' as 'deals', { id: '1' })).toThrow(new TypeError('crm_unsupported: hubspot toString'));
+});

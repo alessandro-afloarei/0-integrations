@@ -20,6 +20,10 @@
   each, its options, and the path `crmRecord` takes, so that a customer can choose from a list.
 - **`closeCrm` reads the custom fields that several kinds of record share.** It asked Close for a lead's or a contact's own custom fields only, so a shared one was
   missing from the stored record. Leads and contacts with a value in one are handed over once as changed, with the next full pass.
+- **The kinds of record a customer made itself, in HubSpot and Salesforce.** `crmObjects(provider, client)` lists them, such as Cars or Invoices, and `enable` syncs one by its
+  stream, `custom:2-3465404` or `custom:Invoice__c`, with every field and only what changed between full passes. `crmFields` lists their fields and `crmRecord` reads them. For
+  HubSpot, ask for the scope with `withScopes(hubspot, ['custom'])`: it is sent as an optional one, so an account that has no custom objects still connects. See the
+  [CRM guide](docs/modules/crm.md#records-of-a-customers-own-kind).
 - **A CRM of your own in the common shape.** `crmRecord` and `crmGaps` take a `CrmShape` in place of the provider's name: write how the records of a CRM you added with
   `defineProvider` read, and its contacts, companies and deals come out as HubSpot's do. See the [CRM guide](docs/modules/crm.md#a-crm-of-your-own).
 - **A misspelt name in the sync or in the CRM shape no longer compiles.** The operation and `args` of `catalogueSource`, the streams given to `enable`, `syncNow`, `restart` and

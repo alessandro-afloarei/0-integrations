@@ -84,7 +84,8 @@ export type Category = 'tasks' | 'docs' | 'chat' | 'code' | 'monitoring' | 'crm'
 export type Own = { fields?: readonly Field[]; http?: Pick<Http, 'baseUrl' | 'host'>; identify?: Identify; save?: Readonly<Record<string, Value>> };
 export type Entry = { id: string; name: string; docs?: string; categories?: readonly Category[];
   fields?: readonly Field[]; auth: readonly [Auth & { [K in keyof Own]?: never }, ...(Auth & Own)[]];
-  scopes?: { default: readonly string[]; sets?: Readonly<Record<string, readonly string[]>>; requireGranted?: true }; identify?: Identify;
+  /** `optional` holds sets like `sets`, asked for as `optional_scope`: the provider leaves out what an account has no access to, where a scope in `scope` stops the sign-in. */
+  scopes?: { default: readonly string[]; sets?: Readonly<Record<string, readonly string[]>>; optional?: Readonly<Record<string, readonly string[]>>; requireGranted?: true }; identify?: Identify;
   save?: Readonly<Record<string, Value>>; revoke?: Revoke; http: Http; errors?: Errors; webhook?: Webhook;
   paging?: Readonly<Record<string, Paging>>; operations?: Readonly<Record<string, Operation>> };
 
@@ -161,17 +162,20 @@ export function signInWith<const E extends Entry, K extends Kinds<E>>(entry: E, 
   return { ...Object.fromEntries(kept), ...own } as unknown as SignIn<E, K>;
 }
 
-type ScopeSetName<E extends Entry> = keyof NonNullable<NonNullable<E['scopes']>['sets']> & string;
+type ScopeSetName<E extends Entry> = (keyof NonNullable<NonNullable<E['scopes']>['sets']> | keyof NonNullable<NonNullable<E['scopes']>['optional']>) & string;
 export type WithScopes<E extends Entry> = E extends Entry
   ? Omit<E, 'scopes'> & { readonly scopes: Omit<NonNullable<E['scopes']>, 'default'> & { readonly default: readonly string[] } }
   : never;
 export function withScopes<const E extends Entry>(entry: E, sets: readonly ScopeSetName<E>[]): WithScopes<E> {
-  const declared = entry.scopes?.sets;
-  if (declared === undefined) throw new TypeError(`scope_sets_missing: ${entry.id}`);
-  const merged = [...(entry.scopes?.default ?? [])];
-  for (const name of sets) {
-    if (!Object.hasOwn(declared, name)) throw new TypeError(`scope_set_unknown: ${entry.id} ${name}`);
-    for (const scope of declared[name] ?? []) if (!merged.includes(scope)) merged.push(scope);
-  }
-  return { ...entry, scopes: { ...entry.scopes, default: merged } } as unknown as WithScopes<E>;
+  const { scopes }: Entry = entry;
+  if (scopes?.sets === undefined && scopes?.optional === undefined) throw new TypeError(`scope_sets_missing: ${entry.id}`);
+  const required = { ...scopes.sets }, optional = { ...scopes.optional };
+  for (const name of sets) if (!Object.hasOwn(required, name) && !Object.hasOwn(optional, name)) throw new TypeError(`scope_set_unknown: ${entry.id} ${name}`);
+  const merged = [...new Set([...scopes.default, ...sets.flatMap(name => required[name] ?? [])])], asked = [...new Set(sets.flatMap(name => optional[name] ?? []))];
+  const auth = entry.auth.map(mode => {
+    if (mode.kind !== 'oauth2' || asked.length === 0) return mode;
+    const separator = mode.scopeSeparator ?? ' ', already = mode.authorizeParams?.optional_scope?.split(separator) ?? [];
+    return { ...mode, authorizeParams: { ...mode.authorizeParams, optional_scope: [...new Set([...already, ...asked])].join(separator) } };
+  });
+  return { ...entry, auth, scopes: { ...scopes, default: merged } } as unknown as WithScopes<E>;
 }

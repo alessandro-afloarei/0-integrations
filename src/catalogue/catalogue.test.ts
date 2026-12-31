@@ -176,7 +176,7 @@ const entrySchema = z.strictObject({
     .refine(auth => { const at = (kind: string) => auth.findIndex(item => item.kind === kind); return at('key') < at('token') || at('token') < 0; }, KEY_THEN_TOKEN)
     .refine(auth => auth[0]?.kind === 'oauth2' || !auth.some(item => item.kind === 'oauth2'), OAUTH_FIRST)
     .refine(([first]) => !Object.keys(own).some(name => first !== undefined && name in first), OWN_FIRST),
-  scopes: z.strictObject({ default: z.array(z.string()), sets: z.record(z.string().min(1), z.array(z.string().min(1)).min(1)).optional(), requireGranted: z.literal(true).optional() }).optional(),
+  scopes: z.strictObject({ default: z.array(z.string()), sets: z.record(z.string().min(1), z.array(z.string().min(1)).min(1)).optional(), optional: z.record(z.string().min(1), z.array(z.string().min(1)).min(1)).optional(), requireGranted: z.literal(true).optional() }).optional(),
   identify,
   save: z.record(z.string(), value).optional(),
   revoke: z.union([z.strictObject({ url: https, token: z.array(z.enum(['refresh', 'access'])), goneErrors: z.array(z.string()).optional() }),

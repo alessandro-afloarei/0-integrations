@@ -118,6 +118,7 @@ function signIn(entry: Entry, auth: Auth, first: boolean): string[] {
       `- Redirect URI: ${code('<baseUrl>/callback/' + entry.id)}.`,
       `- Scopes: ${(entry.scopes?.default ?? []).map(code).join(', ') || 'none'}${entry.scopes?.requireGranted ? ' (all required)' : ''}.`,
       ...entry.scopes?.sets === undefined ? [] : [`- Optional scope sets (${code('withScopes')}): ${Object.entries(entry.scopes.sets).map(([name, list]) => `${code(name)} (${list.map(code).join(', ')})`).join('; ')}.`],
+      ...entry.scopes?.optional === undefined ? [] : [`- Scope sets an account may lack (${code('withScopes')}, asked for as ${code('optional_scope')}): ${Object.entries(entry.scopes.optional).map(([name, list]) => `${code(name)} (${list.map(code).join(', ')})`).join('; ')}.`],
       `- Refresh: ${code(auth.refreshUrl ?? auth.tokenUrl)}.`,
       `- Revoke: ${revoke === undefined ? 'none declared' : 'url' in revoke ? `RFC 7009 at ${code(revoke.url)}, sending ${revoke.token.map(kind => `${kind} token`).join(', else ')}`
         : 'request' in revoke ? `${revoke.request.graphql === undefined ? code(`${revoke.request.method ?? 'GET'} ${revoke.request.path ?? '/'}`) : 'GraphQL'} with the access token${base(revoke.request.base)}`

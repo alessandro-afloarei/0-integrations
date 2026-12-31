@@ -12,13 +12,18 @@ export type Followed = { url: string; secret: string; account: string; signal?: 
 /**
  * `wakes`: for the JSON body of one of the provider's webhook deliveries, which may be anything, the accounts it is about, each as the entry's `identify` names it,
  * with the streams that may have changed there.
+ * `custom`: the stream of a kind of record that only some accounts have, by the provider's name for it, or `undefined` for what cannot be such a name.
  * `fieldAt`: where its records have the field that a path of `crmRecord` names, for `omit` to leave it out. Without it, that is the path itself.
  * `follow`: has the provider send the account's webhooks to the app, and is called again and again: it finds what is there already. `unfollow` takes that back.
  */
+/** The stream of a kind of record that one account made itself: `custom:` and the provider's name for it, such as `custom:Invoice__c`. */
+export type CustomStream = `custom:${string}`;
 export type Source<E extends Entry = Entry, Name extends string = string> = { entry: E; minIntervalMs?: number; streams: Readonly<Record<Name, Stream<Client<E>>>>;
-  wakes?: (body: unknown) => readonly { account: string; streams: readonly Name[] }[];
-  fieldAt?: (path: string) => readonly string[];
+  wakes?: (body: unknown) => readonly { account: string; streams: readonly (Name | CustomStream)[] }[];
+  fieldAt?: (path: string) => readonly string[]; custom?: (object: string) => Stream<Client<E>> | undefined;
   follow?(client: Client<E>, to: Followed): Promise<void>; unfollow?(client: Client<E>, to: Omit<Followed, 'secret'>): Promise<void> };
+/** A source that has the streams of accounts' own kinds of record too. */
+export type CustomSource<E extends Entry, Name extends string> = Source<E, Name> & Required<Pick<Source<E, Name>, 'custom'>>;
 /** A name that is written out has to be one of `Names`. One the compiler knows only as text, such as a column of a stored row, is checked when it is used. */
 export type Known<Given extends string, Names extends string> = string extends Given ? Given : Names;
 export type MethodAt<T, K> = K extends `${infer H}.${infer R}` ? H extends keyof T ? MethodAt<T[H], R> : never : K extends keyof T ? T[K] : never;
