@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
 import { paceMs, type PaceAsk } from './credentials.js';
-import { GrantRevoked, maybeDone, ProviderHttpError, withOutcome, type Outcome } from './errors.js';
+import { GrantRevoked, hasOutcome, maybeDone, ProviderHttpError, withOutcome, type Outcome } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
-import { backoffMs, classify, codeOf, credentialsIn, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, repeatedAnswers, responseJson, retryPolicy, sentWith } from './http-response.js';
+import { backoffMs, classify, codeOf, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, repeatedAnswers, requestIdOf, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
 import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
@@ -145,8 +145,8 @@ type Credential = { header?: [name: string, value: string]; query?: [name: strin
 type Prepared = { method: Method; headers: Headers; body: string | Blob | undefined; limit: number; signal: AbortSignal | undefined;
   download: boolean; appKey: string | undefined; link: Path | true | undefined; progress: Progress };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
-// `shown` is what the ones before sent as credentials, which an answer to a later one may still name.
-type Progress = { sent: boolean; unsure: boolean; shown: readonly string[] };
+// `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
+type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined };
 
 const signatureForms = (value: string) => {
   const rest = value.slice(value.indexOf(' ') + 1);
@@ -451,6 +451,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     fetch = input.fetch, isForeign = false): Promise<ProviderResponse> {
     const baseHeaders = headerSet(prepared, credential ? [credential] : []);
     for (let retryCount = 0; ; retryCount++) {
+      progress.answer = undefined;
       if (signal?.aborted) throw unavailable('not_sent');
       await pace(progress, signal);
       if (signal?.aborted) throw unavailable('not_sent');
@@ -488,6 +489,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         if (method === 'HEAD') release();
         ({ status, headers: respHeaders } = raw);
         progress.unsure ||= maybeDone(status);
+        progress.answer = { status, headers: respHeaders, data: undefined };
         try {
           respHeaders = new Response(null, { status, headers: respHeaders }).headers;
         } catch {
@@ -574,7 +576,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const { header, query = [], sign, signed = [] } = credential;
     const signedForms = () => (sign === undefined ? [] : [...signed.flatMap(signatureForms), prepared.headers.get('x-amz-security-token') ?? '']);
     const app = keyForms(prepared.appKey);
-    const rendered = () => [...prepared.progress.shown, ...sentForms(bearer, credential, signedForms()), ...credential.taken ?? [], ...app];
+    const before = prepared.progress.shown, rendered = () => [...before(), ...sentForms(bearer, credential, signedForms()), ...credential.taken ?? [], ...app];
+    prepared.progress.shown = rendered;
     const asSent = () => {
       const home = new URL(start);
       for (const [name, value] of query) home.searchParams.set(name, value);
@@ -653,7 +656,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : ''));
     }
     if (named === undefined) base ??= home;
-    const progress: Progress = { sent: false, unsure: false, shown: [] };
+    const progress: Progress = { sent: false, unsure: false, shown: () => [] };
     const read = (idempotent ?? bodiless(method)) && !(body instanceof Blob);
     const prepared = { method, headers, body, limit: read ? retry.limit : 0, signal, download: download && link === undefined, appKey, link, progress };
     await input.beforeRequest?.(new URL(url));
@@ -661,6 +664,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const reader = readToken ??= tokenReader(input.token);
     // What a renewal fails with is about the renewal. The call itself was not sent, or was refused for its old token.
     const token = (rejected?: Parameters<typeof reader>[0]) => reader(rejected).catch((error: unknown) => {
+      progress.answer = undefined;
       throw withOutcome(error, progress.unsure ? 'unknown' : progress.sent ? 'refused' : 'not_sent');
     });
     try {
@@ -671,7 +675,6 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         const renewed = await token(used);
         if (renewed.token !== used.token) {
           used = renewed;
-          progress.shown = credentialsIn(response);
           response = await sendAs(used.token);
         }
       }
@@ -679,8 +682,10 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (used.revoked && entry.errors?.revoked && classify(entry, response) instanceof GrantRevoked) await used.revoked();
       return response;
     } catch (error) {
-      // Made for this call, and still what it was: the guard's refusal, or a limit with its own wait.
-      throw progress.unsure && error instanceof ProviderHttpError ? Object.assign(error, { outcome: 'unknown' }) : error;
+      // One made for this call is still what it was: the guard's refusal, or a limit with its own wait.
+      if (progress.unsure && hasOutcome(error) && error.outcome !== 'unknown') Object.assign(error, { outcome: 'unknown' });
+      if (progress.answer && error instanceof ProviderHttpError && error.requestId === null) Object.assign(error, { requestId: requestIdOf(sentWith(progress.answer, progress.shown())) });
+      throw error;
     }
   };
 

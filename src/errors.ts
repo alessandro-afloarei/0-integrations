@@ -6,8 +6,9 @@ export type ProviderErrorCode = 'rejected' | 'rate_limited' | 'unavailable' | 'n
  */
 export type Outcome = 'not_sent' | 'refused' | 'unknown';
 
-/** @internal Whether the work may be done all the same: a 408, a 5xx or a redirect can come after it. A 501 is of a call the provider does not have. */
-export const maybeDone = (status: number) => status === 408 || (status >= 500 && status !== 501) || (status >= 300 && status < 400);
+/** @internal Whether the work may be done all the same: a 408, a 5xx or a redirect can come after it, and a status below 200 is no answer.
+ * A 501 is of a call the provider does not have. */
+export const maybeDone = (status: number) => status < 200 || status === 408 || (status >= 500 && status !== 501) || (status >= 300 && status < 400);
 // Sure only where the provider said no: an answer that cannot be read says nothing.
 function outcomeOf(code: ProviderErrorCode, status: number | null): Outcome {
   if (status === 501) return 'refused';
@@ -31,29 +32,22 @@ export class ProviderHttpError extends Error {
   }
 }
 
-/** @internal What an error from outside the call, such as that of a token's renewal, is to the call. It may be another call's too, so it is left as it is and is the cause. */
-export function withOutcome(error: unknown, outcome: Outcome): unknown {
-  if (!(error instanceof ProviderHttpError) || error.outcome === outcome) return error;
-  const { code, status, detail, retryAfterMs, requestId } = error;
-  return Object.assign(new ProviderHttpError(code, status, detail, { retryAfterMs, requestId, outcome }), { cause: error });
-}
-
 export class GrantRevoked extends Error {
-  constructor(readonly detail: string | null = null) {
+  constructor(readonly detail: string | null = null, readonly outcome: Outcome = 'not_sent') {
     super('grant_revoked');
     this.name = 'GrantRevoked';
   }
 }
 
 export class SecretUnavailable extends Error {
-  constructor() {
+  constructor(readonly outcome: Outcome = 'not_sent') {
     super('secret_unavailable');
     this.name = 'SecretUnavailable';
   }
 }
 
 export class RefreshBusy extends Error {
-  constructor() {
+  constructor(readonly outcome: Outcome = 'not_sent') {
     super('refresh_busy');
     this.name = 'RefreshBusy';
   }
@@ -64,4 +58,15 @@ export class ConnectionChanged extends Error {
     super('connection_changed');
     this.name = 'ConnectionChanged';
   }
+}
+
+/** @internal The errors a call can end with that say what became of it. */
+export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable =>
+  error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable;
+/** @internal What an error from outside the call, such as that of a token's renewal, is to the call. It may be another call's too, so it is left as it is and is the cause. */
+export function withOutcome(error: unknown, outcome: Outcome): unknown {
+  if (!hasOutcome(error) || error.outcome === outcome) return error;
+  const copy = error instanceof ProviderHttpError ? new ProviderHttpError(error.code, error.status, error.detail, { retryAfterMs: error.retryAfterMs, requestId: error.requestId, outcome })
+    : error instanceof GrantRevoked ? new GrantRevoked(error.detail, outcome) : error instanceof RefreshBusy ? new RefreshBusy(outcome) : new SecretUnavailable(outcome);
+  return Object.assign(copy, { cause: error });
 }

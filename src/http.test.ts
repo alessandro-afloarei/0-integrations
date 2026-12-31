@@ -39,6 +39,7 @@ describe('what became of a call', () => {
     const answering = (error: string) => api(() => Promise.resolve(Response.json({ ok: false, error })), {}, said).json('/x', write);
     expect([await outcomeOf(answering('no_such_channel')), await outcomeOf(answering('fatal'))]).toEqual(['refused', 'unknown']);
     expect(await outcomeOf(api(() => Promise.resolve(new Response('<html>'))).json('/x', write))).toBe('unknown');
+    expect(await outcomeOf(api(() => Promise.resolve(Response.error())).json('/x', write))).toBe('unknown');
   });
 
   const failed = (cause: unknown) => new TypeError('fetch failed', { cause }), at = (syscall: string, code: string) => Object.assign(new Error(code), { syscall, code });
@@ -96,6 +97,17 @@ describe('what became of a call', () => {
     expect(await answers([status(401), status(422)], renewing)).toBe('refused');
     expect(await answers([status(500), status(200, {}, '{"ok":false}')])).toBe('unknown');
     expect(await answers([status(200, {}, '{"ok":false}')])).toBe('refused');
+    // Whatever the renewal fails with, the app is told, and what kind of failure it was.
+    for (const error of [new GrantRevoked('gone'), new RefreshBusy(), new SecretUnavailable()]) {
+      const call = (first: number) => { const each = [first, 401]; return api(() => Promise.resolve(new Response('{}', { status: each.shift() ?? 401 })), failing(error), entry).json('/x', again).catch((ended: unknown) => ended); };
+      expect(await call(500)).toMatchObject({ name: error.name, outcome: 'unknown', cause: error });
+      expect(await call(401)).toMatchObject({ name: error.name, outcome: 'refused' });
+      expect(error.outcome).toBe('not_sent');
+    }
+    const revoking = defineProvider({ ...entry, errors: { detail: 'error', revoked: ['revoked'] } });
+    expect(await api(() => Promise.resolve(Response.json({ error: 'revoked' }, { status: 400 })), {}, revoking).json('/x', again).catch((ended: unknown) => ended)).toMatchObject({ name: 'GrantRevoked', outcome: 'refused' });
+    const twice = [500, 400];
+    expect(await api(() => Promise.resolve(Response.json({ error: 'revoked' }, { status: twice.shift() ?? 400 })), {}, defineProvider({ ...revoking, errors: { detail: 'error', revoked: ['revoked'], rules: [] } })).json('/x', again).catch((ended: unknown) => ended)).toMatchObject({ outcome: 'unknown' });
     // A limit declared on a 503, and a rule that calls a 408 a failure like any other.
     expect(await answers([status(503), status(422)], {}, defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status: 503 }] } } }))).toBe('unknown');
     expect(await answers([status(408)], {}, defineProvider({ ...baseEntry, errors: { rules: [{ when: { status: 408 }, code: 'request_failed' }] } }))).toBe('unknown');
@@ -120,6 +132,13 @@ describe('what became of a call', () => {
     expect(await Promise.all([idOf({ 'request-id': 'req_a.1' }), idOf({ 'x-hubspot-correlation-id': '0-1:2' }), idOf({ 'x-correlation-id': 'other', 'x-request-id': 'own' }), idOf({}),
       idOf({ 'x-request-id': 'has a space' }), idOf({ 'x-request-id': 'x'.repeat(129) }), idOf({ 'x-request-id': 'for-sek-ret' }), idOf({ 'x-request-id': '' , 'request-id': 'second' })]))
       .toEqual(['req_a.1', '0-1:2', 'own', null, null, null, null, 'second']);
+    // Also when its body never came, and never that of another request.
+    const cut = (id: string) => () => new Response(new ReadableStream({ start: controller => { controller.error(new Error('cut')); } }), { headers: { 'x-request-id': id } });
+    const ending = (each: (() => Response | Error)[], more: object = {}) => api(() => { const next = each.shift()?.() ?? new Response('{}'); return next instanceof Error ? Promise.reject(next) : Promise.resolve(next); }, { token: 'sek-ret', ...more }, retrying({ limit: 1, maxWaitMs: 1 }))
+      .json('/x').catch((error: unknown) => (error as ProviderHttpError).requestId);
+    expect(await ending([cut('req_cut')])).toBe('req_cut');
+    expect(await ending([cut('for-sek-ret')])).toBeNull();
+    expect(await ending([() => new Response('{}', { status: 500, headers: { 'x-request-id': 'first' } }), () => failed(at('read', 'ECONNRESET')), () => failed(at('read', 'ECONNRESET'))])).toBeNull();
     // Nor the token of the request before, which a later answer may name.
     let asked = 0;
     const renewed = api(() => Promise.resolve(new Response('{}', { status: asked++ === 0 ? 401 : 400, headers: { 'x-request-id': 'old-tok' } })), { token: (rejected?: string) => Promise.resolve(rejected === undefined ? 'old-tok' : 'new-tok') });

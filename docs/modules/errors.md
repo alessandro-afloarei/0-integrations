@@ -34,7 +34,7 @@ try {
 
 - **`unknown` is said whenever it is not sure.** A `503` often means that nothing was done, and is `unknown` all the same.
 - **A call that was tried again** is `unknown` once any of its attempts was, whatever the last answer said.
-- **The other errors** mean that it was not done: they come before the call is sent, or, as `GrantRevoked` may, with the provider's refusal.
+- **`GrantRevoked`, `RefreshBusy` and `SecretUnavailable`** have an `outcome` too, when a call ends with one. It is `unknown` where the token had to be renewed after a first request that may have been done.
 - **An assistant** that calls a write through [`mcpHandler`](mcp.md) is told so in words when the outcome is `unknown`.
 
 Map these codes to your own user-facing messages and reconnect flows (or use [`handler`](handler.md)'s `errorResponse` and [`screen`](screen.md)'s `wordsFor`).

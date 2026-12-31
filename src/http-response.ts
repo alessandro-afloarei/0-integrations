@@ -1,6 +1,6 @@
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Entry, Errors, Http, Retry, Wait } from './catalogue.js';
-import { GrantRevoked, ProviderHttpError, type ProviderErrorCode } from './errors.js';
+import { GrantRevoked, ProviderHttpError, type Outcome, type ProviderErrorCode } from './errors.js';
 import type { ProviderResponse } from './http.js';
 import { httpDate, retryAfterMs } from './retry-after.js';
 import { holds, readPath, textOf, type Answer } from './rules.js';
@@ -21,7 +21,7 @@ export const emptyAnswers = new WeakSet<ProviderResponse>();
 // The last answers of calls of which an earlier request may have been done.
 export const repeatedAnswers = new WeakSet<ProviderResponse>();
 export const foreignAnswers = new WeakSet<ProviderResponse>();
-export const credentialsIn = (response: ProviderResponse) => credentials.get(response) ?? [];
+const credentialsIn = (response: ProviderResponse) => credentials.get(response) ?? [];
 export const sentWith = (response: ProviderResponse, sent: readonly string[]): ProviderResponse => (credentials.set(response, sent), response);
 
 // The names providers give the header with the id of a request.
@@ -94,9 +94,9 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   const answer = { status, headers, body, code };
   if (failed !== undefined && !holds(failed, answer)) return null;
   const detail = code === undefined ? null : safeDetail(code, credentialsIn(response));
-  if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail);
+  const about: { requestId: string | null; outcome?: Outcome } = { requestId: requestIdOf(response), ...repeatedAnswers.has(response) && { outcome: 'unknown' } };
+  if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail, about.outcome ?? 'refused');
   const stated = declaredWait(entry.http.retry?.wait, answer, now);
-  const about = { requestId: requestIdOf(response), ...repeatedAnswers.has(response) && { outcome: 'unknown' as const } };
   const rule = errors.rules?.find(item => holds(item.when, answer));
   if (rule) return new ProviderHttpError(rule.code, status, rule.detail ?? detail, { ...about, retryAfterMs: retryAfterMs(headers, now, stated) });
   const limit = rateLimitOf(entry.http, answer, now);
