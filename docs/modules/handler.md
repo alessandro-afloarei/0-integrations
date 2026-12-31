@@ -79,7 +79,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 
 ### Errors
 
-`errorResponse(error)` (exported for your own routes) maps `ProviderHttpError` to HTTP status: `rejected` → `401`, `rate_limited` → `429` (with `retry-after` when known), `not_found` → `404`, others → `502`. User-input `TypeError` codes (`connect_field_required`, `connect_field_invalid`, `value_undeclared`, `base_value_invalid`, `base_host_refused`, `header_value_invalid`, `param_missing`, `param_invalid`, `param_group_missing`) map to `400` (code only). Config bugs and storage/hook errors propagate to your server's `500` handler.
+`errorResponse(error)` (exported for your own routes) maps `ProviderHttpError` to HTTP status: `rejected` → `401`, `rate_limited` → `429` (with `retry-after` when known), `not_found` → `404`, others → `502`. User-input `TypeError` codes (`connect_field_required`, `connect_field_invalid`, `value_undeclared`, `base_value_invalid`, `base_host_refused`, `header_value_invalid`, `param_missing`, `param_invalid`, `param_unknown`, `param_group_missing`) map to `400` (code only). Config bugs and storage/hook errors propagate to your server's `500` handler.
 
 ## Security model
 

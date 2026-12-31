@@ -84,7 +84,7 @@ test('a request from a web page is refused unless its origin is named, and the e
 test('a client reads an error\'s message only when it is one of the library\'s codes, whatever the app\'s own callback does', async () => {
   const seen: unknown[] = [];
   const failing = (name: string, error: Error) => tool(name, 'read', () => Promise.reject(error));
-  const tools = [failing('limited', new ProviderHttpError('rate_limited', 429, 'the provider said: token sk_live_1 is over its limit')), failing('argument', new TypeError('param_invalid: id')),
+  const tools = [failing('limited', new ProviderHttpError('rate_limited', 429, 'the provider said: token sk_live_1 is over its limit')), failing('argument', new TypeError('param_invalid: id')), failing('misspelt', new TypeError('param_unknown: titel')),
     // The shape of a code is not enough: these come from elsewhere, and say what a client must not read.
     failing('database', new Error('error: connection to postgres://admin:hunter2@10.0.0.7:5432/app refused')), failing('token', new TypeError('unauthorized: Bearer sk_live_1 was rejected')),
     failing('control', new TypeError('param_invalid: id\u001b[31m')), failing('long', new TypeError(`param_invalid: ${'x'.repeat(201)}`)), failing('text', 'param_invalid: id' as unknown as Error),
@@ -93,9 +93,9 @@ test('a client reads an error\'s message only when it is one of the library\'s c
     () => tools, 'legacy');
   const answers: unknown[] = [];
   for (const { name } of tools) answers.push([name, ((await mcp.callTool({ name, arguments: {} })) as { content: { text: string }[] }).content[0]?.text]);
-  expect(answers).toEqual([['limited', 'rate_limited'], ['argument', 'param_invalid: id'], ['database', 'tool_failed'], ['token', 'tool_failed'], ['control', 'tool_failed'],
+  expect(answers).toEqual([['limited', 'rate_limited'], ['argument', 'param_invalid: id'], ['misspelt', 'param_unknown: titel'], ['database', 'tool_failed'], ['token', 'tool_failed'], ['control', 'tool_failed'],
     ['long', 'tool_failed'], ['text', 'tool_failed'], ['nothing', 'null'], ['big', 'tool_failed']]);
-  expect(seen).toEqual(['limited', 'argument', 'database', 'token', 'control', 'long', 'text', 'big']);
+  expect(seen).toEqual(['limited', 'argument', 'misspelt', 'database', 'token', 'control', 'long', 'text', 'big']);
 });
 
 test('the endpoint keeps no stream open, and tells the app of a request it could not serve', async () => {

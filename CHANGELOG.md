@@ -23,6 +23,9 @@
 - **A burst of writes survives a rate limit.** Where an entry declares retries, a write is sent again after a `429`, or a rate limit the entry declares on another `4xx`: the provider
   said that it did not do it. Before, only reads were, and the app had to. It is still never repeated after a timeout, a lost connection, a redirect or a `5xx`.
   To upgrade: a write that must be sent once whatever is answered takes `{ retry: { limit: 0 } }`.
+- **A misspelt argument is refused.** An argument the operation does not declare throws `param_unknown: <name>`, before anything is sent. Before, it was left out in silence: a misspelt
+  filter read the whole account, and a misspelt field was missing from the record. Agents get the code too, and can correct themselves. To upgrade: send a field that the entry leaves
+  out with [`extra`](docs/modules/client.md#custom-fields), and look at the `args` you gave to `enable`: a synced stream with one its list does not have stops, and keeps what it stored.
 - **Retries of your own.** `retry: { limit, maxWaitMs }` on a client, on `app.open` or on one call says how often it is sent again and how long it may wait. See the
   [client guide](docs/modules/client.md#retries-of-your-own).
 - **A write that is made once, however often it is sent.** A write to a provider that knows a repeat by a key takes `{ idempotencyKey: 'order-7' }`: 29 writes of 20 providers, among

@@ -111,6 +111,19 @@ describe('client operations, paging & sync', () => {
     expect(await collect(api.items.link())).toEqual([{ id: 'h1' }, { id: 'h2' }]);
   });
 
+  test('an argument the operation does not declare is refused before anything is sent, by its name', async () => {
+    const { fetch, calls } = fakeFetch([{ method: 'POST', url: 'https://api.acme.test/v1/items', respond: () => Response.json({ id: 'a' }) }]);
+    const api = client(acme, { token: 'k', fetch }), loose = (args: object) => args as never;
+    // Told of `title` alone, a person would look for what they did send.
+    await expect(api.items.create(loose({ titel: 't' }))).rejects.toThrow(new TypeError('param_unknown: titel'));
+    await expect(api.items.create(loose({ title: 't', note: null }))).rejects.toThrow('param_unknown: note');
+    await expect(api.items.create(loose({ title: 't', constructor: 'x' }))).rejects.toThrow('param_unknown: constructor');
+    await expect(collect(api.items.cursor(loose({ ini: 'yes' })))).rejects.toThrow('param_unknown: ini');
+    await expect(api.walk('items.page', loose({ since: 1 })).next()).rejects.toThrow('param_unknown: since');
+    expect(calls).toEqual([]);
+    await expect(api.items.create(loose({ title: 't', note: undefined }))).resolves.toMatchObject({ id: 'a' });
+  });
+
   test('walk checkpoints resume cleanly and sync enforces locks and deadlines', async () => {
     const { fetch } = fakeFetch([
       { method: 'GET', url: 'https://api.acme.test/v1/cursor', respond: sequence(

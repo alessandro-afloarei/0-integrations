@@ -401,6 +401,8 @@ describe('handler, stores & testing contracts', () => {
     expect((await app.handler(new Request(`https://app.test/api/connections/${conns[0]?.id ?? ''}`, { method: 'DELETE', headers: { origin: 'https://app.test' } }))).status).toBe(204);
     expect(await app.open(acme, conns[0]?.id ?? '', owner)).toBeNull();
     expect(errorResponse(new ProviderHttpError('rate_limited', 429)).status).toBe(429);
+    const refused = errorResponse(new TypeError('param_unknown: titel'));
+    expect([refused.status, await refused.json()]).toEqual([400, { error: 'param_unknown' }]);
     expect(() => errorResponse(new Error('x'))).toThrow('x');
   });
 
