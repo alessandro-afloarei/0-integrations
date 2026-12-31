@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { close } from '../catalogue/close.js';
 import type { Client } from '../client.js';
-import { address, day, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { responseJson } from '../http-response.js';
@@ -136,6 +136,12 @@ export function closeCrm(): Source<typeof close> {
     activities: stream(false, false, ['call', 'meeting', 'email'].map(kind => listed(`/activity/${kind}/`, 100, true)), true),
   } };
 }
+
+const OBJECTS = { contacts: 'contact', companies: 'lead', deals: 'opportunity' } as const;
+const namedSchema = z.object({ fields: z.array(z.object({ id: z.string().min(1), name: z.string(), type: z.string(), choices: z.array(z.string()).nullish() })) });
+/** @internal Read through `crmFields`. Only the custom fields, the shared ones too: Close has no list of its own ones. */
+export const closeCrmFields: CrmFieldList = async (client, stream) => parseAnswer(namedSchema, await client.json(`/custom_field_schema/${OBJECTS[stream]}/`)).fields
+  .map(({ id, name: label, type, choices }) => ({ path: `custom.${id}`, label, type, custom: true, ...choices && { options: choices.map(value => ({ value, label: value })) } }));
 
 const each = (values: unknown, field: string) => texts((Array.isArray(values) ? values.filter(isRecord) : []).map(value => value[field]));
 const made = { createdAt: (raw: CrmRaw) => time(raw.date_created), updatedAt: (raw: CrmRaw) => time(raw.date_updated) };

@@ -10,7 +10,7 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { salesforce } from '0-integrations/catalogue/salesforce';
 import { closeCrm } from '0-integrations/close';
 import { fakeClose } from '0-integrations/close/fake';
-import { crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
+import { crmFields, crmGaps, crmRecord, type CrmActivity, type CrmCompany, type CrmContact, type CrmDeal, type CrmNote, type CrmOwner, type CrmStage, type CrmStream, type CrmTask } from '0-integrations/crm';
 import { hubspotCrm } from '0-integrations/hubspot';
 import { fakeHubSpot } from '0-integrations/hubspot/fake';
 import { pipedriveCrm } from '0-integrations/pipedrive';
@@ -32,7 +32,12 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
   onTestFinished(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await drop(); });
 
   // The same contact, company, deal, owner, deal stage, note, task and meeting, as each CRM keeps them.
-  world.serve([...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {},
+  world.serve([
+    // What each account calls its fields. The fakes of HubSpot and of Close answer that themselves.
+    { method: 'GET', url: /^https:\/\/kit\.pipedrive\.com\/api\/v2\/personFields/u, respond: () => Response.json({ success: true, data: [{ field_name: 'Tier', field_code: 'tier', field_type: 'varchar', is_custom_field: true, options: null }] }) },
+    { method: 'GET', url: /^https:\/\/kit\.my\.salesforce\.com\/services\/data\/v67\.0\/sobjects\/Contact\/describe$/u, respond: () => Response.json({ fields: [{ name: 'Tier__c', label: 'Tier', type: 'string', custom: true, picklistValues: [] }] }) },
+    { method: 'GET', url: /^https:\/\/api\.attio\.com\/v2\/objects\/people\/attributes/u, respond: () => Response.json({ data: [{ title: 'Tier', api_slug: 'my_tier', type: 'text', is_system_attribute: false, is_archived: false }] }) },
+    ...fakeHubSpot({ client: OAUTH_CLIENT, redirectUri: `${app.base}/callback/hubspot`, hubId: 42, dealCompanies: {},
     pipelines: [{ id: 'default', label: 'Sales', stages: [{ id: 'contractsent', label: 'Contract sent', displayOrder: 4, metadata: { probability: '0.9' }, archived: false }] }],
     owners: [{ id: '77', email: 'sam@lumen.test', firstName: 'Sam', lastName: 'Lee' }],
     activities: { meetings: { associations: {}, records: [{ id: '7002', createdAt: '2026-03-02T10:00:00.000Z', updatedAt: '2026-03-02T11:00:00.000Z',
@@ -257,8 +262,11 @@ test.skipIf(url === '')('a HubSpot account, a Pipedrive account, a Salesforce or
 
   const stored = (key: string) => rows.find(({ provider, stream }) => `${provider} ${stream}` === key)?.payload;
   // Each customer keeps its tier in a field of its own, and the app reads all five under the one name it gave them.
-  const tiers = { hubspot: 'my_tier', pipedrive: 'custom_fields.tier', salesforce: 'Tier__c', attio: 'my_tier.0.value', close: 'custom.cf_tier' };
-  for (const [provider, tier] of Object.entries(tiers)) {
+  // The customer picked it from the list of the account's fields, by what it is called there.
+  for (const [entry, connection] of [[hubspot, onHubspot], [pipedriveKey, onPipedrive], [salesforce, onSalesforce], [attioKey, onAttio], [closeKey, onClose]] as const) {
+    const { id: provider } = entry, api = await app.jobs.open(entry, connection, app.owner);
+    const tier = api && (await crmFields(provider, 'contacts', api)).find(({ label }) => /tier/iu.test(label))?.path;
+    if (!tier) throw new Error(`no tier in ${provider}`);
     expect(crmRecord(provider, 'contacts', stored(`${provider} contacts`), { tier })).toEqual({ ...handed[`${provider} contacts`], custom: { tier: 'gold' } });
   }
 

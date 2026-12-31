@@ -38,7 +38,7 @@ export function fakeClose(input: FakeCloseOrganization | (() => FakeCloseOrganiz
     { method: 'GET', url: `${BASE}/user/`, respond: request => signedIn(request, () => paged(held().users ?? [], new URL(request.url).searchParams)) },
     { method: 'GET', url: `${BASE}/status/opportunity/`, respond: request => signedIn(request, () => Response.json({ data: held().statuses ?? [], has_more: false })) },
     ...(['lead', 'contact'] as const).map((object): Route => ({ method: 'GET', url: `${BASE}/custom_field_schema/${object}/`,
-      respond: request => signedIn(request, () => Response.json({ object_type: object, fields: (held().customFields?.[object] ?? []).map(id => ({ id })) })) })),
+      respond: request => signedIn(request, () => Response.json({ object_type: object, fields: (held().customFields?.[object] ?? []).map(id => ({ id, name: id, type: 'text' })) })) })),
     // Leads or contacts from a time on, in the order of one date, with the fields that are named and a cursor that is the position.
     { method: 'POST', url: `${BASE}/data/search/`, respond: request => signedIn(request, async () => {
       const { query, sort = [], _fields: fields = {}, _limit: limit = 10, cursor } = await request.json() as Search, queries = query?.queries ?? [];

@@ -170,7 +170,7 @@ export function fakeHubSpot(input: HubSpotFakeData | (() => HubSpotFakeData)): R
     })),
     ...SEARCHED.map(object => route('GET', `/crm/properties/2026-09/${object}`, () => {
       const data = readData();
-      return results((data.properties?.[object] ?? [...new Set(searched(data, object).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name })));
+      return results((data.properties?.[object] ?? [...new Set(searched(data, object).flatMap(record => Object.keys(record.properties)))]).map(name => ({ name, label: name, type: 'string', options: [] })));
     })),
     route('GET', '/crm/pipelines/2026-09/deals', () => results(readData().pipelines)),
     // The live owners, or with `archived=true` only the archived ones, a page at a time: `after` is how many came before.

@@ -1,15 +1,17 @@
-import { attioCrmShape } from './attio/attio.js';
-import { closeCrmShape } from './close/close.js';
-import { text, type CrmRaw, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
-import { hubspotCrmShape } from './hubspot/hubspot.js';
-import { pipedriveCrmShape } from './pipedrive/pipedrive.js';
+import { attioCrmFields, attioCrmShape } from './attio/attio.js';
+import { closeCrmFields, closeCrmShape } from './close/close.js';
+import { text, type CrmField, type CrmFielded, type CrmFieldList, type CrmRaw, type CrmReader, type CrmRecords, type CrmShape, type CrmStream } from './crm-shape.js';
+import { hubspotCrmFields, hubspotCrmShape } from './hubspot/hubspot.js';
+import { pipedriveCrmFields, pipedriveCrmShape } from './pipedrive/pipedrive.js';
 import { isRecord, readPath } from './rules.js';
-import { salesforceCrmShape } from './salesforce/salesforce.js';
+import { salesforceCrmFields, salesforceCrmShape } from './salesforce/salesforce.js';
 
-export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmNote, CrmOwner, CrmRecords, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
+export type { CrmActivity, CrmAddress, CrmCompany, CrmContact, CrmDeal, CrmField, CrmFielded, CrmNote, CrmOwner, CrmReader, CrmRecords, CrmStage, CrmStream, CrmTask } from './crm-shape.js';
 
 // Each provider's own file says how its records read. This only finds it by the id a change or a stored row has.
 const SHAPES: Readonly<Record<string, CrmShape>> = { attio: attioCrmShape, close: closeCrmShape, hubspot: hubspotCrmShape, pipedrive: pipedriveCrmShape, salesforce: salesforceCrmShape, salesforcesandbox: salesforceCrmShape };
+const FIELDS: Readonly<Record<string, CrmFieldList>> = { attio: attioCrmFields, close: closeCrmFields, hubspot: hubspotCrmFields, pipedrive: pipedriveCrmFields,
+  salesforce: salesforceCrmFields, salesforcesandbox: salesforceCrmFields };
 
 // Any field of any stream: the shapes are checked field by field where they are written.
 type Field = ((fields: CrmRaw, raw: CrmRaw) => unknown) | 'unsupported' | 'unmapped';
@@ -38,6 +40,17 @@ export function crmRecord<S extends CrmStream>(provider: string, stream: S, raw:
   });
   // The cast only joins what each shape is already checked to return with the id and the record.
   return { id, ...Object.fromEntries(read), ...own && { custom: Object.fromEntries(Object.entries(own).map(([name, path]) => [name, readPath(from, path) ?? null])) }, raw } as CrmRecords[S];
+}
+
+/**
+ * The fields a customer's account has on its contacts, companies or deals, for the customer to choose from: `path` is what `crmRecord` takes for a field of its own.
+ * `client` is that of the connection, from `app.open`. Pipedrive and Close answer with the fields the account added, the other three with every field.
+ * Throws `crm_unsupported` for a provider or stream that has no such list.
+ */
+export function crmFields(provider: string, stream: CrmFielded, client: CrmReader): Promise<CrmField[]> {
+  const list = Object.hasOwn(FIELDS, provider) ? FIELDS[provider] : undefined;
+  if (!list || !['contacts', 'companies', 'deals'].includes(stream)) return Promise.reject(new TypeError(`crm_unsupported: ${provider} ${stream}`));
+  return list(client, stream);
 }
 
 /** Why a common field has no value: the CRM has no place for it, keeps it in a form the field does not read, was not asked for it, or left it empty. */

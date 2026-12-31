@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createClient, type HttpClient } from '../http.js';
 import { responseJson } from '../http-response.js';
 import { hubspot } from '../catalogue/hubspot.js';
-import { address, day, not, number, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { parseAnswer, parseEntries } from '../parse.js';
 import { paginate, type Page } from '../paginate.js';
@@ -259,6 +259,16 @@ const MOVING_PROPERTY = 'hs_v2_time_in_current_stage';
 // A generic change of an association has the type ids of its two sides instead, and both are woken.
 const WOKEN = new Map(Object.entries({ contact: 'contacts', company: 'companies', deal: 'deals',
   '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-46': 'notes', '0-27': 'tasks', '0-48': 'activities', '0-47': 'activities' }));
+
+const definedSchema = z.object({ results: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), hidden: z.boolean().optional(), hubspotDefined: z.boolean().optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })) })) });
+/**
+ * @internal Read through `crmFields`. A property hidden from HubSpot's own screens is left out, and so is the one the sync does not read:
+ * https://developers.hubspot.com/docs/api-reference/latest/crm/properties/get-properties, read 2026-12-31.
+ */
+export const hubspotCrmFields: CrmFieldList = async (client, stream) => parseAnswer(definedSchema, await client.json(`/crm/properties/2026-09/${stream}`)).results
+  .filter(({ name, hidden }) => hidden !== true && name !== MOVING_PROPERTY)
+  .map(({ name, label, type, hubspotDefined, options }) => ({ path: name, label, type, custom: hubspotDefined !== true, ...options.length > 0 && { options } }));
 
 /**
  * Contacts, companies, deals, notes, tasks and activities (calls and meetings) for `syncWorker`, with every property of the account, or only the ones named here,

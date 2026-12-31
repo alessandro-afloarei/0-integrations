@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, day, flag, not, number, percent, text, texts, time, type CrmRaw, type CrmShape } from '../crm-shape.js';
+import { address, day, flag, not, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape } from '../crm-shape.js';
 import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
@@ -115,6 +115,29 @@ export function pipedriveCrm(): Source<typeof pipedrive> {
     }
   } } } };
 }
+
+const FIELDS = { contacts: 'personFields', companies: 'organizationFields', deals: 'dealFields' } as const;
+const fieldsSchema = z.object({ data: z.array(z.object({ field_name: z.string(), field_code: z.string(), field_type: z.string(), is_custom_field: z.boolean(),
+  options: z.array(z.object({ id: z.union([z.number(), z.string()]), label: z.string() })).nullish() })), additional_data: z.object({ next_cursor: z.string().nullish() }).nullish() });
+// The types whose value has parts, with the main one in `value`: https://pipedrive.readme.io/docs/pipedrive-api-v2-migration-guide, read 2026-12-31.
+const PARTED = ['address', 'daterange', 'monetary', 'time', 'timerange'];
+/**
+ * @internal Read through `crmFields`. Only the fields the account added: Pipedrive lists its own under other names than its records have, a person's `phones` as `phone`.
+ * https://developers.pipedrive.com/docs/api/v1/openapi-v2.yaml, read 2026-12-31.
+ */
+export const pipedriveCrmFields: CrmFieldList = async (client, stream) => {
+  const found: CrmField[] = [], seen = new Set<string>();
+  for (let cursor: string | null | undefined = ''; typeof cursor === 'string';) {
+    // The same place again would be asked for with no end.
+    if (seen.has(cursor)) throw new ProviderHttpError('invalid_response', null, 'cursor_repeated');
+    seen.add(cursor);
+    const { data, additional_data: more }: z.infer<typeof fieldsSchema> = parseAnswer(fieldsSchema, await client.json(`/v2/${FIELDS[stream]}`, { query: { limit: '500', ...cursor !== '' && { cursor } } }));
+    found.push(...data.filter(field => field.is_custom_field).map(({ field_name: label, field_code: code, field_type: type, options }) => ({ path: `custom_fields.${code}${PARTED.includes(type) ? '.value' : ''}`,
+      label, type, custom: true, ...options && { options: options.map(({ id, label: named }) => ({ value: id, label: named })) } })));
+    cursor = more?.next_cursor;
+  }
+  return found;
+};
 
 const shared = { ownerId: (raw: CrmRaw) => text(raw.owner_id), createdAt: (raw: CrmRaw) => time(raw.add_time), updatedAt: (raw: CrmRaw) => time(raw.update_time) };
 const about = { contactId: (raw: CrmRaw) => text(raw.person_id), companyId: (raw: CrmRaw) => text(raw.org_id), dealId: (raw: CrmRaw) => text(raw.deal_id) };
