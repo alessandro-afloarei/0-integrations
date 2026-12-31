@@ -89,6 +89,40 @@ const fields = await crmFields('hubspot', 'companies', api);
 - **To not store one at all,** give the same path to the sync as a [field to switch off](sync.md#switch-off-fields-and-kinds-of-record). A common field that reads from it is then empty, and `crmGaps` says `empty` for it.
 - **The common fields are not replaced.** A name in `fields` that is also a common one is only in `custom`.
 
+## Write a record
+
+`crmCreate` makes a contact, a company or a deal from the fields `crmRecord` reads, and `crmUpdate` changes one, in any of the five CRMs:
+
+```ts
+import { crmCreate, crmUpdate } from '0-integrations/crm';
+
+const api = await app.open(hubspot, connectionId, owner);
+const { id } = await crmCreate('hubspot', 'contacts', api, { firstName: 'Ana', lastName: 'Lima', emails: ['ana@lumen.test'], companyId: '901' });
+await crmUpdate('hubspot', 'contacts', api, id, { jobTitle: 'Buyer', phones: [] });
+```
+
+- **Only what you give is written.** In an update `null` or empty text empties a field, and a list is the whole list: `emails: ['new@lumen.test']` leaves the contact with that one. A create leaves out what is empty, so a form can hand over every field it has.
+- **Nothing is dropped in silence.** A field the CRM has no place for throws `crm_field_unsupported: <provider> <stream> <field>`, and a value it cannot keep `crm_value_invalid: <field>`, before anything is sent. The table below has each.
+- **A customer's own fields** go in `custom`, by the `path` that `crmFields` gives: `custom: { Tier__c: 'gold' }`. A path that is also a common field you gave throws `crm_field_twice`.
+- **What the account itself requires** is the provider's to refuse, as a `ProviderHttpError`. Salesforce needs a `lastName` for a contact, a `name` for a company, and a `name`, `stageId` and `closeDate` for a deal. Attio needs a `name`, `stageId` and `ownerId` for a deal.
+- **A create is never repeated by itself** when it may have been done. None of the five takes a key against duplicates here, so look for the record before you send a create again whose [`outcome`](errors.md#was-it-done) is `unknown`.
+- **The stored record follows with the next sync.** Both take `{ signal, retry }` as their last argument, as any [call](client.md#retries-of-your-own).
+- **HubSpot asks for more permissions to write:** sign people in with `withScopes(hubspot, ['write'])`. For Pipedrive and Attio, give your app the write scopes in the provider's developer console.
+
+| CRM | Not written | Only in a create | Cannot be emptied |
+|---|---|---|---|
+| HubSpot | a deal's `status`, which follows its stage | `companyId`, `contactId` | |
+| Salesforce | a deal's `status` and `pipelineId` | a deal's `contactId` | |
+| Pipedrive | | | everything but the names of a person, `emails`, `phones`, `addresses`, `companyId` and `contactId` |
+| Attio | `ownerId` of a contact or a company, a company's `employees` and `industry`, a deal's `currency`, `status`, `pipelineId` and `closeDate` | a deal's `contactId` | everything but `emails` and `phones` |
+| Close | a contact's `addresses` and `ownerId`, a company's `employees`, `industry` and `ownerId`, a deal's `name`, `currency` and `status` | a contact's `companyId`, a deal's `companyId` and `pipelineId` | everything but `emails`, `phones` and `addresses` |
+
+- **How many a CRM keeps:** HubSpot has one email, two phones and one address, Salesforce one email, two phones and two addresses, Pipedrive and Attio one address. More than that is refused.
+- **Names:** Attio and Close keep a person's name whole, so an update takes `firstName` and `lastName` together.
+- **Without a `companyId`** Close makes a new lead for a contact or a deal. Attio links a person to the company of their email's domain, and makes it when there is none.
+- **In Pipedrive** a `jobTitle` and a contact's `addresses` are refused with a `403` where the account has no contact sync. Its reference does not say whether an update of `emails` or `phones` takes the old ones away. An `industry` is the number of an option.
+- **In Attio** a phone number starts with `+`, and a `country` has two letters. A Salesforce org may take only the countries and regions on its own list.
+
 ## A CRM of your own
 
 A CRM the library has no source for is read in the same shape once you say how its records read. Describe the provider with [`defineProvider`](catalogue.md), sync it with [`catalogueSource`](sync.md#syncworker), and write a `CrmShape` with the streams it has:

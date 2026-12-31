@@ -26,6 +26,9 @@
 - **A misspelt argument is refused.** An argument the operation does not declare throws `param_unknown: <name>`, before anything is sent. Before, it was left out in silence: a misspelt
   filter read the whole account, and a misspelt field was missing from the record. Agents get the code too, and can correct themselves. To upgrade: send a field that the entry leaves
   out with [`extra`](docs/modules/client.md#custom-fields), and look at the `args` you gave to `enable`: a synced stream with one its list does not have stops, and keeps what it stored.
+- **Contacts, companies and deals are written in the common shape.** `crmCreate(provider, 'contacts', client, { firstName, emails })` and `crmUpdate` take the fields `crmRecord` reads, for HubSpot,
+  Salesforce, Pipedrive, Attio and Close, and a customer's own fields by their path. What a CRM cannot keep is refused by its name before anything is sent. HubSpot has a scope set `write` for it. See the
+  [CRM guide](docs/modules/crm.md#write-a-record).
 - **Retries of your own.** `retry: { limit, maxWaitMs }` on a client, on `app.open` or on one call says how often it is sent again and how long it may wait. See the
   [client guide](docs/modules/client.md#retries-of-your-own).
 - **A write that is made once, however often it is sent.** A write to a provider that knows a repeat by a key takes `{ idempotencyKey: 'order-7' }`: 29 writes of 20 providers, among

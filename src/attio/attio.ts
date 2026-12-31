@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Client } from '../client.js';
-import { address, day, not, number, text, texts, time, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, lines, not, number, put, refused, text, texts, time, wholeName, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
@@ -344,3 +344,37 @@ export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.
     contactId: about('people'), companyId: about('companies'), dealId: about('deals'),
     ownerId: (fields, raw) => (call(raw) ? referenced(first(fields.created_by)) : author(raw)), ...made },
 } };
+
+const linkTo = (object: string) => (id: string) => [{ target_object: object, target_record_id: id }];
+const putPersonName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => {
+  const { first: firstName, last, full } = wholeName(all, creating);
+  return { name: { first_name: firstName, last_name: last, full_name: full } };
+};
+// A location takes all its parts: https://docs.attio.com/rest-api/attribute-types/attribute-types-location, read 2026-12-31.
+const putLocation = (given: CrmValues['contacts']['addresses']): CrmRaw | undefined => {
+  if ((given?.length ?? 0) > 1) refused('addresses');
+  const at = given?.[0];
+  if (at === undefined) return undefined;
+  const [line1, line2, line3, line4] = lines(at.street, 4);
+  return { primary_location: { line_1: line1, line_2: line2, line_3: line3, line_4: line4, locality: at.city ?? null, region: at.region ?? null, postcode: at.postalCode ?? null,
+    country_code: at.country ?? null, latitude: null, longitude: null } };
+};
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. No page says how one value is emptied, so only a list is. A deal is linked to several people, so its contact is
+ * given only when it is made: https://docs.attio.com/docs/standard-objects/standard-objects-deals, read 2026-12-31.
+ */
+export const attioCrmWriting: CrmWriting = { entry: attio, fields: {
+  contacts: { firstName: putPersonName, lastName: putPersonName, emails: values => ({ email_addresses: values ?? [] }), phones: values => ({ phone_numbers: values ?? [] }), jobTitle: put('job_title'),
+    companyId: id => (id === null ? undefined : { company: linkTo('companies')(id) }), addresses: putLocation, ownerId: 'unsupported' },
+  companies: { name: put('name'), website: value => (value === null ? undefined : { domains: [value] }), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
+  deals: { name: put('name'), amount: put('value'), currency: 'unsupported', status: 'unsupported', stageId: id => (id === null ? undefined : { stage: { status: id } }), pipelineId: 'unsupported',
+    closeDate: 'unsupported', companyId: id => (id === null ? undefined : { associated_company: linkTo('companies')(id) }),
+    contactId: (id, creating) => (id === null || !creating ? undefined : { associated_people: linkTo('people')(id) }),
+    ownerId: id => (id === null ? undefined : { owner: { referenced_actor_type: 'workspace-member', referenced_actor_id: id } }) },
+}, own: (path, value) => {
+  const [slug = ''] = path.split('.');
+  return value === null || !/^[\w-]+$/u.test(slug) ? undefined : { [slug]: value };
+}, request: (stream, values, id) => [`/objects/${OBJECTS[stream]}/records${id === undefined ? '' : `/${id}`}`, { json: { data: { values } },
+  // `PATCH` adds to a list, and `PUT` replaces it: https://docs.attio.com/rest-api/endpoint-reference/records/update-a-record-overwrite-multiselect-values, read 2026-12-31.
+  method: id === undefined ? 'POST' : 'email_addresses' in values || 'phone_numbers' in values ? 'PUT' : 'PATCH' }],
+id: answer => readPath(answer, 'data.id.record_id') };

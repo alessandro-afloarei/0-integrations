@@ -14,7 +14,7 @@ import { zoom } from './catalogue/zoom.js';
 import { client, type Checkpoint as ClientCheckpoint, type Client, type ClientOptions, type ProviderResponse } from './client.js';
 import { finishConnect, startConnect, type Account as ConnectAccount } from './connect.js';
 import { accessToken, type Keys, type WithLock } from './credentials.js';
-import { crmFields, crmGaps, crmObjects, crmRecord, type CrmContact, type CrmDeal, type CrmObject, type CrmReader, type CrmShape, type CrmStream } from './crm.js';
+import { crmCreate, crmFields, crmGaps, crmObjects, crmRecord, crmUpdate, type CrmContact, type CrmDeal, type CrmObject, type CrmReader, type CrmShape, type CrmStream, type CrmWriter } from './crm.js';
 import type { FirefliesTranscript } from './fireflies/fireflies.js';
 import { integrations, type Integrations, type Owner } from './handler.js';
 import { hubspotCrm } from './hubspot/hubspot.js';
@@ -146,6 +146,7 @@ declare const texts: string[];
 declare const everyEntry: Entry;
 declare const ownCrm: CrmShape<'contacts' | 'deals'>;
 declare const reader: CrmReader;
+declare const writer: CrmWriter;
 declare const base: Pick<Parameters<typeof syncWorker>[0], 'app' | 'store' | 'query'>;
 
 function checkNames() {
@@ -209,6 +210,16 @@ function checkNames() {
   expectTypeOf(crmRecord(ownCrm, 'deals', {})).toEqualTypeOf<CrmDeal>();
   expectTypeOf(crmRecord(ownCrm, 'deals', {}, { tier: 'Tier' }).custom).toEqualTypeOf<Record<'tier', unknown>>();
   expectTypeOf(crmRecord('hubspot', 'custom:2-7', {}, { price: 'price' })).toEqualTypeOf<CrmObject & { custom: Record<'price', unknown> }>();
+  expectTypeOf(crmCreate('hubspot', 'contacts', writer, { firstName: 'Ana', emails: ['a@b.test'], addresses: [{ city: 'Lisboa' }], custom: { tier: 1 } })).toEqualTypeOf<Promise<{ id: string }>>();
+  void crmUpdate(text, 'deals', writer, '7', { status: 'won', closeDate: null });
+  // @ts-expect-error a contact has no name of one part
+  void crmCreate('hubspot', 'contacts', writer, { name: 'Ana' });
+  // @ts-expect-error the time of a change is the CRM's to say
+  void crmUpdate('hubspot', 'contacts', writer, '7', { updatedAt: null });
+  // @ts-expect-error a note is not written
+  void crmCreate('hubspot', 'notes', writer, {});
+  // @ts-expect-error no such CRM
+  void crmCreate('hubspt', 'contacts', writer, {});
   void crmFields(text, 'deals', reader);
   void crmFields('salesforce', 'custom:Invoice__c', reader);
   void crmObjects('salesforcesandbox', reader);

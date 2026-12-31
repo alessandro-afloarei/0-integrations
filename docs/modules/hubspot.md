@@ -15,7 +15,7 @@
 
 Sign in with `startConnect(hubspot, ...)` and `finishConnect(hubspot, ...)`:
 
-- Default scopes read companies, contacts, deals, and owners (`hubspot.scopes.default`).
+- Default scopes read companies, contacts, deals, and owners (`hubspot.scopes.default`). To [write contacts, companies and deals](crm.md#write-a-record), sign people in with `withScopes(hubspot, ['write'])`.
 - `Grant.grantedScopes` mirrors HubSpot's `scopes` array on exchange and refresh (`[]` if empty, `null` if malformed, omitted if absent).
 - Identity resolves `hub_id` as `{ id: portalId, name: "Portal <portalId>" }`.
 - `reusesGrant: true`: HubSpot can reuse an existing refresh token on re-consent, so failed-identity cleanup does not auto-revoke it. Call `revokeGrant(hubspot, { ...grant, client, fetch })` explicitly when disconnecting.

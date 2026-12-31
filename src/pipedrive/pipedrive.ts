@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pipedrive } from '../catalogue/pipedrive.js';
-import { address, day, flag, not, number, percent, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream } from '../crm-shape.js';
+import { address, day, flag, not, number, percent, put, refused, text, texts, time, type CrmField, type CrmFieldList, type CrmRaw, type CrmShape, type CrmStream, type CrmValues, type CrmWriting } from '../crm-shape.js';
 import type { RequestOptions } from '../client.js';
 import { ProviderHttpError } from '../errors.js';
 import { responseJson } from '../http-response.js';
@@ -118,6 +118,7 @@ export function pipedriveCrm(): Source<typeof pipedrive, CrmStream> {
 }
 
 const FIELDS = { contacts: 'personFields', companies: 'organizationFields', deals: 'dealFields' } as const;
+const PATHS = { contacts: 'persons', companies: 'organizations', deals: 'deals' } as const;
 const fieldsSchema = z.object({ data: z.array(z.object({ field_name: z.string(), field_code: z.string(), field_type: z.string(), is_custom_field: z.boolean(),
   options: z.array(z.object({ id: z.union([z.number(), z.string()]), label: z.string() })).nullish() })), additional_data: z.object({ next_cursor: z.string().nullish() }).nullish() });
 // The types whose value has parts, with the main one in `value`: https://pipedrive.readme.io/docs/pipedrive-api-v2-migration-guide, read 2026-12-31.
@@ -199,3 +200,37 @@ export const pipedriveCrmShape: CrmShape = { streams: {
   stages: { name: raw => text(raw.name), pipelineId: raw => text(raw.pipeline_id), order: raw => number(raw.order_nr), probability: raw => percent(raw.deal_probability),
     status: 'unsupported', active: raw => not(raw.is_deleted), createdAt: raw => time(raw.add_time), updatedAt: raw => time(raw.update_time) },
 } };
+
+// An id is a whole number in Pipedrive, which refuses one sent as text: https://pipedrive.readme.io/docs/pipedrive-api-v2-migration-guide, read 2026-12-31.
+const putId = (field: string, name: string, empty?: null) => (value: string | null): CrmRaw | undefined => {
+  if (value === null) return empty === undefined ? undefined : { [name]: null };
+  return { [name]: /^\d{1,15}$/u.test(value) ? Number(value) : refused(field) };
+};
+const putAll = (name: string) => (values: readonly string[] | null) => ({ [name]: (values ?? []).map((value, index) => ({ value, primary: index === 0 })) });
+// The whole address as one text, without which its parts are refused. An empty one is emptied.
+const putAddress = (name: string) => (given: CrmValues['contacts']['addresses']): CrmRaw => {
+  if ((given?.length ?? 0) > 1) refused('addresses');
+  const { street, city, region, postalCode, country } = given?.[0] ?? {}, value = texts([street?.replaceAll('\n', ', '), postalCode, city, region, country]).join(', ');
+  return { [name]: value === '' ? {} : { value, ...street && { route: street }, ...city && { locality: city }, ...region && { admin_area_level_1: region },
+    ...postalCode && { postal_code: postalCode }, ...country && { country } } };
+};
+/**
+ * @internal Written through `crmCreate` and `crmUpdate`. A new person takes both parts of a name or neither, and only the fields that say so can be emptied. A job title and a
+ * person's address are refused with a 403 in an account without contact sync. Whether an update of the emails or phones takes the others away is not stated:
+ * https://developers.pipedrive.com/docs/api/v1/Persons, https://developers.pipedrive.com/docs/api/v1/Organizations and https://developers.pipedrive.com/docs/api/v1/Deals, read 2026-12-31.
+ */
+export const pipedriveCrmWriting: CrmWriting = { entry: pipedrive, fields: {
+  contacts: { firstName: (value, creating, { lastName }) => ({ first_name: value ?? '', ...creating && { last_name: lastName ?? '' } }),
+    lastName: (value, creating, { firstName }) => ({ last_name: value ?? '', ...creating && { first_name: firstName ?? '' } }), emails: putAll('emails'), phones: putAll('phones'),
+    jobTitle: put('job_title'), companyId: putId('companyId', 'org_id', null), addresses: putAddress('postal_address'), ownerId: putId('ownerId', 'owner_id') },
+  companies: { name: put('name'), website: put('website'), employees: put('employee_count'), industry: putId('industry', 'industry'), addresses: putAddress('address'), ownerId: putId('ownerId', 'owner_id') },
+  deals: { name: put('title'), amount: put('value'), currency: put('currency'), status: put('status'), stageId: putId('stageId', 'stage_id'), pipelineId: putId('pipelineId', 'pipeline_id'),
+    closeDate: put('expected_close_date'), companyId: putId('companyId', 'org_id', null), contactId: putId('contactId', 'person_id', null), ownerId: putId('ownerId', 'owner_id') },
+}, own: (path, value) => {
+  const [, code, parted] = /^custom_fields\.(\w+)(\.value)?$/u.exec(path) ?? [];
+  return code === undefined ? undefined : { [`custom_fields.${code}`]: parted === undefined || value === null ? value : { value } };
+}, request: (stream, fields, id) => {
+  const custom = Object.entries(fields).filter(([name]) => name.startsWith('custom_fields.')).map(([name, value]): [string, unknown] => [name.slice('custom_fields.'.length), value]);
+  const json = { ...Object.fromEntries(Object.entries(fields).filter(([name]) => !name.startsWith('custom_fields.'))), ...custom.length > 0 && { custom_fields: Object.fromEntries(custom) } };
+  return [`/v2/${PATHS[stream]}${id === undefined ? '' : `/${id}`}`, { method: id === undefined ? 'POST' : 'PATCH', json }];
+}, id: answer => (isRecord(answer.data) ? answer.data.id : null) };
