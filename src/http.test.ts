@@ -85,11 +85,38 @@ describe('what became of a call', () => {
     expect(await outcomeOf(answers(500, 200))).toBe('done');
   });
 
+  test('nor does a redirect, a renewed token, a wait or an answer read later', async () => {
+    const entry = defineProvider({ ...retrying({ limit: 1, maxWaitMs: 1, defaultWaitMs: 1 }), errors: { failed: { path: 'ok', equals: false } } }), again = { ...write, idempotent: true };
+    const answers = (each: (() => Response)[], more: object = {}, on: Entry = entry) => { let at = 0; return outcomeOf(api(() => Promise.resolve(each[at++]?.() ?? new Response('{}')), more, on).json('/x', again)); };
+    const status = (code: number, headers: Record<string, string> = {}, body = '{}') => () => new Response(body, { status: code, headers });
+    const failing = (error: Error) => ({ token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(error)) }), renewing = { token: (rejected?: string) => Promise.resolve(rejected === undefined ? 'old' : 'new') };
+    expect(await answers([status(307, { location: '/y' }), status(422)])).toBe('unknown');
+    expect(await answers([status(500), status(401)], failing(new ProviderHttpError('rejected', 400)))).toBe('unknown');
+    expect(await answers([status(500), status(401), status(422)], renewing)).toBe('unknown');
+    expect(await answers([status(401), status(422)], renewing)).toBe('refused');
+    expect(await answers([status(500), status(200, {}, '{"ok":false}')])).toBe('unknown');
+    expect(await answers([status(200, {}, '{"ok":false}')])).toBe('refused');
+    // A limit declared on a 503, and a rule that calls a 408 a failure like any other.
+    expect(await answers([status(503), status(422)], {}, defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status: 503 }] } } }))).toBe('unknown');
+    expect(await answers([status(408)], {}, defineProvider({ ...baseEntry, errors: { rules: [{ when: { status: 408 }, code: 'request_failed' }] } }))).toBe('unknown');
+    // What stops the next attempt before it leaves: the app's own pace, and the address guard.
+    const limited = new ProviderHttpError('rate_limited', null);
+    let paces = 0;
+    expect(await answers([status(500)], { pace: () => (paces++ === 0 ? Promise.resolve(0) : Promise.reject(limited)) })).toBe('unknown');
+    expect(limited.outcome).toBe('refused');
+    let sent = 0;
+    expect(await outcomeOf(api(() => (sent++ === 0 ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(refusal())), {}, entry).json('/x', again))).toBe('unknown');
+  });
+
   test('the error has what the provider calls the request, where that is an id and holds no secret', async () => {
     const idOf = (headers: Record<string, string>) => api(() => Promise.resolve(new Response('{}', { status: 400, headers })), { token: 'sek-ret' }).json('/x').catch((error: unknown) => (error as ProviderHttpError).requestId);
     expect(await Promise.all([idOf({ 'request-id': 'req_a.1' }), idOf({ 'x-hubspot-correlation-id': '0-1:2' }), idOf({ 'x-correlation-id': 'other', 'x-request-id': 'own' }), idOf({}),
       idOf({ 'x-request-id': 'has a space' }), idOf({ 'x-request-id': 'x'.repeat(129) }), idOf({ 'x-request-id': 'for-sek-ret' }), idOf({ 'x-request-id': '' , 'request-id': 'second' })]))
       .toEqual(['req_a.1', '0-1:2', 'own', null, null, null, null, 'second']);
+    // Nor the token of the request before, which a later answer may name.
+    let asked = 0;
+    const renewed = api(() => Promise.resolve(new Response('{}', { status: asked++ === 0 ? 401 : 400, headers: { 'x-request-id': 'old-tok' } })), { token: (rejected?: string) => Promise.resolve(rejected === undefined ? 'old-tok' : 'new-tok') });
+    await expect(renewed.json('/x')).rejects.toMatchObject({ status: 400, requestId: null });
   });
 });
 

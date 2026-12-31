@@ -18,9 +18,10 @@ export function safeDetail(code: string, secrets: readonly string[] = []): strin
 
 const credentials = new WeakMap<ProviderResponse, readonly string[]>();
 export const emptyAnswers = new WeakSet<ProviderResponse>();
-// Answers to a request that was sent before, with no answer to tell what became of it.
+// The last answers of calls of which an earlier request may have been done.
 export const repeatedAnswers = new WeakSet<ProviderResponse>();
 export const foreignAnswers = new WeakSet<ProviderResponse>();
+export const credentialsIn = (response: ProviderResponse) => credentials.get(response) ?? [];
 export const sentWith = (response: ProviderResponse, sent: readonly string[]): ProviderResponse => (credentials.set(response, sent), response);
 
 // The names providers give the header with the id of a request.
@@ -28,7 +29,7 @@ const REQUEST_ID = ['x-request-id', 'request-id', 'x-requestid', 'x-hubspot-corr
   'x-ms-request-id', 'x-zendesk-request-id', 'twilio-request-id', 'xero-correlation-id', 'intuit_tid', 'x-correlation-id'];
 export function requestIdOf(response: ProviderResponse): string | null {
   const id = REQUEST_ID.map(name => textOf(response.headers.get(name))).find(value => value !== null) ?? '';
-  return /^[\w.:+/=-]{1,128}$/u.test(id) && !holdsSecret(id, credentials.get(response) ?? []) ? id : null;
+  return /^[\w.:+/=-]{1,128}$/u.test(id) && !holdsSecret(id, credentialsIn(response)) ? id : null;
 }
 
 export function responseJson(entry: Pick<Entry, 'http' | 'errors'>, response: ProviderResponse): unknown {
@@ -92,7 +93,7 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   const code = codeOf(errors, body);
   const answer = { status, headers, body, code };
   if (failed !== undefined && !holds(failed, answer)) return null;
-  const detail = code === undefined ? null : safeDetail(code, credentials.get(response) ?? []);
+  const detail = code === undefined ? null : safeDetail(code, credentialsIn(response));
   if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail);
   const stated = declaredWait(entry.http.retry?.wait, answer, now);
   const about = { requestId: requestIdOf(response), ...repeatedAnswers.has(response) && { outcome: 'unknown' as const } };

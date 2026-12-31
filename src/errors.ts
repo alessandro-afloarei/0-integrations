@@ -6,12 +6,13 @@ export type ProviderErrorCode = 'rejected' | 'rate_limited' | 'unavailable' | 'n
  */
 export type Outcome = 'not_sent' | 'refused' | 'unknown';
 
-// Sure only where the provider said no. A 408, a 5xx or a redirect may come after the work was done, and so may an answer that cannot be read. A 501 is of a call it does not have.
+/** @internal Whether the work may be done all the same: a 408, a 5xx or a redirect can come after it. A 501 is of a call the provider does not have. */
+export const maybeDone = (status: number) => status === 408 || (status >= 500 && status !== 501) || (status >= 300 && status < 400);
+// Sure only where the provider said no: an answer that cannot be read says nothing.
 function outcomeOf(code: ProviderErrorCode, status: number | null): Outcome {
   if (status === 501) return 'refused';
-  if (code === 'unavailable' || code === 'invalid_response') return 'unknown';
-  if (status === null) return code === 'request_failed' ? 'unknown' : 'refused';
-  return status >= 500 || (status >= 300 && status < 400) ? 'unknown' : 'refused';
+  if (code === 'unavailable' || code === 'invalid_response' || (status !== null && maybeDone(status))) return 'unknown';
+  return status === null && code === 'request_failed' ? 'unknown' : 'refused';
 }
 
 export class ProviderHttpError extends Error {
@@ -28,6 +29,12 @@ export class ProviderHttpError extends Error {
     this.outcome = metadata.outcome ?? outcomeOf(code, status);
     this.requestId = metadata.requestId ?? null;
   }
+}
+
+/** @internal The same error, of a call that became something else. The first may be another call's too, so it is left as it is. */
+export function withOutcome(error: ProviderHttpError, outcome: Outcome): ProviderHttpError {
+  const { code, status, detail, retryAfterMs, requestId, cause } = error;
+  return Object.assign(new ProviderHttpError(code, status, detail, { retryAfterMs, requestId, outcome }), { cause: cause ?? error });
 }
 
 export class GrantRevoked extends Error {
