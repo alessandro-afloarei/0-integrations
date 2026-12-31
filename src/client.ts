@@ -212,6 +212,8 @@ function withKey(id: string, { once, params }: Operation, args: Given, key: stri
 }
 
 function operationRequest(id: string, op: Operation, asked: Given, signal: AbortSignal | undefined, signed: boolean, extra?: Given, idempotencyKey?: string): [string, CallOptions] {
+  // Before what is missing: a misspelt name is why it is.
+  for (const [name, value] of Object.entries(asked)) if (value !== undefined && !Object.hasOwn(op.params ?? {}, name)) refuse(`param_unknown: ${name}`);
   const { args, header, keyed } = withKey(id, op, asked, idempotencyKey);
   const at = { path: bare(), query: bare(), body: bare(), form: bare(), variables: bare(), header: Object.assign(bare(), header) };
   const parts: [string, string | Blob][] = [];

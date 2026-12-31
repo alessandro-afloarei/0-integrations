@@ -23,7 +23,7 @@ export type IntegrationErrorCode =
   | 'grant_revoked' | 'refresh_busy' | 'secret_unavailable'
   | 'rejected' | 'rate_limited' | 'not_found' | 'unavailable' | 'request_failed' | 'invalid_response'
   | 'connect_field_required' | 'connect_field_invalid' | 'value_undeclared' | 'base_value_invalid'
-  | 'base_host_refused' | 'header_value_invalid' | 'param_missing' | 'param_invalid' | 'param_group_missing'
+  | 'base_host_refused' | 'header_value_invalid' | 'param_missing' | 'param_invalid' | 'param_unknown' | 'param_group_missing'
   | 'provider_unknown' | 'oauth_client_missing' | 'sign_in_unknown' | 'unknown';
 export type IntegrationEvent =
   | { type: 'connection.connected'; provider: string; connectionId: string; tenantId: string; ownerId: string; kind: Auth['kind']; reconnected: boolean }
@@ -95,7 +95,7 @@ const decoded = (segment: string) => { try { return decodeURIComponent(segment);
 const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
 const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',
-  'header_value_invalid', 'param_missing', 'param_invalid', 'param_group_missing']);
+  'header_value_invalid', 'param_missing', 'param_invalid', 'param_unknown', 'param_group_missing']);
 const messageOf = (error: unknown): unknown => error instanceof TypeError ? Object.getOwnPropertyDescriptor(error, 'message')?.value : undefined;
 const refusalOf = (error: unknown) => {
   const message = messageOf(error);

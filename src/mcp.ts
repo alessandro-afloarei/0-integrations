@@ -11,7 +11,7 @@ export type McpConfig = { name: string; version: string;
 
 // A client is given an error's message only when it is one of the codes a tool throws for its caller's own mistake, or the library's own error.
 // Any other message could say more than a client should read: a database's address, a token.
-const CODES = /^(?:param_missing|param_invalid|param_group_missing|args_invalid|cursor_invalid|from_invalid|tool_unknown)(?:: [\x20-\x7e]{0,200})?$/u;
+const CODES = /^(?:param_missing|param_invalid|param_unknown|param_group_missing|args_invalid|cursor_invalid|from_invalid|tool_unknown)(?:: [\x20-\x7e]{0,200})?$/u;
 const shown = (error: unknown, tool: AgentTool | undefined) => {
   // Told only that it failed, a model makes the write again.
   if (hasOutcome(error)) return error.outcome === 'unknown' && tool?.kind !== 'read' ? `${error.message}: it may have been done, so look before you do it again` : error.message;

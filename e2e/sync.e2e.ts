@@ -1189,6 +1189,20 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(errors).toMatchObject([{ status: 403 }]);
   });
 
+  test('a filter the list does not have stops the stream before a request, says which one, and leaves what is stored', async () => {
+    const errors: unknown[] = [];
+    worker = watching({ onError: error => { errors.push(error); } });
+    for (const id of range(3)) put('contacts', id + 1);
+    await sync('contacts');
+    const stored = () => world.sql`select id from integrations.records where connection_id = ${connectionId} and deleted_at is null order by id`, before = await stored(), asked = world.crm.requests.length;
+    expect(before).toHaveLength(3);
+    await worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { orgid: 7 } } });
+    await drain();
+    expect(await row()).toMatchObject({ reason: 'internal_error' });
+    expect(errors).toEqual([new TypeError('param_unknown: orgid')]);
+    expect([await stored(), world.crm.requests.length]).toEqual([before, asked]);
+  });
+
   test('a key the provider refuses reaches onError as it was thrown, with its stream', async () => {
     const refused = new ProviderHttpError('rejected', 401, 'endpoint_disabled'), errors: unknown[][] = [];
     worker = watching({ sources: [{ ...world.source, streams: { ...world.source.streams, contacts: { changes: true, stable: true, pages: () => { throw refused; } } } }],

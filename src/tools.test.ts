@@ -64,9 +64,10 @@ test('a tool runs its operation with the client\'s own checks, and a list goes a
 
   expect(await run('desk_tickets_get', { id: 7 })).toEqual({ id: 7, subject: 'Seven' });
   expect(await run('desk_tickets_get', { id: 8 })).toBeNull();
-  expect(await run('desk_tickets_create', { subject: 'New', tags: ['a'], undeclared: 1 })).toEqual({ id: 9 });
+  expect(await run('desk_tickets_create', { subject: 'New', tags: ['a'] })).toEqual({ id: 9 });
   expect(sent.at(-1)).toBe('POST /tickets {"subject":"New","tags":["a"]}');
   await expect(run('desk_tickets_get', {})).rejects.toThrow(new TypeError('param_missing: id'));
+  await expect(run('desk_tickets_create', { subject: 'New', tag: 'a' })).rejects.toThrow(new TypeError('param_unknown: tag'));
   await expect(run('desk_tickets_get', { id: '7' })).rejects.toThrow(new TypeError('param_invalid: id'));
   await expect(run('desk_tickets_delete', { id: 3 })).rejects.toThrow(ProviderHttpError);
   for (const args of [null, 'x', [1]]) await expect(run('desk_tickets_get', args)).rejects.toThrow(new TypeError('args_invalid'));

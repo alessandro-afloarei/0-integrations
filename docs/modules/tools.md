@@ -67,8 +67,7 @@ const [search, run] = searchTools([...agentTools(hubspot, hubspotApi), ...agentT
 
 ## Limits to know
 
-- **Errors are thrown**, as from the client: `param_missing`, `param_invalid`, [`ProviderHttpError`](errors.md), `cursor_invalid` for a cursor this tool did not give, and `from_invalid` for one given back with other arguments. Catch them and give the model the code, not the stack. For a write whose [`outcome`](errors.md#was-it-done) is `unknown`, tell it too that it may have been done, or it writes again.
+- **Errors are thrown**, as from the client: `param_missing`, `param_invalid`, `param_unknown` for an argument the operation does not declare, [`ProviderHttpError`](errors.md), `cursor_invalid` for a cursor this tool did not give, and `from_invalid` for one given back with other arguments. Catch them and give the model the code, not the stack. For a write whose [`outcome`](errors.md#was-it-done) is `unknown`, tell it too that it may have been done, or it writes again.
 - **Results are the provider's data.** Text in a record can try to instruct the model. Treat tool results as untrusted input, above all when writes are allowed.
 - **A missing connection is yours to handle.** `open` returns `null` for one, and there are then no tools to build.
-- **An argument the operation does not declare** is ignored, as the client ignores it.
 - **Descriptions are short.** An entry declares what an operation sends, not what it is for, so the name carries the meaning.
