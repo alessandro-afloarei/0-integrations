@@ -5,7 +5,7 @@ import { ProviderHttpError } from '../errors.js';
 import { createClient } from '../http.js';
 import type { Page } from '../paginate.js';
 import { parseAnswer, parseEntries } from '../parse.js';
-import { isRecord, readPath } from '../rules.js';
+import { isRecord, parseUrl, readPath } from '../rules.js';
 import { signInWith } from '../catalogue.js';
 import { attio } from '../catalogue/attio.js';
 import { datetime, pageSize, pathSegment } from '../shapes.js';
@@ -346,6 +346,11 @@ export const attioCrmShape: CrmShape = { at: raw => (isRecord(raw.values) ? raw.
 } };
 
 const linkTo = (object: string) => (id: string) => ({ target_object: object, target_record_id: id });
+// Attio keeps the domain of a website and cuts off the rest, so one with more to it is refused: https://docs.attio.com/rest-api/attribute-types/attribute-types-domain, read 2026-12-31.
+const putDomain = (website: string) => {
+  const url = parseUrl(/^https?:\/\//iu.test(website) ? website : `https://${website}`);
+  return url?.href === `${url?.protocol ?? ''}//${url?.hostname ?? ''}/` ? [website] : refused('website');
+};
 const byMember = (id: unknown) => ({ referenced_actor_type: 'workspace-member', referenced_actor_id: id });
 const putPersonName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => {
   const { first: firstName, last, full } = wholeName(all, creating);
@@ -366,7 +371,7 @@ const putLocation = (given: CrmValues['contacts']['addresses']): CrmRaw | undefi
 export const attioCrmWriting: CrmWriting = { entry: attio, fields: {
   contacts: { firstName: putPersonName, lastName: putPersonName, emails: values => ({ email_addresses: values ?? [] }), phones: values => ({ phone_numbers: values ?? [] }), jobTitle: put('job_title'),
     companyId: putAs('company', linkTo('companies')), addresses: putLocation, ownerId: 'unsupported' },
-  companies: { name: put('name'), website: putAs('domains', domain => [domain]), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
+  companies: { name: put('name'), website: putAs('domains', putDomain), employees: 'unsupported', industry: 'unsupported', addresses: putLocation, ownerId: 'unsupported' },
   deals: { name: put('name'), amount: put('value'), currency: 'unsupported', status: 'unsupported', stageId: putAs('stage', status => ({ status })), pipelineId: 'unsupported',
     closeDate: 'unsupported', companyId: putAs('associated_company', linkTo('companies')),
     contactId: (id, creating) => (id === null || !creating ? undefined : { associated_people: [linkTo('people')(id)] }),

@@ -187,7 +187,7 @@ export const closeCrmShape: CrmShape = { streams: {
 // A whole number of cents, but for the last digits a sum of decimals may have.
 const inCents = (amount: number) => {
   const cents = Math.round(amount * 100);
-  return Number.isSafeInteger(cents) && Math.abs(cents / 100 - amount) < 1e-6 ? cents : refused('amount');
+  return Number.isSafeInteger(cents) && Math.abs(cents / 100 - amount) <= Math.abs(amount) * 4 * Number.EPSILON ? cents : refused('amount');
 };
 const putWholeName = (_value: string | null, creating: boolean, all: CrmValues['contacts']) => ({ name: wholeName(all, creating).full });
 /**
