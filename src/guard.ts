@@ -26,7 +26,7 @@ export function blockedHost(hostname: string): boolean {
 }
 
 const refusals = new WeakSet<object>();
-export const refusal = () => { const error = new ProviderHttpError('request_failed', null, 'address_blocked'); refusals.add(error); return error; };
+export const refusal = () => { const error = new ProviderHttpError('request_failed', null, 'address_blocked', { outcome: 'not_sent' }); refusals.add(error); return error; };
 export const refused = (value: unknown) => refusals.has(value as object);
 const agent = new Agent({ keepAlive: true });
 

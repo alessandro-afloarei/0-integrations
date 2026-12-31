@@ -33,7 +33,7 @@ export async function POST(request: Request): Promise<Response> {
 
 - **`tools/list`** has each tool's `name`, `description` and `inputSchema`, with `readOnlyHint` for a `read`. A `write` and a `delete` both carry `destructiveHint`, since an update can overwrite what was there, so a client can ask its user before either.
 - **`tools/call`** answers with the JSON of the tool's result as text.
-- **A failed call** is a result marked `isError`, with the error's code as text, such as `param_missing: id`, `rate_limited` or `tool_unknown: <name>`. Only the library's own errors and the codes of a caller's mistake are shown. Any other failure, from your database or from a bug, is `tool_failed` with nothing of its message. `onError` gets every one of them whole.
+- **A failed call** is a result marked `isError`, with the error's code as text, such as `param_missing: id`, `rate_limited` or `tool_unknown: <name>`. A write or a deletion that [may have been done](errors.md#was-it-done) all the same says so after the code, for the model to look before it does it again. Only the library's own errors and the codes of a caller's mistake are shown. Any other failure, from your database or from a bug, is `tool_failed` with nothing of its message. `onError` gets every one of them whole.
 - **Only what you gave.** A tool that is not in the list for that request cannot be called.
 
 ## Protocol

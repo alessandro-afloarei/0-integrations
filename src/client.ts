@@ -1,7 +1,7 @@
 import type { ClientAppKeyOption, Entry, Operation, Paging, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
 import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, signsEach } from './http.js';
-import { classify, emptyAnswers, responseJson } from './http-response.js';
+import { classify, emptyAnswers, requestIdOf, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { entryId } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
@@ -163,11 +163,11 @@ function checkOf(shape: Shape, xml = false): Check {
   return typeof shape === 'string' && Object.hasOwn(scalars, shape) ? scalars[shape as keyof typeof scalars] : value => (value === shape ? value : INVALID);
 }
 
-function answerOf(shape: Shape, xml: boolean, data: unknown): unknown {
+function answerOf(shape: Shape, xml: boolean, data: unknown, response?: ProviderResponse): unknown {
   const misses = noted(), value = checkOf(shape, xml)(data, misses);
   if (value !== INVALID) return value;
   const { path, expected, got } = missed(misses, shape, data);
-  throw new ProviderHttpError('invalid_response', null, `${path === '' ? 'answer' : path}: expected ${expected}, got ${got}`);
+  throw new ProviderHttpError('invalid_response', null, `${path === '' ? 'answer' : path}: expected ${expected}, got ${got}`, { requestId: response ? requestIdOf(response) : null });
 }
 
 function refuse(cause: string): never { throw new TypeError(cause); }
@@ -312,11 +312,11 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           const request = operationRequest(id, op, args, signal, signed, extra);
           const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
-          if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers)) as object };
+          if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers), response) as object };
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
             && classify(entry, response) === null) return null;
           const answer = responseJson(entry, response);
-          return result === undefined || result === 'bytes' ? answer : answerOf(result, xml, answer);
+          return result === undefined || result === 'bytes' ? answer : answerOf(result, xml, answer, response);
         } catch (error) {
           if (op.notFound === 'null' && error instanceof ProviderHttpError && error.code === 'not_found') return null;
           throw error;

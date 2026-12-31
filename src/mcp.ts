@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { GrantRevoked, ProviderHttpError, RefreshBusy, SecretUnavailable } from './errors.js';
+import { hasOutcome } from './errors.js';
 import type { AgentTool } from './tools.js';
 
 export type McpConfig = { name: string; version: string;
@@ -12,8 +12,11 @@ export type McpConfig = { name: string; version: string;
 // A client is given an error's message only when it is one of the codes a tool throws for its caller's own mistake, or the library's own error.
 // Any other message could say more than a client should read: a database's address, a token.
 const CODES = /^(?:param_missing|param_invalid|param_group_missing|args_invalid|cursor_invalid|from_invalid|tool_unknown)(?:: [\x20-\x7e]{0,200})?$/u;
-const shown = (error: unknown) => (error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof SecretUnavailable
-  || error instanceof RefreshBusy || (error instanceof TypeError && CODES.test(error.message)) ? error.message : 'tool_failed');
+const shown = (error: unknown, tool: AgentTool | undefined) => {
+  // Told only that it failed, a model makes the write again.
+  if (hasOutcome(error)) return error.outcome === 'unknown' && tool?.kind !== 'read' ? `${error.message}: it may have been done, so look before you do it again` : error.message;
+  return error instanceof TypeError && CODES.test(error.message) ? error.message : 'tool_failed';
+};
 
 /**
  * An MCP endpoint for your app: a handler that answers one request with the tools you give it for that request.
@@ -35,15 +38,15 @@ export function mcpHandler({ name, version, origins = [], onError }: McpConfig):
     server.setRequestHandler('tools/list', () => ({ tools: tools.map(({ name: tool, description, kind, inputSchema }) => ({ name: tool, description, inputSchema,
       annotations: { readOnlyHint: kind === 'read', destructiveHint: kind !== 'read' } })) }));
     server.setRequestHandler('tools/call', async ({ params }, { mcpReq: { signal } }) => {
+      const tool = tools.find(each => each.name === params.name);
       try {
-        const tool = tools.find(each => each.name === params.name);
         if (!tool) throw new TypeError(`tool_unknown: ${params.name}`);
         // A result with no JSON, such as `undefined` or a function, reads as null: TypeScript's own types say `stringify` always answers text.
         const text = JSON.stringify(await tool.execute(params.arguments ?? {}, { signal })) as string | undefined;
         return { content: [{ type: 'text', text: text ?? 'null' }] };
       } catch (error) {
         report(error, params.name.slice(0, 200));
-        return { content: [{ type: 'text', text: shown(error) }], isError: true };
+        return { content: [{ type: 'text', text: shown(error, tool) }], isError: true };
       }
     });
     return mcp;

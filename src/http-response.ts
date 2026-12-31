@@ -1,6 +1,6 @@
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Entry, Errors, Http, Retry, Wait } from './catalogue.js';
-import { GrantRevoked, ProviderHttpError, type ProviderErrorCode } from './errors.js';
+import { GrantRevoked, ProviderHttpError, type Outcome, type ProviderErrorCode } from './errors.js';
 import type { ProviderResponse } from './http.js';
 import { httpDate, retryAfterMs } from './retry-after.js';
 import { holds, readPath, textOf, type Answer } from './rules.js';
@@ -8,22 +8,34 @@ import { holds, readPath, textOf, type Answer } from './rules.js';
 const statusCode = (s: number): ProviderErrorCode => s === 401 || s === 403 ? 'rejected'
   : s === 404 ? 'not_found' : s === 429 ? 'rate_limited' : s === 408 || s >= 500 ? 'unavailable' : 'request_failed';
 
+// As it is, trimmed, and as `safeDetail` writes it.
+const holdsSecret = (text: string, secrets: readonly string[]) => secrets.flatMap(secret => [secret, secret.trim(), secret.trim().replaceAll('/', '.')])
+  .some(secret => secret.trim() !== '' && text.includes(secret));
 export function safeDetail(code: string, secrets: readonly string[] = []): string | null {
   const detail = code.replaceAll('/', '.');
-  const holdsSecret = secrets.flatMap(secret => [secret, secret.trim().replaceAll('/', '.')])
-    .some(secret => secret.trim() !== '' && (code.includes(secret) || detail.includes(secret)));
-  return /^[\w.-]{1,64}$/u.test(detail) && !holdsSecret ? detail : null;
+  return /^[\w.-]{1,64}$/u.test(detail) && !holdsSecret(code, secrets) && !holdsSecret(detail, secrets) ? detail : null;
 }
 
 const credentials = new WeakMap<ProviderResponse, readonly string[]>();
 export const emptyAnswers = new WeakSet<ProviderResponse>();
+// The last answers of calls of which an earlier request may have been done.
+export const repeatedAnswers = new WeakSet<ProviderResponse>();
 export const foreignAnswers = new WeakSet<ProviderResponse>();
+const credentialsIn = (response: ProviderResponse) => credentials.get(response) ?? [];
 export const sentWith = (response: ProviderResponse, sent: readonly string[]): ProviderResponse => (credentials.set(response, sent), response);
+
+// The names providers give the header with the id of a request.
+const REQUEST_ID = ['x-request-id', 'request-id', 'x-requestid', 'x-hubspot-correlation-id', 'x-github-request-id', 'x-slack-req-id', 'x-amzn-requestid', 'x-amz-request-id',
+  'x-ms-request-id', 'x-zendesk-request-id', 'twilio-request-id', 'xero-correlation-id', 'intuit_tid', 'x-correlation-id'];
+export function requestIdOf(response: ProviderResponse): string | null {
+  const id = REQUEST_ID.map(name => textOf(response.headers.get(name))).find(value => value !== null) ?? '';
+  return /^[\w.:+/=-]{1,128}$/u.test(id) && !holdsSecret(id, credentialsIn(response)) ? id : null;
+}
 
 export function responseJson(entry: Pick<Entry, 'http' | 'errors'>, response: ProviderResponse): unknown {
   const error = classify(entry, response);
   if (error) throw error;
-  if (response.data === undefined) throw new ProviderHttpError('invalid_response', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now()) });
+  if (response.data === undefined) throw new ProviderHttpError('invalid_response', response.status, null, { retryAfterMs: retryAfterMs(response.headers, Date.now()), requestId: requestIdOf(response) });
   return response.data;
 }
 
@@ -81,18 +93,19 @@ export function classify(entry: Pick<Entry, 'http' | 'errors'>, response: Provid
   const code = codeOf(errors, body);
   const answer = { status, headers, body, code };
   if (failed !== undefined && !holds(failed, answer)) return null;
-  const detail = code === undefined ? null : safeDetail(code, credentials.get(response) ?? []);
-  if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail);
+  const detail = code === undefined ? null : safeDetail(code, credentialsIn(response));
+  const about: { requestId: string | null; outcome?: Outcome } = { requestId: requestIdOf(response), ...repeatedAnswers.has(response) && { outcome: 'unknown' } };
+  if (code !== undefined && errors.revoked?.includes(code)) return new GrantRevoked(detail, about.outcome ?? 'refused');
   const stated = declaredWait(entry.http.retry?.wait, answer, now);
   const rule = errors.rules?.find(item => holds(item.when, answer));
-  if (rule) return new ProviderHttpError(rule.code, status, rule.detail ?? detail, { retryAfterMs: retryAfterMs(headers, now, stated) });
+  if (rule) return new ProviderHttpError(rule.code, status, rule.detail ?? detail, { ...about, retryAfterMs: retryAfterMs(headers, now, stated) });
   const limit = rateLimitOf(entry.http, answer, now);
   const waited = limit
     ? declaredWait(entry.http.retry?.wait, { ...answer, status: 429 }, now) ?? (limit.own || undefined) ?? entry.http.rateLimit?.defaultWaitMs
     : stated;
   const own = limit?.own ? retryAfterMs(new Headers(), now, limit.own) : null;
   const carried = retryAfterMs(headers, now, waited);
-  const metadata = { retryAfterMs: own === null ? carried : Math.max(carried ?? 0, own) };
+  const metadata = { ...about, retryAfterMs: own === null ? carried : Math.max(carried ?? 0, own) };
   if (limit) {
     const error = new ProviderHttpError('rate_limited', status, detail, metadata);
     declaredLimits.set(error, limit.own);

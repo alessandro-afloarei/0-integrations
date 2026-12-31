@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { defineProvider, type Entry, type Retry } from './catalogue.js';
 import type { PaceAsk } from './credentials.js';
-import { ProviderHttpError, GrantRevoked, RefreshBusy, SecretUnavailable } from './errors.js';
+import { ProviderHttpError, GrantRevoked, RefreshBusy, SecretUnavailable, type Outcome } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { classify, declaredLimit, retryPolicy, safeDetail } from './http-response.js';
 import { appKeyOf, callBase, callRequest, createClient, credentialOf, filledBase, filledHeaders, preflight } from './http.js';
@@ -24,6 +24,127 @@ const recordingPace = (...answers: number[]) => {
   const asked: PaceAsk[] = [];
   return { asked, pace: (ask: PaceAsk) => { asked.push(ask); return Promise.resolve(answers.shift() ?? 0); } };
 };
+
+describe('what became of a call', () => {
+  const outcomeOf = async (call: Promise<unknown>) => call.then(() => 'done', (error: unknown) => (error instanceof ProviderHttpError ? error.outcome : error));
+  const write = { method: 'POST', json: { a: 1 } } as const, api = (fetch: typeof globalThis.fetch, more: object = {}, entry: Entry = baseEntry) => createClient(entry, { token: 'k', fetch, ...more });
+
+  test.each<[number, Outcome]>([[400, 'refused'], [401, 'refused'], [403, 'refused'], [404, 'refused'], [409, 'refused'], [429, 'refused'], [501, 'refused'],
+    [303, 'unknown'], [408, 'unknown'], [500, 'unknown'], [502, 'unknown'], [503, 'unknown'], [504, 'unknown']])('an answer of %d is %s', async (status, outcome) => {
+    expect(await outcomeOf(api(() => Promise.resolve(new Response('{}', { status }))).json('/x', write))).toBe(outcome);
+  });
+
+  test('an answer that says it failed is a no, unless what it says is that the provider broke', async () => {
+    const said = defineProvider({ ...baseEntry, errors: { detail: 'error', failed: { path: 'ok', equals: false }, rules: [{ when: { detail: 'fatal' }, code: 'unavailable' }] } });
+    const answering = (error: string) => api(() => Promise.resolve(Response.json({ ok: false, error })), {}, said).json('/x', write);
+    expect([await outcomeOf(answering('no_such_channel')), await outcomeOf(answering('fatal'))]).toEqual(['refused', 'unknown']);
+    expect(await outcomeOf(api(() => Promise.resolve(new Response('<html>'))).json('/x', write))).toBe('unknown');
+    expect(await outcomeOf(api(() => Promise.resolve(Response.error())).json('/x', write))).toBe('unknown');
+  });
+
+  const failed = (cause: unknown) => new TypeError('fetch failed', { cause }), at = (syscall: string, code: string) => Object.assign(new Error(code), { syscall, code });
+  test.each<[string, unknown, Outcome]>([
+    ['no such host', failed(at('getaddrinfo', 'ENOTFOUND')), 'not_sent'], ['a closed port', failed(at('connect', 'ECONNREFUSED')), 'not_sent'],
+    ['no connection in time', failed(Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT' })), 'not_sent'],
+    ['every address refused', failed(Object.assign(new AggregateError([at('connect', 'ECONNREFUSED'), at('connect', 'ETIMEDOUT')]), { code: 'ECONNREFUSED' })), 'not_sent'],
+    ['one address lost while reading', failed(new AggregateError([at('connect', 'ECONNREFUSED'), at('read', 'ECONNRESET')])), 'unknown'],
+    ['a connection lost', failed(at('read', 'ECONNRESET')), 'unknown'], ['a connection timed out while reading', failed(at('read', 'ETIMEDOUT')), 'unknown'],
+    ['no cause', failed(undefined), 'unknown'], ['no addresses', failed(new AggregateError([])), 'unknown'], ['an error of its own', new Error('odd'), 'unknown'], ['no error at all', 'odd', 'unknown'],
+    ['an error that causes itself', (() => { const error = failed(undefined); error.cause = error; return error; })(), 'unknown'],
+  ])('a fetch that ends with %s', async (_, error, outcome) => {
+    expect(await outcomeOf(api(() => Promise.reject(error as Error)).json('/x', write))).toBe(outcome);
+  });
+
+  test('what stops a call before it is sent says so', async () => {
+    const never = vi.fn<typeof fetch>(), refresh = new ProviderHttpError('unavailable', 503);
+    expect(await outcomeOf(api(never).json('/x', { ...write, signal: AbortSignal.abort() }))).toBe('not_sent');
+    expect(await outcomeOf(api(never, { pace: () => Promise.resolve(90_000) }).json('/x', write))).toBe('not_sent');
+    expect(await outcomeOf(api(never).json('/x', { ...write, headers: { 'bad name': 'x' } }))).toBe('not_sent');
+    expect(await outcomeOf(api(guardedFetch, {}, defineProvider({ ...baseEntry, http: { baseUrl: 'https://127.0.0.1' } })).json('/x', write))).toBe('not_sent');
+    // The renewal of its token may have been done, and it was not.
+    const renewing = api(never, { token: () => Promise.reject(refresh) }).json('/x', write);
+    await expect(renewing).rejects.toMatchObject({ code: 'unavailable', status: 503, outcome: 'not_sent', cause: refresh });
+    expect(refresh.outcome).toBe('unknown');
+    expect(never).not.toHaveBeenCalled();
+    const stale = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 401 })));
+    expect(await outcomeOf(api(stale, { token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(new ProviderHttpError('unavailable', 503))) }).json('/x', write))).toBe('refused');
+    expect(stale).toHaveBeenCalledTimes(1);
+  });
+
+  test('once an attempt may have been done, no later one makes it sure', async () => {
+    const entry = retrying({ limit: 2, maxWaitMs: 1, defaultWaitMs: 1 }), again = { ...write, idempotent: true };
+    const answers = (...each: (number | Error)[]) => api(() => { const next = each.shift(); return next instanceof Error ? Promise.reject(next) : Promise.resolve(new Response('{}', { status: next ?? 200 })); }, {}, entry).json('/x', again);
+    const lost = () => failed(at('read', 'ECONNRESET')), closed = () => failed(at('connect', 'ECONNREFUSED'));
+    expect(await outcomeOf(answers(500, 422))).toBe('unknown');
+    expect(await outcomeOf(answers(lost(), 422))).toBe('unknown');
+    expect(await outcomeOf(answers(lost(), closed(), closed()))).toBe('unknown');
+    expect(await outcomeOf(answers(500, 429, 422))).toBe('unknown');
+    expect(await outcomeOf(answers(429, 422))).toBe('refused');
+    expect(await outcomeOf(answers(429, closed(), closed()))).toBe('not_sent');
+    expect(await outcomeOf(answers(closed(), closed(), closed()))).toBe('not_sent');
+    expect(await outcomeOf(answers(closed(), 422))).toBe('refused');
+    expect(await outcomeOf(answers(500, 200))).toBe('done');
+  });
+
+  test('nor does a redirect, a renewed token, a wait or an answer read later', async () => {
+    const entry = defineProvider({ ...retrying({ limit: 1, maxWaitMs: 1, defaultWaitMs: 1 }), errors: { failed: { path: 'ok', equals: false } } }), again = { ...write, idempotent: true };
+    const answers = (each: (() => Response)[], more: object = {}, on: Entry = entry) => { let at = 0; return outcomeOf(api(() => Promise.resolve(each[at++]?.() ?? new Response('{}')), more, on).json('/x', again)); };
+    const status = (code: number, headers: Record<string, string> = {}, body = '{}') => () => new Response(body, { status: code, headers });
+    const failing = (error: Error) => ({ token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(error)) }), renewing = { token: (rejected?: string) => Promise.resolve(rejected === undefined ? 'old' : 'new') };
+    expect(await answers([status(307, { location: '/y' }), status(422)])).toBe('unknown');
+    expect(await answers([status(500), status(401)], failing(new ProviderHttpError('rejected', 400)))).toBe('unknown');
+    expect(await answers([status(500), status(401), status(422)], renewing)).toBe('unknown');
+    expect(await answers([status(401), status(422)], renewing)).toBe('refused');
+    expect(await answers([status(500), status(200, {}, '{"ok":false}')])).toBe('unknown');
+    expect(await answers([status(200, {}, '{"ok":false}')])).toBe('refused');
+    // Whatever the renewal fails with, the app is told, and what kind of failure it was.
+    for (const error of [new GrantRevoked('gone'), new RefreshBusy(), new SecretUnavailable()]) {
+      const call = (first: number) => { const each = [first, 401]; return api(() => Promise.resolve(new Response('{}', { status: each.shift() ?? 401 })), failing(error), entry).json('/x', again).catch((ended: unknown) => ended); };
+      expect(await call(500)).toMatchObject({ name: error.name, outcome: 'unknown', cause: error });
+      expect(await call(401)).toMatchObject({ name: error.name, outcome: 'refused' });
+      expect(error.outcome).toBe('not_sent');
+    }
+    const revoking = defineProvider({ ...entry, errors: { detail: 'error', revoked: ['revoked'] } });
+    expect(await api(() => Promise.resolve(Response.json({ error: 'revoked' }, { status: 400 })), {}, revoking).json('/x', again).catch((ended: unknown) => ended)).toMatchObject({ name: 'GrantRevoked', outcome: 'refused' });
+    const twice = [500, 400];
+    expect(await api(() => Promise.resolve(Response.json({ error: 'revoked' }, { status: twice.shift() ?? 400 })), {}, defineProvider({ ...revoking, errors: { detail: 'error', revoked: ['revoked'], rules: [] } })).json('/x', again).catch((ended: unknown) => ended)).toMatchObject({ outcome: 'unknown' });
+    // A limit declared on a 503, and a rule that calls a 408 a failure like any other.
+    expect(await answers([status(503), status(422)], {}, defineProvider({ ...entry, http: { ...entry.http, rateLimit: { when: [{ status: 503 }] } } }))).toBe('unknown');
+    expect(await answers([status(408)], {}, defineProvider({ ...baseEntry, errors: { rules: [{ when: { status: 408 }, code: 'request_failed' }] } }))).toBe('unknown');
+    // What stops the next attempt before it leaves: the app's own pace, and the address guard.
+    for (const fail of [(error: Error) => Promise.reject(error), (error: Error) => { throw error; }]) {
+      const limited = new ProviderHttpError('rate_limited', null);
+      let paces = 0;
+      expect(await answers([status(500)], { pace: () => (paces++ === 0 ? Promise.resolve(0) : fail(limited)) })).toBe('unknown');
+      expect(limited.outcome).toBe('refused');
+    }
+    let sent = 0;
+    const guarded = await api(() => (sent++ === 0 ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(refusal())), {}, entry).json('/x', again).catch((error: unknown) => error);
+    expect([refused(guarded), guarded]).toEqual([true, expect.objectContaining({ outcome: 'unknown', detail: 'address_blocked' })]);
+    // Another's error is never written on, and is the cause with a cause of its own.
+    const inner = new Error('inner'), renewal = Object.assign(new ProviderHttpError('unavailable', 503), { cause: inner });
+    await expect(api(() => Promise.resolve(new Response('{}')), { token: () => Promise.reject(renewal) }).json('/x', write)).rejects.toMatchObject({ outcome: 'not_sent', cause: renewal });
+    expect([renewal.outcome, renewal.cause]).toEqual(['unknown', inner]);
+  });
+
+  test('the error has what the provider calls the request, where that is an id and holds no secret', async () => {
+    const idOf = (headers: Record<string, string>) => api(() => Promise.resolve(new Response('{}', { status: 400, headers })), { token: 'sek-ret' }).json('/x').catch((error: unknown) => (error as ProviderHttpError).requestId);
+    expect(await Promise.all([idOf({ 'request-id': 'req_a.1' }), idOf({ 'x-hubspot-correlation-id': '0-1:2' }), idOf({ 'x-correlation-id': 'other', 'x-request-id': 'own' }), idOf({}),
+      idOf({ 'x-request-id': 'has a space' }), idOf({ 'x-request-id': 'x'.repeat(129) }), idOf({ 'x-request-id': 'for-sek-ret' }), idOf({ 'x-request-id': '' , 'request-id': 'second' })]))
+      .toEqual(['req_a.1', '0-1:2', 'own', null, null, null, null, 'second']);
+    // Also when its body never came, and never that of another request.
+    const cut = (id: string) => () => new Response(new ReadableStream({ start: controller => { controller.error(new Error('cut')); } }), { headers: { 'x-request-id': id } });
+    const ending = (each: (() => Response | Error)[], more: object = {}) => api(() => { const next = each.shift()?.() ?? new Response('{}'); return next instanceof Error ? Promise.reject(next) : Promise.resolve(next); }, { token: 'sek-ret', ...more }, retrying({ limit: 1, maxWaitMs: 1 }))
+      .json('/x').catch((error: unknown) => (error as ProviderHttpError).requestId);
+    expect(await ending([cut('req_cut')])).toBe('req_cut');
+    expect(await ending([cut('for-sek-ret')])).toBeNull();
+    expect(await ending([() => new Response('{}', { status: 500, headers: { 'x-request-id': 'first' } }), () => failed(at('read', 'ECONNRESET')), () => failed(at('read', 'ECONNRESET'))])).toBeNull();
+    // Nor the token of the request before, which a later answer may name.
+    let asked = 0;
+    const renewed = api(() => Promise.resolve(new Response('{}', { status: asked++ === 0 ? 401 : 400, headers: { 'x-request-id': 'old-tok' } })), { token: (rejected?: string) => Promise.resolve(rejected === undefined ? 'old-tok' : 'new-tok') });
+    await expect(renewed.json('/x')).rejects.toMatchObject({ status: 400, requestId: null });
+  });
+});
 
 describe('errors, rules, xml, normal & retry-after', () => {
   test('error classes keep codes, status, and messages', () => {
