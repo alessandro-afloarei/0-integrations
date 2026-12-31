@@ -211,6 +211,19 @@ describe('client operations, paging & sync', () => {
       expect(value).toMatchObject({ records: [], skipped: ['7'], misread: [why('7', 'id', 'text', 'number')] });
     });
 
+    test('the declaration is read once a page, however many records it has', async () => {
+      let read = 0;
+      const item = { get id() { read += 1; return 'string' as const; } };
+      const counted = defineProvider({ ...acme, operations: { 'deals.list': { path: '/deals', paging: 'cursor', records: 'items', result: { items: [item], meta: { 'next?': 'string' } } } } });
+      const readFor = async (count: number) => {
+        const walk = client(counted, { token: 'k', fetch: () => Promise.resolve(Response.json({ items: Array.from({ length: count }, () => ({ id: 'a' })), meta: {} })) }).walk('deals.list');
+        read = 0;
+        expect((await walk.next()).value).toMatchObject({ misread: [] });
+        return read;
+      };
+      expect(await readFor(500)).toBe(await readFor(1));
+    });
+
     test('a record with very many odd fields is told of each', async () => {
       const { misread } = await pageOf([{ id: 'a', lines: Array.from({ length: 200_000 }, () => ({ sku: 's', price: 'x' })) }], true);
       expect([misread?.length, misread?.at(-1)?.field]).toEqual([200_000, 'lines.199999.price']);

@@ -335,8 +335,10 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
           if ((found === undefined || found === null) && (counted || (holder !== undefined && checkOf({}, xml)(holder.reduce<unknown>((value, key) => readPath(value, key), answer), noted()) !== INVALID))) continue;
           if (!Array.isArray(found)) throw new ProviderHttpError('invalid_response', null);
           page.raw = page.raw.concat(found);
+          // Once for the page: an entry that is not frozen has its checks built anew at each call.
+          const check = checkOf(item, xml);
           for (const entry of found as unknown[]) {
-            const misses = noted(lenient), record = checkOf(item, xml)(entry, misses), id = entryId(entry), skipped = record === INVALID;
+            const misses = noted(lenient), record = check(entry, misses), id = entryId(entry), skipped = record === INVALID;
             if (skipped) page.skipped.push(id);
             else page.records.push(record);
             for (const { path, expected, got } of skipped ? [missed(misses, item, entry)] : misses.left) page.misread.push({ id, field: path, expected, got, skipped });
