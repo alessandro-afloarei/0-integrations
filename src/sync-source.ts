@@ -25,7 +25,7 @@ type Fixed<E extends Entry, K> = MethodAt<Client<E>, K> extends (args: infer A, 
 type Walking = { walk: (operation: string, args: StreamInput['args'], options: Omit<StreamInput, 'args'>) => AsyncIterable<StreamPage> };
 
 /** Reads paged operations of a catalogue entry as streams, each under a name of the app's. A stream's `args` win over the ones given to `enable`. */
-export function catalogueSource<const E extends Entry, const Operations extends Readonly<Record<string, string>>>(entry: E,
+export function catalogueSource<const E extends Entry, const Operations extends Readonly<Record<string, string>> = Readonly<Record<string, string>>>(entry: E,
   streams: { readonly [N in keyof Operations]: { operation: Known<Operations[N], Parameters<Client<E>['walk']>[0]>; args?: Fixed<E, Operations[N]>; stable?: true } },
   options?: { minIntervalMs?: number }): Source<E, keyof Operations & string>;
 export function catalogueSource(entry: Entry, streams: Readonly<Record<string, { operation: string; args?: Readonly<Record<string, unknown>>; stable?: true }>>,

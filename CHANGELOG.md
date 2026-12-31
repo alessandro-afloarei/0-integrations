@@ -24,7 +24,7 @@
   `defineProvider` read, and its contacts, companies and deals come out as HubSpot's do. See the [CRM guide](docs/modules/crm.md#a-crm-of-your-own).
 - **A misspelt name in the sync or in the CRM shape no longer compiles.** The operation and `args` of `catalogueSource`, the streams given to `enable`, `syncNow`, `restart` and
   `confirmDeletions`, and the provider given to `crmRecord`, `crmGaps` and `crmFields` are checked by the compiler, and `onChanges` is told which `provider` and
-  `stream` it can get. Before, each failed as the app ran, and a misspelt filter in `args` of `catalogueSource` was left out in silence. A name typed as `string` compiles as before.
+  `stream` it can get. Before, each failed as the app ran, and a misspelt filter in `args` of `catalogueSource` was left out in silence. A name typed as `string` compiles as before, and so does a call with type arguments of its own, such as `crmRecord<'contacts'>(…)`.
   To upgrade: a new compile error here names something that failed or did nothing. `hubspotCrm().streams[name]` and the same on the other ready sources now need a `name` typed as
   `CrmStream`.
 - **Events sent out to your own services.** `eventOutbox`, in the new `0-integrations/events`, keeps the events of the handler and of the sync worker in

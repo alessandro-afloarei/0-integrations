@@ -161,6 +161,9 @@ function checkNames() {
   catalogueSource(acme, { issues: { operation: 'issues.list', args: { state: 'done' } } });
   // What the compiler knows only as text still compiles, and is checked as the app runs.
   catalogueSource(acme, { issues: { operation: text, args: { team: '1' } } });
+  // So does a call that names its own type arguments, which leaves none to infer.
+  expectTypeOf(catalogueSource<typeof acme>(acme, { issues: { operation: 'issues.list', args: { teamId: '1' } } })).toExtend<Source<typeof acme>>();
+  expectTypeOf(crmRecord<'contacts'>(text, 'contacts', {})).toEqualTypeOf<CrmContact>();
   expectTypeOf(catalogueSource(everyEntry, { issues: { operation: 'issues.list', args: { team: '1' } } })).toExtend<Source>();
 
   const worker = syncWorker({ ...base, sources: [issues, hubspotCrm()], onChanges: ({ provider, stream, records }) => {
