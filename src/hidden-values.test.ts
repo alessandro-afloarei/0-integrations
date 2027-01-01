@@ -68,6 +68,9 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
     const text = `ssn${part.repeat(1_000_000 / part.length)}x`;
     await shown({ text }, { fields: ['ssn'], values })?.catch((error: unknown) => { expect(error).toBeInstanceOf(ResultBlocked); });
   }
+  // Nor does a name with marks of its own, on a run of those marks.
+  expect(await shown(`n${'\u0303\u0323'.repeat(100_000)}x`, { fields: ['\u0928\u093e\u092e', 'x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
+  expect(await shown(`x${'\u0323'.repeat(100_000)}`, { fields: ['x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
   expect(performance.now() - started).toBeLessThan(15_000);
   // A pattern keeps no place between texts, and one that can match nothing does not hang.
   const sticky = /x*/gy;

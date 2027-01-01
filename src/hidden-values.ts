@@ -14,10 +14,11 @@ type Found = readonly [start: number, end: number];
 type Finder = (text: string) => Found[];
 const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 // A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
+// No writing has more than thirty marks on a letter, and putting a long run of them in order takes minutes: https://unicode.org/reports/tr15/#Stream_Safe_Text_Format
 const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
   const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
-}).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+}).replace(/(\p{M}{30})\p{M}+/gu, '$1').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
 // A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
 const plain = (name: string) => clear(name).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
@@ -67,7 +68,7 @@ const FINDERS = {
   email: matching(/(?<![\p{L}\p{M}\p{N}._%+'-])[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/u) };
 
 // A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
-const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{N}]*')}(?![\\p{L}\\p{N}])`;
+const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{M}\\p{N}]*')}(?![\\p{L}\\p{N}])`;
 // A number JavaScript would write otherwise, such as a long id, stays as it is written.
 const exact = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context && String(value) !== context.source ? rawJSON(context.source) : value);
 // A number with its power of ten worked out, digit by digit: 4.1e3 is 4100, and a long one is not rounded.
@@ -90,7 +91,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{N}:=>]*[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{M}\\p{N}:=>]*[:=>]`, 'iu'));
   // A name that has one of those signs in it is not one cell.
   const cut = fields.filter(field => SIGNS.test(field)).map(field => new RegExp(naming(field), 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
