@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mcpAuthServer, type McpAuthServerConfig } from './mcp-auth-server.js';
 import { memoryKeys } from './testing.js';
@@ -400,7 +400,7 @@ test('a code is exchanged only by the assistant that asked, with its proof, with
 
 test('the endpoint accepts only this server\'s own access tokens, for itself, until they expire', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const { auth, ask, code, exchange, check, fieldsOf } = app();
+  const keys = memoryKeys(), { auth, ask, code, exchange, check, fieldsOf } = app({ keys });
   const { body: { access_token: access = '', refresh_token: refresh = '' } } = await exchange(await code());
   expect(await check(access)).toMatchObject({ subject: 'user-7' });
   const [body = '', signature = ''] = access.split('.'), invalid = [401, `Bearer resource_metadata="${auth.metadataUrl}", scope="mcp", error="invalid_token"`];
@@ -418,7 +418,7 @@ test('the endpoint accepts only this server\'s own access tokens, for itself, un
   expect((await check(access, stranger.auth) as unknown[])[0]).toBe(401);
   expect(await check((await stranger.exchange(await stranger.code())).body.access_token)).toEqual(invalid);
   // An endpoint that asks for more than the token carries says so.
-  const strict = app({ scopes: ['mcp', 'files:write'] });
+  const strict = app({ keys, scopes: ['mcp', 'files:write'] });
   expect(await check(access, strict.auth)).toEqual([403, `Bearer resource_metadata="${auth.metadataUrl}", scope="mcp files:write", error="insufficient_scope"`]);
   vi.setSystemTime(Date.now() + 899_000);
   expect(await check(access)).toMatchObject({ subject: 'user-7' });
@@ -482,7 +482,6 @@ test('settings that would not be safe are refused when they are given, and other
 });
 
 test('a person ends one assistant\'s sign-ins at once, and can connect it again', async () => {
-  vi.useFakeTimers({ toFake: ['Date'] });
   const other = 'https://other.test/client.json', redirect = 'https://other.test/cb';
   const { auth, ask, answer, landed, code, exchange, renew, check } = app({}, { [other]: { client_id: other, client_name: 'Other', redirect_uris: [redirect] } });
   const signIn = async () => (await exchange(await code())).body;
@@ -492,7 +491,6 @@ test('a person ends one assistant\'s sign-ins at once, and can connect it again'
   const good = async (token?: string) => !Array.isArray(await check(token));
   for (const { access_token: token } of [first, second, theirs, rui]) expect(await good(token)).toBe(true);
 
-  vi.advanceTimersByTime(1000);
   await auth.signOut('user-7', CLIENT);
   // Every sign-in of theirs in it, one under way too, and no one else's nor another assistant's.
   for (const { access_token: token, refresh_token: refresh } of [first, second]) {
@@ -504,20 +502,47 @@ test('a person ends one assistant\'s sign-ins at once, and can connect it again'
   expect((await renew(theirs.refresh_token ?? '', other)).status).toBe(200);
 
   // They connect it again, and what it renews stays good. Ended a second time, the new one goes too.
-  vi.advanceTimersByTime(1000);
   const again = await signIn(), renewed = (await renew(again.refresh_token ?? '')).body;
   expect([await good(again.access_token), await good(renewed.access_token), await good(first.access_token)]).toEqual([true, true, false]);
-  vi.advanceTimersByTime(1000);
   await Promise.all([auth.signOut('user-7', CLIENT), auth.signOut('user-7', CLIENT)]);
   expect([await good(renewed.access_token), (await renew(renewed.refresh_token ?? '')).status, await good(rui.access_token)]).toEqual([false, 400, true]);
+});
+
+test('a sign-in that was ended stays ended while another is being ended', async () => {
+  const keys = memoryKeys(), between: (() => Promise<unknown>)[] = [];
+  const meanwhile = async () => { await between.shift()?.(); };
+  const { auth, code, exchange, renew, check } = app({ keys: { ...keys, add: async (key, value, ttl) => { await meanwhile(); return keys.add(key, value, ttl); }, take: async (key, value) => { const taken = await keys.take(key, value); await meanwhile(); return taken; } } });
+  const { body } = await exchange(await code()), out = async () => { expect(await check(body.access_token)).toMatchObject([401, {}]); };
+  await auth.signOut('user-7', CLIENT);
+  between.push(out, out, out);
+  await auth.signOut('user-7', CLIENT);
+  expect(between).toHaveLength(1);
+  between.length = 0;
+  expect((await renew(body.refresh_token ?? '')).status).toBe(400);
+});
+
+test('a sign-in from before they could be ended goes on, and can be ended too', async () => {
+  const keys = memoryKeys(), { auth, renew, check } = app({ keys });
+  // As the version before wrote them, with no mark.
+  const key = createHmac('sha256', SECRET).update(JSON.stringify([ISSUER, RESOURCE])).digest(), sign = (purpose: string, text: string) => createHmac('sha256', key).update(`${purpose}\n${text}`).digest('base64url');
+  const body = Buffer.from(JSON.stringify({ sub: 'user-7', aud: RESOURCE, client: CLIENT, scope: 'mcp', exp: Math.floor(Date.now() / 1000) + 900 })).toString('base64url'), access = `${body}.${sign('access', body)}`;
+  const old = async (family: string) => { await keys.add(`mcp-auth:refresh:${sign('refresh', family)}`, JSON.stringify({ subject: 'user-7', client: CLIENT, scope: 'mcp', current: sign('refresh-token', `${family}.x`) }), 60); return `${family}.x`; };
+  expect(await check(access)).toMatchObject({ subject: 'user-7' });
+  const renewed = (await renew(await old('one'))).body, idle = await old('two');
+  expect(await check(renewed.access_token)).toMatchObject({ subject: 'user-7' });
+  await auth.signOut('user-7', CLIENT);
+  expect([await check(access), await check(renewed.access_token)]).toMatchObject([[401, {}], [401, {}]]);
+  expect([(await renew(renewed.refresh_token ?? '')).status, (await renew(idle)).status]).toEqual([400, 400]);
 });
 
 test('an assistant gives its own sign-in back, and learns nothing from the answer', async () => {
   const { handle, revoke, code, exchange, renew } = app();
   const { body } = await exchange(await code()), kept = await exchange(await code()), token = body.refresh_token ?? '';
-  for (const form of [{ token, client_id: 'https://other.test/client.json' }, { token: 'made-up.token', client_id: CLIENT }, { token: 'x', client_id: CLIENT }]) expect(await revoke(form)).toEqual([200, '']);
+  for (const form of [{ token, client_id: 'https://other.test/client.json' }, { token: 'made-up.token', client_id: CLIENT }, { token: 'x', client_id: CLIENT }, { token: `${token.split('.')[0] ?? ''}.made-up`, client_id: CLIENT }]) expect(await revoke(form)).toEqual([200, '']);
   const next = (await renew(token)).body.refresh_token ?? '';
   expect(next).not.toBe('');
+  // Nor does one that was replaced.
+  expect(await revoke({ token, client_id: CLIENT })).toEqual([200, '']);
   expect(await revoke({ token: next, token_type_hint: 'refresh_token', client_id: CLIENT })).toEqual([200, '']);
   expect((await renew(next)).status).toBe(400);
   expect((await renew(kept.body.refresh_token ?? '')).status).toBe(200);

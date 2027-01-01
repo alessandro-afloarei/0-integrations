@@ -6,7 +6,7 @@
 ## Unreleased
 
 - **A person can end an assistant's sign-in, and the page that asks them is in your look and their language.** `mcpAuthServer` has `signOut(subject, client)`, which takes effect at the assistant's next request, a `/revoke`
-  address for assistants that give their sign-in back, and a `page` option for CSS and words. `authorize` now reads your key store once for each request, and rejects when it fails: answer `503` then.
+  address for assistants that give their sign-in back, and a `page` option for CSS and words. Assistants that are signed in stay so. `authorize` now reads your key store once for each request, and rejects when it fails: answer `503` then.
   See the [guide](docs/modules/mcp-auth-server.md#ending-a-sign-in).
 - **Lists of the tools a customer, a person or an assistant may use.** `allowedTools(tools, ...lists)` keeps the tools that every list has, by name or as `hubspot_*`. One that is off is neither listed nor run. Your app
   keeps the lists. See the [tools guide](docs/modules/tools.md#lists-of-what-is-allowed).

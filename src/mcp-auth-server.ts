@@ -17,7 +17,7 @@ export type McpAuthServerConfig = {
   resource: string;
   /** At least 32 random characters that you keep, and use for nothing else. It signs every token: change it and everyone signs in again. */
   secret: string;
-  /** Your key store, as the handler has it, one that can read a key as every bundled one can. It holds each sign-in code for a minute and each sign-in for thirty days. */
+  /** Your key store, as the handler has it, one that can read a key as every bundled one can. It holds each sign-in code for a minute, each sign-in for thirty days, and a mark for each person's assistant until they end it. */
   keys: Keys & { get: NonNullable<Keys['get']> };
   /** Who is signed in to your app in this browser, from its session cookie: their id as your app knows it, or `null`. */
   user: (request: Request) => string | null | undefined | Promise<string | null | undefined>;
@@ -39,7 +39,7 @@ export type McpAuthServer = McpAuth & {
   /** Ends every sign-in this person made in this assistant, by the `client` of a token's claims, at once. They can connect it again. */
   signOut(subject: string, client: string): Promise<void> };
 
-const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_STALE_MS = 3_600_000,
+const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, MARK_TTL_S = 315_360_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_STALE_MS = 3_600_000,
   CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536, MAX_CLIENTS = 64, READS_A_MINUTE = 10, MAX_READERS = 4096, MAX_FORM_BYTES = 65_536, MAX_ASKED_BYTES = 32_768;
 // RFC 7636: what a client proves a code with, and the hash of it that it sent first.
 const VERIFIER = /^[\w.~-]{43,128}$/u, CHALLENGE = /^[\w-]{43}$/u;
@@ -80,7 +80,7 @@ const portless = (address: string) => address.replace(/^(http:\/\/(?:localhost|1
 type Client = { name: string; redirects: readonly string[] };
 // `read` is when the document was last read whole, `tried` when it was last asked for, and `failed` says that try got no document.
 type Known = { client: Client; read: number; tried: number; failed: boolean };
-type Grant = { subject: string; client: string; scope: string; began?: number; redirect?: string; challenge?: string; current?: string };
+type Grant = { subject: string; client: string; scope: string; mark?: string; redirect?: string; challenge?: string; current?: string };
 
 /**
  * A sign-in server for your MCP endpoint, inside your app: assistants send a person to it, your app's own sign-in says who they are, they are asked
@@ -101,11 +101,15 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
   const sign = (purpose: string, text: string) => createHmac('sha256', key).update(`${purpose}\n${text}`).digest('base64url');
   // What is kept of a code or of a sign-in is under its keyed hash: the store alone can produce neither, and a new secret forgets them all.
   const kept = (purpose: 'code' | 'refresh', token: string) => `mcp-auth:${purpose}:${sign(purpose, token)}`;
-  const endedAt = (subject: string, client: string) => `mcp-auth:ended:${sign('ended', JSON.stringify([subject, client]))}`;
-  // Whether the person ended this sign-in, or one that began later in the same assistant.
-  const ended = async (subject: string, client: string, began: unknown) => {
-    const when = await keys.get(endedAt(subject, client));
-    return when !== null && !(Number(began) > Number(when));
+  // A person's sign-ins in one assistant all name the same random mark, and are good for as long as it is kept: to end them is to take it, which leaves no moment in between.
+  const markAt = (subject: string, client: string) => `mcp-auth:mark:${sign('mark', JSON.stringify([subject, client]))}`;
+  // One made before there were marks has none, and is good until this says that they were ended. No more of them are made, so it is said once.
+  const unmarkedEnd = (subject: string, client: string) => `mcp-auth:ended:${sign('ended', JSON.stringify([subject, client]))}`;
+  const standing = async (subject: string, client: string, mark: unknown) => (mark === undefined ? await keys.get(unmarkedEnd(subject, client)) === null : await keys.get(markAt(subject, client)) === mark);
+  // The mark for a new sign-in: the one that is there, or a first one.
+  const markFor = async (subject: string, client: string) => {
+    const at = markAt(subject, client), fresh = randomBytes(16).toString('base64url');
+    return await keys.add(at, fresh, MARK_TTL_S) ? fresh : await keys.get(at) ?? '';
   };
   const same = (a: string, b: string) => {
     const left = Buffer.from(a), right = Buffer.from(b);
@@ -227,17 +231,17 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     }
     if (form.get('decision') !== 'allow') return back(redirect, state, { error: 'access_denied' });
     const code = randomBytes(32).toString('base64url'), scope = [...scopes, ...((query.get('scope') ?? '').split(' ').includes('offline_access') ? ['offline_access'] : [])].join(' ');
-    await keys.add(kept('code', code), JSON.stringify({ subject, client: id, redirect: given, challenge, scope, began: Date.now() } satisfies Grant), CODE_TTL_S);
+    await keys.add(kept('code', code), JSON.stringify({ subject, client: id, redirect: given, challenge, scope, mark: await markFor(subject, id) } satisfies Grant), CODE_TTL_S);
     return back(redirect, state, { code });
   }
 
   // A sign-in is one record, which names the one refresh token that is good now. Each use replaces it.
-  async function issued({ subject, client, scope, began }: Grant, family: string): Promise<Response> {
-    if (await ended(subject, client, began)) return tokenError('invalid_grant');
+  async function issued({ subject, client, scope, mark }: Grant, family: string): Promise<Response> {
+    if (!await standing(subject, client, mark)) return tokenError('invalid_grant');
     const refresh = `${family}.${randomBytes(32).toString('base64url')}`;
     // Never a token whose sign-in was not kept: it would be refused at its first renewal.
-    if (!await keys.add(kept('refresh', family), JSON.stringify({ subject, client, scope, ...(began === undefined ? {} : { began }), current: sign('refresh-token', refresh) } satisfies Grant), REFRESH_TTL_S)) return tokenError('invalid_grant');
-    return Response.json({ access_token: sealed('access', { sub: subject, aud: resource, client, scope, began, exp: Math.floor(Date.now() / 1000) + ACCESS_TTL_S }),
+    if (!await keys.add(kept('refresh', family), JSON.stringify({ subject, client, scope, ...(mark === undefined ? {} : { mark }), current: sign('refresh-token', refresh) } satisfies Grant), REFRESH_TTL_S)) return tokenError('invalid_grant');
+    return Response.json({ access_token: sealed('access', { sub: subject, aud: resource, client, scope, mark, exp: Math.floor(Date.now() / 1000) + ACCESS_TTL_S }),
       token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: refresh, scope }, { headers: OPEN });
   }
   const formOf = async (request: Request): Promise<URLSearchParams | null> => {
@@ -255,7 +259,8 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     const form = await formOf(request), given = form?.get('token') ?? '', client = form?.get('client_id') ?? '';
     if (!form || repeated(form, ['token', 'client_id']) || given === '' || client === '') return tokenError('invalid_request');
     const { family, grant } = await signInOf(given);
-    if (isRecord(grant) && grant.client === client) await keys.take(kept('refresh', family));
+    // Only for the token that is good now: its beginning alone, or one that was replaced, ends nothing here.
+    if (isRecord(grant) && grant.client === client && same(grant.current ?? '', sign('refresh-token', given))) await keys.take(kept('refresh', family));
     return new Response(null, { status: 200, headers: OPEN });
   }
   async function token(request: Request): Promise<Response> {
@@ -293,7 +298,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     const claims = opened('access', given);
     // The key is this endpoint's own, so the audience can be no other. It is compared all the same: it is what the token says it is for.
     if (!isRecord(claims) || claims.aud !== resource || typeof claims.sub !== 'string' || typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000
-      || (clients && !clients.includes(String(claims.client))) || await ended(claims.sub, String(claims.client), claims.began)) return refuse(401, 'invalid_token');
+      || (clients && !clients.includes(String(claims.client))) || !await standing(claims.sub, String(claims.client), claims.mark)) return refuse(401, 'invalid_token');
     const granted = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
     return scopes.every(scope => granted.includes(scope)) ? { subject: claims.sub, scopes: granted, claims } : refuse(403, 'insufficient_scope');
   }
@@ -319,8 +324,7 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     },
     authorize: checked,
     async signOut(subject, client) {
-      const name = endedAt(subject, client), now = String(Date.now());
-      // Kept for as long as a sign-in from before can be: after that there is none left to refuse. A second time takes the place of the first.
-      while (!await keys.add(name, now, REFRESH_TTL_S)) await keys.take(name);
+      await keys.add(unmarkedEnd(subject, client), '', REFRESH_TTL_S);
+      await keys.take(markAt(subject, client));
     } };
 }

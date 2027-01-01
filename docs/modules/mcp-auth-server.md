@@ -70,7 +70,7 @@ page: async request => ({
 }),
 ```
 
-- **`css`** comes after the page's own. The page loads nothing, so an image or a font from an address does not show.
+- **`css`** comes after the page's own. The page loads nothing, so an image or a font from an address does not show. It is your code and is not checked: keep every line in sight, since they are what the person decides by.
 - **`words`** replaces lines by name. One you leave out stays in English. Words are shown as text, never as HTML.
 
 | Line | In English |
@@ -135,7 +135,7 @@ The server's metadata says what both ask for: client documents (`client_id_metad
 - **Your sign-in page must send people back only to `return_to` when it begins with this server's `/authorize` address.** Sending them wherever it says would make your sign-in page a way to any site.
 - **To cut one person off** from every assistant, have `ownerOf` return nobody for them: the endpoint then answers `403` whatever token they hold. A new `secret` ends every sign-in at once.
 - **A sign-in has no end date** as long as it is used at least every 30 days, and an access token already issued stays good for its 15 minutes after the sign-in ended by itself. `signOut` ends both at once.
-- **`signOut` goes by your servers' clocks.** Someone who connects again within the seconds by which two of them differ may have to do it once more.
+- **One small row stays** in your key store for each person's assistant, under `mcp-auth:mark:`, until they end it. It is what their sign-ins are good for: without it they have to connect again.
 - **An assistant that retries a renewal** whose answer it did not get ends its own sign-in, as a reused refresh token does. The person connects again. So does one whose renewal met a failure of your key store halfway.
 - **A replaced refresh token used in the instant its replacement is being stored** is refused, but does not end the sign-in. Whoever holds it gets nothing; the reuse goes unnoticed that once.
 - **Keep tokens out of your logs, their beginnings too.** The part of an access token before the dot can be read by anyone: it holds the person's id, the assistant's client id and the scopes.
