@@ -33,7 +33,7 @@ const tools = approvals.guard(agentTools(hubspot, api, { allow: ['read', 'write'
 - **Other arguments are another call**, with a question of their own. The order of the fields does not matter, every value does.
 - **A yes is good once**, for ten minutes. It is spent when the call starts, so a call that fails has to be asked about again. Only one that never reached the provider keeps its yes, as when the person had to [connect](tools.md#a-sign-in-that-is-missing) first.
 - **A no is kept for ten minutes.** Until then the same call throws `ApprovalDenied`, and the assistant is told not to make it again.
-- **A question waits an hour.** Asked again in that time, it is the same question with the same link.
+- **A question waits an hour.** Asked again in that time, it is the same question with the same link. A minute after the hour, the call gets a new one.
 - **Nobody is asked about a call that lacks a required argument or has one the tool does not take.** It throws `param_missing` or `param_unknown`. Other mistakes come out only when the call runs.
 
 ## The page

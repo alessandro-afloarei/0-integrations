@@ -98,6 +98,31 @@ test('a call made again while the person answers does not lose the answer', asyn
   expect(ran).toHaveLength(1);
 });
 
+test('an answer given in the last moment of a question is kept, also while the call is being made again', async () => {
+  vi.useFakeTimers();
+  try {
+    for (const allow of [true, false]) {
+      const keys = memoryKeys(), { ran, tools } = desk(), late: (() => Promise<unknown>)[] = [];
+      // The call reads that there is no answer yet, and goes on only after one was given and the hour is over.
+      const approvals = toolApprovals({ keys: { ...keys, get: async key => { const value = await keys.get(key); if (value === null) await late.shift()?.(); return value; } }, secret, url });
+      const guarded = approvals.guard(tools, who), { id } = await asked(guarded, 'desk_delete', { id: 7 });
+      vi.advanceTimersByTime(3_599_999);
+      late.push(async () => { expect(await approvals.answer(id, 'ana', allow)).toBe(true); vi.advanceTimersByTime(1000); });
+      expect((await asked(guarded, 'desk_delete', { id: 7 })).id).toBe(id);
+      expect(late).toEqual([]);
+      if (allow) expect(await call(guarded, 'desk_delete', { id: 7 })).toBe('desk_delete done');
+      else await expect(call(guarded, 'desk_delete', { id: 7 })).rejects.toThrow('approval_denied');
+      expect(ran).toHaveLength(Number(allow));
+    }
+    // One that nobody answered makes way for a new one.
+    const approvals = toolApprovals({ keys: memoryKeys(), secret, url }), guarded = approvals.guard(desk().tools, who), { id } = await asked(guarded, 'desk_delete', { id: 7 });
+    vi.advanceTimersByTime(3_659_999);
+    expect([(await asked(guarded, 'desk_delete', { id: 7 })).id, await approvals.answer(id, 'ana', true)]).toEqual([id, false]);
+    vi.advanceTimersByTime(1);
+    expect((await asked(guarded, 'desk_delete', { id: 7 })).id).not.toBe(id);
+  } finally { vi.useRealTimers(); }
+});
+
 test('a yes is spent by a call that may have been done, and still stands for one that never left', async () => {
   vi.useFakeTimers();
   try {
