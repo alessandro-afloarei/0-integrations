@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Assistants that register themselves can sign people in, and each caller can send only so many requests.** `mcpAuthServer` takes `registration`, the addresses such an assistant may send a person back to, and `caller`,
+  who a request comes from, for a limit of ten a second. Both are off until you set them. See the [guide](docs/modules/mcp-auth-server.md#assistants-that-register-themselves).
 - **A person can end an assistant's sign-in, and the page that asks them is in your look and their language.** `mcpAuthServer` has `signOut(subject, client)`, which takes effect at the assistant's next request, a `/revoke`
   address for assistants that give their sign-in back, and a `page` option for CSS and words. Assistants that are signed in stay so. `authorize` now reads your key store once for each request, and rejects when it fails: answer `503` then.
   See the [guide](docs/modules/mcp-auth-server.md#ending-a-sign-in).

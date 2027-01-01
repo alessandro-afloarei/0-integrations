@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Keys } from './credentials.js';
-import { ApprovalDenied, ApprovalRequired, ConnectRequired, hasOutcome } from './errors.js';
+import { ApprovalDenied, ApprovalRequired, hasOutcome } from './errors.js';
 import { sorted } from './paging.js';
 import { isRecord, parseJson } from './rules.js';
 import type { AgentTool, ToolKind } from './tools.js';
@@ -68,28 +68,29 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       if (!again) throw new Error('approval_busy');
       return run(tool, args, asker, options, false);
     };
-    const name = nameOf([asker.person, asker.scope, tool.name, text]), found = await read(name), kept = found?.value as Question | undefined;
-    const ask = (question: Question) => new ApprovalRequired(tool.name, idOf(name, question), url(idOf(name, question)));
-    if (!found || !kept) {
+    const name = nameOf([asker.person, asker.scope, tool.name, text]), found = await read(name);
+    const ask = (id: string) => new ApprovalRequired(tool.name, id, url(id));
+    if (!found) {
       const question: Question = { tool: tool.name, description: tool.description, kind: tool.kind, args: JSON.parse(text) as Question['args'], person: asker.person,
         nonce: randomBytes(16).toString('base64url'), until: Date.now() + ASKED_MS };
       // Where the same call was asked about at the same moment, that one is the one to answer.
-      if (await keep(name, question)) throw ask(question);
+      if (await keep(name, question)) throw ask(idOf(name, question));
       return retried();
     }
-    let answer = await answerTo(idOf(name, kept));
+    const kept = found.value as Question, id = idOf(name, kept);
+    let answer = await answerTo(id);
     if (!answer) {
-      if (Date.now() < kept.until) throw ask(kept);
+      if (Date.now() < kept.until) throw ask(id);
       // Closed in the place of an answer, where only the first stands: one on its way at the last moment either came before, and counts, or is told that it came too late.
       answer = { allow: false, until: 0 };
-      if (!await keep(idOf(name, kept), answer)) return retried();
+      if (!await keep(id, answer)) return retried();
     }
     if (!answer.allow && Date.now() < answer.until) throw new ApprovalDenied(tool.name);
     // Taken before it runs, so of two at the same moment one runs and the other is asked about again. So is one whose time is over, also while it was being taken.
     if (await keys.take(at(name), found.text) === null || !answer.allow || Date.now() >= answer.until) return retried();
     try { return await tool.execute(kept.args, options); } catch (error) {
       // What never left was not done, so the question is put back with its yes, which is good for no longer than it was.
-      if ((hasOutcome(error) || error instanceof ConnectRequired) && error.outcome === 'not_sent') await keys.add(at(name), found.text, KEPT_S);
+      if (hasOutcome(error) && error.outcome === 'not_sent') await keys.add(at(name), found.text, KEPT_S);
       throw error;
     }
   }

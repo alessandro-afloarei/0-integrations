@@ -1,13 +1,12 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/client';
+import { UnauthorizedError } from '@modelcontextprotocol/client';
 import { expect, onTestFinished, test } from 'vitest';
 import { mcpHandler } from '0-integrations/mcp';
 import { mcpAuth, type McpAuth } from '0-integrations/mcp-auth';
 import type { AgentTool } from '0-integrations/tools';
+import { assistant, REDIRECT } from './support/mcp.js';
 import { serve } from './support/serve.js';
 import { loopbackFetch } from './support/world.js';
-
-const REDIRECT = 'http://127.0.0.1:9/callback';
 
 // An authorization server as an identity provider is one: its metadata, client registration, the consent of one signed-in user, PKCE, and signed tokens.
 async function authorizationServer(user: string) {
@@ -74,19 +73,8 @@ test('an MCP client that knows nothing but the endpoint\'s address signs its use
   const auth = made.auth = mcpAuth({ resource, issuer: issuer.url, scopes: ['mcp'], fetch: loopbackFetch });
   expect(auth.metadataUrl).toBe(`${app.url}/.well-known/oauth-protected-resource/mcp`);
 
-  // What the client keeps between the steps of a sign-in. It starts with nothing: no client id, no token.
-  const kept: { client?: unknown; tokens?: unknown; verifier?: string; consent?: URL } = {};
-  const provider: OAuthClientProvider = { redirectUrl: REDIRECT,
-    clientMetadata: { client_name: 'Kit assistant', redirect_uris: [REDIRECT], grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' },
-    clientInformation: () => kept.client as ReturnType<OAuthClientProvider['clientInformation']>, saveClientInformation: client => { kept.client = client; },
-    tokens: () => kept.tokens as ReturnType<OAuthClientProvider['tokens']>, saveTokens: tokens => { kept.tokens = tokens; },
-    saveCodeVerifier: verifier => { kept.verifier = verifier; }, codeVerifier: () => kept.verifier ?? '',
-    redirectToAuthorization: url => { kept.consent = url; } };
-  const connect = () => {
-    const transport = new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider, fetch: loopbackFetch });
-    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
-    return { transport, client, connected: client.connect(transport) };
-  };
+  // It starts with nothing: no client id, no token.
+  const { kept, connect } = assistant(resource, 'Kit assistant');
 
   // 1. The first request has no token. The endpoint answers 401 with where its metadata is, and the client follows it to the authorization server, registers, and asks for consent.
   const first = connect();

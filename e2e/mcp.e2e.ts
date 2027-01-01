@@ -1,4 +1,3 @@
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
@@ -7,8 +6,9 @@ import { mcpHandler } from '0-integrations/mcp';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
 import { agentTools, allowedTools, searchTools } from '0-integrations/tools';
 import { keyConnect, openApp } from './support/derive.js';
+import { openMcp } from './support/mcp.js';
 import { serve } from './support/serve.js';
-import { loopbackFetch, openWorld } from './support/world.js';
+import { openWorld } from './support/world.js';
 
 test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a user\'s Pipedrive connection through the app\'s endpoint, over HTTP', async mode => {
   const world = await openWorld(), pipedriveKey = signInWith(pipedrive, 'key'), app = await openApp(world, [pipedriveKey]);
@@ -28,12 +28,7 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
     await server.close();
     await Promise.all([app.close(), world.close()]);
   });
-  const url = new URL(`${server.url}/mcp`);
-  const open = async (token: string) => {
-    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
-    await client.connect(new StreamableHTTPClientTransport(url, { fetch: loopbackFetch, requestInit: { headers: { authorization: `Bearer ${token}` } } }));
-    return client;
-  };
+  const open = (token: string) => openMcp(`${server.url}/mcp`, mode, { authorization: `Bearer ${token}` });
 
   // A caller the app does not know gets the app's own answer, and never reaches a tool.
   await expect(open('someone-else')).rejects.toThrow();
@@ -59,7 +54,6 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
   // The app gave reads only, so a write is not there to run, and a made-up cursor is refused.
   expect(await call('run_tool', { name: 'pipedrive_persons_create', args: { name: 'Blocked' } })).toEqual({ answer: 'tool_unknown: pipedrive_persons_create' });
   expect(await call('run_tool', { name: 'pipedrive_persons_list', args: { cursor: 'x.{"page":"2"}' } })).toEqual({ answer: 'cursor_invalid' });
-  await client.close();
 });
 
 test.each(['auto', 'legacy'] as const)('an assistant of the %s protocol gets a link where a sign-in is missing or no longer good, and its call works once the person used it', async mode => {
@@ -76,9 +70,7 @@ test.each(['auto', 'legacy'] as const)('an assistant of the %s protocol gets a l
     await server.close();
     await Promise.all([app.close(), world.close()]);
   });
-  const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { fetch: loopbackFetch }));
-  onTestFinished(() => client.close());
+  const client = await openMcp(`${server.url}/mcp`, mode);
   // The assistant lists the tools once, before anything is connected, and never again.
   expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(['pipedrive_persons_list']);
   const people = async () => ((await client.callTool({ name: 'pipedrive_persons_list', arguments: {} })).content as { text: string }[])[0]?.text;
@@ -107,9 +99,7 @@ test('an assistant never reads the fields and values the app hides, nor sends th
     await server.close();
     await Promise.all([app.close(), world.close()]);
   });
-  const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { fetch: loopbackFetch }));
-  onTestFinished(() => client.close());
+  const client = await openMcp(`${server.url}/mcp`);
   const run = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name: 'run_tool', arguments: { name, args } })).content as { text: string }[])[0]?.text ?? '';
   const listed = JSON.parse(await run('pipedrive_persons_list', {})) as unknown;
   expect(listed).toMatchObject({ records: [{ id: 1, name: 'Ana Lima, card [hidden]', emails: [{ value: '[hidden]', primary: true }], custom_fields: { salary: '[hidden]', city: 'Porto' } }], cursor: null });
@@ -134,9 +124,7 @@ test('a tool a customer turns off is gone from the assistant\'s next request, by
     await Promise.all([app.close(), world.close()]);
   });
   const open = async (path: string) => {
-    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
-    await client.connect(new StreamableHTTPClientTransport(new URL(server.url + path), { fetch: loopbackFetch }));
-    onTestFinished(() => client.close());
+    const client = await openMcp(server.url + path);
     return { names: async () => (await client.listTools()).tools.map(({ name }) => name),
       said: async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]?.text ?? '' };
   };

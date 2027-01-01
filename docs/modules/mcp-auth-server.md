@@ -44,6 +44,8 @@ export async function handle(request: Request): Promise<Response> {
 | `name` | Your app's name, as the person reads it when asked. |
 | `scopes` | The scopes a token carries and the endpoint asks for. |
 | `clients` | The assistants that may sign people in, by client id. Left out, any assistant that publishes a client document may ask, and what stands between it and a person's account is that person's answer on the page: list the ones you mean to let in before real people use this. An assistant you stop listing gets no new token, and the tokens it holds are refused at once. |
+| `registration` | Where assistants that publish no client document may send a person back: see [Assistants that register themselves](#assistants-that-register-themselves). Left out, they are turned away. |
+| `caller(request)` | Who a request comes from, for a [limit](#a-limit-on-requests) on each. |
 | `page(request)` | The look and the language of the pages: see [Your own look and words](#your-own-look-and-words). |
 | `fetch` | Reads an assistant's client document. By default one that refuses private addresses, plain HTTP and redirects. |
 
@@ -79,13 +81,38 @@ page: async request => ({
 | `asks` | {assistant} wants to act for you in {app}. |
 | `says` | It says who it is on {host}, at {id}. |
 | `back` | You will be sent back to {redirect}. |
+| `registered` | It gave this name itself, and nobody has checked it. |
 | `device` | That is a program on this device. Go on only if you started this yourself, just now. |
 | `allow`, `deny` | Allow, Deny |
 | `unknownTitle`, `unknown` | This assistant cannot sign you in. It sent a request this app cannot answer ({code}). |
 | `expiredTitle`, `expired` | This page has expired. Go back to the assistant and connect again. |
 | `foreignTitle`, `foreign` | This request was refused. It did not come from this page. |
+| `busyTitle`, `busy` | Too many requests. Wait a minute, then go back to the assistant and connect again. |
 
 A line keeps everything that is in braces in the English one. One that does not throws `page_words_invalid: <line>`, since a person must see who is asking and where they will be sent.
+
+## Assistants that register themselves
+
+Claude and ChatGPT publish a document that says who they are. Other assistants ask to be registered first ([RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591)). List where the ones you mean to let in send a person back:
+
+```ts
+registration: ['https://assistant.example.com/oauth/callback', 'http://127.0.0.1/callback'],
+```
+
+- **The address is what you can trust.** Anyone can register under any name, so the page tells the person that nobody has checked it. Only an address you list gets the person's answer, to the letter, apart from the port of a program on their own machine.
+- **`registration: 'any'`** lets every assistant in that the person allows. Someone can then register as "Claude" with an address of their own, and what stands between them and the account is that the person reads where they are sent. List addresses if you can.
+- **Nothing is stored.** The id an assistant gets holds its name and addresses, signed. Take an address off the list, and its assistants are refused at once.
+- **`clients` is for the others**: it lists assistants by the address of their document, and says nothing about registered ones.
+
+## A limit on requests
+
+`caller` says who a request comes from, and each caller can then send ten requests a second to the server's addresses, or up to a hundred in a burst after a pause. It limits how often they ask, not how many requests are being answered at one time. Past it they get `429` with `retry-after`, and a person gets a page that says to wait.
+
+```ts
+caller: request => request.headers.get('x-real-ip'), // what your own proxy writes, never what a visitor can
+```
+
+It needs a key store with `pace`, as the bundled ones have, or throws `keys_pace_missing`. When people use an assistant such as Claude or ChatGPT on the web, it is that service that calls these addresses, for all of them: keep that in mind before you put a lower limit in front. A request for which it answers `null` is not counted, and neither are the metadata addresses or your endpoint.
 
 ## Ending a sign-in
 
@@ -97,7 +124,7 @@ An assistant can give its own sign-in back too, at `/revoke` ([RFC 7009](https:/
 
 ## The addresses it answers
 
-`handle(request)` answers these by path, whatever host the request came to, and resolves to `null` for anything else. With `issuer: 'https://app.example.com/oauth'` the last three are `/oauth/authorize`, `/oauth/token` and `/oauth/revoke`, and the server's metadata is at `/.well-known/oauth-authorization-server/oauth`.
+`handle(request)` answers these by path, whatever host the request came to, and resolves to `null` for anything else. With `issuer: 'https://app.example.com/oauth'` the last four are `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` and `/oauth/register`, and the server's metadata is at `/.well-known/oauth-authorization-server/oauth`.
 
 | Path | What it is |
 |---|---|
@@ -106,6 +133,7 @@ An assistant can give its own sign-in back too, at `/revoke` ([RFC 7009](https:/
 | `/authorize` | The sign-in and the question. |
 | `/token` | Where the assistant exchanges its code, and later renews its token. |
 | `/revoke` | Where the assistant gives its sign-in back. |
+| `/register` | Where an assistant registers itself, if `registration` is set. |
 
 ## How it stays safe
 
@@ -124,7 +152,6 @@ The server's metadata says what both ask for: client documents (`client_id_metad
 ## Limits to know
 
 - **Not tried with Claude or ChatGPT themselves.** It was tested with the official MCP client through a whole sign-in. Its consent page was clicked through in a real browser by hand, once; no test in the repo does that.
-- **Assistants that only register dynamically cannot connect.** There is no registration endpoint, so the server keeps no list of assistants.
 - **One endpoint.** A token is for `resource` and nothing else.
 - **Your session cookie should be `SameSite=Lax`.** `Strict` is not sent when the assistant brings the person to your app, so they would look signed out. `None` lets any site make a signed-in person's browser call this server.
 - **Your sign-in page needs its own protection against a forged sign-in**, since the question does not say which account is signed in.
@@ -140,5 +167,5 @@ The server's metadata says what both ask for: client documents (`client_id_metad
 - **A replaced refresh token used in the instant its replacement is being stored** is refused, but does not end the sign-in. Whoever holds it gets nothing; the reuse goes unnoticed that once.
 - **Keep tokens out of your logs, their beginnings too.** The part of an access token before the dot can be read by anyone: it holds the person's id, the assistant's client id and the scopes.
 - **What an assistant asks on `/authorize` may be 32 KB in all**, its `state` included, with no line break in any of it, and a request to `/token` 64 KB.
-- **No rate limit**, apart from the one on reading assistants' documents. Put your own in front of `/authorize` and `/token`.
+- **No rate limit without a [`caller`](#a-limit-on-requests)**, apart from the one on reading assistants' documents.
 - **With `clients` left out, the limits on reading documents are each person's, not the server's.** Several accounts together can have an assistant's host read ten times a minute each, and someone who publishes 64 documents of their own can push an assistant's out of the ones kept: one more read while its address answers, and the loss of its hour while it does not. Another site can also use up a signed-in person's ten reads by sending their browser here, which keeps that person from connecting for a minute. None of this happens for an assistant in `clients`: an address not listed is never read.
