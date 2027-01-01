@@ -45,8 +45,14 @@ const FINDERS = {
   // From the start of a word alone: from each of its letters, a long one such as a file's text would take minutes.
   email: matching(/(?<![^\s@<>"'(),:;])[^\s@<>"'(),:;]+@[^\s@<>"'(),:;]+\.[^\s@<>"'(),:;.]+/u) };
 
-// A field's name as a word of a text, such as a query that asks for it, however its own words are joined.
-const naming = (field: string) => new RegExp(`(?<![\\da-z])${field.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|[\s_.-]+/u).filter(Boolean).map(word => word.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('[\\s_.-]*')}(?![\\da-z])`, 'iu');
+// A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
+const naming = (field: string) => `(?<![\\da-z])${Array.from(plain(field), each => each.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('[\\s_.-]*')}(?![\\da-z])`;
+const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+// A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
+const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
+  const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+}).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
 
 /**
  * The same tools, where a model is never given the fields and values you name, and cannot send them. In a result each is replaced by `[hidden]`, and where it cannot be told
@@ -57,24 +63,25 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.has('')) throw new TypeError('hidden_field_invalid');
   // Rules that hide nothing would look like ones that do.
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
-  const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), worded = fields.map(naming);
+  const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
+    // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
+    given = fields.map(field => new RegExp(`${naming(field)}["'\\s]*[:=>]`, 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
-  // As a person reads it: a full-width digit is a digit, and a sign that takes no room is not there.
-  const clear = (text: string) => text.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
   const holds = (text: string) => find(text).length > 0 || find(clear(text)).length > 0;
-  const named = (name: string) => names.has(plain(clear(name))) || names.has(plain(clear(name).split('.').at(-1) ?? ''));
+  const asks = (text: string) => words.some(word => word.test(clear(text)));
+  // Also as one step of a path, such as `properties.salary.value`.
+  const named = (name: string) => [clear(name), ...clear(name).split(/[.[\]]+/u)].some(each => names.has(plain(each)));
   // A record kept as text inside a record.
-  const inside = (text: string) => {
-    const inner = /^\s*[[{]/u.test(text) ? parseJson(text) : undefined;
-    return typeof inner === 'object' && inner !== null ? inner : undefined;
-  };
+  const inside = (text: string) => (/^\s*[[{"]/u.test(text) ? parseJson(text) : undefined);
 
   function shownText(text: string, depth: number): string {
     const inner = inside(text);
-    if (inner) {
-      const shown = JSON.stringify(shownOf(inner, depth + 1));
-      return shown === JSON.stringify(inner) ? text : shown;
+    if (inner !== undefined) {
+      // As it was only where it says no more than what was looked at: a name given twice has a value that parsing drops.
+      const shown = JSON.stringify(shownOf(inner, depth + 1)), bare = (json: string) => json.replace(/\s/gu, '');
+      return bare(shown) === bare(text) ? text : shown;
     }
+    if (given.some(each => each.test(clear(text)))) return HIDDEN;
     let shown = '', at = 0;
     for (const [start, end] of find(text)) {
       if (start >= at) shown += text.slice(at, start) + HIDDEN;
@@ -105,8 +112,8 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   }
   const sends = (value: unknown, depth = 0): boolean => {
     if (typeof value === 'number') return holds(String(value));
-    if (typeof value === 'string') return holds(value) || worded.some(word => word.test(clear(value))) || sends(inside(value), depth + 1);
-    return typeof value === 'object' && value !== null && (depth > MAX_DEPTH || Object.entries(value).some(([name, each]) => (!Array.isArray(value) && (named(name) || holds(name))) || sends(each, depth + 1)));
+    if (typeof value === 'string') return holds(value) || asks(value) || sends(inside(value), depth + 1);
+    return typeof value === 'object' && value !== null && (depth > MAX_DEPTH || Object.entries(value).some(([name, each]) => (!Array.isArray(value) && (asks(name) || holds(name))) || sends(each, depth + 1)));
   };
 
   return tools.map(tool => ({ ...tool, async execute(args, options) {

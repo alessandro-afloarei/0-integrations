@@ -16,7 +16,10 @@ test('a field is hidden wherever it is in a result, however its name is written,
     .toEqual({ records: [{ id: 1, name: 'Ana', social_security_number: H, properties: { 'SOCIAL-SECURITY-NUMBER': H, salary__c: H, 'custom.salary__c': H, when: null, ok: true, gone: undefined } }], cursor: 'a.b' });
   // As a pair, and in a record kept as text.
   expect(await shown([{ name: 'Salary__c', value: '4000' }, { name: 'city', value: 'Porto' }], { fields })).toEqual([H, { name: 'city', value: 'Porto' }]);
-  expect(await shown({ raw: '{"salary__c": 4000, "city": "Porto"}', same: '{ "city": "Porto" }', text: '{not json' }, { fields })).toEqual({ raw: `{"salary__c":"${H}","city":"Porto"}`, same: '{ "city": "Porto" }', text: '{not json' });
+  expect(await shown({ raw: '{"salary__c": 4000, "city": "Porto"}', same: '{ "city": "Porto" }', text: '{not json', twice: '{"city":"Rome","city":"Porto"}' }, { fields })).toEqual({ raw: `{"salary__c":"${H}","city":"Porto"}`, same: '{ "city": "Porto" }', text: '{not json', twice: '{"city":"Porto"}' });
+  expect(await shown({ 'properties.salary__c.value': 1, 'fields[Salary__c]': 2, text: '"{\\"salary__c\\":1}"' }, { fields })).toEqual({ 'properties.salary__c.value': H, 'fields[Salary__c]': H, text: `"{\\"salary__c\\":\\"${H}\\"}"` });
+  // Given in words, in a text that is no JSON.
+  for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123']) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
   // A name that only has the field's in it is another field.
   expect(await shown({ salaryBand: 'B' }, { fields: ['salary'] })).toEqual({ salaryBand: 'B' });
   for (const plain of ['text', 7, null, undefined, false, [], {}]) expect(await shown(plain, { fields })).toEqual(plain);
@@ -37,6 +40,8 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
   for (const [text, hidden] of [[`Paid with ${CARD}.`, `Paid with ${H}.`], ['7 4111 1111 1111 1111 12/27', `7 ${H} 12/27`], ['3782-822463-10005, then 5555 5555 5555 4444', `${H}, then ${H}`],
     [`IBAN:${IBAN} and more`, `IBAN:${H} and more`], ['it60 x054 2811 1010 0000 0123 456 and more', `${H} and more`], ['DE89370400440532013000', H],
     ['Write to ana.lima@mail.example.com.', `Write to ${H}.`], ['<ana@example.com>, rui@example.com', `<${H}>, ${H}`], ['See ACME-12 and ACME-7', `See ${H} and ${H}`],
+    // As an address and a page write them.
+    ['https://x.test/?to=ana%40example.com&n=1', H], ['ana&#64;example.com', H], ['ana&#x40;example&period;com', H], ['50% off &#99999999; %zz %ff', '50% off &#99999999; %zz %ff'],
     // Full-width digits, and a sign between them that nobody sees.
     ['４１１１１１１１１１１１１１１１', H], [`card 4111​111111111111 ok`, H]] as const) expect([text, await shown(text, { values })]).toEqual([text, hidden]);
   expect(await shown({ a: Number(CARD), b: [CARD] }, { values })).toEqual({ a: H, b: [H] });
@@ -57,7 +62,7 @@ test('a call that names such a field or holds such a value is refused before it 
   const sent: unknown[] = [], [get] = hideValues([tool({ ok: 1 }, sent)], { fields: ['ssn', 'Salary__c', 'birthDate'], values: ['card'] });
   for (const [args, message] of [[{ ssn: '1' }, 'value_blocked: ssn'], [{ properties: ['name', 'ssn'] }, 'value_blocked: properties'], [{ filter: [{ field: 'SSN', gt: 5 }] }, 'value_blocked: filter'],
     [{ q: 'SELECT Id, Salary__c pay FROM User' }, 'value_blocked: q'], [{ sort: '-birth_date' }, 'value_blocked: sort'], [{ sort: 'birthDate:asc' }, 'value_blocked: sort'], [{ body: { note: `card ${CARD}` } }, 'value_blocked: body'],
-    [{ raw: '{"a":{"ssn":1}}' }, 'value_blocked: raw'], [{ n: Number(CARD) }, 'value_blocked: n'], [{ [CARD]: 1 }, 'value_blocked'], ['x', 'args_invalid']] as const) {
+    [{ raw: '{"a":{"ssn":1}}' }, 'value_blocked: raw'], [{ n: Number(CARD) }, 'value_blocked: n'], [{ [CARD]: 1 }, 'value_blocked'], [{ 'filter[ssn][gte]': 1 }, 'value_blocked: filter[ssn][gte]'], [{ q: 'salary c > 4' }, 'value_blocked: q'], [{ q: 'birth-date' }, 'value_blocked: q'], [{ path: '/people?select=s%73n' }, 'value_blocked: path'], ['x', 'args_invalid']] as const) {
     await expect(get?.execute(args)).rejects.toThrow(new TypeError(message));
   }
   expect(sent).toEqual([]);
