@@ -18,6 +18,9 @@ test('a field is hidden wherever it is in a result, however its name is written,
   expect(await shown([{ name: 'Salary__c', value: '4000' }, { name: 'city', value: 'Porto' }], { fields })).toEqual([H, { name: 'city', value: 'Porto' }]);
   expect(await shown({ raw: '{"salary__c": 4000, "city": "Porto"}', same: '{ "city": "Porto" }', text: '{not json', twice: '{"city":"Rome","city":"Porto"}' }, { fields })).toEqual({ raw: `{"salary__c":"${H}","city":"Porto"}`, same: '{ "city": "Porto" }', text: '{not json', twice: '{"city":"Porto"}' });
   expect(await shown({ 'properties.salary__c.value': 1, 'fields[Salary__c]': 2, text: '"{\\"salary__c\\":1}"' }, { fields })).toEqual({ 'properties.salary__c.value': H, 'fields[Salary__c]': H, text: `"{\\"salary__c\\":\\"${H}\\"}"` });
+  // A long number in such a text is not rounded, whether or not something beside it is hidden.
+  expect(await shown({ a: '{"n": 9007199254740993, "m": 1.0}', b: '{"n":9007199254740993,"salary__c":1}' }, { fields })).toEqual({ a: '{"n": 9007199254740993, "m": 1.0}', b: `{"n":9007199254740993,"salary__c":"${H}"}` });
+  expect(await shown('{"n":4111111111111111.0}', { values: ['card'] })).toBe(`{"n":"${H}"}`);
   // Given in words, in a text that is no JSON.
   for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123']) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
   // A name that only has the field's in it is another field.
@@ -30,7 +33,7 @@ test('where it cannot be told which value is meant, the whole result is held bac
   for (let at = 0; at < 102; at += 1) deep = { deep };
   const columns = { columns: [{ name: 'ssn', type: 'text', defaultValue: null }, { name: 'city' }], rows: [['123', 'Porto']] };
   for (const result of [columns, [['city', 'SSN'], ['Porto', '123']], { headers: ['ssn'], rows: [['123']] }, { [`card ${CARD}`]: 1 }, { at: new Date(0) }, { n: 1n }, { f: () => 1 }, new Map(), new Uint8Array(2), deep,
-    { raw: '{"headers":["ssn"]}' }]) {
+    { raw: '{"headers":["ssn"]}' }, { columns: [{ name: 'ssn', values: ['123'] }], rows: [['123']] }, 'ssn,city\n123,Porto', { header: 'city\tSSN', rows: ['Porto\t123'] }, 'Export\r\n"city";"s.s.n."\r\n"Porto";"123"', '| city | ssn |\n| Porto | 123 |', 'ssn\r\n123']) {
     await expect(shown(result, { fields: ['ssn'], values: ['card'] })).rejects.toBeInstanceOf(ResultBlocked);
   }
 });

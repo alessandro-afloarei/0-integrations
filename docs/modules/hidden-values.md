@@ -25,7 +25,7 @@ Give at least one. Rules that would hide nothing throw `hidden_values_missing`.
 - **A hidden value becomes `[hidden]` inside its text**, and the rest of the text stays. Full-width digits, signs that take no room, and the codes of a web address or a page (`ana%40example.com`) do not get one past: the whole text is then hidden.
 - **Records kept as JSON text** inside a record are read the same way. Any other text that gives a hidden field a value, such as `Salary: 4000`, `salary=4000` or `<salary>4000</salary>`, is hidden whole.
 - **A field given as a pair**, `{ name: 'salary', value: '4000' }`, is hidden whole.
-- **When in doubt, nothing is shown.** A table names its columns in one place and has the values in another, so a result that has `salary` as a column's name, in a list or on its own, throws [`ResultBlocked`](errors.md). So does a field whose name holds a hidden value, and anything that is not plain JSON data.
+- **When in doubt, nothing is shown.** A table names its columns in one place and has the values in another, so a result that has `salary` as a column's name, in a list, on its own or in a CSV text, throws [`ResultBlocked`](errors.md). So does a field whose name holds a hidden value, and anything that is not plain JSON data.
 
 `ResultBlocked` means that the call was made. [`mcpHandler`](mcp.md) says so to the assistant, for it not to write again.
 

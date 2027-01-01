@@ -1,5 +1,6 @@
 import { ResultBlocked } from './errors.js';
-import { isRecord, parseJson } from './rules.js';
+import { isRawJSON, rawJSON } from './paging.js';
+import { isRecord } from './rules.js';
 import type { AgentTool } from './tools.js';
 
 export type HiddenValues = {
@@ -47,6 +48,8 @@ const FINDERS = {
 
 // A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
 const naming = (field: string) => `(?<![\\da-z])${Array.from(plain(field), each => each.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('[\\s_.-]*')}(?![\\da-z])`;
+// A number JavaScript would write otherwise, such as a long id, stays as it is written.
+const exact = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context && String(value) !== context.source ? rawJSON(context.source) : value);
 const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 // A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
 const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
@@ -65,14 +68,19 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}["'\\s_.-]*[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}["'\\s_.-]*[:=>]`, 'iu')),
+    // The name of a column: alone on a line of a text, or between its commas, semicolons, tabs or bars.
+    cells = fields.map(field => new RegExp(`(?:^|[,;\\t|])[ \\t]*["']?${naming(field)}[ \\t_.-]*["']?[ \\t]*\\r?(?:$|[,;\\t|])`, 'imu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
   const holds = (text: string) => find(text).length > 0 || find(clear(text)).length > 0;
   const asks = (text: string) => words.some(word => word.test(clear(text)));
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string) => [clear(name), ...clear(name).split(/[.[\]]+/u)].some(each => names.has(plain(each)));
   // A record kept as text inside a record.
-  const inside = (text: string) => (/^\s*[[{"]/u.test(text) ? parseJson(text) : undefined);
+  const inside = (text: string): unknown => {
+    if (!/^\s*[[{"]/u.test(text)) return undefined;
+    try { return JSON.parse(text, exact); } catch { return undefined; }
+  };
 
   function shownText(text: string, depth: number): string {
     const inner = inside(text);
@@ -81,6 +89,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
       const shown = JSON.stringify(shownOf(inner, depth + 1)), bare = (json: string) => json.replace(/\s/gu, '');
       return bare(shown) === bare(text) ? text : shown;
     }
+    if (cells.some(each => each.test(clear(text)))) throw new ResultBlocked();
     if (given.some(each => each.test(clear(text)))) return HIDDEN;
     let shown = '', at = 0;
     for (const [start, end] of find(text)) {
@@ -95,13 +104,14 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
     if (typeof value === 'string') return shownText(value, depth);
     if (typeof value === 'number') return holds(String(value)) ? HIDDEN : value;
     if (value === null || value === undefined || typeof value === 'boolean') return value;
+    if (isRawJSON(value)) return holds(value.rawJSON) ? HIDDEN : value;
     const list = Array.isArray(value);
     // What is not plain data cannot be looked into.
     if (depth > MAX_DEPTH || (!list && (!isRecord(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null)))) throw new ResultBlocked();
     const pairs = Object.entries(value);
     if (pairs.some(([, each]) => typeof each === 'string' && named(each))) {
       // A field given as a pair, such as `{ name: 'ssn', value: '…' }`. Without a value beside it, the name is that of a column, whose values are somewhere else.
-      if (!list && pairs.some(([name]) => /^values?$/iu.test(name))) return HIDDEN;
+      if (!list && pairs.some(([name]) => /^value$/iu.test(name))) return HIDDEN;
       throw new ResultBlocked();
     }
     if (list) return pairs.map(([, each]) => shownOf(each, depth + 1));
