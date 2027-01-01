@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Entry, Operation, Param, Shape } from './catalogue.js';
 import type { Client } from './client.js';
+import { ConnectRequired, GrantRevoked, ProviderHttpError } from './errors.js';
 import type { Checkpoint } from './paging.js';
 import { bytesIn, isRead, isRecord } from './rules.js';
 
@@ -52,18 +53,29 @@ function cursors(key: Buffer, operation: string) {
     } };
 }
 
+// A 403 is about one operation, which signing in again would not change. A key that is exchanged for a token is refused with a 400 as well as a 401.
+const signInRefused = (error: unknown): error is GrantRevoked | ProviderHttpError => error instanceof GrantRevoked
+  || (error instanceof ProviderHttpError && error.code === 'rejected' && (error.status === 401 || error.status === 400));
+
 /**
  * The operations of a catalogue entry as tools an agent can call on one connection, through the client `open` or `client` gave for it.
  * Only reads unless `allow` says more, and only `operations` when it is given. An operation that takes or returns a file is left out.
  * A list returns one page as `{ records, cursor }`, and takes `cursor` back for the next one. A cursor is good only for the tool that gave it,
  * unless `cursorKey` gives the tools of every call the same key: a `secret` of at least 32 characters that you keep, and a `scope`, the connection's id,
  * so that the cursor of one connection is no use on another.
+ * With a `connectUrl`, the page of your app where a person connects the provider, a call that needs them to sign in throws `ConnectRequired` with that link.
+ * The tools are then the same before there is a connection: give `null`, as `open` does, in place of the client.
  */
-export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
-  { allow = ['read'], operations, cursorKey }: { allow?: readonly ToolKind[]; operations?: readonly string[]; cursorKey?: { secret: string; scope: string } } = {}): AgentTool[] {
+export function agentTools<const E extends Entry>(entry: E, api: Client<E> | null, { allow = ['read'], operations, cursorKey, connectUrl }:
+  { allow?: readonly ToolKind[]; operations?: readonly string[]; cursorKey?: { secret: string; scope: string }; connectUrl?: string } = {}): AgentTool[] {
   // The two are checked apart: joined in one text, a missing secret would hide behind a long scope. A missing environment variable gives no secret.
   if (cursorKey && (typeof cursorKey.secret !== 'string' || cursorKey.secret.length < 32)) throw new TypeError('cursor_key_short');
   if (cursorKey && (typeof cursorKey.scope !== 'string' || cursorKey.scope === '')) throw new TypeError('cursor_scope_missing');
+  const signIn = (refused?: GrantRevoked | ProviderHttpError) => (connectUrl === undefined ? new TypeError('connect_url_missing')
+    : new ConnectRequired(entry.name, connectUrl, refused?.outcome, refused && { cause: refused }));
+  if (api === null && connectUrl === undefined) throw signIn();
+  // A person is told to open it.
+  if (connectUrl !== undefined && !(URL.canParse(connectUrl) && ['https:', 'http:'].includes(new URL(connectUrl).protocol))) throw new TypeError('connect_url_invalid');
   // The entry is in the key, so two entries that name an operation alike cannot read each other's cursors.
   const key = cursorKey ? createHmac('sha256', cursorKey.secret).update(`${entry.id}\n${cursorKey.scope}`).digest() : randomBytes(32);
   const declared: Readonly<Record<string, Operation>> = entry.operations ?? {};
@@ -71,7 +83,6 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
   for (const id of operations ?? []) if (!Object.hasOwn(declared, id)) throw new TypeError(`operation_unknown: ${id}`);
   return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(kindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {
     const paged = op.paging !== undefined, params = Object.entries(op.params ?? {}), cursor = cursors(key, id);
-    const call = id.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], api) as (args: unknown, options: { signal?: AbortSignal }) => Promise<unknown>;
     return { name: `${entry.id}_${id.replaceAll('.', '_')}`, kind: kindOf(op),
       description: `${entry.name} ${id} (${'graphql' in op ? 'GraphQL' : `${op.method ?? 'GET'} ${op.path}`}).`
         + (paged ? ' Returns one page as { records, cursor }. Pass cursor back for the next page, until it is null.' : '')
@@ -81,12 +92,18 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E>,
           ...(paged ? { cursor: { type: 'string', description: 'The cursor of the page before, for the next one.' } } : {}) } },
       async execute(args, { signal } = {}) {
         if (!isRecord(args)) throw new TypeError('args_invalid');
+        if (api === null) throw signIn();
         const options = signal ? { signal } : {};
-        if (!paged) return call(args, options);
-        const { cursor: given, ...rest } = args;
-        const pages = (api as unknown as Loose).walk(id, rest, { ...options, ...(given === undefined || given === null ? {} : { from: cursor.read(given) }) });
-        for await (const { records, next, done } of pages) return { records, cursor: done || next === null ? null : cursor.write(next) };
-        return { records: [], cursor: null };
+        try {
+          if (!paged) {
+            const call = id.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], api) as (args: unknown, options: { signal?: AbortSignal }) => Promise<unknown>;
+            return await call(args, options);
+          }
+          const { cursor: given, ...rest } = args;
+          const pages = (api as unknown as Loose).walk(id, rest, { ...options, ...(given === undefined || given === null ? {} : { from: cursor.read(given) }) });
+          for await (const { records, next, done } of pages) return { records, cursor: done || next === null ? null : cursor.write(next) };
+          return { records: [], cursor: null };
+        } catch (error) { throw connectUrl !== undefined && signInRefused(error) ? signIn(error) : error; }
       } };
   });
 }

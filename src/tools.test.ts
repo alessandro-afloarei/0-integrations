@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { defineProvider, signInWith } from './catalogue.js';
 import { pipedrive } from './catalogue/pipedrive.js';
 import { client } from './client.js';
-import { ProviderHttpError } from './errors.js';
+import { ConnectRequired, GrantRevoked, ProviderHttpError } from './errors.js';
 import { catalogueEntries } from './kit.test-support.js';
 import { fakePipedrive } from './pipedrive/fake.js';
 import { fakeFetch } from './testing.js';
@@ -115,6 +115,37 @@ test('a call that is aborted sends nothing', async () => {
   expect(await list?.execute({})).toEqual({ records: [{ id: 1 }], cursor: null });
   await expect(list?.execute({}, { signal: AbortSignal.abort() })).rejects.toThrow(ProviderHttpError);
   expect(calls).toHaveLength(1);
+});
+
+test('a call that needs a person to sign in throws with the app\'s link, before there is a connection and after the provider refused it', async () => {
+  const connectUrl = 'https://app.test/integrations?provider=desk', api = client(desk, { token: 'kit' });
+  const thrown = (tools: readonly AgentTool[], name: string, args: unknown = {}) => named(tools)[name]?.execute(args).catch((error: unknown) => error);
+  const described = (tools: readonly AgentTool[]) => tools.map(({ name, kind, description, inputSchema }) => ({ name, kind, description, inputSchema }));
+
+  // The tools are those of a connection, so an assistant that lists them once still has them after the person connected.
+  const allow = ['read', 'write', 'delete'] as const, none = agentTools(desk, null, { allow, connectUrl });
+  expect(described(none)).toEqual(described(agentTools(desk, api, { allow })));
+  for (const [name, args] of [['desk_tickets_list', { cursor: 'x' }], ['desk_tickets_create', { subject: 'New' }], ['desk_tickets_delete', { id: 1 }]] as const) {
+    const error = await thrown(none, name, args);
+    expect(error).toBeInstanceOf(ConnectRequired);
+    expect(error).toMatchObject({ message: 'connect_required', provider: 'Desk', url: connectUrl, outcome: 'not_sent' });
+    expect(error).not.toHaveProperty('cause');
+  }
+
+  // What the provider answers decides once it is connected: only a refused sign-in is one the person can mend.
+  const answering = (status: number) => agentTools(desk, client(desk, { token: 'kit', fetch: () => Promise.resolve(Response.json({}, { status })) }), { connectUrl });
+  for (const [name, args] of [['desk_tickets_get', { id: 1 }], ['desk_tickets_list', {}]] as const) {
+    expect(await thrown(answering(401), name, args)).toMatchObject({ name: 'ConnectRequired', url: connectUrl, outcome: 'refused', cause: { code: 'rejected', status: 401 } });
+    for (const status of [400, 403, 422, 500]) expect(await thrown(answering(status), name, args)).toMatchObject({ name: 'ProviderHttpError', status });
+  }
+  const failing = (error: Error, options: { connectUrl?: string } = { connectUrl }) => agentTools(desk, client(desk, { token: () => Promise.reject(error) }), options);
+  expect(await thrown(failing(new GrantRevoked(null)), 'desk_tickets_get', { id: 1 })).toMatchObject({ name: 'ConnectRequired', outcome: 'not_sent', cause: { name: 'GrantRevoked' } });
+  expect(await thrown(failing(new ProviderHttpError('rejected', 400)), 'desk_tickets_get', { id: 1 })).toMatchObject({ name: 'ConnectRequired' });
+  // Without a link the error is the provider's, as it always was.
+  expect(await thrown(failing(new GrantRevoked(null), {}), 'desk_tickets_get', { id: 1 })).toBeInstanceOf(GrantRevoked);
+
+  expect(() => agentTools(desk, null)).toThrow(new TypeError('connect_url_missing'));
+  for (const url of ['', '/integrations', 'javascript:alert(1)']) expect(() => agentTools(desk, api, { connectUrl: url })).toThrow(new TypeError('connect_url_invalid'));
 });
 
 test('two tools stand in for many: one finds tools by words, the other runs one of them, and only those', async () => {

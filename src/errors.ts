@@ -60,6 +60,15 @@ export class ConnectionChanged extends Error {
   }
 }
 
+/** A person has to sign in to the provider before the call can be made: it is not connected yet, or it no longer accepts the sign-in it had. `cause` is what it answered, if it was asked. */
+export class ConnectRequired extends Error {
+  constructor(/** The provider's name, as a person knows it. */ readonly provider: string, /** The page of your app where the person connects it. */ readonly url: string,
+    readonly outcome: Outcome = 'not_sent', options?: ErrorOptions) {
+    super('connect_required', options);
+    this.name = 'ConnectRequired';
+  }
+}
+
 /** @internal The errors a call can end with that say what became of it. */
 export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable =>
   error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable;

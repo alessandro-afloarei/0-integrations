@@ -36,6 +36,21 @@ A cursor is signed with a key that one `agentTools` call makes for its tools, be
 
 An app that builds the tools for every request, as an [MCP endpoint](mcp.md) does, gives them a key of its own: `agentTools(entry, api, { cursorKey: { secret, scope } })`. `secret` is at least 32 characters that you keep, the same on every call, and `scope` is the connection's id, so that one connection's cursor is no use on another. A missing or shorter secret throws `cursor_key_short`, and a missing scope `cursor_scope_missing`.
 
+## A sign-in that is missing
+
+A person who has not connected HubSpot, or whose sign-in HubSpot no longer accepts, has to act before a call can work. Give the tools the page of your app where they do it, and the assistant can send them there:
+
+```ts
+const api = connectionId ? await app.open(hubspot, connectionId, owner) : null; // `open` too answers null when it is gone
+const tools = agentTools(hubspot, api, { connectUrl: 'https://app.example.com/settings/integrations' });
+```
+
+- **The tools are the same with and without a connection.** An assistant that listed them before the person connected can use them right after. Without a `connectUrl`, `null` in place of the client throws `connect_url_missing`.
+- **The call throws [`ConnectRequired`](errors.md)** with `provider`, the name to show, and `url`, your page. In a chat of your own, show it as a button. [`mcpHandler`](mcp.md) writes it out for the assistant to pass on.
+- **It is thrown** when there is no connection, when the grant was revoked, and when the provider refuses the sign-in itself: a `401`, or a key it does not exchange for a token. A `403` is about one operation, so it stays a `ProviderHttpError`, as does a provider that refuses a key in an answer with another status. `cause` has what the provider answered.
+- **The link is a page, not a sign-in by itself.** Connecting starts with a form your page posts ([`handler`](handler.md), [`react`](react.md)), so that nobody can be connected by opening an address. Have the page ask for your app's own sign-in first: it connects whoever is signed in there.
+- **Open the connection again for each run.** Tools built with `null` keep answering with the link after the person has connected.
+
 ## Give them to a model
 
 With the [AI SDK](https://ai-sdk.dev):
@@ -69,5 +84,5 @@ const [search, run] = searchTools([...agentTools(hubspot, hubspotApi), ...agentT
 
 - **Errors are thrown**, as from the client: `param_missing`, `param_invalid`, `param_unknown` for an argument the operation does not declare, [`ProviderHttpError`](errors.md), `cursor_invalid` for a cursor this tool did not give, and `from_invalid` for one given back with other arguments. Catch them and give the model the code, not the stack. For a write whose [`outcome`](errors.md#was-it-done) is `unknown`, tell it too that it may have been done, or it writes again.
 - **Results are the provider's data.** Text in a record can try to instruct the model. Treat tool results as untrusted input, above all when writes are allowed.
-- **A missing connection is yours to handle.** `open` returns `null` for one, and there are then no tools to build.
+- **A missing connection is yours to handle, unless you give a [`connectUrl`](#a-sign-in-that-is-missing).** `open` returns `null` for one.
 - **Descriptions are short.** An entry declares what an operation sends, not what it is for, so the name carries the meaning.
