@@ -101,6 +101,9 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   const asks = (text: string) => words.some(word => word.test(clear(text)));
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
+  const gives = (text: string) => given.some(each => each.test(clear(text)));
+  // A text that is a name and no more, or a path to it. In prose a dot ends a sentence, and one that gives the value, `SSN ....: 123`, is hidden by itself.
+  const heads = (text: string) => names.has(plain(text)) || (!gives(text) && named(text, /[.[\]]+(?!\s)/u));
   // A record kept as text inside a record.
   const inside = (text: string): unknown => {
     if (!/^\s*[[{"]/u.test(text)) return undefined;
@@ -115,7 +118,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
       return bare(shown) === bare(text) ? text : shown;
     }
     if (headed(text)) throw new ResultBlocked();
-    if (given.some(each => each.test(clear(text)))) return HIDDEN;
+    if (gives(text)) return HIDDEN;
     const found = find(text), read = clear(text);
     // One that is there only as a person reads it has no place of its own in the text.
     if (found.length === 0) return read !== text && find(read).length > 0 ? HIDDEN : text;
@@ -136,7 +139,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
     if (depth > MAX_DEPTH || (!list && (!isRecord(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null)))) throw new ResultBlocked();
     const pairs = Object.entries(value);
     // A name that is given as a value, as in `{ name: 'ssn', value: '…' }` or at the head of a table: where the value of it is, is not said.
-    if (pairs.some(([, each]) => typeof each === 'string' && named(each, /[.[\]]+(?!\s)/u))) throw new ResultBlocked();
+    if (pairs.some(([, each]) => typeof each === 'string' && heads(each))) throw new ResultBlocked();
     if (list) return pairs.map(([, each]) => shownOf(each, depth + 1));
     return Object.fromEntries(pairs.map(([name, each]) => {
       if (holds(name)) throw new ResultBlocked();
