@@ -14,7 +14,7 @@ const tools = hideValues(agentTools(hubspot, api), {
 
 | Option | What it is |
 |---|---|
-| `fields` | Names of fields, as the provider writes them. Case, `_`, `-`, `.` and spaces make no difference, so `social_security_number` is `socialSecurityNumber` too. |
+| `fields` | Names of fields, as the provider writes them. Only its letters and digits count, so `social_security_number` is `socialSecurityNumber` too. |
 | `values` | What to look for inside every text and number: `'card'` (a payment card's number, with the networks' first digits and the check digit), `'iban'`, `'email'`, or a regular expression of your own. |
 
 Give at least one. Rules that would hide nothing throw `hidden_values_missing`.

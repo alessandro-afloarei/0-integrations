@@ -4,15 +4,22 @@ import { isRecord } from './rules.js';
 import type { AgentTool } from './tools.js';
 
 export type HiddenValues = {
-  /** Names of fields, as the provider writes them. Case, `_`, `-`, `.` and spaces make no difference. */
+  /** Names of fields, as the provider writes them. Only letters and digits count, in any case. */
   fields?: readonly string[];
   /** What to look for inside any text or number: a payment card's number, an IBAN, an email address, or a pattern of your own. */
   values?: readonly ('card' | 'iban' | 'email' | RegExp)[] };
 
-const HIDDEN = '[hidden]', MAX_DEPTH = 100;
+const SIGNS = /[,;|\t\r\n]| {2,}/u, HIDDEN = '[hidden]', MAX_DEPTH = 100;
 type Found = readonly [start: number, end: number];
 type Finder = (text: string) => Found[];
-const plain = (name: string) => name.toLowerCase().replace(/[\s_.-]/gu, '');
+const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+// A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
+const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
+  const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+}).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+// A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
+const plain = (name: string) => clear(name).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
 // From each `start`, the longest stretch of `unit`s, with a space or a dash between them where `gap` allows one, that is `good` and ends where the run of units does.
 const stretches = (start: RegExp, unit: RegExp, [min, max]: readonly [number, number], gap: (length: number) => boolean, good: (bare: string) => boolean): Finder => text => {
@@ -32,31 +39,40 @@ const stretches = (start: RegExp, unit: RegExp, [min, max]: readonly [number, nu
   return found;
 };
 // The first digits and lengths the card networks use, and the check digit.
-const isCard = (digits: string) => /^(?:4(?:\d{12}|\d{15}|\d{18})|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12}|35\d{14}|6\d{15,18})$/u.test(digits)
-  && Array.from(digits).reverse().reduce((sum, digit, at) => sum + (at % 2 === 0 ? Number(digit) : Number(digit) * 2 - (Number(digit) > 4 ? 9 : 0)), 0) % 10 === 0;
+const CARD = /^(?:4(?:\d{12}|\d{15}|\d{18})|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12,17}|35\d{14,17}|6\d{15,18})$/u;
+function isCard(digits: string): boolean {
+  if (!CARD.test(digits)) return false;
+  let sum = 0;
+  for (let at = 0; at < digits.length; at += 1) {
+    const digit = Number(digits[at]);
+    sum += (digits.length - at) % 2 === 1 ? digit : digit * 2 - (digit > 4 ? 9 : 0);
+  }
+  return sum % 10 === 0;
+}
 const isIban = (text: string) => Array.from(text.slice(4) + text.slice(0, 4)).reduce((rest, each) => { const value = parseInt(each, 36); return (rest * (value > 9 ? 100 : 10) + value) % 97; }, 0) === 1;
 const matching = (pattern: RegExp): Finder => {
   const every = new RegExp(pattern.source, `${pattern.flags.replace(/[gy]/gu, '')}g`);
   return text => [...text.matchAll(every)].filter(([all]) => all !== '').map(({ index, 0: all }) => [index, index + all.length]);
 };
 const FINDERS = {
-  // The first group is of four, and the others differ between networks.
-  card: stretches(/(?<!\d|\d\.)\d/gu, /\d/u, [13, 19], length => length >= 4, isCard),
+  card: stretches(/(?<!\d|\d\.)\d/gu, /\d/u, [13, 19], () => true, isCard),
   // Written in groups of four.
   iban: stretches(/(?<![\da-z])[a-z]{2}\d{2}/giu, /[\da-z]/iu, [15, 34], length => length % 4 === 0, isIban),
   // From the start of a word alone: from each of its letters, a long one such as a file's text would take minutes.
-  email: matching(/(?<![\p{L}\p{N}._%+'-])[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u) };
+  email: matching(/(?<![\p{L}\p{M}\p{N}._%+'-])[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/u) };
 
 // A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
-const naming = (field: string) => `(?<![\\da-z])${Array.from(plain(field), each => each.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('[\\s_.-]*')}(?![\\da-z])`;
+const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{N}]{0,3}')}(?![\\p{L}\\p{N}])`;
 // A number JavaScript would write otherwise, such as a long id, stays as it is written.
 const exact = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context && String(value) !== context.source ? rawJSON(context.source) : value);
-const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
-// A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
-const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
-  const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
-  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
-}).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+// A number with its power of ten worked out, digit by digit: 4.1e3 is 4100, and a long one is not rounded.
+function inDigits(number: string): string {
+  const [, whole = '', part = '', power = '0'] = /^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/iu.exec(number) ?? [], all = whole + part, point = whole.length + Number(power);
+  // Longer than anything looked for, or below one.
+  if (point < 1 || point > 100) return number;
+  const rest = all.slice(point);
+  return all.slice(0, point).padEnd(point, '0').replace(/^0+(?=\d)/u, '') + (/^0*$/u.test(rest) ? '' : `.${rest}`);
+}
 
 /**
  * The same tools, where a model is never given the fields and values you name, and cannot send them. In a result each is replaced by `[hidden]`, and where it cannot be told
@@ -69,16 +85,17 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}["'\\s_.-]*[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{N}:=>]{0,9}[:=>]`, 'iu'));
+  // A name that has one of those signs in it is not one cell.
+  const cut = fields.filter(field => SIGNS.test(field)).map(field => new RegExp(naming(field), 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
   const holds = (text: string) => { const read = clear(text); return find(text).length > 0 || (read !== text && find(read).length > 0); };
   // The name of a column, in a table written as text: alone on a line, or between commas, semicolons, tabs, bars or wide spaces.
-  const headed = (text: string) => clear(text).split(/[,;|\t\r\n]| {2,}/u).some(cell => names.has(plain(cell).replace(/["'*`]/gu, '')));
-  // A number as it is written and as it reads: 4.1e3 is 4100.
-  const counts = (value: number | { rawJSON: string }) => holds(String(typeof value === 'number' ? value : Number(value.rawJSON))) || (typeof value !== 'number' && holds(value.rawJSON));
+  const headed = (text: string) => clear(text).split(SIGNS).some(cell => names.has(plain(cell))) || cut.some(word => word.test(clear(text)));
+  const counts = (value: number | { rawJSON: string }) => (typeof value === 'number' ? holds(String(value)) : holds(value.rawJSON) || holds(inDigits(value.rawJSON)));
   const asks = (text: string) => words.some(word => word.test(clear(text)));
   // Also as one step of a path, such as `properties.salary.value`.
-  const named = (name: string) => [clear(name), ...clear(name).split(/[.[\]]+(?!\s)/u)].some(each => names.has(plain(each)));
+  const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
   // A record kept as text inside a record.
   const inside = (text: string): unknown => {
     if (!/^\s*[[{"]/u.test(text)) return undefined;
@@ -94,13 +111,15 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
     }
     if (headed(text)) throw new ResultBlocked();
     if (given.some(each => each.test(clear(text)))) return HIDDEN;
+    const found = find(text), read = clear(text);
+    // One that is there only as a person reads it has no place of its own in the text.
+    if (found.length === 0) return read !== text && find(read).length > 0 ? HIDDEN : text;
     let shown = '', at = 0;
-    for (const [start, end] of find(text)) {
+    for (const [start, end] of found) {
       if (start >= at) shown += text.slice(at, start) + HIDDEN;
       at = Math.max(at, end);
     }
     shown += text.slice(at);
-    // One that is there only as a person reads it has no place of its own in the text.
     return holds(shown) ? HIDDEN : shown;
   }
   function shownOf(value: unknown, depth = 0): unknown {
@@ -112,7 +131,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
     if (depth > MAX_DEPTH || (!list && (!isRecord(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null)))) throw new ResultBlocked();
     const pairs = Object.entries(value);
     // A name that is given as a value, as in `{ name: 'ssn', value: '…' }` or at the head of a table: where the value of it is, is not said.
-    if (pairs.some(([, each]) => typeof each === 'string' && named(each))) throw new ResultBlocked();
+    if (pairs.some(([, each]) => typeof each === 'string' && named(each, /[.[\]]+(?!\s)/u))) throw new ResultBlocked();
     if (list) return pairs.map(([, each]) => shownOf(each, depth + 1));
     return Object.fromEntries(pairs.map(([name, each]) => {
       if (holds(name)) throw new ResultBlocked();
