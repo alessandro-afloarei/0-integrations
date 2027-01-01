@@ -23,7 +23,7 @@ export type Approvals = {
   /** Keeps this person's answer. `false` when there was nothing left to answer, so nothing was allowed. */
   answer(id: string, person: string, allow: boolean): Promise<boolean> };
 
-const ASKED_MS = 3_600_000, ANSWER_MS = 600_000, MAX_ARGS = 65_536;
+const ASKED_MS = 3_600_000, ANSWER_MS = 600_000, LATE_MS = 60_000, MAX_ARGS = 65_536;
 // What is kept says itself until when it is good. The store keeps it longer, so that an answer is there for as long as its question is.
 const KEPT_S = (ASKED_MS + ANSWER_MS) / 1000;
 // The encryption's own record of its keys: there is one here.
@@ -78,7 +78,8 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       return retried();
     }
     const answer = await answerTo(idOf(name, kept));
-    if (Date.now() < (answer ?? kept).until) {
+    // A question nobody answered makes way a minute after its time: an answer given in its last moment may still be on its way to the store.
+    if (Date.now() < (answer?.until ?? kept.until + LATE_MS)) {
       if (!answer) throw ask(kept);
       if (!answer.allow) throw new ApprovalDenied(tool.name);
     }
