@@ -35,6 +35,7 @@ export async function POST(request: Request): Promise<Response> {
 - **`tools/call`** answers with the JSON of the tool's result as text.
 - **A failed call** is a result marked `isError`, with the error's code as text, such as `param_missing: id`, `rate_limited` or `tool_unknown: <name>`. A write or a deletion that [may have been done](errors.md#was-it-done) all the same says so after the code, for the model to look before it does it again. Only the library's own errors and the codes of a caller's mistake are shown. Any other failure, from your database or from a bug, is `tool_failed` with nothing of its message. `onError` gets every one of them whole.
 - **A missing sign-in** is a failed call too, `connect_required`, where you gave the tools a [`connectUrl`](tools.md#a-sign-in-that-is-missing). The answer tells the assistant to give the person that link, and to make the call again once they have connected. The tools it listed before stay the same, so it has nothing to set up again.
+- **A call that waits for a person**, with [`toolApprovals`](approvals.md), is a failed call too: `approval_required` with the link where they answer, or `approval_denied` once they said no.
 - **Only what you gave.** A tool that is not in the list for that request cannot be called.
 
 ## Protocol
@@ -52,5 +53,5 @@ Over MCP each call is a request of its own, and a route like the one above build
 - **Sign-in is yours.** The handler checks nothing about who calls. Check it in your route, and answer `401` yourself.
 - **Assistants that sign users in with OAuth**, such as Claude and ChatGPT, need the endpoint to be the OAuth resource they expect. [`mcpAuth`](mcp-auth.md) does that part, against an authorization server you bring, and [`mcpAuthServer`](mcp-auth-server.md) is one inside your app if you have none.
 - **A request from a web page** carries an `Origin`. It is refused with `403` unless you name the origin in `origins`. A server calling the endpoint sends none and is not affected. Naming an origin only lets its requests through: a page on another origin also needs CORS headers, which your route adds.
-- **Results are the provider's data**, and text in a record can try to instruct the model that reads it. Give writes and deletions only where the client asks its user first.
+- **Results are the provider's data**, and text in a record can try to instruct the model that reads it. Have a person [approve](approvals.md) writes and deletions, or give them only where the client asks its user first.
 - **Tools only.** No resources, prompts or change notifications.

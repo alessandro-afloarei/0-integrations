@@ -48,7 +48,8 @@ export type Vault = {
 type Dek = { bytes: Buffer; wrapped: Sealed };
 const base64 = (value: string) => Buffer.from(value, 'base64');
 
-function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Sealed, 'kekVersion' | 'dekVersion' | 'format'>): Sealed {
+/** @internal */
+export function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Sealed, 'kekVersion' | 'dekVersion' | 'format'>): Sealed {
   try {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -61,7 +62,8 @@ function encrypt(key: Uint8Array, text: string, aad: string, metadata: Pick<Seal
   } catch { throw new SecretUnavailable(); }
 }
 
-function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
+/** @internal */
+export function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   try {
     if (![1, 2].includes(sealed.format)) throw new SecretUnavailable();
     const [iv, tag] = [base64(sealed.iv), base64(sealed.authTag)];

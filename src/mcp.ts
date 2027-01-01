@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { ConnectRequired, hasOutcome } from './errors.js';
+import { ApprovalDenied, ApprovalRequired, ConnectRequired, hasOutcome } from './errors.js';
 import type { AgentTool } from './tools.js';
 
 export type McpConfig = { name: string; version: string;
@@ -19,6 +19,10 @@ const shown = (error: unknown, tool: AgentTool | undefined) => {
     return `connect_required: ${error.provider} has to be connected first. Give the person this link, to sign in to it: ${error.url} Once they say it is done, ${unsure
       ? 'look whether this call was done before you make it again' : 'make this call again'}.`;
   }
+  if (error instanceof ApprovalRequired) {
+    return `approval_required: a person has to say yes to this call first. Give them this link, where they read what it does: ${error.url} Once they say it is done, make this exact call again.`;
+  }
+  if (error instanceof ApprovalDenied) return 'approval_denied: the person said no to this call. Do not make it again unless they ask for it.';
   if (hasOutcome(error)) return unsure ? `${error.message}: it may have been done, so look before you do it again` : error.message;
   return error instanceof TypeError && CODES.test(error.message) ? error.message : 'tool_failed';
 };

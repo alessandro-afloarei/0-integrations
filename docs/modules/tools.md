@@ -25,7 +25,7 @@ A tool is plain data and one function, with no dependency on an agent framework:
 - **Reads only by default.** `agentTools(entry, api, { allow: ['read', 'write'] })` adds writes, and `'delete'` adds deletions. A `POST` the entry marks as a read, such as a search, is a read. A GraphQL call it does not mark counts as a write.
 - **Fewer operations:** `{ operations: ['contacts.list', 'deals.list'] }` keeps only those. A name the entry does not have throws `operation_unknown`.
 - **What is left out is out.** A tool that is not in the list cannot be run, by name either (see [Many connections](#many-connections-two-tools)).
-- **Approvals are yours.** Use `kind` to decide which calls a person confirms first.
+- **A person can confirm a call first.** [`toolApprovals`](approvals.md) asks them before a write or a deletion runs. To ask in your own way, decide by `kind`.
 - **No files.** An operation that takes or returns a file has no tool.
 
 ## Lists

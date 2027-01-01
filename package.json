@@ -93,6 +93,10 @@
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"
     },
+    "./approvals": {
+      "types": "./dist/approvals.d.ts",
+      "default": "./dist/approvals.js"
+    },
     "./crm": {
       "types": "./dist/crm.d.ts",
       "default": "./dist/crm.js"

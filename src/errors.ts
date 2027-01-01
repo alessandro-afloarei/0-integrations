@@ -69,6 +69,22 @@ export class ConnectRequired extends Error {
   }
 }
 
+/** A person has to say yes to the call before it is made. Nothing was done. */
+export class ApprovalRequired extends Error {
+  constructor(readonly tool: string, /** What `find` and `answer` take. */ readonly id: string, /** The page of your app where the person reads the call and answers. */ readonly url: string) {
+    super('approval_required');
+    this.name = 'ApprovalRequired';
+  }
+}
+
+/** The person said no to the call. Nothing was done. */
+export class ApprovalDenied extends Error {
+  constructor(readonly tool: string) {
+    super('approval_denied');
+    this.name = 'ApprovalDenied';
+  }
+}
+
 /** @internal The errors a call can end with that say what became of it. */
 export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable =>
   error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable;
