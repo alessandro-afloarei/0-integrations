@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **A person says yes before an assistant's risky call runs.** `toolApprovals` in `0-integrations/approvals` guards the tools you give an assistant: a write or a deletion is kept, the person reads it on a
+  page of your app, and their yes lets exactly that call through once. Other arguments are asked about again. See the [approvals guide](docs/modules/approvals.md).
 - **An assistant sends a person to connect what is missing.** `agentTools(entry, api, { connectUrl })` takes the page of your app where a person connects a provider. A call without a connection, or with a sign-in
   the provider no longer accepts, then throws `ConnectRequired` with that link, and `mcpHandler` tells the assistant to pass it on and to call again afterwards. The tools are the same before there is a
   connection: give `null` in place of the client. See the [tools guide](docs/modules/tools.md#a-sign-in-that-is-missing).
