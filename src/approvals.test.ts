@@ -98,28 +98,27 @@ test('a call made again while the person answers does not lose the answer', asyn
   expect(ran).toHaveLength(1);
 });
 
-test('an answer given in the last moment of a question is kept, also while the call is being made again', async () => {
+test('an answer given in the last moment of a question counts, or the person is told that it came too late', async () => {
   vi.useFakeTimers();
   try {
-    for (const allow of [true, false]) {
+    for (const [allow, first] of [[true, 'answer'], [false, 'answer'], [true, 'call'], [false, 'call']] as const) {
       const keys = memoryKeys(), { ran, tools } = desk(), late: (() => Promise<unknown>)[] = [];
-      // The call reads that there is no answer yet, and goes on only after one was given and the hour is over.
+      // Each finds no answer yet, and goes on only after the other did its part and the hour is over.
       const approvals = toolApprovals({ keys: { ...keys, get: async key => { const value = await keys.get(key); if (value === null) await late.shift()?.(); return value; } }, secret, url });
       const guarded = approvals.guard(tools, who), { id } = await asked(guarded, 'desk_delete', { id: 7 });
+      const again = () => call(guarded, 'desk_delete', { id: 7 })?.catch((error: unknown) => error);
       vi.advanceTimersByTime(3_599_999);
-      late.push(async () => { expect(await approvals.answer(id, 'ana', allow)).toBe(true); vi.advanceTimersByTime(1000); });
-      expect((await asked(guarded, 'desk_delete', { id: 7 })).id).toBe(id);
+      if (first === 'answer') {
+        late.push(async () => { expect(await approvals.answer(id, 'ana', allow)).toBe(true); vi.advanceTimersByTime(1000); });
+        expect(await again()).toEqual(allow ? 'desk_delete done' : expect.objectContaining({ message: 'approval_denied' }));
+      } else {
+        late.push(async () => { vi.advanceTimersByTime(1000); expect(await again()).toMatchObject({ message: 'approval_required' }); });
+        expect(await approvals.answer(id, 'ana', allow)).toBe(false);
+        expect((await asked(guarded, 'desk_delete', { id: 7 })).id).not.toBe(id);
+      }
       expect(late).toEqual([]);
-      if (allow) expect(await call(guarded, 'desk_delete', { id: 7 })).toBe('desk_delete done');
-      else await expect(call(guarded, 'desk_delete', { id: 7 })).rejects.toThrow('approval_denied');
-      expect(ran).toHaveLength(Number(allow));
+      expect(ran).toHaveLength(Number(allow && first === 'answer'));
     }
-    // One that nobody answered makes way for a new one.
-    const approvals = toolApprovals({ keys: memoryKeys(), secret, url }), guarded = approvals.guard(desk().tools, who), { id } = await asked(guarded, 'desk_delete', { id: 7 });
-    vi.advanceTimersByTime(3_659_999);
-    expect([(await asked(guarded, 'desk_delete', { id: 7 })).id, await approvals.answer(id, 'ana', true)]).toEqual([id, false]);
-    vi.advanceTimersByTime(1);
-    expect((await asked(guarded, 'desk_delete', { id: 7 })).id).not.toBe(id);
   } finally { vi.useRealTimers(); }
 });
 
