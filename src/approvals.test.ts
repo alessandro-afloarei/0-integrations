@@ -82,6 +82,22 @@ test('of two calls at the same moment one is asked about and one runs', async ()
   expect(ran).toHaveLength(1);
 });
 
+test('a call made again while the person answers does not lose the answer', async () => {
+  const keys = memoryKeys(), { ran, tools } = desk(), between: (() => Promise<unknown>)[] = [];
+  const meanwhile = async () => { await between.shift()?.(); };
+  const approvals = toolApprovals({ keys: { ...keys, add: async (key, value, ttl) => { await meanwhile(); const added = await keys.add(key, value, ttl); await meanwhile(); return added; },
+    take: async (key, value) => { const taken = await keys.take(key, value); await meanwhile(); return taken; } }, secret, url }), guarded = approvals.guard(tools, who);
+  for (const allow of [false, true]) {
+    const { id } = await asked(guarded, 'desk_delete', { id: Number(allow) });
+    between.push(async () => { expect((await asked(guarded, 'desk_delete', { id: Number(allow) })).id).toBe(id); });
+    expect(await approvals.answer(id, 'ana', allow)).toBe(true);
+    expect(between).toEqual([]);
+  }
+  await expect(call(guarded, 'desk_delete', { id: 0 })).rejects.toThrow('approval_denied');
+  expect(await call(guarded, 'desk_delete', { id: 1 })).toBe('desk_delete done');
+  expect(ran).toHaveLength(1);
+});
+
 test('a yes is spent by a call that may have been done, and still stands for one that never left', async () => {
   vi.useFakeTimers();
   try {
@@ -118,6 +134,19 @@ test('a yes is spent by a call that may have been done, and still stands for one
     error = undefined;
     vi.advanceTimersByTime(501);
     await asked(guarded, 'desk_delete', { id: 7 });
+    // An old answer is not asked for again on its old page, and a no does not last for ever either.
+    for (const allow of [true, false]) {
+      vi.advanceTimersByTime(4_300_000);
+      const old = await asked(guarded, 'desk_delete', { id: 7 });
+      // Answered in its last moment, it is good for its ten minutes all the same.
+      vi.advanceTimersByTime(3_599_999);
+      expect(await approvals.answer(old.id, 'ana', allow)).toBe(true);
+      vi.advanceTimersByTime(599_999);
+      if (!allow) await expect(call(guarded, 'desk_delete', { id: 7 })).rejects.toThrow('approval_denied');
+      vi.advanceTimersByTime(1);
+      expect(await approvals.answer(old.id, 'ana', true)).toBe(false);
+      expect((await asked(guarded, 'desk_delete', { id: 7 })).id).not.toBe(old.id);
+    }
     // A question waits an hour.
     const { id } = await asked(guarded, 'desk_update', { id: 1 });
     vi.advanceTimersByTime(3_601_000);

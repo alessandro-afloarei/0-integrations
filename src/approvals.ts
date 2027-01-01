@@ -23,10 +23,13 @@ export type Approvals = {
   /** Keeps this person's answer. `false` when there was nothing left to answer, so nothing was allowed. */
   answer(id: string, person: string, allow: boolean): Promise<boolean> };
 
-const ASKED_TTL_S = 3600, ANSWER_TTL_S = 600, MAX_ARGS = 65_536;
+const ASKED_MS = 3_600_000, ANSWER_MS = 600_000, MAX_ARGS = 65_536;
+// What is kept says itself until when it is good. The store keeps it longer, so that an answer is there for as long as its question is.
+const KEPT_S = (ASKED_MS + ANSWER_MS) / 1000;
 // The encryption's own record of its keys: there is one here.
 const SEALED = { kekVersion: 1, dekVersion: 1, format: 2 } as const;
-type Kept = AskedCall & { nonce: string; person: string; answer?: 'yes' | 'no'; until?: number };
+type Question = AskedCall & { nonce: string; person: string; until: number };
+type Answer = { allow: boolean; until: number };
 
 /**
  * Asks a person before an agent's risky call runs. The first such call throws `ApprovalRequired` with a link to your page. Once the person said yes there,
@@ -38,17 +41,18 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
   // A call is found by what it is, so making it again finds its answer. The store alone cannot tell whose it is, nor what it says.
   const nameOf = (call: readonly string[]) => createHmac('sha256', naming).update(JSON.stringify(call)).digest('base64url');
   const at = (name: string) => `approval:${name}`;
-  const seal = (name: string, kept: Kept) => JSON.stringify(encrypt(sealing, JSON.stringify(kept), name, SEALED));
-  const read = async (name: string) => {
+  const keep = (name: string, value: Question | Answer) => keys.add(at(name), JSON.stringify(encrypt(sealing, JSON.stringify(value), name, SEALED)), KEPT_S);
+  const read = async (name: string): Promise<{ text: string; value: unknown } | null> => {
     const text = await keys.get(at(name));
-    return text === null ? null : { text, kept: JSON.parse(decrypt(sealing, parseJson(text) as Sealed, name)) as Kept };
+    return text === null ? null : { text, value: JSON.parse(decrypt(sealing, parseJson(text) as Sealed, name)) };
   };
-  // An id names the call and this one asking of it: a page left open from an earlier time cannot answer a later one.
-  const idOf = (name: string, { nonce }: Kept) => `${name}.${nonce}`;
-  const question = (name: string, kept: Kept) => new ApprovalRequired(kept.tool, idOf(name, kept), url(idOf(name, kept)));
-  const waiting = async (id: string, person: string) => {
-    const [name = '', nonce] = id.split('.'), found = /^[\w-]{43}$/u.test(name) ? await read(name) : null;
-    return found?.kept.nonce === nonce && found?.kept.person === person && found.kept.answer === undefined ? { name, ...found } : null;
+  const answerTo = async (id: string) => (await read(id))?.value as Answer | undefined;
+  // An id names the call and this one asking of it: a page left open from an earlier time cannot answer a later one. The answer is kept under it, beside the question,
+  // so there is no moment at which the call finds neither.
+  const idOf = (name: string, { nonce }: Question) => `${name}.${nonce}`;
+  const open = async (id: string, person: string) => {
+    const name = id.split('.')[0] ?? '', question = /^[\w-]{43}$/u.test(name) ? (await read(name))?.value as Question | undefined : undefined;
+    return question?.person === person && idOf(name, question) === id && Date.now() < question.until && !await answerTo(id) ? question : null;
   };
 
   async function run(tool: AgentTool, args: unknown, asker: { person: string; scope: string }, options?: { signal?: AbortSignal | undefined }, again = true): Promise<unknown> {
@@ -64,22 +68,25 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       if (!again) throw new Error('approval_busy');
       return run(tool, args, asker, options, false);
     };
-    const name = nameOf([asker.person, asker.scope, tool.name, text]), found = await read(name);
-    if (!found) {
-      const kept: Kept = { tool: tool.name, description: tool.description, kind: tool.kind, args: JSON.parse(text) as Kept['args'], person: asker.person, nonce: randomBytes(16).toString('base64url') };
+    const name = nameOf([asker.person, asker.scope, tool.name, text]), found = await read(name), kept = found?.value as Question | undefined;
+    const ask = (question: Question) => new ApprovalRequired(tool.name, idOf(name, question), url(idOf(name, question)));
+    if (!found || !kept) {
+      const question: Question = { tool: tool.name, description: tool.description, kind: tool.kind, args: JSON.parse(text) as Question['args'], person: asker.person,
+        nonce: randomBytes(16).toString('base64url'), until: Date.now() + ASKED_MS };
       // Where the same call was asked about at the same moment, that one is the one to answer.
-      if (await keys.add(at(name), seal(name, kept), ASKED_TTL_S)) throw question(name, kept);
+      if (await keep(name, question)) throw ask(question);
       return retried();
     }
-    const { kept } = found;
-    if (kept.answer === undefined) throw question(name, kept);
-    if (kept.answer === 'no') throw new ApprovalDenied(tool.name);
-    // Taken before it runs, so of two at the same moment one runs and the other is asked about again. The store counts in whole seconds, so the time of the yes is looked at too.
-    if (await keys.take(at(name), found.text) === null || Date.now() >= (kept.until ?? 0)) return retried();
+    const answer = await answerTo(idOf(name, kept));
+    if (Date.now() < (answer ?? kept).until) {
+      if (!answer) throw ask(kept);
+      if (!answer.allow) throw new ApprovalDenied(tool.name);
+    }
+    // Taken before it runs, so of two at the same moment one runs and the other is asked about again. So is one whose time is over, also while it was being taken.
+    if (await keys.take(at(name), found.text) === null || !answer?.allow || Date.now() >= answer.until) return retried();
     try { return await tool.execute(kept.args, options); } catch (error) {
-      // What never left was not done, so the yes still stands for what is left of its time.
-      const left = Math.ceil(((kept.until ?? 0) - Date.now()) / 1000);
-      if ((hasOutcome(error) || error instanceof ConnectRequired) && error.outcome === 'not_sent' && left > 0) await keys.add(at(name), found.text, left);
+      // What never left was not done, so the question is put back with its yes, which is good for no longer than it was.
+      if ((hasOutcome(error) || error instanceof ConnectRequired) && error.outcome === 'not_sent') await keys.add(at(name), found.text, KEPT_S);
       throw error;
     }
   }
@@ -92,12 +99,9 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       return tools.map(tool => (kinds.includes(tool.kind) ? { ...tool, execute: (args, options) => run(tool, args, { person, scope }, options) } : tool));
     },
     async find(id, person) {
-      const found = await waiting(id, person);
-      return found && { tool: found.kept.tool, description: found.kept.description, kind: found.kept.kind, args: found.kept.args };
+      const question = await open(id, person);
+      return question && { tool: question.tool, description: question.description, kind: question.kind, args: question.args };
     },
-    async answer(id, person, allow) {
-      const found = await waiting(id, person);
-      if (!found || await keys.take(at(found.name), found.text) === null) return false;
-      return keys.add(at(found.name), seal(found.name, { ...found.kept, answer: allow ? 'yes' : 'no', until: Date.now() + ANSWER_TTL_S * 1000 }), ANSWER_TTL_S);
-    } };
+    // Kept once: of two answers at the same moment the first stands.
+    answer: async (id, person, allow) => await open(id, person) !== null && keep(id, { allow, until: Date.now() + ANSWER_MS }) };
 }
