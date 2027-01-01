@@ -105,6 +105,9 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       const question = await open(id, person);
       return question && { tool: question.tool, description: question.description, kind: question.kind, args: question.args };
     },
-    // Kept once: of two answers at the same moment the first stands.
-    answer: async (id, person, allow) => await open(id, person) !== null && keep(id, { allow, until: Date.now() + ANSWER_MS }) };
+    async answer(id, person, allow) {
+      const until = Date.now() + ANSWER_MS;
+      // Kept once: of two answers at the same moment the first stands. One that took longer to keep than it is good for is none.
+      return await open(id, person) !== null && await keep(id, { allow, until }) && Date.now() < until;
+    } };
 }
