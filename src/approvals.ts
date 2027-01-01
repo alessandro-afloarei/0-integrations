@@ -23,7 +23,7 @@ export type Approvals = {
   /** Keeps this person's answer. `false` when there was nothing left to answer, so nothing was allowed. */
   answer(id: string, person: string, allow: boolean): Promise<boolean> };
 
-const ASKED_MS = 3_600_000, ANSWER_MS = 600_000, LATE_MS = 60_000, MAX_ARGS = 65_536;
+const ASKED_MS = 3_600_000, ANSWER_MS = 600_000, MAX_ARGS = 65_536;
 // What is kept says itself until when it is good. The store keeps it longer, so that an answer is there for as long as its question is.
 const KEPT_S = (ASKED_MS + ANSWER_MS) / 1000;
 // The encryption's own record of its keys: there is one here.
@@ -77,14 +77,16 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
       if (await keep(name, question)) throw ask(question);
       return retried();
     }
-    const answer = await answerTo(idOf(name, kept));
-    // A question nobody answered makes way a minute after its time: an answer given in its last moment may still be on its way to the store.
-    if (Date.now() < (answer?.until ?? kept.until + LATE_MS)) {
-      if (!answer) throw ask(kept);
-      if (!answer.allow) throw new ApprovalDenied(tool.name);
+    let answer = await answerTo(idOf(name, kept));
+    if (!answer) {
+      if (Date.now() < kept.until) throw ask(kept);
+      // Closed in the place of an answer, where only the first stands: one on its way at the last moment either came before, and counts, or is told that it came too late.
+      answer = { allow: false, until: 0 };
+      if (!await keep(idOf(name, kept), answer)) return retried();
     }
+    if (!answer.allow && Date.now() < answer.until) throw new ApprovalDenied(tool.name);
     // Taken before it runs, so of two at the same moment one runs and the other is asked about again. So is one whose time is over, also while it was being taken.
-    if (await keys.take(at(name), found.text) === null || !answer?.allow || Date.now() >= answer.until) return retried();
+    if (await keys.take(at(name), found.text) === null || !answer.allow || Date.now() >= answer.until) return retried();
     try { return await tool.execute(kept.args, options); } catch (error) {
       // What never left was not done, so the question is put back with its yes, which is good for no longer than it was.
       if ((hasOutcome(error) || error instanceof ConnectRequired) && error.outcome === 'not_sent') await keys.add(at(name), found.text, KEPT_S);
