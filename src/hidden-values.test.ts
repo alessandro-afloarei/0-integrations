@@ -21,7 +21,7 @@ test('a field is hidden wherever it is in a result, however its name is written,
   expect(await shown({ a: '{"n": 9007199254740993, "m": 1.0}', b: '{"n":9007199254740993,"salary__c":1}' }, { fields })).toEqual({ a: '{"n": 9007199254740993, "m": 1.0}', b: `{"n":9007199254740993,"salary__c":"${H}"}` });
   for (const number of ['4111111111111111.0', '4.111111111111111e15', '41111111111111110e-1', '4.111111111111111110e18', '0.4111111111111111E+16', '4111111111111111.000']) expect(await shown(`{"n":${number}}`, { values: ['card'] })).toBe(`{"n":"${H}"}`);
   // Given in words, in a text that is no JSON.
-  for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123']) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
+  for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123', `SSN ${'.'.repeat(40)}: 123`]) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
   expect(await shown({ 'pay. salary__c': 1, 'pay[ salary__c ]': 2 }, { fields })).toEqual({ 'pay. salary__c': H, 'pay[ salary__c ]': H });
   // A name that only has the field's in it is another field.
   expect(await shown({ salaryBand: 'B', note: 'We spoke. Salary was not on it, nor [salary] as such.' }, { fields: ['salary'] })).toEqual({ salaryBand: 'B', note: 'We spoke. Salary was not on it, nor [salary] as such.' });
@@ -43,7 +43,7 @@ test('a field whose name has signs in it is known by its letters and digits', as
   expect(await shown({ 'drivers_licence': 1, 'Salary (gross)': 2, 'Re\u0301mune\u0301ration': 3, 'Salary': 4 }, { fields })).toEqual({ drivers_licence: H, 'Salary (gross)': H, 'Re\u0301mune\u0301ration': H, Salary: 4 });
   for (const head of ["driver's licence", '"Salary, gross"', 'salary gross', 'R\u00c9MUN\u00c9RATION']) await expect(shown(`city,${head}\nPorto,1`, { fields })).rejects.toBeInstanceOf(ResultBlocked);
   const [get] = hideValues([tool(1)], { fields });
-  for (const q of ["SELECT driver's licence", 'sort by salary, gross', 'rémunération > 4']) await expect(get?.execute({ q })).rejects.toThrow('value_blocked: q');
+  for (const q of ["SELECT driver's licence", 'sort by salary, gross', 'rémunération > 4', "driver's -- \n -- licence"]) await expect(get?.execute({ q })).rejects.toThrow('value_blocked: q');
   expect(await get?.execute({ q: 'a salary, and gross margins' })).toBe(1);
 });
 
@@ -53,7 +53,7 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
     [`IBAN:${IBAN} and more`, `IBAN:${H} and more`], ['it60 x054 2811 1010 0000 0123 456 and more', `${H} and more`], ['DE89370400440532013000', H],
     ['Write to ana.lima@mail.example.com.', `Write to ${H}.`], ['<ana@example.com>, rui@example.com', `<${H}>, ${H}`], ['Email: [ana@example.com]', `Email: [${H}]`], ['Hello ana@example.com!', `Hello ${H}!`], ['?to=ana+x@mail.example.com&n=1', `?to=${H}&n=1`], ['See ACME-12 and ACME-7', `See ${H} and ${H}`],
     // As an address and a page write them.
-    ['https://x.test/?to=ana%40example.com&n=1', H], ['ana&#64;example.com', H], ['Jose\u0301@exa_mple.com wrote', `${H} wrote`], ['4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 is it', `${H} is it`], ['41 11-11 11-11 11-11 11', H], ['ana&#x40;example&period;com', H], ['50% off &#99999999; %zz %ff', '50% off &#99999999; %zz %ff'],
+    ['https://x.test/?to=ana%40example.com&n=1', H], ['ana&#64;example.com', H], ['Jose\u0301@exa_mple.com wrote', `${H} wrote`], ['4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 is it', `${H} is it`], ['41 11-11 11-11 11-11 11', H], ['4111 1111\n1111 1111', H], ['4111  1111\t1111 \r\n1111.', `${H}.`], ['4111.1111.1111.1111', H], ['4111\u00a01111\u20131111\u20111111', H], ['it60 x054 2811\n1010 0000 0123 456', H], ['4111 1111    1111 1111', '4111 1111    1111 1111'], ['ana&#x40;example&period;com', H], ['50% off &#99999999; %zz %ff', '50% off &#99999999; %zz %ff'],
     // Full-width digits, and a sign between them that nobody sees.
     ['４１１１１１１１１１１１１１１１', H], [`card 4111​111111111111 ok`, H]] as const) expect([text, await shown(text, { values })]).toEqual([text, hidden]);
   expect(await shown({ a: Number(CARD), b: [CARD] }, { values })).toEqual({ a: H, b: [H] });
@@ -64,7 +64,7 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
   // A long text with no end to a word, to a gap or to a start of something takes no time to speak of.
   const started = performance.now();
   expect((await shown(`${'aB3'.repeat(300_000)} ana@example.com`, { values }) as string).endsWith(`3 ${H}`)).toBe(true);
-  for (const part of ['a', 'a.', 'a@', ' ', '\t', '4', '4 ', '4111 ', 'ab12', 'ab12 ', 's', 's ', 'ssn ', '&#', '%', '%4', '"', '[', '-']) {
+  for (const part of ['a', 'a.', 'a@', ' ', '\t', '4', '4 ', '4111 ', 'ab12', 'ab12 ', 's', 's ', 'ssn ', 's-----', '&#', '%', '%4', '"', '[', '-']) {
     const text = `ssn${part.repeat(1_000_000 / part.length)}x`;
     await shown({ text }, { fields: ['ssn'], values })?.catch((error: unknown) => { expect(error).toBeInstanceOf(ResultBlocked); });
   }

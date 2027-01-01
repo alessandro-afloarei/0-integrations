@@ -47,6 +47,7 @@ Hide first, then [`searchTools`](tools.md#many-connections-two-tools), so that t
 - **A table with single spaces between its columns** is not seen as one.
 - **A common word hides a lot.** A `fields` of `email` or `name` also matches a record whose type is "email", and holds its whole result back.
 - **It knows names and patterns, not meaning.** A note that says "she earns 4,000" is shown, unless a pattern of yours finds it. So is a card number cut in two fields, or a value that was encoded twice or in base64.
+- **The groups of a card or an IBAN** may have up to three spaces, line breaks, dots or dashes between them. With more, or with words between them, it is not found.
 - **`card` and `iban` check the check digits**, so a mistyped number is not hidden, and a long id can pass for a card by chance.
 - **A page's `cursor` is a text too.** If a provider puts a hidden value in it, the cursor is hidden and the list cannot go on.
 - **Errors are left as they are.** The library's own never hold a provider's text. Look at what tools of your own throw.

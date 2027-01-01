@@ -21,18 +21,23 @@ const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).rep
 // A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
 const plain = (name: string) => clear(name).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
-// From each `start`, the longest stretch of `unit`s, with a space or a dash between them where `gap` allows one, that is `good` and ends where the run of units does.
+// What stands between two groups of a number: a space or a dash, or a few where it was copied from a table or broken at the end of a line.
+const BETWEEN = /[\s.\p{Pd}]/u, MOST_BETWEEN = 3;
+// From each `start`, the longest stretch of `unit`s, with such signs between them where `gap` allows it, that is `good` and ends where the run of units does.
 const stretches = (start: RegExp, unit: RegExp, [min, max]: readonly [number, number], gap: (length: number) => boolean, good: (bare: string) => boolean): Finder => text => {
   const found: Found[] = [];
   for (const { index } of text.matchAll(start)) {
     if (index < (found.at(-1)?.[1] ?? 0)) continue;
-    let bare = '', end = 0;
+    let bare = '', end = 0, between = 0;
     for (let at = index; at < text.length && bare.length < max; at += 1) {
-      const more = unit.test(text[at + 1] ?? '');
       if (unit.test(text[at] ?? '')) {
         bare += text[at] ?? '';
-        if (bare.length >= min && !more && good(bare)) end = at + 1;
-      } else if (!(/[ -]/u.test(text[at] ?? '') && more && gap(bare.length))) break;
+        between = 0;
+        if (bare.length >= min && !unit.test(text[at + 1] ?? '') && good(bare)) end = at + 1;
+      } else {
+        between += 1;
+        if (between > MOST_BETWEEN || !BETWEEN.test(text[at] ?? '') || !gap(bare.length)) break;
+      }
     }
     if (end > 0) found.push([index, end]);
   }
@@ -62,7 +67,7 @@ const FINDERS = {
   email: matching(/(?<![\p{L}\p{M}\p{N}._%+'-])[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/u) };
 
 // A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
-const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{N}]{0,3}')}(?![\\p{L}\\p{N}])`;
+const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{N}]*')}(?![\\p{L}\\p{N}])`;
 // A number JavaScript would write otherwise, such as a long id, stays as it is written.
 const exact = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context && String(value) !== context.source ? rawJSON(context.source) : value);
 // A number with its power of ten worked out, digit by digit: 4.1e3 is 4100, and a long one is not rounded.
@@ -85,7 +90,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{N}:=>]{0,9}[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{N}:=>]*[:=>]`, 'iu'));
   // A name that has one of those signs in it is not one cell.
   const cut = fields.filter(field => SIGNS.test(field)).map(field => new RegExp(naming(field), 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
