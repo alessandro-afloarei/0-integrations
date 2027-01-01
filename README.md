@@ -168,7 +168,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`errors`](docs/modules/errors.md) | Coded errors (`ProviderHttpError`, `GrantRevoked`) that never leak secrets |
 | [`testing`](docs/modules/testing.md) | Derived fakes (`fakeProvider`, `fakeDelivery`), memory stores, store contract tests |
 | [`mailbox`](docs/modules/mailbox.md) | Shared mail and calendar interface across Google, Microsoft, and Unipile |
-| [`tools`](docs/modules/tools.md) | `agentTools`, which gives an AI agent a connection's operations as tools, reads only unless you allow more, and `searchTools`, two tools in place of many |
+| [`tools`](docs/modules/tools.md) | `agentTools`, which gives an AI agent a connection's operations as tools, reads only unless you allow more, `allowedTools`, which keeps to the lists a customer, a person or an assistant has, and `searchTools`, two tools in place of many |
 | [`mcp`](docs/modules/mcp.md) | `mcpHandler`, an MCP endpoint in your own app that serves those tools to MCP clients (optional peer dependency) |
 | [`mcp-auth`](docs/modules/mcp-auth.md) | `mcpAuth`, which lets assistants sign a person in to that endpoint with OAuth, against your own authorization server |
 | [`mcp-auth-server`](docs/modules/mcp-auth-server.md) | `mcpAuthServer`, a sign-in server for that endpoint inside your app, on the login your app already has |

@@ -5,7 +5,7 @@ import { pipedrive } from '0-integrations/catalogue/pipedrive';
 import { hideValues } from '0-integrations/hidden-values';
 import { mcpHandler } from '0-integrations/mcp';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
-import { agentTools, searchTools } from '0-integrations/tools';
+import { agentTools, allowedTools, searchTools } from '0-integrations/tools';
 import { keyConnect, openApp } from './support/derive.js';
 import { serve } from './support/serve.js';
 import { loopbackFetch, openWorld } from './support/world.js';
@@ -116,4 +116,40 @@ test('an assistant never reads the fields and values the app hides, nor sends th
   const before = world.seen.length;
   expect(await run('pipedrive_persons_search', { term: 'ana@example.com' })).toBe('value_blocked: term');
   expect(world.seen).toHaveLength(before);
+});
+
+test('a tool a customer turns off is gone from the assistant\'s next request, by list, by search and by name', async () => {
+  const world = await openWorld(), pipedriveKey = signInWith(pipedrive, 'key'), app = await openApp(world, [pipedriveKey]);
+  world.serve(fakePipedrive({ companyDomain: 'kit', apiToken: 'kit-token', persons: [{ id: 1, name: 'Ana Lima' }], deals: [{ id: 5, title: 'Lumen renewal' }] }));
+  const { connection = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
+  // What the app keeps for the customer and for the person, who never made a list.
+  const kept: { customer: string[]; person: string[] | null } = { customer: ['*'], person: null };
+  const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' });
+  const server = await serve(async request => {
+    const tools = allowedTools(agentTools(pipedriveKey, await app.jobs.open(pipedriveKey, connection, app.owner), { connectUrl: `${app.url}/settings` }), kept.customer, kept.person);
+    return mcp(request, new URL(request.url).pathname === '/pair' ? searchTools(tools) : tools);
+  });
+  onTestFinished(async () => {
+    await server.close();
+    await Promise.all([app.close(), world.close()]);
+  });
+  const open = async (path: string) => {
+    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.url + path), { fetch: loopbackFetch }));
+    onTestFinished(() => client.close());
+    return { names: async () => (await client.listTools()).tools.map(({ name }) => name),
+      said: async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]?.text ?? '' };
+  };
+  const all = await open('/all'), pair = await open('/pair');
+  expect(await all.names()).toEqual(expect.arrayContaining(['pipedrive_persons_list', 'pipedrive_deals_list']));
+  expect(await all.said('pipedrive_deals_list', {})).toContain('Lumen renewal');
+
+  kept.customer = ['pipedrive_persons_*'];
+  const before = world.seen.length;
+  expect((await all.names()).every(name => name.startsWith('pipedrive_persons_'))).toBe(true);
+  expect(await all.said('pipedrive_deals_list', {})).toBe('tool_unknown: pipedrive_deals_list');
+  expect(await pair.said('search_tools', { query: 'deals' })).toBe('[]');
+  expect(await pair.said('run_tool', { name: 'pipedrive_deals_list', args: {} })).toBe('tool_unknown: pipedrive_deals_list');
+  expect(world.seen).toHaveLength(before);
+  expect(await all.said('pipedrive_persons_list', {})).toContain('Ana Lima');
 });
