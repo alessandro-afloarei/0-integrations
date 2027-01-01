@@ -1,0 +1,74 @@
+import { expect, test } from 'vitest';
+import { ResultBlocked } from './errors.js';
+import { hideValues, type HiddenValues } from './hidden-values.js';
+import type { AgentTool } from './tools.js';
+
+const CARD = '4111111111111111', IBAN = 'IT60X0542811101000000123456';
+function tool(result: unknown, sent: unknown[] = []): AgentTool {
+  return { name: 'desk_get', kind: 'read', description: 'Desk.', inputSchema: { type: 'object', properties: {} }, execute: (args, options) => { sent.push([args, options]); return Promise.resolve(result); } };
+}
+const shown = (result: unknown, rules: HiddenValues) => hideValues([tool(result)], rules)[0]?.execute({});
+const H = '[hidden]';
+
+test('a field is hidden wherever it is in a result, however its name is written, and everything else is as it was', async () => {
+  const fields = ['socialSecurityNumber', 'Salary__c'];
+  expect(await shown({ records: [{ id: 1, name: 'Ana', social_security_number: '123', properties: { 'SOCIAL-SECURITY-NUMBER': { raw: 1 }, salary__c: 4000, 'custom.salary__c': 1, when: null, ok: true, gone: undefined } }], cursor: 'a.b' }, { fields }))
+    .toEqual({ records: [{ id: 1, name: 'Ana', social_security_number: H, properties: { 'SOCIAL-SECURITY-NUMBER': H, salary__c: H, 'custom.salary__c': H, when: null, ok: true, gone: undefined } }], cursor: 'a.b' });
+  // As a pair, and in a record kept as text.
+  expect(await shown([{ name: 'Salary__c', value: '4000' }, { name: 'city', value: 'Porto' }], { fields })).toEqual([H, { name: 'city', value: 'Porto' }]);
+  expect(await shown({ raw: '{"salary__c": 4000, "city": "Porto"}', same: '{ "city": "Porto" }', text: '{not json' }, { fields })).toEqual({ raw: `{"salary__c":"${H}","city":"Porto"}`, same: '{ "city": "Porto" }', text: '{not json' });
+  // A name that only has the field's in it is another field.
+  expect(await shown({ salaryBand: 'B' }, { fields: ['salary'] })).toEqual({ salaryBand: 'B' });
+  for (const plain of ['text', 7, null, undefined, false, [], {}]) expect(await shown(plain, { fields })).toEqual(plain);
+});
+
+test('where it cannot be told which value is meant, the whole result is held back', async () => {
+  let deep: unknown = {};
+  for (let at = 0; at < 102; at += 1) deep = { deep };
+  const columns = { columns: [{ name: 'ssn', type: 'text', defaultValue: null }, { name: 'city' }], rows: [['123', 'Porto']] };
+  for (const result of [columns, [['city', 'SSN'], ['Porto', '123']], { headers: ['ssn'], rows: [['123']] }, { [`card ${CARD}`]: 1 }, { at: new Date(0) }, { n: 1n }, { f: () => 1 }, new Map(), new Uint8Array(2), deep,
+    { raw: '{"headers":["ssn"]}' }]) {
+    await expect(shown(result, { fields: ['ssn'], values: ['card'] })).rejects.toBeInstanceOf(ResultBlocked);
+  }
+});
+
+test('cards, IBANs, addresses and patterns of the app\'s own are found inside text and numbers', async () => {
+  const values = ['card', 'iban', 'email', /\bACME-\d+/u] as const;
+  for (const [text, hidden] of [[`Paid with ${CARD}.`, `Paid with ${H}.`], ['7 4111 1111 1111 1111 12/27', `7 ${H} 12/27`], ['3782-822463-10005, then 5555 5555 5555 4444', `${H}, then ${H}`],
+    [`IBAN:${IBAN} and more`, `IBAN:${H} and more`], ['it60 x054 2811 1010 0000 0123 456 and more', `${H} and more`], ['DE89370400440532013000', H],
+    ['Write to ana.lima@mail.example.com.', `Write to ${H}.`], ['<ana@example.com>, rui@example.com', `<${H}>, ${H}`], ['See ACME-12 and ACME-7', `See ${H} and ${H}`],
+    // Full-width digits, and a sign between them that nobody sees.
+    ['４１１１１１１１１１１１１１１１', H], [`card 4111​111111111111 ok`, H]] as const) expect([text, await shown(text, { values })]).toEqual([text, hidden]);
+  expect(await shown({ a: Number(CARD), b: [CARD] }, { values })).toEqual({ a: H, b: [H] });
+  // What only looks like one: no check digit, a time, a longer number, a share, an order.
+  for (const text of ['4111111111111112', '1735689600000', `9${CARD}`, `0.${CARD}`, 'FY25 budget review meeting notes', 'IT60X0542811101000000123457', 'a@b', '2027-01-01T00:00:00.000Z', 'f47ac10b-58cc-4372-a567-0e02b2c3d479']) {
+    expect(await shown(text, { values })).toBe(text);
+  }
+  const long = `${'aB3'.repeat(300_000)} ana@example.com`, started = performance.now();
+  expect((await shown(long, { values }) as string).endsWith(`3 ${H}`)).toBe(true);
+  expect(performance.now() - started).toBeLessThan(5000);
+  // A pattern keeps no place between texts, and one that can match nothing does not hang.
+  const sticky = /x*/gy;
+  expect(await shown(['axxb', 'xx', ''], { values: [sticky] })).toEqual([`a${H}b`, H, '']);
+  expect(sticky.lastIndex).toBe(0);
+});
+
+test('a call that names such a field or holds such a value is refused before it is made', async () => {
+  const sent: unknown[] = [], [get] = hideValues([tool({ ok: 1 }, sent)], { fields: ['ssn', 'Salary__c', 'birthDate'], values: ['card'] });
+  for (const [args, message] of [[{ ssn: '1' }, 'value_blocked: ssn'], [{ properties: ['name', 'ssn'] }, 'value_blocked: properties'], [{ filter: [{ field: 'SSN', gt: 5 }] }, 'value_blocked: filter'],
+    [{ q: 'SELECT Id, Salary__c pay FROM User' }, 'value_blocked: q'], [{ sort: '-birth_date' }, 'value_blocked: sort'], [{ sort: 'birthDate:asc' }, 'value_blocked: sort'], [{ body: { note: `card ${CARD}` } }, 'value_blocked: body'],
+    [{ raw: '{"a":{"ssn":1}}' }, 'value_blocked: raw'], [{ n: Number(CARD) }, 'value_blocked: n'], [{ [CARD]: 1 }, 'value_blocked'], ['x', 'args_invalid']] as const) {
+    await expect(get?.execute(args)).rejects.toThrow(new TypeError(message));
+  }
+  expect(sent).toEqual([]);
+  const { signal } = new AbortController(), args = { q: 'lessons about classnotes', limit: 5, all: true, none: null };
+  expect(await get?.execute(args, { signal })).toEqual({ ok: 1 });
+  expect(sent).toEqual([[args, { signal }]]);
+});
+
+test('a rule that would hide nothing is refused, and what a tool throws is left as it is', async () => {
+  expect(() => hideValues([], {})).toThrow(new TypeError('hidden_values_missing'));
+  for (const field of ['', ' _-.']) expect(() => hideValues([], { fields: [field] })).toThrow(new TypeError('hidden_field_invalid'));
+  const error = new Error('tool'), failing = { ...tool(1), execute: () => Promise.reject(error) };
+  await expect(hideValues([failing], { fields: ['ssn'] })[0]?.execute({})).rejects.toBe(error);
+});

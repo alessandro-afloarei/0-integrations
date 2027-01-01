@@ -85,6 +85,14 @@ export class ApprovalDenied extends Error {
   }
 }
 
+/** The call was made, and its result is held back: it has something that is not to be shown, and what exactly cannot be told. */
+export class ResultBlocked extends Error {
+  constructor() {
+    super('result_blocked');
+    this.name = 'ResultBlocked';
+  }
+}
+
 /** @internal The errors a call can end with that say what became of it. */
 export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable =>
   error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable;

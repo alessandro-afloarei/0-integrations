@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { expect, onTestFinished, test } from 'vitest';
 import { signInWith } from '0-integrations/catalogue';
 import { pipedrive } from '0-integrations/catalogue/pipedrive';
+import { hideValues } from '0-integrations/hidden-values';
 import { mcpHandler } from '0-integrations/mcp';
 import { fakePipedrive } from '0-integrations/pipedrive/fake';
 import { agentTools, searchTools } from '0-integrations/tools';
@@ -93,4 +94,26 @@ test.each(['auto', 'legacy'] as const)('an assistant of the %s protocol gets a l
   expect((await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).map(({ id, status }) => [id, status])).toEqual([[connection, 'needs_reauth']]);
   expect(await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token-2' })).toMatchObject({ status: 201, connection });
   expect(await people()).toBe(found);
+});
+
+test('an assistant never reads the fields and values the app hides, nor sends them, through the pair of tools over HTTP', async () => {
+  const world = await openWorld(), pipedriveKey = signInWith(pipedrive, 'key'), app = await openApp(world, [pipedriveKey]);
+  world.serve(fakePipedrive({ companyDomain: 'kit', apiToken: 'kit-token', persons: [{ id: 1, name: 'Ana Lima, card 4111 1111 1111 1111', emails: [{ value: 'ana@example.com', primary: true }], custom_fields: { salary: 4000, city: 'Porto' } }] }));
+  const { connection = '' } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
+  const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' });
+  const server = await serve(async request => mcp(request, searchTools(hideValues(agentTools(pipedriveKey, await app.jobs.open(pipedriveKey, connection, app.owner), { connectUrl: `${app.url}/settings` }),
+    { fields: ['salary'], values: ['card', 'email'] }))));
+  onTestFinished(async () => {
+    await server.close();
+    await Promise.all([app.close(), world.close()]);
+  });
+  const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { fetch: loopbackFetch }));
+  onTestFinished(() => client.close());
+  const run = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name: 'run_tool', arguments: { name, args } })).content as { text: string }[])[0]?.text ?? '';
+  const listed = JSON.parse(await run('pipedrive_persons_list', {})) as unknown;
+  expect(listed).toMatchObject({ records: [{ id: 1, name: 'Ana Lima, card [hidden]', emails: [{ value: '[hidden]', primary: true }], custom_fields: { salary: '[hidden]', city: 'Porto' } }], cursor: null });
+  const before = world.seen.length;
+  expect(await run('pipedrive_persons_search', { term: 'ana@example.com' })).toBe('value_blocked: term');
+  expect(world.seen).toHaveLength(before);
 });
