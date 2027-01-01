@@ -122,6 +122,23 @@ test('an answer given in the last moment of a question counts, or the person is 
   } finally { vi.useRealTimers(); }
 });
 
+test('an answer that the store kept too late is not said to be kept', async () => {
+  vi.useFakeTimers();
+  try {
+    for (const stalled of [600_000, 4_300_000]) {
+      const keys = memoryKeys(), { ran, tools } = desk();
+      let stall = 0;
+      const approvals = toolApprovals({ keys: { ...keys, add: (key, value, ttl) => { vi.advanceTimersByTime(stall); return keys.add(key, value, ttl); } }, secret, url }), guarded = approvals.guard(tools, who);
+      const { id } = await asked(guarded, 'desk_delete', { id: 7 });
+      stall = stalled;
+      expect(await approvals.answer(id, 'ana', true)).toBe(false);
+      stall = 0;
+      expect((await asked(guarded, 'desk_delete', { id: 7 })).id).not.toBe(id);
+      expect(ran).toEqual([]);
+    }
+  } finally { vi.useRealTimers(); }
+});
+
 test('a yes is spent by a call that may have been done, and still stands for one that never left', async () => {
   vi.useFakeTimers();
   try {
