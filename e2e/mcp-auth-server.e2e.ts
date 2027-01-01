@@ -46,6 +46,8 @@ test('an assistant signs a person in through the app\'s own sign-in server, with
     clientInformation: () => kept.client as ReturnType<OAuthClientProvider['clientInformation']>, saveClientInformation: client => { kept.client = client; },
     tokens: () => kept.tokens as ReturnType<OAuthClientProvider['tokens']>, saveTokens: tokens => { kept.tokens = tokens; },
     saveCodeVerifier: verifier => { kept.verifier = verifier; }, codeVerifier: () => kept.verifier ?? '',
+    // A renewal that is refused makes an assistant forget its tokens and ask the person again.
+    invalidateCredentials: what => { if (what === 'tokens' || what === 'all') delete kept.tokens; },
     redirectToAuthorization: url => { kept.consent = url; } };
   const connect = () => {
     const transport = new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider, fetch: loopbackFetch });
@@ -91,4 +93,13 @@ test('an assistant signs a person in through the app\'s own sign-in server, with
   expect(renewed.status).toBe(200);
   expect(await auth.authorize(new Request(resource, { headers: { authorization: `Bearer ${access}` } }))).toMatchObject({ subject: 'user-7', scopes: ['mcp', 'offline_access'] });
   expect((await renew()).status).toBe(400);
+
+  // 6. The person removes the assistant in the app's settings. It is out at its next request, before its token's time is over, and can only ask to sign in again.
+  const who = await auth.authorize(new Request(resource, { headers: { authorization: `Bearer ${access}` } }));
+  if (who instanceof Response) throw new Error('not signed in');
+  await auth.signOut('user-7', String(who.claims.client));
+  kept.tokens = { ...held(), access_token: access };
+  const before = kept.consent;
+  await expect(connect().connected).rejects.toThrow(UnauthorizedError);
+  expect([kept.consent === before, kept.consent?.pathname, kept.tokens]).toEqual([false, '/authorize', undefined]);
 }, 30_000);
