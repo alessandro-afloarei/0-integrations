@@ -14,7 +14,7 @@ export type McpConfig = { name: string; version: string;
 const CODES = /^(?:param_missing|param_invalid|param_unknown|param_group_missing|args_invalid|cursor_invalid|from_invalid|value_blocked|tool_unknown)(?:: [\x20-\x7e]{0,200})?$/u;
 const shown = (error: unknown, tool: AgentTool | undefined) => {
   // Told only that it failed, a model makes the write again.
-  const unsure = (error instanceof ConnectRequired || hasOutcome(error)) && error.outcome === 'unknown' && tool?.kind !== 'read';
+  const unsure = hasOutcome(error) && error.outcome === 'unknown' && tool?.kind !== 'read';
   if (error instanceof ConnectRequired) {
     return `connect_required: ${error.provider} has to be connected first. Give the person this link, to sign in to it: ${error.url} Once they say it is done, ${unsure
       ? 'look whether this call was done before you make it again' : 'make this call again'}.`;

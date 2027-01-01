@@ -1,13 +1,17 @@
-import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/client';
+import { UnauthorizedError } from '@modelcontextprotocol/client';
 import { expect, onTestFinished, test } from 'vitest';
 import { mcpHandler } from '0-integrations/mcp';
 import { mcpAuthServer, type McpAuthServer } from '0-integrations/mcp-auth-server';
 import { memoryKeys } from '0-integrations/testing';
 import type { AgentTool } from '0-integrations/tools';
+import { assistant, REDIRECT } from './support/mcp.js';
 import { serve } from './support/serve.js';
 import { loopbackFetch } from './support/world.js';
 
-const ASSISTANT = 'https://assistant.kit.test/oauth/client.json', REDIRECT = 'http://127.0.0.1:9/callback';
+const ASSISTANT = 'https://assistant.kit.test/oauth/client.json';
+// What the consent page's own form sends, with the answer.
+const formOf = (html: string, decision: string) => new URLSearchParams([...[...html.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/gu)]
+  .map(([, key = '', value = '']): [string, string] => [key, value.replace(/&#(\d+);/gu, (_all, code: string) => String.fromCharCode(Number(code)))]), ['decision', decision]]);
 
 test('an assistant signs a person in through the app\'s own sign-in server, with nothing registered beforehand, and is then given that person\'s tools', async () => {
   const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' });
@@ -38,22 +42,8 @@ test('an assistant signs a person in through the app\'s own sign-in server, with
         : new Response(null, { status: 404 }));
     } });
 
-  // What the assistant keeps between the steps. It starts with nothing but the endpoint's address and its own published id.
-  const kept: { client?: unknown; tokens?: unknown; verifier?: string; consent?: URL } = {};
+  const { kept, connect } = assistant(resource, 'Kit Assistant', ASSISTANT);
   const held = () => kept.tokens as { access_token?: string; refresh_token?: string } | undefined;
-  const provider: OAuthClientProvider = { redirectUrl: REDIRECT, clientMetadataUrl: ASSISTANT,
-    clientMetadata: { client_name: 'Kit Assistant', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
-    clientInformation: () => kept.client as ReturnType<OAuthClientProvider['clientInformation']>, saveClientInformation: client => { kept.client = client; },
-    tokens: () => kept.tokens as ReturnType<OAuthClientProvider['tokens']>, saveTokens: tokens => { kept.tokens = tokens; },
-    saveCodeVerifier: verifier => { kept.verifier = verifier; }, codeVerifier: () => kept.verifier ?? '',
-    // A renewal that is refused makes an assistant forget its tokens and ask the person again.
-    invalidateCredentials: what => { if (what === 'tokens' || what === 'all') delete kept.tokens; },
-    redirectToAuthorization: url => { kept.consent = url; } };
-  const connect = () => {
-    const transport = new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider, fetch: loopbackFetch });
-    const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
-    return { transport, client, connected: client.connect(transport) };
-  };
 
   // 1. With no token the endpoint says where to sign in. The assistant finds the server and sends the person to it, naming itself by its address.
   const first = connect();
@@ -70,9 +60,7 @@ test('an assistant signs a person in through the app\'s own sign-in server, with
   const page = await browser(signIn.searchParams.get('return_to') ?? '');
   const html = await page.text();
   expect([page.status, html.includes('Kit Assistant'), html.includes('a program on this device')]).toEqual([200, true, true]);
-  const fields = [...html.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/gu)]
-    .map(([, key = '', value = '']): [string, string] => [key, value.replace(/&#(\d+);/gu, (_all, code: string) => String.fromCharCode(Number(code)))]);
-  const allowed = await browser(/<form method="post" action="([^"]+)"/u.exec(html)?.[1] ?? '', { method: 'POST', body: new URLSearchParams([...fields, ['decision', 'allow']]),
+  const allowed = await browser(/<form method="post" action="([^"]+)"/u.exec(html)?.[1] ?? '', { method: 'POST', body: formOf(html, 'allow'),
     headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.url } });
   const landed = new URL(allowed.headers.get('location') ?? '');
   expect([allowed.status, landed.origin + landed.pathname, landed.searchParams.get('iss')]).toEqual([303, REDIRECT, app.url]);
@@ -120,23 +108,13 @@ test('an assistant that publishes no document registers itself, and a person let
   const resource = `${app.url}/mcp`;
   made.auth = mcpAuthServer({ issuer: app.url, resource, secret: 'kit-secret-of-32-characters-or-more', keys: memoryKeys(), signInUrl: `${app.url}/login`, name: 'Kit app', registration: [REDIRECT],
     user: () => 'user-7', caller: () => '203.0.113.7', fetch: () => Promise.reject(new Error('nothing to read')) });
-  const kept: { client?: unknown; tokens?: unknown; verifier?: string; consent?: URL } = {};
-  const provider: OAuthClientProvider = { redirectUrl: REDIRECT,
-    clientMetadata: { client_name: 'Older Assistant', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
-    clientInformation: () => kept.client as ReturnType<OAuthClientProvider['clientInformation']>, saveClientInformation: client => { kept.client = client; },
-    tokens: () => kept.tokens as ReturnType<OAuthClientProvider['tokens']>, saveTokens: tokens => { kept.tokens = tokens; },
-    saveCodeVerifier: verifier => { kept.verifier = verifier; }, codeVerifier: () => kept.verifier ?? '', redirectToAuthorization: url => { kept.consent = url; } };
-  const connect = () => {
-    const transport = new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider, fetch: loopbackFetch }), client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
-    return { transport, client, connected: client.connect(transport) };
-  };
+  const { kept, connect } = assistant(resource, 'Older Assistant');
   const first = connect();
   await expect(first.connected).rejects.toThrow(UnauthorizedError);
   expect(paths).toContain('/register');
   const html = await (await loopbackFetch(kept.consent ?? '')).text();
   expect([html.includes('Older Assistant'), html.includes('nobody has checked it')]).toEqual([true, true]);
-  const fields = [...html.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/gu)].map(([, key = '', value = '']): [string, string] => [key, value.replace(/&#(\d+);/gu, (_all, code: string) => String.fromCharCode(Number(code)))]);
-  const allowed = await loopbackFetch(`${app.url}/authorize`, { method: 'POST', body: new URLSearchParams([...fields, ['decision', 'allow']]), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.url } });
+  const allowed = await loopbackFetch(`${app.url}/authorize`, { method: 'POST', body: formOf(html, 'allow'), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.url } });
   await first.transport.finishAuth(new URL(allowed.headers.get('location') ?? '').searchParams);
   const second = connect();
   await second.connected;

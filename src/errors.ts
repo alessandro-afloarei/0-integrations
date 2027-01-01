@@ -94,12 +94,13 @@ export class ResultBlocked extends Error {
 }
 
 /** @internal The errors a call can end with that say what became of it. */
-export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable =>
-  error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable;
+export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable | ConnectRequired =>
+  error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable || error instanceof ConnectRequired;
 /** @internal What an error from outside the call, such as that of a token's renewal, is to the call. It may be another call's too, so it is left as it is and is the cause. */
 export function withOutcome(error: unknown, outcome: Outcome): unknown {
   if (!hasOutcome(error) || error.outcome === outcome) return error;
   const copy = error instanceof ProviderHttpError ? new ProviderHttpError(error.code, error.status, error.detail, { retryAfterMs: error.retryAfterMs, requestId: error.requestId, outcome })
-    : error instanceof GrantRevoked ? new GrantRevoked(error.detail, outcome) : error instanceof RefreshBusy ? new RefreshBusy(outcome) : new SecretUnavailable(outcome);
+    : error instanceof GrantRevoked ? new GrantRevoked(error.detail, outcome) : error instanceof RefreshBusy ? new RefreshBusy(outcome)
+      : error instanceof ConnectRequired ? new ConnectRequired(error.provider, error.url, outcome) : new SecretUnavailable(outcome);
   return Object.assign(copy, { cause: error });
 }

@@ -1,10 +1,10 @@
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, onTestFinished, test } from 'vitest';
 import { toolApprovals } from '0-integrations/approvals';
 import { defineProvider } from '0-integrations/catalogue';
 import { mcpHandler } from '0-integrations/mcp';
 import { agentTools, searchTools } from '0-integrations/tools';
 import { keyConnect, KIT_USER, openApp } from './support/derive.js';
+import { openMcp } from './support/mcp.js';
 import { serve } from './support/serve.js';
 import { loopbackFetch, openWorld } from './support/world.js';
 
@@ -41,9 +41,7 @@ test.each(['auto', 'legacy'] as const)('an assistant of the %s protocol deletes 
     const question = /\/approve\/(\S+) /u.exec(said)?.[1] ?? '';
     return await (await loopbackFetch(`${server.url}/approve/${question}`, { headers: { [KIT_USER]: person }, ...(answer === undefined ? {} : { method: 'POST', body: answer }) })).json();
   };
-  const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { fetch: loopbackFetch }));
-  onTestFinished(() => client.close());
+  const client = await openMcp(`${server.url}/mcp`, mode);
   const run = async (name: string, ticket: number) => ((await client.callTool({ name: 'run_tool', arguments: { name, args: { id: ticket } } })).content as { text: string }[])[0]?.text ?? '';
 
   expect(await run('desk_tickets_get', 7)).toBe('{"id":7}');

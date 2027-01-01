@@ -3,7 +3,7 @@ import type { Entry, Operation, Param, Shape } from './catalogue.js';
 import type { Client } from './client.js';
 import { ConnectRequired, GrantRevoked, ProviderHttpError } from './errors.js';
 import type { Checkpoint } from './paging.js';
-import { bytesIn, isRead, isRecord } from './rules.js';
+import { bytesIn, isRead, isRecord, parseUrl } from './rules.js';
 
 export type ToolKind = 'read' | 'write' | 'delete';
 /** JSON Schema, as far as a tool's input needs it. */
@@ -75,7 +75,7 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E> | nul
     : new ConnectRequired(entry.name, connectUrl, refused?.outcome, refused && { cause: refused }));
   if (api === null && connectUrl === undefined) throw signIn();
   // A person is told to open it.
-  if (connectUrl !== undefined && !(URL.canParse(connectUrl) && ['https:', 'http:'].includes(new URL(connectUrl).protocol))) throw new TypeError('connect_url_invalid');
+  if (connectUrl !== undefined && !['https:', 'http:'].includes(parseUrl(connectUrl)?.protocol ?? '')) throw new TypeError('connect_url_invalid');
   // The entry is in the key, so two entries that name an operation alike cannot read each other's cursors.
   const key = cursorKey ? createHmac('sha256', cursorKey.secret).update(`${entry.id}\n${cursorKey.scope}`).digest() : randomBytes(32);
   const declared: Readonly<Record<string, Operation>> = entry.operations ?? {};

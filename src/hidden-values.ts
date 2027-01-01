@@ -16,12 +16,17 @@ const NO_ROOM = /\p{Default_Ignorable_Code_Point}/gu;
 const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 // A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
 // No writing has more than thirty marks on a letter, and putting a long run of them in order takes minutes: https://unicode.org/reports/tr15/#Stream_Safe_Text_Format
-const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
-  const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
+const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&commat;/giu, '@').replace(/&period;/giu, '.').replace(/&#(\d{1,7}|x[\da-f]{1,6});/giu, (all, digits: string) => {
+  const code = Number(digits.replace(/^x/iu, '0x'));
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
 }).replace(NO_ROOM, '').replace(/([\p{M}\uff9e\uff9f]{30})[\p{M}\uff9e\uff9f]+/gu, '$1').normalize('NFKC').replace(NO_ROOM, '');
 // For a name, a letter is the same with and without its accent.
 const unaccented = (text: string) => clear(text).replace(/\p{M}/gu, '').normalize('NFKD').replace(/\p{M}/gu, '');
+const says = (patterns: readonly RegExp[], text: string) => {
+  if (patterns.length === 0) return false;
+  const read = unaccented(text);
+  return patterns.some(each => each.test(read));
+};
 // A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
 const plain = (name: string) => unaccented(name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -100,13 +105,13 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
   const holds = (text: string) => { const read = clear(text); return find(text).length > 0 || (read !== text && find(read).length > 0); };
   // The name of a column, in a table written as text: alone on a line, or between commas, semicolons, tabs, bars or wide spaces.
-  const headed = (text: string) => clear(text).split(SIGNS).some(cell => names.has(plain(cell))) || cut.some(word => word.test(unaccented(text)));
+  const headed = (text: string) => clear(text).split(SIGNS).some(cell => names.has(plain(cell))) || says(cut, text);
   const counts = (value: number | { rawJSON: string }) => (typeof value === 'number' ? holds(String(value)) : holds(value.rawJSON) || holds(inDigits(value.rawJSON)));
-  const asks = (text: string) => words.some(word => word.test(unaccented(text)));
+  const asks = (text: string) => says(words, text);
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
   const filled = given.map(each => new RegExp(`${each.source}[^\\p{L}\\p{N},;|]*[\\p{L}\\p{N}]`, 'iu'));
-  const gives = (text: string) => given.some(each => each.test(unaccented(text)));
+  const gives = (text: string) => says(given, text);
   // A text that is a name and no more, or a path to it. In prose a dot ends a sentence, and one that gives the value, `SSN ....: 123`, is hidden by itself.
   const heads = (text: string) => names.has(plain(text)) || (!gives(text) && named(text, /[.[\]]+(?!\s)/u));
   // A record kept as text inside a record.
@@ -123,7 +128,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
       return bare(shown) === bare(text) ? text : shown;
     }
     // With something after its sign, `SSN:  123`, a name is no column's, however wide the space.
-    if (headed(text) && !filled.some(each => each.test(unaccented(text)))) throw new ResultBlocked();
+    if (headed(text) && !says(filled, text)) throw new ResultBlocked();
     if (gives(text)) return HIDDEN;
     const found = find(text), read = clear(text);
     // One that is there only as a person reads it has no place of its own in the text.
