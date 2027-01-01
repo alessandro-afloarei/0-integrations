@@ -47,7 +47,11 @@ function app(config: Partial<McpAuthServerConfig> = {}, documents: Record<string
     const who = await server.authorize(new Request(resource, { method: 'POST', headers: bearer === undefined ? {} : { authorization: `Bearer ${bearer}` } }));
     return who instanceof Response ? [who.status, who.headers.get('www-authenticate')] : who;
   };
-  return { auth, fetched, inits, handle, ask, answer, fieldsOf, token, landed, code, exchange, renew, check };
+  const revoke = async (form: Record<string, string> | string, init: RequestInit = {}) => {
+    const response = await handle(new Request(`${issuer}/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: typeof form === 'string' ? form : new URLSearchParams(form), ...init }));
+    return [response.status, await response.text()];
+  };
+  return { auth, revoke, fetched, inits, handle, ask, answer, fieldsOf, token, landed, code, exchange, renew, check };
 }
 // What a person reads on a page: its text, without the form's hidden fields.
 const read = async (response: Response) => (await response.text()).replace(/<form[\s\S]*<\/form>/u, '').replace(/<style>[\s\S]*<\/style>/u, '').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
@@ -60,7 +64,7 @@ test('a person signs in through the server and the assistant gets a token the en
   expect(await (await handle(new Request(auth.metadataUrl))).json()).toEqual({ resource: RESOURCE, authorization_servers: [ISSUER], bearer_methods_supported: ['header'], scopes_supported: ['mcp'] });
   const metadata = await handle(new Request('https://app.acme.test/.well-known/oauth-authorization-server/oauth'));
   expect(await metadata.json()).toEqual({ issuer: ISSUER,
-    authorization_endpoint: `${ISSUER}/authorize`, token_endpoint: `${ISSUER}/token`, response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+    authorization_endpoint: `${ISSUER}/authorize`, token_endpoint: `${ISSUER}/token`, revocation_endpoint: `${ISSUER}/revoke`, revocation_endpoint_auth_methods_supported: ['none'], response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true, scopes_supported: ['mcp', 'offline_access'] });
   // A request for the headers alone gets them, and no body.
@@ -475,4 +479,71 @@ test('settings that would not be safe are refused when they are given, and other
   for (const [method, path] of [['GET', '/'], ['GET', '/oauth'], ['GET', '/mcp'], ['POST', '/.well-known/oauth-authorization-server/oauth'], ['GET', '/.well-known/oauth-authorization-server'],
     ['GET', '/oauth/.well-known/oauth-authorization-server'], ['GET', '/oauth/authorize/'], ['GET', '/oauth/authorize/x'], ['GET', '//oauth/authorize'], ['GET', '/OAuth/authorize'],
     ['POST', '/oauth/token/']] as const) expect([path, await auth.handle(new Request(`https://app.acme.test${path}`, { method }))]).toEqual([path, null]);
+});
+
+test('a person ends one assistant\'s sign-ins at once, and can connect it again', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const other = 'https://other.test/client.json', redirect = 'https://other.test/cb';
+  const { auth, ask, answer, landed, code, exchange, renew, check } = app({}, { [other]: { client_id: other, client_name: 'Other', redirect_uris: [redirect] } });
+  const signIn = async () => (await exchange(await code())).body;
+  const first = await signIn(), second = await signIn(), pending = await code();
+  const theirs = (await exchange(landed(await answer(await ask({ ...ASKED, client_id: other, redirect_uri: redirect }))).code ?? '', { client_id: other, redirect_uri: redirect })).body;
+  const rui = (await exchange(landed(await answer(await ask(ASKED, 'rui'), 'allow', 'rui')).code ?? '')).body;
+  const good = async (token?: string) => !Array.isArray(await check(token));
+  for (const { access_token: token } of [first, second, theirs, rui]) expect(await good(token)).toBe(true);
+
+  vi.advanceTimersByTime(1000);
+  await auth.signOut('user-7', CLIENT);
+  // Every sign-in of theirs in it, one under way too, and no one else's nor another assistant's.
+  for (const { access_token: token, refresh_token: refresh } of [first, second]) {
+    expect(await check(token)).toEqual([401, expect.stringContaining('error="invalid_token"')]);
+    expect(await renew(refresh ?? '')).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+  }
+  expect(await exchange(pending)).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+  expect([await good(theirs.access_token), await good(rui.access_token)]).toEqual([true, true]);
+  expect((await renew(theirs.refresh_token ?? '', other)).status).toBe(200);
+
+  // They connect it again, and what it renews stays good. Ended a second time, the new one goes too.
+  vi.advanceTimersByTime(1000);
+  const again = await signIn(), renewed = (await renew(again.refresh_token ?? '')).body;
+  expect([await good(again.access_token), await good(renewed.access_token), await good(first.access_token)]).toEqual([true, true, false]);
+  vi.advanceTimersByTime(1000);
+  await Promise.all([auth.signOut('user-7', CLIENT), auth.signOut('user-7', CLIENT)]);
+  expect([await good(renewed.access_token), (await renew(renewed.refresh_token ?? '')).status, await good(rui.access_token)]).toEqual([false, 400, true]);
+});
+
+test('an assistant gives its own sign-in back, and learns nothing from the answer', async () => {
+  const { handle, revoke, code, exchange, renew } = app();
+  const { body } = await exchange(await code()), kept = await exchange(await code()), token = body.refresh_token ?? '';
+  for (const form of [{ token, client_id: 'https://other.test/client.json' }, { token: 'made-up.token', client_id: CLIENT }, { token: 'x', client_id: CLIENT }]) expect(await revoke(form)).toEqual([200, '']);
+  const next = (await renew(token)).body.refresh_token ?? '';
+  expect(next).not.toBe('');
+  expect(await revoke({ token: next, token_type_hint: 'refresh_token', client_id: CLIENT })).toEqual([200, '']);
+  expect((await renew(next)).status).toBe(400);
+  expect((await renew(kept.body.refresh_token ?? '')).status).toBe(200);
+  for (const form of [{ token }, { client_id: CLIENT }, `token=a&token=b&client_id=${encodeURIComponent(CLIENT)}`]) expect(await revoke(form)).toEqual([400, '{"error":"invalid_request"}']);
+  expect((await revoke({ token, client_id: CLIENT }, { headers: { 'content-type': 'application/json' } }))[0]).toBe(400);
+  const preflight = await handle(new Request(`${ISSUER}/revoke`, { method: 'OPTIONS' }));
+  expect([preflight.status, preflight.headers.get('access-control-allow-origin')]).toEqual([204, '*']);
+});
+
+test('the pages take the app\'s look and the person\'s language, and never lose what the person is asked about', async () => {
+  const words = { title: 'Permettere a un assistente di usare il tuo account {app}?', asks: '{assistant} vuole agire per te in {app}.', says: 'Dice chi \u00e8 su {host}, a {id}.', back: 'Tornerai a {redirect}.', allow: 'Consenti', deny: '<b>Nega</b>',
+    unknownTitle: 'Questo assistente non pu\u00f2 farti accedere', unknown: 'Richiesta non valida ({code}).' };
+  const { ask, answer } = app({ name: 'A&B {host}', page: async request => { await Promise.resolve(); return request.headers.get('x-user') === 'user-7' ? { lang: 'it', css: 'body{color:teal}</style><script>alert(1)</script>', words } : {}; } });
+  const consent = await ask(), text = await consent.clone().text();
+  expect(await read(new Response(text.replace(/<title>[\s\S]*<\/title>/u, '')))).toContain(`Permettere a un assistente di usare il tuo account A&#38;B {host}? Kit Assistant vuole agire per te in A&#38;B {host}. Dice chi \u00e8 su assistant.test , a ${CLIENT}. Tornerai a assistant.test .`);
+  expect(text).toContain('<html lang="it">');
+  expect(text).toContain('body{color:teal}<\\/style>');
+  expect(text.match(/<\/style>/gu)).toHaveLength(1);
+  expect(text).toContain('value="allow">Consenti</button>');
+  expect(text).toContain('value="deny">&#60;b&#62;Nega&#60;/b&#62;</button>');
+  expect((await answer(consent)).status).toBe(303);
+  expect(await read(await ask({ ...ASKED, response_type: 'token' }))).toContain('Richiesta non valida (unsupported_response_type).');
+  // What has no words of its own, and who has no look of their own, read it in English.
+  expect(await read(await answer(await ask(), 'allow', 'user-7', { consent: 'x' }))).toContain('This page has expired');
+  expect(await read(await ask(ASKED, 'rui'))).toContain('wants to act for you in');
+  for (const [key, lost] of [['asks', 'Someone wants to act for you in {app}.'], ['back', 'You will be sent back.'], ['says', 'It is {host}.'], ['title', 'Allow {app} and {id}?']] as const) {
+    await expect(app({ page: () => ({ words: { [key]: lost } }) }).ask()).rejects.toThrow(new TypeError(`page_words_invalid: ${key}`));
+  }
 });
