@@ -258,9 +258,9 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
   async function revocation(request: Request): Promise<Response> {
     const form = await formOf(request), given = form?.get('token') ?? '', client = form?.get('client_id') ?? '';
     if (!form || repeated(form, ['token', 'client_id']) || given === '' || client === '') return tokenError('invalid_request');
-    const { family, grant } = await signInOf(given);
-    // Only for the token that is good now: its beginning alone, or one that was replaced, ends nothing here.
-    if (isRecord(grant) && grant.client === client && same(grant.current ?? '', sign('refresh-token', given))) await keys.take(kept('refresh', family));
+    const { family, record, grant } = await signInOf(given);
+    // Only for the token that is good now: its beginning alone, or one that was replaced, ends nothing here. So is one that is being replaced at this moment.
+    if (record !== null && isRecord(grant) && grant.client === client && same(grant.current ?? '', sign('refresh-token', given))) await keys.take(kept('refresh', family), record);
     return new Response(null, { status: 200, headers: OPEN });
   }
   async function token(request: Request): Promise<Response> {
@@ -324,7 +324,8 @@ export function mcpAuthServer({ issuer, resource, secret, keys, user, signInUrl,
     },
     authorize: checked,
     async signOut(subject, client) {
-      await keys.add(unmarkedEnd(subject, client), '', REFRESH_TTL_S);
+      // Kept as long as a mark: one of these that was being renewed just now is stored after this, and must not outlast it.
+      await keys.add(unmarkedEnd(subject, client), '', MARK_TTL_S);
       await keys.take(markAt(subject, client));
     } };
 }

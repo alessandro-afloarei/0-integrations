@@ -522,29 +522,45 @@ test('a sign-in that was ended stays ended while another is being ended', async 
 });
 
 test('a sign-in from before they could be ended goes on, and can be ended too', async () => {
-  const keys = memoryKeys(), { auth, renew, check } = app({ keys });
+  const keys = memoryKeys(), late: (() => Promise<unknown>)[] = [];
+  const { auth, renew, check } = app({ keys: { ...keys, add: async (name, value, ttl) => { if (name.startsWith('mcp-auth:refresh:')) await late.shift()?.(); return keys.add(name, value, ttl); } } });
   // As the version before wrote them, with no mark.
   const key = createHmac('sha256', SECRET).update(JSON.stringify([ISSUER, RESOURCE])).digest(), sign = (purpose: string, text: string) => createHmac('sha256', key).update(`${purpose}\n${text}`).digest('base64url');
   const body = Buffer.from(JSON.stringify({ sub: 'user-7', aud: RESOURCE, client: CLIENT, scope: 'mcp', exp: Math.floor(Date.now() / 1000) + 900 })).toString('base64url'), access = `${body}.${sign('access', body)}`;
   const old = async (family: string) => { await keys.add(`mcp-auth:refresh:${sign('refresh', family)}`, JSON.stringify({ subject: 'user-7', client: CLIENT, scope: 'mcp', current: sign('refresh-token', `${family}.x`) }), 60); return `${family}.x`; };
   expect(await check(access)).toMatchObject({ subject: 'user-7' });
-  const renewed = (await renew(await old('one'))).body, idle = await old('two');
+  const renewed = (await renew(await old('one'))).body, idle = await old('two'), slow = await old('three');
   expect(await check(renewed.access_token)).toMatchObject({ subject: 'user-7' });
-  await auth.signOut('user-7', CLIENT);
+  // One is being renewed at that moment, and its new token is stored after the sign-out. It stays ended, a month later too.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  late.push(async () => { await auth.signOut('user-7', CLIENT); vi.setSystemTime(Date.now() + 60_000); });
+  const after = (await renew(slow)).body;
+  expect(await check(after.access_token)).toMatchObject([401, {}]);
+  const start = Date.now();
+  vi.setSystemTime(start + 2_591_970_000);
+  expect((await renew(after.refresh_token ?? '')).status).toBe(400);
+  vi.setSystemTime(start);
   expect([await check(access), await check(renewed.access_token)]).toMatchObject([[401, {}], [401, {}]]);
   expect([(await renew(renewed.refresh_token ?? '')).status, (await renew(idle)).status]).toEqual([400, 400]);
 });
 
 test('an assistant gives its own sign-in back, and learns nothing from the answer', async () => {
-  const { handle, revoke, code, exchange, renew } = app();
+  const keys = memoryKeys(), late: (() => Promise<unknown>)[] = [];
+  const { handle, revoke, code, exchange, renew } = app({ keys: { ...keys, take: async (name, value) => { await late.shift()?.(); return keys.take(name, value); } } });
   const { body } = await exchange(await code()), kept = await exchange(await code()), token = body.refresh_token ?? '';
   for (const form of [{ token, client_id: 'https://other.test/client.json' }, { token: 'made-up.token', client_id: CLIENT }, { token: 'x', client_id: CLIENT }, { token: `${token.split('.')[0] ?? ''}.made-up`, client_id: CLIENT }]) expect(await revoke(form)).toEqual([200, '']);
   const next = (await renew(token)).body.refresh_token ?? '';
   expect(next).not.toBe('');
   // Nor does one that was replaced.
   expect(await revoke({ token, client_id: CLIENT })).toEqual([200, '']);
-  expect(await revoke({ token: next, token_type_hint: 'refresh_token', client_id: CLIENT })).toEqual([200, '']);
-  expect((await renew(next)).status).toBe(400);
+  // Nor does one that is replaced while it is being given back: the new one goes on.
+  let newest = '';
+  late.push(async () => { newest = (await renew(next)).body.refresh_token ?? ''; });
+  expect(await revoke({ token: next, client_id: CLIENT })).toEqual([200, '']);
+  newest = (await renew(newest)).body.refresh_token ?? '';
+  expect(newest).not.toBe('');
+  expect(await revoke({ token: newest, token_type_hint: 'refresh_token', client_id: CLIENT })).toEqual([200, '']);
+  expect((await renew(newest)).status).toBe(400);
   expect((await renew(kept.body.refresh_token ?? '')).status).toBe(200);
   for (const form of [{ token }, { client_id: CLIENT }, `token=a&token=b&client_id=${encodeURIComponent(CLIENT)}`]) expect(await revoke(form)).toEqual([400, '{"error":"invalid_request"}']);
   expect((await revoke({ token, client_id: CLIENT }, { headers: { 'content-type': 'application/json' } }))[0]).toBe(400);
