@@ -24,8 +24,7 @@ Give at least one. Rules that would hide nothing throw `hidden_values_missing`.
 - **A hidden field's value becomes `[hidden]`**, at any depth, and whatever is under it goes with it. The model sees that there is one and that it may not read it.
 - **A hidden value becomes `[hidden]` inside its text**, and the rest of the text stays. Full-width digits, signs that take no room, and the codes of a web address or a page (`ana%40example.com`) do not get one past: the whole text is then hidden.
 - **Records kept as JSON text** inside a record are read the same way. Any other text that gives a hidden field a value, such as `Salary: 4000`, `salary=4000` or `<salary>4000</salary>`, is hidden whole.
-- **A field given as a pair**, `{ name: 'salary', value: '4000' }`, is hidden whole.
-- **When in doubt, nothing is shown.** A table names its columns in one place and has the values in another, so a result that has `salary` as a column's name, in a list, on its own or in a CSV text, throws [`ResultBlocked`](errors.md). So does a field whose name holds a hidden value, and anything that is not plain JSON data.
+- **When in doubt, nothing is shown.** A table names its columns in one place and has the values in another, so a result in which `salary` is itself a value throws [`ResultBlocked`](errors.md): in a list of columns, at the head of a CSV text, or as `{ name: 'salary', value: '4000' }`. So does a field whose name holds a hidden value, and anything that is not plain JSON data.
 
 `ResultBlocked` means that the call was made. [`mcpHandler`](mcp.md) says so to the assistant, for it not to write again.
 
@@ -45,6 +44,7 @@ Hide first, then [`searchTools`](tools.md#many-connections-two-tools), so that t
 ## Limits to know
 
 - **Name a field as the provider does.** HubSpot calls a customer's own field by its internal name, and a label in your app is another word. Look at a real record first.
+- **A table with single spaces between its columns** is not seen as one.
 - **A common word hides a lot.** A `fields` of `email` or `name` also matches a record whose type is "email", and holds its whole result back.
 - **It knows names and patterns, not meaning.** A note that says "she earns 4,000" is shown, unless a pattern of yours finds it. So is a card number cut in two fields, or a value that was encoded twice or in base64.
 - **`card` and `iban` check the check digits**, so a mistyped number is not hidden, and a long id can pass for a card by chance.
