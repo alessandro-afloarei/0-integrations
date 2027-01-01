@@ -12,15 +12,16 @@ export type HiddenValues = {
 const SIGNS = /[,;|\t\r\n]| {2,}/u, HIDDEN = '[hidden]', MAX_DEPTH = 100;
 type Found = readonly [start: number, end: number];
 type Finder = (text: string) => Found[];
+const NO_ROOM = /\p{Default_Ignorable_Code_Point}/gu;
 const decoded = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
 // A text as a person or a browser reads it: what an address or a page writes in code is its sign, a full-width digit is a digit, and a sign that takes no room is not there.
 // No writing has more than thirty marks on a letter, and putting a long run of them in order takes minutes: https://unicode.org/reports/tr15/#Stream_Safe_Text_Format
 const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
   const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
-}).replace(/([\p{M}\uff9e\uff9f]{30})[\p{M}\uff9e\uff9f]+/gu, '$1').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+}).replace(NO_ROOM, '').replace(/([\p{M}\uff9e\uff9f]{30})[\p{M}\uff9e\uff9f]+/gu, '$1').normalize('NFKC').replace(NO_ROOM, '');
 // For a name, a letter is the same with and without its accent.
-const unaccented = (text: string) => clear(text).normalize('NFKD').replace(/\p{M}/gu, '');
+const unaccented = (text: string) => clear(text).replace(/\p{M}/gu, '').normalize('NFKD').replace(/\p{M}/gu, '');
 // A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
 const plain = (name: string) => unaccented(name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -104,7 +105,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   const asks = (text: string) => words.some(word => word.test(unaccented(text)));
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
-  const filled = given.map(each => new RegExp(`${each.source}\\s*\\S`, 'iu'));
+  const filled = given.map(each => new RegExp(`${each.source}\\s*[^\\s,;|]`, 'iu'));
   const gives = (text: string) => given.some(each => each.test(unaccented(text)));
   // A text that is a name and no more, or a path to it. In prose a dot ends a sentence, and one that gives the value, `SSN ....: 123`, is hidden by itself.
   const heads = (text: string) => names.has(plain(text)) || (!gives(text) && named(text, /[.[\]]+(?!\s)/u));

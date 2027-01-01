@@ -33,7 +33,7 @@ test('where it cannot be told which value is meant, the whole result is held bac
   for (let at = 0; at < 102; at += 1) deep = { deep };
   const columns = { columns: [{ name: 'ssn', type: 'text', defaultValue: null }, { name: 'city' }], rows: [['123', 'Porto']] };
   for (const result of [columns, [['city', 'SSN'], ['Porto', '123']], { headers: ['ssn'], rows: [['123']] }, { [`card ${CARD}`]: 1 }, { at: new Date(0) }, { n: 1n }, { f: () => 1 }, new Map(), new Uint8Array(2), deep,
-    { raw: '{"headers":["ssn"]}' }, { columns: [{ name: 'ssn', values: ['123'] }], rows: [['123']] }, 'ssn,city\n123,Porto', { header: 'city\tSSN', rows: ['Porto\t123'] }, 'Export\r\n"city";"s.s.n."\r\n"Porto";"123"', '| city | ssn |\n| Porto | 123 |', 'ssn\r\n123', 'city   ssn\nPorto  123', '**SSN** | city', { headers: ['SSN:'], rows: [['123']] }, { headers: ['properties.ssn'], rows: [['123']] }, { header: 'City\tSSN:', rows: ['Porto\t123'] }, [{ name: 'ssn', value: '123' }], { columns: [{ name: 'ssn', value: null }], rows: [['123']] }, { columns: [{ label: 'SSN', value: 'ssn' }] }]) {
+    { raw: '{"headers":["ssn"]}' }, { columns: [{ name: 'ssn', values: ['123'] }], rows: [['123']] }, 'ssn,city\n123,Porto', { header: 'city\tSSN', rows: ['Porto\t123'] }, 'Export\r\n"city";"s.s.n."\r\n"Porto";"123"', '| city | ssn |\n| Porto | 123 |', 'ssn\r\n123', 'city   ssn\nPorto  123', '**SSN** | city', { headers: ['SSN:'], rows: [['123']] }, { headers: ['properties.ssn'], rows: [['123']] }, { header: 'City\tSSN:', rows: ['Porto\t123'] }, { header: 'SSN:,City', rows: ['123,Porto'] }, { header: '| SSN: | City |', rows: ['| 123 | Porto |'] }, [{ name: 'ssn', value: '123' }], { columns: [{ name: 'ssn', value: null }], rows: [['123']] }, { columns: [{ label: 'SSN', value: 'ssn' }] }]) {
     await expect(shown(result, { fields: ['ssn'], values: ['card'] })).rejects.toBeInstanceOf(ResultBlocked);
   }
 });
@@ -71,6 +71,7 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
   }
   // Nor does a name with marks of its own, on a run of those marks.
   expect(await shown(`n${'\u0303\u0323'.repeat(100_000)}x`, { fields: ['\u0928\u093e\u092e', 'x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
+  expect(await shown(`x${`${'\u0303\u0323'.repeat(15)}\u200b`.repeat(6000)}`, { fields: ['ssn'] })).toBeTypeOf('string');
   expect(await shown(`x${'\uff9e\u0323'.repeat(100_000)}`, { fields: ['ssn'] })).toBeTypeOf('string');
   expect(await shown(`x${'\u0323'.repeat(100_000)}`, { fields: ['x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
   expect(performance.now() - started).toBeLessThan(15_000);
