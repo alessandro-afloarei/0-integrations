@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Keys } from './credentials.js';
 import { ApprovalDenied, ApprovalRequired, ConnectRequired, hasOutcome } from './errors.js';
+import { sorted } from './paging.js';
 import { isRecord, parseJson } from './rules.js';
 import type { AgentTool, ToolKind } from './tools.js';
 import { decrypt, encrypt, type Sealed } from './vault.js';
@@ -26,10 +27,6 @@ const ASKED_TTL_S = 3600, ANSWER_TTL_S = 600, MAX_ARGS = 65_536;
 // The encryption's own record of its keys: there is one here.
 const SEALED = { kekVersion: 1, dekVersion: 1, format: 2 } as const;
 type Kept = AskedCall & { nonce: string; person: string; answer?: 'yes' | 'no'; until?: number };
-
-// The same call whatever order its fields come in.
-const sorted = (value: unknown): unknown => (Array.isArray(value) ? value.map(sorted)
-  : isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value);
 
 /**
  * Asks a person before an agent's risky call runs. The first such call throws `ApprovalRequired` with a link to your page. Once the person said yes there,
@@ -60,7 +57,8 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
     const { required = [], properties = {}, additionalProperties } = tool.inputSchema;
     for (const name of required) if (args[name] === undefined) throw new TypeError(`param_missing: ${name}`);
     for (const name of Object.keys(args)) if (additionalProperties === false && !Object.hasOwn(properties, name)) throw new TypeError(`param_unknown: ${name}`);
-    const text = JSON.stringify(sorted(args));
+    // The same call whatever order its fields come in.
+    const text = JSON.stringify(args, sorted);
     if (text.length > MAX_ARGS) throw new TypeError('args_invalid');
     const retried = () => {
       if (!again) throw new Error('approval_busy');
@@ -76,8 +74,8 @@ export function toolApprovals({ keys, secret, url }: ApprovalsConfig): Approvals
     const { kept } = found;
     if (kept.answer === undefined) throw question(name, kept);
     if (kept.answer === 'no') throw new ApprovalDenied(tool.name);
-    // Taken before it runs, so of two at the same moment one runs and the other is asked about again.
-    if (await keys.take(at(name), found.text) === null) return retried();
+    // Taken before it runs, so of two at the same moment one runs and the other is asked about again. The store counts in whole seconds, so the time of the yes is looked at too.
+    if (await keys.take(at(name), found.text) === null || Date.now() >= (kept.until ?? 0)) return retried();
     try { return await tool.execute(kept.args, options); } catch (error) {
       // What never left was not done, so the yes still stands for what is left of its time.
       const left = Math.ceil(((kept.until ?? 0) - Date.now()) / 1000);

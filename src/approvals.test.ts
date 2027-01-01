@@ -108,6 +108,16 @@ test('a yes is spent by a call that may have been done, and still stands for one
     await expect(call(guarded, 'desk_delete', { id: 7 })).rejects.toBe(error);
     vi.advanceTimersByTime(11_000);
     await asked(guarded, 'desk_delete', { id: 7 });
+    // Nor a moment longer, where what is left is less than the store can count.
+    error = undefined;
+    vi.advanceTimersByTime(600_000);
+    await allow();
+    error = new ConnectRequired('Desk', 'https://app.test/connect');
+    vi.advanceTimersByTime(599_999);
+    await expect(call(guarded, 'desk_delete', { id: 7 })).rejects.toBe(error);
+    error = undefined;
+    vi.advanceTimersByTime(501);
+    await asked(guarded, 'desk_delete', { id: 7 });
     // A question waits an hour.
     const { id } = await asked(guarded, 'desk_update', { id: 1 });
     vi.advanceTimersByTime(3_601_000);
