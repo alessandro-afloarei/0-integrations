@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { pipedrive } from './catalogue/pipedrive.js';
 import { signInWith } from './catalogue.js';
 import { client } from './client.js';
-import { ProviderHttpError } from './errors.js';
+import { ConnectRequired, ProviderHttpError } from './errors.js';
 import { mcpHandler } from './mcp.js';
 import { fakePipedrive } from './pipedrive/fake.js';
 import { fakeFetch } from './testing.js';
@@ -146,4 +146,13 @@ test('a model is told when a write may have been done, and only then', async () 
   const said = await Promise.all(tools.map(async ({ name }) => (await mcp.callTool({ name, arguments: {} })).content));
   const unsure = [{ type: 'text', text: 'unavailable: it may have been done, so look before you do it again' }];
   expect(said).toEqual([unsure, unsure, [{ type: 'text', text: 'request_failed' }], [{ type: 'text', text: 'unavailable' }]]);
+});
+
+test('a model is given the link for a person to connect the provider, and what to do once they have', async () => {
+  const failing = (name: string, kind: AgentTool['kind'], outcome?: 'unknown') => tool(name, kind, () => Promise.reject(new ConnectRequired('Desk', 'https://app.test/connect', outcome)));
+  const tools = [failing('missing', 'write'), failing('unsure', 'write', 'unknown'), failing('read', 'read', 'unknown')];
+  const { mcp } = await connect(mcpHandler({ name: 'acme', version: '2.0.0' }), () => tools, 'auto');
+  const said = await Promise.all(tools.map(async ({ name }) => ((await mcp.callTool({ name, arguments: {} })).content as { text: string }[])[0]?.text));
+  const link = 'connect_required: Desk has to be connected first. Give the person this link, to sign in to it: https://app.test/connect Once they say it is done, ';
+  expect(said).toEqual([`${link}make this call again.`, `${link}look whether this call was done before you make it again.`, `${link}make this call again.`]);
 });

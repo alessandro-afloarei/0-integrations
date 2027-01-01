@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { hasOutcome } from './errors.js';
+import { ConnectRequired, hasOutcome } from './errors.js';
 import type { AgentTool } from './tools.js';
 
 export type McpConfig = { name: string; version: string;
@@ -14,7 +14,12 @@ export type McpConfig = { name: string; version: string;
 const CODES = /^(?:param_missing|param_invalid|param_unknown|param_group_missing|args_invalid|cursor_invalid|from_invalid|tool_unknown)(?:: [\x20-\x7e]{0,200})?$/u;
 const shown = (error: unknown, tool: AgentTool | undefined) => {
   // Told only that it failed, a model makes the write again.
-  if (hasOutcome(error)) return error.outcome === 'unknown' && tool?.kind !== 'read' ? `${error.message}: it may have been done, so look before you do it again` : error.message;
+  const unsure = (error instanceof ConnectRequired || hasOutcome(error)) && error.outcome === 'unknown' && tool?.kind !== 'read';
+  if (error instanceof ConnectRequired) {
+    return `connect_required: ${error.provider} has to be connected first. Give the person this link, to sign in to it: ${error.url} Once they say it is done, ${unsure
+      ? 'look whether this call was done before you make it again' : 'make this call again'}.`;
+  }
+  if (hasOutcome(error)) return unsure ? `${error.message}: it may have been done, so look before you do it again` : error.message;
   return error instanceof TypeError && CODES.test(error.message) ? error.message : 'tool_failed';
 };
 

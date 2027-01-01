@@ -14,10 +14,10 @@ const mcp = mcpHandler({ name: 'acme', version: '1.0.0' });
 export async function POST(request: Request): Promise<Response> {
   const owner = await userOf(request); // your own check of who is calling
   if (!owner) return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer' } });
-  const connectionId = await connectionOf(owner); // the HubSpot connection your app stored for them
-  const api = await app.open(hubspot, connectionId, owner);
-  if (!api) return new Response(null, { status: 403 });
-  return mcp(request, agentTools(hubspot, api, { cursorKey: { secret: process.env.CURSOR_SECRET ?? '', scope: connectionId } }));
+  const connectionId = await connectionOf(owner); // the HubSpot connection your app stored for them, if they made one
+  const api = connectionId ? await app.open(hubspot, connectionId, owner) : null;
+  return mcp(request, agentTools(hubspot, api, { connectUrl: 'https://app.example.com/settings/integrations',
+    cursorKey: { secret: process.env.CURSOR_SECRET ?? '', scope: connectionId ?? 'none' } }));
 }
 ```
 
@@ -34,6 +34,7 @@ export async function POST(request: Request): Promise<Response> {
 - **`tools/list`** has each tool's `name`, `description` and `inputSchema`, with `readOnlyHint` for a `read`. A `write` and a `delete` both carry `destructiveHint`, since an update can overwrite what was there, so a client can ask its user before either.
 - **`tools/call`** answers with the JSON of the tool's result as text.
 - **A failed call** is a result marked `isError`, with the error's code as text, such as `param_missing: id`, `rate_limited` or `tool_unknown: <name>`. A write or a deletion that [may have been done](errors.md#was-it-done) all the same says so after the code, for the model to look before it does it again. Only the library's own errors and the codes of a caller's mistake are shown. Any other failure, from your database or from a bug, is `tool_failed` with nothing of its message. `onError` gets every one of them whole.
+- **A missing sign-in** is a failed call too, `connect_required`, where you gave the tools a [`connectUrl`](tools.md#a-sign-in-that-is-missing). The answer tells the assistant to give the person that link, and to make the call again once they have connected. The tools it listed before stay the same, so it has nothing to set up again.
 - **Only what you gave.** A tool that is not in the list for that request cannot be called.
 
 ## Protocol

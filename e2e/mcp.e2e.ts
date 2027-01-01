@@ -60,3 +60,37 @@ test.each(['auto', 'legacy'] as const)('an MCP client of the %s protocol reads a
   expect(await call('run_tool', { name: 'pipedrive_persons_list', args: { cursor: 'x.{"page":"2"}' } })).toEqual({ answer: 'cursor_invalid' });
   await client.close();
 });
+
+test.each(['auto', 'legacy'] as const)('an assistant of the %s protocol gets a link where a sign-in is missing or no longer good, and its call works once the person used it', async mode => {
+  const world = await openWorld(), pipedriveKey = signInWith(pipedrive, 'key'), app = await openApp(world, [pipedriveKey]);
+  const persons = [{ id: 1, name: 'Ana Lima' }], accountWith = (apiToken: string) => { world.serve(fakePipedrive({ companyDomain: 'kit', apiToken, persons })); };
+  accountWith('kit-token');
+  const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' }), connectUrl = `${app.url}/settings?provider=pipedrive`;
+  const server = await serve(async request => {
+    const [row] = await app.store.connections.list(app.owner.tenantId, app.owner.ownerId);
+    const api = row ? await app.jobs.open(pipedriveKey, row.id, app.owner) : null;
+    return mcp(request, agentTools(pipedriveKey, api, { operations: ['persons.list'], connectUrl }));
+  });
+  onTestFinished(async () => {
+    await server.close();
+    await Promise.all([app.close(), world.close()]);
+  });
+  const client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode } });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { fetch: loopbackFetch }));
+  onTestFinished(() => client.close());
+  // The assistant lists the tools once, before anything is connected, and never again.
+  expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(['pipedrive_persons_list']);
+  const people = async () => ((await client.callTool({ name: 'pipedrive_persons_list', arguments: {} })).content as { text: string }[])[0]?.text;
+  const found = JSON.stringify({ records: persons, cursor: null });
+
+  expect(await people()).toContain(`connect_required: Pipedrive has to be connected first. Give the person this link, to sign in to it: ${connectUrl} `);
+  const { connection } = await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token' });
+  expect(await people()).toBe(found);
+
+  // Their key is replaced at the provider: the same link, and the same connection once they gave the new one.
+  accountWith('kit-token-2');
+  expect(await people()).toContain(connectUrl);
+  expect((await app.store.connections.list(app.owner.tenantId, app.owner.ownerId)).map(({ id, status }) => [id, status])).toEqual([[connection, 'needs_reauth']]);
+  expect(await keyConnect(app, pipedriveKey, { companyDomain: 'kit', apiToken: 'kit-token-2' })).toMatchObject({ status: 201, connection });
+  expect(await people()).toBe(found);
+});

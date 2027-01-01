@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- **An assistant sends a person to connect what is missing.** `agentTools(entry, api, { connectUrl })` takes the page of your app where a person connects a provider. A call without a connection, or with a sign-in
+  the provider no longer accepts, then throws `ConnectRequired` with that link, and `mcpHandler` tells the assistant to pass it on and to call again afterwards. The tools are the same before there is a
+  connection: give `null` in place of the client. See the [tools guide](docs/modules/tools.md#a-sign-in-that-is-missing).
 - **`disconnect()` no longer answers `false` for a connection that is still there.** When a token refresh or a reconnect saves a new grant while it runs, it now throws
   `ConnectionChanged`, from `0-integrations/errors`; `false` means only that this owner has no such connection. Before, an app that took `false` for "gone" could
   tell a person so while the account was connected, or delete a user and leave the new grant unrevoked. Catch it and call `disconnect` again. The HTTP route
