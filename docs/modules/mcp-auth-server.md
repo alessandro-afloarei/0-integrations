@@ -106,7 +106,7 @@ registration: ['https://assistant.example.com/oauth/callback', 'http://127.0.0.1
 
 ## A limit on requests
 
-`caller` says who a request comes from, and each caller can then send ten requests a second to the server's addresses, and a hundred at once. Past that they get `429` with `retry-after`, and a person gets a page that says to wait.
+`caller` says who a request comes from, and each caller can then send ten requests a second to the server's addresses, or up to a hundred in a burst after a pause. It limits how often they ask, not how many requests are being answered at one time. Past it they get `429` with `retry-after`, and a person gets a page that says to wait.
 
 ```ts
 caller: request => request.headers.get('x-real-ip'), // what your own proxy writes, never what a visitor can

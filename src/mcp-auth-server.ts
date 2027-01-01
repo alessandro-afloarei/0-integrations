@@ -45,8 +45,8 @@ export type McpAuthServer = McpAuth & {
 
 const CODE_TTL_S = 60, ACCESS_TTL_S = 900, REFRESH_TTL_S = 2_592_000, MARK_TTL_S = 315_360_000, CONSENT_TTL_S = 600, CLIENT_FRESH_MS = 300_000, CLIENT_RETRY_MS = 60_000, CLIENT_STALE_MS = 3_600_000,
   CLIENT_TIMEOUT_MS = 5000, MAX_CLIENT_BYTES = 65_536, MAX_CLIENTS = 64, READS_A_MINUTE = 10, MAX_READERS = 4096, MAX_FORM_BYTES = 65_536, MAX_ASKED_BYTES = 32_768, MAX_REDIRECTS = 2000,
-  // Ten requests a second from one caller, and a hundred at once.
-  CALL_MS = 100, BURST_MS = 10_000;
+  // Ten requests a second from one caller, and a hundred in a burst: the last of them is this far ahead of its turn.
+  CALL_MS = 100, BURST_MS = 9900;
 // RFC 7636: what a client proves a code with, and the hash of it that it sent first.
 const VERIFIER = /^[\w.~-]{43,128}$/u, CHALLENGE = /^[\w-]{43}$/u;
 const ASKED = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];

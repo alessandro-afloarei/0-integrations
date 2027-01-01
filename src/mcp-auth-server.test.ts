@@ -647,7 +647,7 @@ test('one caller can send only so many requests, and the others are not held up'
   vi.useFakeTimers({ toFake: ['Date'] });
   const who: { now: string | null } = { now: '203.0.113.7' }, { handle, token, ask, revoke } = app({ registration: 'any', caller: () => who.now });
   const spent = async () => { let sent = 0; while ((await token({ grant_type: 'x', client_id: CLIENT })).status !== 429) sent += 1; return sent; };
-  expect(await spent()).toBe(101);
+  expect(await spent()).toBe(100);
   const busy = await handle(new Request(`${ISSUER}/token`, { method: 'POST' }));
   expect([busy.status, busy.headers.get('retry-after'), busy.headers.get('access-control-allow-origin'), await busy.json()]).toEqual([429, '1', '*', { error: 'temporarily_unavailable' }]);
   expect((await revoke({ token: 'x', client_id: CLIENT }))[0]).toBe(429);
