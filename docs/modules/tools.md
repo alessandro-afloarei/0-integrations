@@ -23,11 +23,33 @@ A tool is plain data and one function, with no dependency on an agent framework:
 ## What an agent may do
 
 - **Reads only by default.** `agentTools(entry, api, { allow: ['read', 'write'] })` adds writes, and `'delete'` adds deletions. A `POST` the entry marks as a read, such as a search, is a read. A GraphQL call it does not mark counts as a write.
+- **Fewer tools for one customer, person or assistant:** see [Lists of what is allowed](#lists-of-what-is-allowed).
 - **Fewer operations:** `{ operations: ['contacts.list', 'deals.list'] }` keeps only those. A name the entry does not have throws `operation_unknown`.
 - **What is left out is out.** A tool that is not in the list cannot be run, by name either (see [Many connections](#many-connections-two-tools)).
 - **A person can confirm a call first.** [`toolApprovals`](approvals.md) asks them before a write or a deletion runs. To ask in your own way, decide by `kind`.
 - **Some values stay hidden**, such as a salary or a card number, with [`hideValues`](hidden-values.md).
 - **No files.** An operation that takes or returns a file has no tool.
+
+## Lists of what is allowed
+
+A customer's admin turns deletions off, a person wants their assistant to read only, and one assistant is trusted less than another. Keep a list for each, and `allowedTools` gives the tools that all of them have:
+
+```ts
+import { agentTools, allowedTools } from '0-integrations/tools';
+
+const tools = allowedTools(agentTools(hubspot, api, { allow: ['read', 'write', 'delete'] }),
+  customer.toolList,  // ['hubspot_contacts_*', 'hubspot_deals_list']
+  person.toolList,    // null: they never made one
+  assistant.toolList);
+```
+
+- **An entry is a tool's name, or the start of one with `*`** at its end. `['*']` is every tool.
+- **A list that was never made limits nothing** (`null` or `undefined`). An empty one allows nothing.
+- **A tool that is off is not there.** An assistant cannot list it, find it with `search_tools`, or run it by name.
+- **The lists are yours to keep**, where you keep the customer's other settings. They are read each time you build the tools, so a change counts from the next request.
+- **An entry that could match nothing**, such as `hubspot_*_list`, throws `tool_list_invalid`. A name no tool has is left alone: it may be that of another connection.
+- **For a settings page**, `agentTools(hubspot, null, { allow, connectUrl })` has every tool's `name`, `description` and `kind` without a connection.
+- **Which assistant is asking** is in the token it signed in with: `who.claims.client` with [`mcpAuthServer`](mcp-auth-server.md), and most often `client_id` or `azp` with [`mcpAuth`](mcp-auth.md).
 
 ## Lists
 

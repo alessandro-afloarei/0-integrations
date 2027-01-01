@@ -6,7 +6,7 @@ import { ConnectRequired, GrantRevoked, ProviderHttpError } from './errors.js';
 import { catalogueEntries } from './kit.test-support.js';
 import { fakePipedrive } from './pipedrive/fake.js';
 import { fakeFetch } from './testing.js';
-import { agentTools, searchTools, type AgentTool, type ToolSchema } from './tools.js';
+import { agentTools, allowedTools, searchTools, type AgentTool, type ToolSchema } from './tools.js';
 
 const desk = defineProvider({ id: 'desk', name: 'Desk', auth: [{ kind: 'key' }], http: { baseUrl: 'https://api.desk.test' },
   paging: { cursor: { kind: 'cursor', next: 'next', send: { query: 'after' } } },
@@ -146,6 +146,21 @@ test('a call that needs a person to sign in throws with the app\'s link, before 
 
   expect(() => agentTools(desk, null)).toThrow(new TypeError('connect_url_missing'));
   for (const url of ['', '/integrations', 'javascript:alert(1)']) expect(() => agentTools(desk, api, { connectUrl: url })).toThrow(new TypeError('connect_url_invalid'));
+});
+
+test('a tool is there only when every list that was made has it', async () => {
+  const tools = agentTools(desk, client(desk, { token: 'kit' }), { allow: ['read', 'write', 'delete'] }), names = (...lists: Parameters<typeof allowedTools> extends [unknown, ...infer L] ? L : never) => allowedTools(tools, ...lists).map(({ name }) => name);
+  const all = tools.map(({ name }) => name);
+  for (const lists of [[], [null, undefined], [['*']], [['desk_*'], null]] as const) expect(names(...lists)).toEqual(all);
+  expect(names(['desk_tickets_*'], ['desk_tickets_get', 'desk_tickets_delete', 'desk_notes_list', 'other_*'], undefined)).toEqual(['desk_tickets_get', 'desk_tickets_delete']);
+  // An empty list is one that allows nothing, and a name is the whole of it unless it says otherwise.
+  for (const lists of [[[]], [['*'], []], [['desk_tickets']], [['DESK_*']], [['toString']]] as const) expect(names(...lists)).toEqual([]);
+  // What is off cannot be found or run through the pair of tools either.
+  const [search, run] = searchTools(allowedTools(tools, ['desk_tickets_get']));
+  expect(await search.execute({ query: 'desk delete' })).toMatchObject([{ name: 'desk_tickets_get' }]);
+  await expect(run.execute({ name: 'desk_tickets_delete', args: { id: 1 } })).rejects.toThrow(new TypeError('tool_unknown: desk_tickets_delete'));
+  for (const entry of ['', 'desk_*_get', '**', 'desk tickets', '.*', null as unknown as string]) expect(() => allowedTools(tools, [entry])).toThrow(TypeError);
+  expect(() => allowedTools(tools, ['desk_get', 'desk get'])).toThrow(new TypeError('tool_list_invalid: "desk get"'));
 });
 
 test('two tools stand in for many: one finds tools by words, the other runs one of them, and only those', async () => {

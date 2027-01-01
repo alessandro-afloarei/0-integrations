@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Lists of the tools a customer, a person or an assistant may use.** `allowedTools(tools, ...lists)` keeps the tools that every list has, by name or as `hubspot_*`. One that is off is neither listed nor run. Your app
+  keeps the lists. See the [tools guide](docs/modules/tools.md#lists-of-what-is-allowed).
 - **Values an assistant never reads.** `hideValues` in `0-integrations/hidden-values` keeps the fields you name, and card numbers, IBANs, email addresses or patterns of your own, out of a tool's results,
   and refuses a call that has them. Where it cannot tell which value is meant, it holds the whole result back. See the [guide](docs/modules/hidden-values.md).
 - **A person says yes before an assistant's risky call runs.** `toolApprovals` in `0-integrations/approvals` guards the tools you give an assistant: a write or a deletion is kept, the person reads it on a

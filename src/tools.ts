@@ -108,6 +108,19 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E> | nul
   });
 }
 
+/** Which tools may be used: names such as `hubspot_contacts_list`, or the start of some, such as `hubspot_*`. `*` is every tool, and an empty list none. */
+export type ToolList = readonly string[];
+
+/**
+ * The tools that every one of the lists has, such as the customer's, the person's and the assistant's: what one of them leaves out is neither listed nor run.
+ * A list that is `null` or `undefined` was never made, and limits nothing.
+ */
+export function allowedTools(tools: readonly AgentTool[], ...lists: readonly (ToolList | null | undefined)[]): AgentTool[] {
+  const made = lists.filter(list => list !== null && list !== undefined);
+  for (const entry of made.flat()) if (typeof entry !== 'string' || !/^(?:[\w-]+\*?|\*)$/u.test(entry)) throw new TypeError(`tool_list_invalid: ${JSON.stringify(entry).slice(0, 100)}`);
+  return tools.filter(({ name }) => made.every(list => list.some(entry => (entry.endsWith('*') ? name.startsWith(entry.slice(0, -1)) : name === entry))));
+}
+
 const DANGER: readonly ToolKind[] = ['read', 'write', 'delete'];
 
 /**
