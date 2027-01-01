@@ -18,9 +18,11 @@ const decoded = (text: string) => { try { return decodeURIComponent(text); } cat
 const clear = (text: string) => text.replace(/(?:%[\da-f]{2})+/giu, decoded).replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|commat|period);/giu, (all, ten?: string, sixteen?: string) => {
   const code = ten === undefined && sixteen === undefined ? (/^&c/iu.test(all) ? 64 : 46) : parseInt(ten ?? sixteen ?? '', ten === undefined ? 16 : 10);
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
-}).replace(/(\p{M}{30})\p{M}+/gu, '$1').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+}).replace(/([\p{M}\uff9e\uff9f]{30})[\p{M}\uff9e\uff9f]+/gu, '$1').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+// For a name, a letter is the same with and without its accent.
+const unaccented = (text: string) => clear(text).normalize('NFKD').replace(/\p{M}/gu, '');
 // A name by its letters and digits alone: `social_security_number` is `socialSecurityNumber`.
-const plain = (name: string) => clear(name).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+const plain = (name: string) => unaccented(name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 // What stands between two groups of a number: a space or a dash, or a few where it was copied from a table or broken at the end of a line.
 const BETWEEN = /[\s.\p{Pd}]/u, MOST_BETWEEN = 3;
@@ -68,7 +70,7 @@ const FINDERS = {
   email: matching(/(?<![\p{L}\p{M}\p{N}._%+'-])[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/u) };
 
 // A field's name as a word of a text, such as a query that asks for it, with or without signs between its letters.
-const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{M}\\p{N}]*')}(?![\\p{L}\\p{N}])`;
+const naming = (field: string) => `(?<![\\p{L}\\p{N}])${Array.from(plain(field)).join('[^\\p{L}\\p{N}]*')}(?![\\p{L}\\p{N}])`;
 // A number JavaScript would write otherwise, such as a long id, stays as it is written.
 const exact = (_key: string, value: unknown, context?: { source: string }) => (typeof value === 'number' && context && String(value) !== context.source ? rawJSON(context.source) : value);
 // A number with its power of ten worked out, digit by digit: 4.1e3 is 4100, and a long one is not rounded.
@@ -91,18 +93,19 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{M}\\p{N}:=>]*[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}[^\\p{L}\\p{N}:=>]*[:=>]`, 'iu'));
   // A name that has one of those signs in it is not one cell.
   const cut = fields.filter(field => SIGNS.test(field)).map(field => new RegExp(naming(field), 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
   const holds = (text: string) => { const read = clear(text); return find(text).length > 0 || (read !== text && find(read).length > 0); };
   // The name of a column, in a table written as text: alone on a line, or between commas, semicolons, tabs, bars or wide spaces.
-  const headed = (text: string) => clear(text).split(SIGNS).some(cell => names.has(plain(cell))) || cut.some(word => word.test(clear(text)));
+  const headed = (text: string) => clear(text).split(SIGNS).some(cell => names.has(plain(cell))) || cut.some(word => word.test(unaccented(text)));
   const counts = (value: number | { rawJSON: string }) => (typeof value === 'number' ? holds(String(value)) : holds(value.rawJSON) || holds(inDigits(value.rawJSON)));
-  const asks = (text: string) => words.some(word => word.test(clear(text)));
+  const asks = (text: string) => words.some(word => word.test(unaccented(text)));
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
-  const gives = (text: string) => given.some(each => each.test(clear(text)));
+  const filled = given.map(each => new RegExp(`${each.source}\\s*\\S`, 'iu'));
+  const gives = (text: string) => given.some(each => each.test(unaccented(text)));
   // A text that is a name and no more, or a path to it. In prose a dot ends a sentence, and one that gives the value, `SSN ....: 123`, is hidden by itself.
   const heads = (text: string) => names.has(plain(text)) || (!gives(text) && named(text, /[.[\]]+(?!\s)/u));
   // A record kept as text inside a record.
@@ -118,7 +121,8 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
       const shown = JSON.stringify(shownOf(inner, depth + 1)), bare = (json: string) => json.replace(/\s/gu, '');
       return bare(shown) === bare(text) ? text : shown;
     }
-    if (headed(text)) throw new ResultBlocked();
+    // With something after its sign, `SSN:  123`, a name is no column's, however wide the space.
+    if (headed(text) && !filled.some(each => each.test(unaccented(text)))) throw new ResultBlocked();
     if (gives(text)) return HIDDEN;
     const found = find(text), read = clear(text);
     // One that is there only as a person reads it has no place of its own in the text.

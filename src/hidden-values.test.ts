@@ -21,7 +21,7 @@ test('a field is hidden wherever it is in a result, however its name is written,
   expect(await shown({ a: '{"n": 9007199254740993, "m": 1.0}', b: '{"n":9007199254740993,"salary__c":1}' }, { fields })).toEqual({ a: '{"n": 9007199254740993, "m": 1.0}', b: `{"n":9007199254740993,"salary__c":"${H}"}` });
   for (const number of ['4111111111111111.0', '4.111111111111111e15', '41111111111111110e-1', '4.111111111111111110e18', '0.4111111111111111E+16', '4111111111111111.000']) expect(await shown(`{"n":${number}}`, { values: ['card'] })).toBe(`{"n":"${H}"}`);
   // Given in words, in a text that is no JSON.
-  for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123', `SSN ${'-'.repeat(40)}: 123`, `SSN ${'.'.repeat(40)}: 123`, 'SSN .......: 123']) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
+  for (const text of ['{"id":1,"ssn":"123"}\n{"id":2}', '<person><ssn>123</ssn></person>', 'SSN: 123', 'id=1&ssn=123', 'S.S.N. = 123', `SSN ${'-'.repeat(40)}: 123`, `SSN ${'.'.repeat(40)}: 123`, 'SSN .......: 123', 'SSN:  123', 'SSN:\t123', 'Name:  Ana\nSSN:  123\nCity:  Porto', 'ssn  =  123']) expect([text, await shown([text, 'on ssn rules'], { fields: ['ssn'] })]).toEqual([text, [H, 'on ssn rules']]);
   expect(await shown({ 'pay. salary__c': 1, 'pay[ salary__c ]': 2 }, { fields })).toEqual({ 'pay. salary__c': H, 'pay[ salary__c ]': H });
   // A name that only has the field's in it is another field.
   expect(await shown({ salaryBand: 'B', note: 'We spoke. Salary was not on it, nor [salary] as such.' }, { fields: ['salary'] })).toEqual({ salaryBand: 'B', note: 'We spoke. Salary was not on it, nor [salary] as such.' });
@@ -33,17 +33,18 @@ test('where it cannot be told which value is meant, the whole result is held bac
   for (let at = 0; at < 102; at += 1) deep = { deep };
   const columns = { columns: [{ name: 'ssn', type: 'text', defaultValue: null }, { name: 'city' }], rows: [['123', 'Porto']] };
   for (const result of [columns, [['city', 'SSN'], ['Porto', '123']], { headers: ['ssn'], rows: [['123']] }, { [`card ${CARD}`]: 1 }, { at: new Date(0) }, { n: 1n }, { f: () => 1 }, new Map(), new Uint8Array(2), deep,
-    { raw: '{"headers":["ssn"]}' }, { columns: [{ name: 'ssn', values: ['123'] }], rows: [['123']] }, 'ssn,city\n123,Porto', { header: 'city\tSSN', rows: ['Porto\t123'] }, 'Export\r\n"city";"s.s.n."\r\n"Porto";"123"', '| city | ssn |\n| Porto | 123 |', 'ssn\r\n123', 'city   ssn\nPorto  123', '**SSN** | city', { headers: ['SSN:'], rows: [['123']] }, { headers: ['properties.ssn'], rows: [['123']] }, [{ name: 'ssn', value: '123' }], { columns: [{ name: 'ssn', value: null }], rows: [['123']] }, { columns: [{ label: 'SSN', value: 'ssn' }] }]) {
+    { raw: '{"headers":["ssn"]}' }, { columns: [{ name: 'ssn', values: ['123'] }], rows: [['123']] }, 'ssn,city\n123,Porto', { header: 'city\tSSN', rows: ['Porto\t123'] }, 'Export\r\n"city";"s.s.n."\r\n"Porto";"123"', '| city | ssn |\n| Porto | 123 |', 'ssn\r\n123', 'city   ssn\nPorto  123', '**SSN** | city', { headers: ['SSN:'], rows: [['123']] }, { headers: ['properties.ssn'], rows: [['123']] }, { header: 'City\tSSN:', rows: ['Porto\t123'] }, [{ name: 'ssn', value: '123' }], { columns: [{ name: 'ssn', value: null }], rows: [['123']] }, { columns: [{ label: 'SSN', value: 'ssn' }] }]) {
     await expect(shown(result, { fields: ['ssn'], values: ['card'] })).rejects.toBeInstanceOf(ResultBlocked);
   }
 });
 
 test('a field whose name has signs in it is known by its letters and digits', async () => {
   const fields = ['Driver\u2019s licence', 'Salary, gross', 'R\u00e9mun\u00e9ration'];
-  expect(await shown({ 'drivers_licence': 1, 'Salary (gross)': 2, 'Re\u0301mune\u0301ration': 3, 'Salary': 4 }, { fields })).toEqual({ drivers_licence: H, 'Salary (gross)': H, 'Re\u0301mune\u0301ration': H, Salary: 4 });
+  expect(await shown({ 'drivers_licence': 1, 'Salary (gross)': 2, 'Re\u0301mune\u0301ration': 3, remuneration: 5, 'Salary': 4 }, { fields })).toEqual({ drivers_licence: H, 'Salary (gross)': H, 'Re\u0301mune\u0301ration': H, remuneration: H, Salary: 4 });
+  for (const text of ['Driver\u00b4s licence: 1', 'remune\u0301ration = 1', 'D\u0332r\u0332iver\u0027s licence\u20dd: 1']) expect([text, await shown({ text, city: 'Porto' }, { fields })]).toEqual([text, { text: H, city: 'Porto' }]);
   for (const head of ["driver's licence", '"Salary, gross"', 'salary gross', 'R\u00c9MUN\u00c9RATION']) await expect(shown(`city,${head}\nPorto,1`, { fields })).rejects.toBeInstanceOf(ResultBlocked);
   const [get] = hideValues([tool(1)], { fields });
-  for (const q of ["SELECT driver's licence", 'sort by salary, gross', 'rémunération > 4', "driver's -- \n -- licence"]) await expect(get?.execute({ q })).rejects.toThrow('value_blocked: q');
+  for (const q of ["SELECT driver's licence", 'sort by salary, gross', 'rémunération > 4', "driver's -- \n -- licence", 'driver\u00b4s licence', 'remuneration']) await expect(get?.execute({ q })).rejects.toThrow('value_blocked: q');
   expect(await get?.execute({ q: 'a salary, and gross margins' })).toBe(1);
 });
 
@@ -70,6 +71,7 @@ test('cards, IBANs, addresses and patterns of the app\'s own are found inside te
   }
   // Nor does a name with marks of its own, on a run of those marks.
   expect(await shown(`n${'\u0303\u0323'.repeat(100_000)}x`, { fields: ['\u0928\u093e\u092e', 'x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
+  expect(await shown(`x${'\uff9e\u0323'.repeat(100_000)}`, { fields: ['ssn'] })).toBeTypeOf('string');
   expect(await shown(`x${'\u0323'.repeat(100_000)}`, { fields: ['x\u0323\u0323\u0323y'] })).toBeTypeOf('string');
   expect(performance.now() - started).toBeLessThan(15_000);
   // A pattern keeps no place between texts, and one that can match nothing does not hang.

@@ -14,7 +14,7 @@ const tools = hideValues(agentTools(hubspot, api), {
 
 | Option | What it is |
 |---|---|
-| `fields` | Names of fields, as the provider writes them. Only its letters and digits count, so `social_security_number` is `socialSecurityNumber` too. |
+| `fields` | Names of fields, as the provider writes them. Only its letters and digits count, with or without accents, so `social_security_number` is `socialSecurityNumber` too. |
 | `values` | What to look for inside every text and number: `'card'` (a payment card's number, with the networks' first digits and the check digit), `'iban'`, `'email'`, or a regular expression of your own. |
 
 Give at least one. Rules that would hide nothing throw `hidden_values_missing`.
@@ -44,7 +44,7 @@ Hide first, then [`searchTools`](tools.md#many-connections-two-tools), so that t
 ## Limits to know
 
 - **Name a field as the provider does.** HubSpot calls a customer's own field by its internal name, and a label in your app is another word. Look at a real record first.
-- **A table with single spaces between its columns** is not seen as one.
+- **A table with single spaces between its columns** is not seen as one, nor is a text with a line of headings that end in a colon, whose rows are in another field.
 - **A common word hides a lot.** A `fields` of `email` or `name` also matches a record whose type is "email", and holds its whole result back.
 - **It knows names and patterns, not meaning.** A note that says "she earns 4,000" is shown, unless a pattern of yours finds it. So is a card number cut in two fields, or a value that was encoded twice or in base64.
 - **The groups of a card or an IBAN** may have up to three spaces, line breaks, dots or dashes between them. With more, or with words between them, it is not found.
