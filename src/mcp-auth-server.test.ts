@@ -51,7 +51,11 @@ function app(config: Partial<McpAuthServerConfig> = {}, documents: Record<string
     const response = await handle(new Request(`${issuer}/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: typeof form === 'string' ? form : new URLSearchParams(form), ...init }));
     return [response.status, await response.text()];
   };
-  return { auth, revoke, fetched, inits, handle, ask, answer, fieldsOf, token, landed, code, exchange, renew, check };
+  const register = async (body: unknown, init: RequestInit = {}) => {
+    const response = await handle(new Request(`${issuer}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body), ...init }));
+    return { status: response.status, body: await response.json().catch(() => null) as Record<string, unknown> | null };
+  };
+  return { auth, revoke, register, fetched, inits, handle, ask, answer, fieldsOf, token, landed, code, exchange, renew, check };
 }
 // What a person reads on a page: its text, without the form's hidden fields.
 const read = async (response: Response) => (await response.text()).replace(/<form[\s\S]*<\/form>/u, '').replace(/<style>[\s\S]*<\/style>/u, '').replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
@@ -587,4 +591,77 @@ test('the pages take the app\'s look and the person\'s language, and never lose 
   for (const [key, lost] of [['asks', 'Someone wants to act for you in {app}.'], ['back', 'You will be sent back.'], ['says', 'It is {host}.'], ['title', 'Allow {app} and {id}?']] as const) {
     await expect(app({ page: () => ({ words: { [key]: lost } }) }).ask()).rejects.toThrow(new TypeError(`page_words_invalid: ${key}`));
   }
+});
+
+test('an assistant that publishes no document registers itself, where the app lets it, and is then one like the others', async () => {
+  const back = 'https://claude.test/callback', local = 'http://127.0.0.1/callback', keys = memoryKeys(), on = app({ keys, registration: [back, local], clients: [CLIENT] });
+  const { auth, register, ask, answer, landed, exchange, renew, check, handle, fetched } = on;
+  const made = await register({ client_name: ' Kit\u202e  Assistant ', redirect_uris: [back], token_endpoint_auth_method: 'client_secret_post', scope: 'admin' }), id = String(made.body?.client_id);
+  expect(made).toEqual({ status: 201, body: { client_id: id, client_name: 'Kit Assistant', redirect_uris: [back], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] } });
+  // The same one gets the same id, a program on the person's machine whatever port it listens on.
+  expect((await register({ client_name: 'Kit Assistant', redirect_uris: [back] })).body?.client_id).toBe(id);
+  const [one, two] = await Promise.all([4001, 4002].map(async port => (await register({ redirect_uris: [`http://127.0.0.1:${String(port)}/callback`] })).body?.client_id));
+  expect(one).toBe(two);
+  expect(await (await handle(new Request('https://app.acme.test/.well-known/oauth-authorization-server/oauth'))).json()).toMatchObject({ registration_endpoint: `${ISSUER}/register` });
+
+  const query = { ...ASKED, client_id: id, redirect_uri: back }, consent = await ask(query);
+  expect(await read(consent.clone())).toContain('Kit Assistant wants to act for you in Acme. It gave this name itself, and nobody has checked it. You will be sent back to claude.test .');
+  expect((await ask({ ...query, redirect_uri: 'https://claude.test/other' })).status).toBe(400);
+  expect((await ask({ ...query, client_id: String(one), redirect_uri: 'http://127.0.0.1:5000/callback' })).status).toBe(200);
+  const { body } = await exchange(landed(await answer(consent)).code ?? '', { client_id: id, redirect_uri: back });
+  expect(await check(body.access_token)).toMatchObject({ subject: 'user-7', claims: { client: id } });
+  const next = (await renew(body.refresh_token ?? '', id)).body;
+  // Nothing was read, and nothing but the sign-in is kept.
+  expect(fetched).toEqual([]);
+  // An id that was changed, or signed by another app, is nobody's.
+  const stranger = String((await app({ registration: 'any', secret: 'b'.repeat(32) }).register({ client_name: 'Kit Assistant', redirect_uris: [back] })).body?.client_id);
+  for (const other of [`${id}x`, id.slice(0, -1), 'registered.', `registered.${CLIENT}`, stranger]) expect([other.slice(0, 20), (await ask({ ...query, client_id: other })).status]).toEqual([other.slice(0, 20), 400]);
+  // The app stops letting it in: its tokens are refused at once, and it gets no more.
+  for (const registration of [undefined, [local]]) {
+    const off = app({ keys, ...(registration ? { registration } : {}) });
+    expect(await check(next.access_token, off.auth)).toMatchObject([401, {}]);
+    expect((await off.ask(query)).status).toBe(400);
+  }
+  expect(await check(next.access_token)).toMatchObject({ subject: 'user-7' });
+  await auth.signOut('user-7', id);
+  expect(await check(next.access_token)).toMatchObject([401, {}]);
+});
+
+test('only what the app allows can be registered, and nothing at all unless it says so', async () => {
+  const off = app();
+  expect((await off.handle(new Request(`${ISSUER}/register`, { method: 'POST', body: '{}' }))).status).toBe(599);
+  const { register } = app({ registration: ['https://claude.test/callback', 'http://localhost/callback'] }), any = app({ registration: 'any' });
+  const good = ['https://claude.test/callback'];
+  for (const redirects of [['https://claude.test/callback/x'], ['https://claude.test:8443/callback'], [...good, 'https://evil.test/cb'], ['http://127.0.0.1/callback'], [], undefined, 'https://claude.test/callback', [7]]) {
+    expect([redirects, await register({ client_name: 'Kit', redirect_uris: redirects })]).toEqual([redirects, { status: 400, body: { error: 'invalid_redirect_uri' } }]);
+  }
+  for (const address of ['http://evil.test/cb', 'javascript:alert(1)', 'com.evil.app:/cb', 'https://a.test/#x', 'https://u:p@a.test/cb', 'not one']) expect((await any.register({ redirect_uris: [address] })).body).toEqual({ error: 'invalid_redirect_uri' });
+  for (const body of [{ client_name: ' \u202e ', redirect_uris: good }, { client_name: 7, redirect_uris: good }]) expect((await register(body)).body).toEqual({ error: 'invalid_client_metadata' });
+  expect((await any.register({ redirect_uris: [`https://a.test/${'x'.repeat(2000)}`] })).body).toEqual({ error: 'invalid_client_metadata' });
+  for (const body of ['', 'x', '[]', 'null', `{"redirect_uris":["https://claude.test/callback"],"pad":"${'x'.repeat(65_536)}"}`]) expect((await register(body)).status).toBe(400);
+  expect((await register({ redirect_uris: good })).body).toMatchObject({ client_name: 'An assistant' });
+  expect(() => app({ registration: ['http://claude.test/callback'] })).toThrow(new TypeError('registration_invalid'));
+});
+
+test('one caller can send only so many requests, and the others are not held up', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const who: { now: string | null } = { now: '203.0.113.7' }, { handle, token, ask, revoke } = app({ registration: 'any', caller: () => who.now });
+  const spent = async () => { let sent = 0; while ((await token({ grant_type: 'x', client_id: CLIENT })).status !== 429) sent += 1; return sent; };
+  expect(await spent()).toBe(101);
+  const busy = await handle(new Request(`${ISSUER}/token`, { method: 'POST' }));
+  expect([busy.status, busy.headers.get('retry-after'), busy.headers.get('access-control-allow-origin'), await busy.json()]).toEqual([429, '1', '*', { error: 'temporarily_unavailable' }]);
+  expect((await revoke({ token: 'x', client_id: CLIENT }))[0]).toBe(429);
+  const page = await ask();
+  expect([page.status, page.headers.get('retry-after'), await read(page)]).toEqual([429, '1', 'Too many requests Too many requests Wait a minute, then go back to the assistant and connect again.']);
+  // What an assistant reads first is the same for everyone, and is not counted.
+  expect((await handle(new Request('https://app.acme.test/.well-known/oauth-authorization-server/oauth'))).status).toBe(200);
+  who.now = '198.51.100.9';
+  expect((await ask()).status).toBe(200);
+  who.now = null;
+  for (let at = 0; at < 150; at += 1) expect((await token({ grant_type: 'x', client_id: CLIENT })).status).toBe(400);
+  who.now = '203.0.113.7';
+  vi.setSystemTime(Date.now() + 5000);
+  expect(await spent()).toBe(50);
+  const { add, get, take } = memoryKeys();
+  expect(() => app({ keys: { add, get, take }, caller: () => 'x' })).toThrow(new TypeError('keys_pace_missing'));
 });

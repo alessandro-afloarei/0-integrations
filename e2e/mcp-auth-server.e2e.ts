@@ -103,3 +103,43 @@ test('an assistant signs a person in through the app\'s own sign-in server, with
   await expect(connect().connected).rejects.toThrow(UnauthorizedError);
   expect([kept.consent === before, kept.consent?.pathname, kept.tokens]).toEqual([false, '/authorize', undefined]);
 }, 30_000);
+
+test('an assistant that publishes no document registers itself, and a person lets it in like any other', async () => {
+  const mcp = mcpHandler({ name: 'kit-app', version: '1.0.0' }), made: { auth?: McpAuthServer } = {}, paths: string[] = [];
+  const app = await serve(async request => {
+    const { auth } = made, { pathname } = new URL(request.url);
+    paths.push(pathname);
+    if (!auth) return new Response(null, { status: 503 });
+    const answered = await auth.handle(request);
+    if (answered) return answered;
+    if (pathname !== '/mcp') return new Response(null, { status: 404 });
+    const who = await auth.authorize(request);
+    return who instanceof Response ? who : mcp(request, [{ name: 'whoami', kind: 'read', description: 'Who this is.', inputSchema: { type: 'object', properties: {} }, execute: () => Promise.resolve({ subject: who.subject }) }]);
+  });
+  onTestFinished(() => app.close());
+  const resource = `${app.url}/mcp`;
+  made.auth = mcpAuthServer({ issuer: app.url, resource, secret: 'kit-secret-of-32-characters-or-more', keys: memoryKeys(), signInUrl: `${app.url}/login`, name: 'Kit app', registration: [REDIRECT],
+    user: () => 'user-7', caller: () => '203.0.113.7', fetch: () => Promise.reject(new Error('nothing to read')) });
+  const kept: { client?: unknown; tokens?: unknown; verifier?: string; consent?: URL } = {};
+  const provider: OAuthClientProvider = { redirectUrl: REDIRECT,
+    clientMetadata: { client_name: 'Older Assistant', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },
+    clientInformation: () => kept.client as ReturnType<OAuthClientProvider['clientInformation']>, saveClientInformation: client => { kept.client = client; },
+    tokens: () => kept.tokens as ReturnType<OAuthClientProvider['tokens']>, saveTokens: tokens => { kept.tokens = tokens; },
+    saveCodeVerifier: verifier => { kept.verifier = verifier; }, codeVerifier: () => kept.verifier ?? '', redirectToAuthorization: url => { kept.consent = url; } };
+  const connect = () => {
+    const transport = new StreamableHTTPClientTransport(new URL(resource), { authProvider: provider, fetch: loopbackFetch }), client = new Client({ name: 'kit-client', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
+    return { transport, client, connected: client.connect(transport) };
+  };
+  const first = connect();
+  await expect(first.connected).rejects.toThrow(UnauthorizedError);
+  expect(paths).toContain('/register');
+  const html = await (await loopbackFetch(kept.consent ?? '')).text();
+  expect([html.includes('Older Assistant'), html.includes('nobody has checked it')]).toEqual([true, true]);
+  const fields = [...html.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/gu)].map(([, key = '', value = '']): [string, string] => [key, value.replace(/&#(\d+);/gu, (_all, code: string) => String.fromCharCode(Number(code)))]);
+  const allowed = await loopbackFetch(`${app.url}/authorize`, { method: 'POST', body: new URLSearchParams([...fields, ['decision', 'allow']]), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: app.url } });
+  await first.transport.finishAuth(new URL(allowed.headers.get('location') ?? '').searchParams);
+  const second = connect();
+  await second.connected;
+  expect(await second.client.callTool({ name: 'whoami', arguments: {} })).toMatchObject({ content: [{ type: 'text', text: '{"subject":"user-7"}' }] });
+  await second.client.close();
+}, 30_000);
