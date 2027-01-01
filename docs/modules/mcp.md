@@ -36,6 +36,7 @@ export async function POST(request: Request): Promise<Response> {
 - **A failed call** is a result marked `isError`, with the error's code as text, such as `param_missing: id`, `rate_limited` or `tool_unknown: <name>`. A write or a deletion that [may have been done](errors.md#was-it-done) all the same says so after the code, for the model to look before it does it again. Only the library's own errors and the codes of a caller's mistake are shown. Any other failure, from your database or from a bug, is `tool_failed` with nothing of its message. `onError` gets every one of them whole.
 - **A missing sign-in** is a failed call too, `connect_required`, where you gave the tools a [`connectUrl`](tools.md#a-sign-in-that-is-missing). The answer tells the assistant to give the person that link, and to make the call again once they have connected. The tools it listed before stay the same, so it has nothing to set up again.
 - **A call that waits for a person**, with [`toolApprovals`](approvals.md), is a failed call too: `approval_required` with the link where they answer, or `approval_denied` once they said no.
+- **A call that has something [hidden](hidden-values.md)** is refused with `value_blocked: <argument>`. A result that had to be held back whole is `result_blocked`, and for a write or a deletion it says that the call was made.
 - **Only what you gave.** A tool that is not in the list for that request cannot be called.
 
 ## Protocol

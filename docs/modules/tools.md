@@ -26,6 +26,7 @@ A tool is plain data and one function, with no dependency on an agent framework:
 - **Fewer operations:** `{ operations: ['contacts.list', 'deals.list'] }` keeps only those. A name the entry does not have throws `operation_unknown`.
 - **What is left out is out.** A tool that is not in the list cannot be run, by name either (see [Many connections](#many-connections-two-tools)).
 - **A person can confirm a call first.** [`toolApprovals`](approvals.md) asks them before a write or a deletion runs. To ask in your own way, decide by `kind`.
+- **Some values stay hidden**, such as a salary or a card number, with [`hideValues`](hidden-values.md).
 - **No files.** An operation that takes or returns a file has no tool.
 
 ## Lists

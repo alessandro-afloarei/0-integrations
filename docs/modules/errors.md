@@ -13,6 +13,7 @@
 - **`ConnectionChanged`** — Thrown by [`disconnect`](handler.md#open-disconnect--lifecycle-helpers) when a token refresh or a reconnect saved a new grant while it ran. The connection is still there with that grant; call `disconnect` again.
 - **`ConnectRequired`** — Thrown by an [agent's tool](tools.md#a-sign-in-that-is-missing) that was given a `connectUrl`, when a person has to connect the provider first. Carries `provider` (its name), `url` (your page), `outcome`, and in `cause` the provider's own refusal, if there was one.
 - **`ApprovalRequired`** and **`ApprovalDenied`** — Thrown by a tool that [`toolApprovals`](approvals.md) guards, when a person has not said yes to the call, or said no. `ApprovalRequired` carries the `tool`, the `id` of the question and the `url` of your page. Nothing was sent.
+- **`ResultBlocked`** — Thrown by a tool with [`hideValues`](hidden-values.md) when a result has something hidden and what exactly cannot be told. The call was made.
 - **`SecretUnavailable`** — Thrown when the vault cannot unwrap a tenant key or decrypt a secret (for example a missing KEK version), or the store has a connection without its secret.
 
 ## Was it done?

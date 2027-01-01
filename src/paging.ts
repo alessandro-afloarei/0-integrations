@@ -7,7 +7,7 @@ import { httpDate } from './retry-after.js';
 import { frozenMemo, isRecord, readPath, textOf } from './rules.js';
 import { sha256 } from './sigv4.js';
 
-const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => object; isRawJSON: (value: unknown) => boolean };
+export const { rawJSON, isRawJSON } = JSON as unknown as { rawJSON: (text: string) => { rawJSON: string }; isRawJSON: (value: unknown) => value is { rawJSON: string } };
 type Cursor = Extract<Paging, { kind: 'cursor' | 'last' | 'nextUrl' }>;
 type Linked = Extract<Paging, { kind: 'linkHeader' | 'nextUrl' }>;
 type Listed = Extract<Paging, { kind: 'page' | 'offset' | 'last' }>;

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Values an assistant never reads.** `hideValues` in `0-integrations/hidden-values` keeps the fields you name, and card numbers, IBANs, email addresses or patterns of your own, out of a tool's results,
+  and refuses a call that has them. Where it cannot tell which value is meant, it holds the whole result back. See the [guide](docs/modules/hidden-values.md).
 - **A person says yes before an assistant's risky call runs.** `toolApprovals` in `0-integrations/approvals` guards the tools you give an assistant: a write or a deletion is kept, the person reads it on a
   page of your app, and their yes lets exactly that call through once. Other arguments are asked about again. See the [approvals guide](docs/modules/approvals.md).
 - **An assistant sends a person to connect what is missing.** `agentTools(entry, api, { connectUrl })` takes the page of your app where a person connects a provider. A call without a connection, or with a sign-in
