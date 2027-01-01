@@ -105,7 +105,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   const asks = (text: string) => words.some(word => word.test(unaccented(text)));
   // Also as one step of a path, such as `properties.salary.value`.
   const named = (name: string, step = /[.[\]]+/u) => names.has(plain(name)) || clear(name).split(step).some(each => names.has(plain(each)));
-  const filled = given.map(each => new RegExp(`${each.source}\\s*[^\\s,;|]`, 'iu'));
+  const filled = given.map(each => new RegExp(`${each.source}[^\\p{L}\\p{N},;|]*[\\p{L}\\p{N}]`, 'iu'));
   const gives = (text: string) => given.some(each => each.test(unaccented(text)));
   // A text that is a name and no more, or a path to it. In prose a dot ends a sentence, and one that gives the value, `SSN ....: 123`, is hidden by itself.
   const heads = (text: string) => names.has(plain(text)) || (!gives(text) && named(text, /[.[\]]+(?!\s)/u));
