@@ -65,7 +65,7 @@ export function hideValues(tools: readonly AgentTool[], { fields = [], values = 
   if (names.size + values.length === 0) throw new TypeError('hidden_values_missing');
   const finders = values.map(value => (typeof value === 'string' ? FINDERS[value] : matching(value))), words = fields.map(field => new RegExp(naming(field), 'iu')),
     // Given a value in words, as `salary: 4000`, `"salary":4000` or `<salary>4000`, in a text that is no JSON.
-    given = fields.map(field => new RegExp(`${naming(field)}["'\\s]*[:=>]`, 'iu'));
+    given = fields.map(field => new RegExp(`${naming(field)}["'\\s_.-]*[:=>]`, 'iu'));
   const find = (text: string) => finders.flatMap(finder => finder(text)).sort(([a], [b]) => a - b);
   const holds = (text: string) => find(text).length > 0 || find(clear(text)).length > 0;
   const asks = (text: string) => words.some(word => word.test(clear(text)));
