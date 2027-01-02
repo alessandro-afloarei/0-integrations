@@ -43,7 +43,7 @@ const HOLD_MS = 60_000, MAX_HELD = 1000, MAX_LIMIT = 1000;
  * never holds what was read or written.
  */
 export function auditTrail(config: { query: Query;
-  /** Told of entries that could not be written, with the database's error, so that you can keep them elsewhere. */
+  /** Told of entries of `onEvent` and `onCall` that could not be written, with the database's error, so that you can keep them elsewhere. */
   onError: (error: unknown, lost: readonly NewEntry[]) => void;
   /** How long reads are counted before they are written, a minute unless you say. With 0 each read is written at once. */
   holdMs?: number }) {

@@ -265,6 +265,19 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     expect(await problems.list(owner)).toMatchObject([{ cause: 'access_denied', operations: ['deals.list'] }]);
   });
 
+  test('a problem found while another connection\'s call has the open ones read is ended by the next call that works', async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    const slow = listOf(async (text, params) => { const rows = await world.query(text, params); if (text.startsWith('select connection_id')) await held; return rows; });
+    const elsewhere = slow.onCall(callOf({ connectionId: (await world.connect()).connectionId }));
+    await slow.onCall(callOf({ status: 403, errorCode: 'rejected' }));
+    answer();
+    await elsewhere;
+    expect(await problems.list(owner)).toHaveLength(1);
+    await slow.onCall(callOf({}));
+    expect(await problems.list(owner)).toEqual([]);
+  });
+
   test('the fifth failure and a call that works, at the same moment, never leave a problem that nothing ends', async () => {
     const down = callOf({ status: 503, errorCode: 'unavailable' });
     for (let round = 0; round < 16; round++) {

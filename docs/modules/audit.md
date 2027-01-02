@@ -48,7 +48,7 @@ Apply [`postgres-010.sql`](postgres.md#migrations) first. It adds `integrations.
   ```
 
 - **`flush()`** writes the reads counted so far, and waits for every entry that is being written. Call it before a process ends, and at the end of a serverless request, or give `holdMs: 0` to write each read at once. `holdMs` is how long reads are counted, in milliseconds, up to an hour.
-- **`onError(error, lost)`** gets the entries that could not be written, so that you can keep them elsewhere.
+- **`onError(error, lost)`** gets the entries the library could not write, so that you can keep them elsewhere. For one you gave to `add`, the call rejects instead.
 
 ## Keep it from being changed
 
