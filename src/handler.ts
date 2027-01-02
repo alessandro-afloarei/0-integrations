@@ -11,7 +11,7 @@ import { ConnectionChanged, failureCode, GrantRevoked, ProviderHttpError, Secret
 import { defaultFetch, observe, reporting, type CallEvent, type RetryOptions } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
+import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, requireId, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, newWebhookSecret, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
@@ -35,12 +35,13 @@ export type IntegrationEvent =
     deauthorized: boolean }
   | { type: 'connection.needs_reauth'; provider: string; connectionId: string; tenantId: string; ownerId: string; reason: ReauthReason }
   | { type: 'connection.status_update_failed'; provider: string; connectionId: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode }
-  | { type: 'token.refreshed'; provider: string; connectionId: string; tenantId: string }
-  | { type: 'token.refresh_failed'; provider: string; connectionId: string; tenantId: string; errorCode: IntegrationErrorCode }
-  | { type: 'webhook.rejected'; provider: string; connectionId?: string; reason: 'invalid_signature' | 'body_too_large' | 'delivery_in_progress' }
-  | { type: 'webhook.delivered'; provider: string; connectionId?: string; events: number; duplicates: number }
-  | { type: 'webhook.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode }
-  | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
+  | { type: 'token.refreshed'; provider: string; connectionId: string; tenantId: string; ownerId: string }
+  | { type: 'token.refresh_failed'; provider: string; connectionId: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode }
+  // One at a connection's own address says whose it is.
+  | ({ type: 'webhook.rejected'; provider: string; reason: 'invalid_signature' | 'body_too_large' | 'delivery_in_progress' } & Partial<Owner & { connectionId: string }>)
+  | ({ type: 'webhook.delivered'; provider: string; events: number; duplicates: number } & Partial<Owner & { connectionId: string }>)
+  | ({ type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode } & Partial<Owner & { connectionId: string }>)
+  | { type: 'revoke.failed'; provider: string; connectionId?: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode };
 /**
  * A call for a connection. `purpose` is `sync` for those of the sync worker, and `sign_in` for the requests the library makes itself: to exchange, renew or give back a token, and to ask whose account it is.
  * `connectionId` is null while a connection is being made.
@@ -109,8 +110,8 @@ export type Integrations = {
     /** Who removes it, for `onEvent`. */
     actor?: string }) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
-  /** Everyone's connections, one after the other, for a job or a page of your own team. */
-  allConnections: () => AsyncGenerator<Connection, void, undefined>;
+  /** Everyone's connections, or those of one tenant or one owner, one after the other, for a job or a page of your own team. */
+  allConnections: (of?: { tenantId?: string } | Owner) => AsyncGenerator<Connection, void, undefined>;
   /** Renews the sign-ins nobody used lately, before the provider ends them, and asks whether each key is still accepted. For a job that runs every day. */
   keepAlive: (options: KeepAliveOptions) => Promise<KeptAlive>;
   /**
@@ -191,6 +192,10 @@ export function integrations<const Entries extends readonly Entry[]>(config: Int
 export function integrations(config: IntegrationsConfig): Integrations {
   const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, onEvent, onCall, webhooks, fetch } = config;
   const emit = (event: IntegrationEvent) => { observe(() => onEvent?.(event)); };
+  const revokeFailed = (error: unknown, provider: string, { tenantId, ownerId }: Owner, connectionId?: string) => {
+    onRevokeFailed(error);
+    emit({ type: 'revoke.failed', provider, ...connectionId !== undefined && { connectionId }, tenantId, ownerId, errorCode: errorCodeOf(error) });
+  };
   const base = URL.canParse(baseUrl) ? new URL(baseUrl) : null;
   const path = base?.pathname === '/' ? '' : base?.pathname ?? '';
   if (!base || `${base.origin}${path}` !== baseUrl || path.endsWith('/')
@@ -372,8 +377,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
         values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...signInOptions(entry, ref) });
     } catch (error) { done = { refused: error }; }
     for (const error of failedRevokes) {
-      onRevokeFailed(error);
-      emit({ type: 'revoke.failed', provider: entry.id, errorCode: errorCodeOf(error) });
+      revokeFailed(error, entry.id, owner);
     }
     if (!('refused' in done)) {
       const saved = await save(owner, entry, done, pending.reconnectId);
@@ -382,8 +386,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       if (auth.kind === 'oauth2' && !auth.reusesGrant && entry.revoke !== undefined) {
         const failed = await revokeWithBudget(entry, done.values, ref, () => Promise.resolve(done.secret as Grant));
         if (failed) {
-          onRevokeFailed(failed.error);
-          emit({ type: 'revoke.failed', provider: entry.id, errorCode: errorCodeOf(failed.error) });
+          revokeFailed(failed.error, entry.id, owner);
         }
       }
       return land('error', saved.error);
@@ -457,7 +460,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   async function webhook(request: Request, entry: Entry | undefined, connectionId?: string): Promise<Response> {
     const receivedAt = performance.timeOrigin + performance.now();
     const hook = entry?.webhook;
-    const own = entry && hook && connectionId !== undefined ? await addressed(entry, connectionId) : undefined, connection = own?.connection ?? null, about = connection && { connectionId: connection.id };
+    const own = entry && hook && connectionId !== undefined ? await addressed(entry, connectionId) : undefined, connection = own?.connection ?? null, about = connection && { connectionId: connection.id, tenantId: connection.tenantId, ownerId: connection.ownerId };
     const secret = connectionId !== undefined ? own?.secret : entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
     if (!entry || !hook || secret === undefined || !onDelivery) return answer(404, { error: 'webhook_unknown' });
     const rawBody = await readCappedBody(request, MAX_BODY_BYTES);
@@ -544,9 +547,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const { id: connectionId, tenantId: owns, ownerId, values } = row, app = clientOf(provider.id), signIn = signInOptions(provider, { tenantId: owns, ownerId, connectionId });
     return async (rejected?: string, rejectedVersion?: number) => accessGrant({ connectionId, secrets: connections, vault, provider, withLock, rejected,
       refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(provider.id), ...signIn }),
-      onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: provider.id, connectionId, tenantId }); },
+      onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: provider.id, connectionId, tenantId, ownerId }); },
       onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
-        emit({ type: 'token.refresh_failed', provider: provider.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
+        emit({ type: 'token.refresh_failed', provider: provider.id, connectionId, tenantId, ownerId, errorCode: errorCodeOf(error) });
         if (revoked) await flag(row, 'grant_revoked', version);
       } }, rejectedVersion);
   };
@@ -612,8 +615,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
       after = last.id;
     }
   }
-  async function* allConnections(): AsyncGenerator<Connection, void, undefined> {
-    for await (const page of pagesAfter(null)) yield* page;
+  async function* allConnections(of: { tenantId?: string } | Owner = {}): AsyncGenerator<Connection, void, undefined> {
+    const { tenantId } = of;
+    if ('tenantId' in of || 'ownerId' in of) requireId(tenantId, 'tenant_invalid');
+    if ('ownerId' in of) {
+      requireId(of.ownerId, 'owner_invalid');
+      yield* await connections.list(of.tenantId, of.ownerId);
+      return;
+    }
+    for await (const page of pagesAfter(null, tenantId)) yield* page.filter(row => tenantId === undefined || row.tenantId === tenantId);
   }
 
   async function rotateTenantKeys({ onError, maxAgeMs = KEY_MAX_AGE_MS, until = Infinity }: RotateKeysOptions): Promise<RotatedKeys> {
@@ -721,8 +731,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
     const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId, { expectedVersion: kept.version });
     if (failed) {
-      onRevokeFailed(failed.error);
-      emit({ type: 'revoke.failed', provider: row.provider, connectionId, errorCode: errorCodeOf(failed.error) });
+      revokeFailed(failed.error, row.provider, row, connectionId);
     }
     if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, actor, deauthorized: false });
     return !removed && await owned(connectionId, owner) ? 'changed' : removed;

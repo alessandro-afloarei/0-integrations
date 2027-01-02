@@ -67,7 +67,7 @@ describe('who did what, on a real Postgres', { timeout: 30_000 }, () => {
     await world.app.markNeedsReauth(again.connectionId, owner);
     await settled();
     await trail.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: again.connectionId, ...owner, actor: null, deauthorized: true });
-    await trail.onEvent({ type: 'token.refreshed', provider: 'crm', connectionId: again.connectionId, tenantId: owner.tenantId });
+    await trail.onEvent({ type: 'token.refreshed', provider: 'crm', connectionId: again.connectionId, ...owner });
     await settled();
     expect(short(await trail.list(owner.tenantId, { connectionId: again.connectionId }))).toEqual([[owner.ownerId, null, 'connection.connected', null, 1, null],
       [owner.ownerId, null, 'connection.reconnected', null, 1, null], [null, null, 'connection.needs_reauth', null, 1, null], [null, null, 'connection.deauthorized', null, 1, null]]);

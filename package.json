@@ -85,6 +85,10 @@
       "types": "./dist/audit.d.ts",
       "default": "./dist/audit.js"
     },
+    "./personal-data": {
+      "types": "./dist/personal-data.d.ts",
+      "default": "./dist/personal-data.js"
+    },
     "./problems": {
       "types": "./dist/problems.d.ts",
       "default": "./dist/problems.js"

@@ -66,5 +66,5 @@ delete from integrations.audit where at < now() - interval '400 days';
 
 - **An entry is written just after what it reports,** and the call does not wait for it. A process that dies in that moment loses the entry, and up to a minute of counted reads. If you must be able to prove that nothing is missing, log at the database or the network too.
 - **`actor` is what your app says.** The library cannot check it. Take it from your own session, and never from a request.
-- **Entries outlive the connection,** on purpose, and name people by the ids you use. Count them in when a person asks to be erased.
+- **Entries outlive the connection,** on purpose, and name people by the ids you use. [`personalData`](personal-data.md) erases them when a person or a customer asks.
 - **The modules with a client of their own,** such as [`exa`](exa.md) or [`lusha`](lusha.md), are not seen.
