@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Sign-ins that nobody uses stay alive.** `app.keepAlive({ onError })`, run once a day, renews every OAuth sign-in that was not renewed for a week, before the provider ends it, and asks whether each key is still accepted. What has
+  ended is marked for the customer. `app.allConnections()` goes through every customer's connections. A store of your own needs `connections.all` for both. See the [guide](docs/modules/handler.md#every-customers-connections).
 - **Who connected, read, changed or deleted what.** `auditTrail` in `0-integrations/audit` keeps it for a customer's security review: each change at once, and reads counted by the minute, never with what was read. Say who is calling
   with `app.open(entry, id, owner, { actor })`. See the [guide](docs/modules/audit.md). It needs the new [postgres-010.sql](src/postgres-010.sql).
 - **`connection.disconnected` says who removed it,** in `actor`, and whether the provider reported it, in `deauthorized`.

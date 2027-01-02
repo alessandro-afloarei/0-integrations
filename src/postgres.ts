@@ -57,6 +57,9 @@ export function postgresStore(query: Query): ConnectionStore {
       async withAccount(provider, accountId) {
         return (await query(`select ${SHOWN} from integrations.connections where provider = $1 and account_id = $2 order by inserted`, [provider, accountId])).map(shown);
       },
+      async all(after, limit) {
+        return (await query(`select ${SHOWN} from integrations.connections where $1::text is null or id > $1 order by id limit $2::integer`, [after, limit])).map(shown);
+      },
       async remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         if (authorizedBy !== undefined && !Number.isFinite(authorizedBy)) return false;
         return await first(`delete from integrations.connections where id = $1 and tenant_id = $2 and owner_id = $3

@@ -33,6 +33,8 @@ export interface Connections extends SecretStore {
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
+  // Everyone's, in the order of their ids, from the one after `after` on.
+  all?(after: string | null, limit: number): Promise<readonly Connection[]>;
   // Enforce guard atomically; refresh bumps version without changing authorizedAt.
   remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;

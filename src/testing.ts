@@ -41,6 +41,7 @@ export function memoryStore(): ConnectionStore {
       get: id => Promise.resolve(rows.has(id) ? shown(rows.get(id) as Connection) : null),
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
       withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
+      all: (after, limit) => Promise.resolve([...rows.values()].filter(({ id }) => after === null || id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map(shown)),
       remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         const row = rows.get(id);
         if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId
@@ -849,12 +850,23 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     (mine[0]?.values as Record<string, unknown>).host = 'changed';
     ok(isDeepStrictEqual(shown((await connections.list(first.tenantId, first.ownerId))[0] as Connection), afterRaceShown), 'a list answered the stored rows, not copies');
 
+    const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
     if (connections.withAccount) {
-      const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
       const theirs = new Set(stored.filter(row => row.provider === 'check' && row.account?.id === 'account').map(({ id }) => id));
       const found = (await connections.withAccount('check', 'account')).filter(row => stored.some(({ id }) => id === row.id));
       ok(found.every(hidden), 'withAccount answered the sealed secret, the version or the account key');
       ok(found.length === theirs.size && found.every(row => theirs.has(row.id)), 'withAccount left out an owner\'s connection to the account, or answered another provider\'s or account\'s');
+    }
+    if (connections.all) {
+      const ids: string[] = [];
+      for (let after: string | null = null; ;) {
+        const page: readonly Connection[] = await connections.all(after, 5);
+        ok(page.length <= 5 && page.every(hidden), 'all answered more than it was asked for, or the sealed secret, the version or the account key');
+        ids.push(...page.map(({ id }) => id));
+        after = page.at(-1)?.id ?? null;
+        if (after === null) break;
+      }
+      ok(new Set(ids).size === ids.length && stored.every(({ id }) => ids.includes(id)), 'all left out a connection from its pages, or answered one twice');
     }
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId], [first.tenantId, `${run}:Owner`]] as const) {
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null, `a remove by another tenant or owner deleted connection ${first.id}`);
