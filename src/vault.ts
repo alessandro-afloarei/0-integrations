@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Account } from './account.js';
 import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
@@ -151,10 +152,13 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
   }
   const isCurrent = ({ previous, ...key }: TenantKey): boolean => key.kekVersion === keys.current && key.format === format && (!previous || isCurrent(previous));
 
+  // To open, the key a process knows is good enough. To seal, it is looked up each time: a tenant that was erased and is back has another one, and what is sealed
+  // with a key that is gone never opens again.
   async function load(tenantId: string, create: boolean): Promise<Dek> {
     const cached = cache.get(tenantId);
-    if (cached) return cached;
+    if (cached && !create) return cached;
     let row = await tenantKeys.read(tenantId);
+    if (cached && row && isDeepStrictEqual(row.wrapped, cached.wrapped)) return cached;
     if (!row && create) {
       row = await tenantKeys.insert(tenantId, { ...await wrap(tenantId, randomBytes(32), 1), madeAt: new Date().toISOString() });
     }
@@ -220,8 +224,15 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
       return sealWith(dek, tenantId, connectionId, text);
     },
     async open(tenantId, connectionId, sealed) {
-      const key = await keyFor(tenantId, sealed);
-      try { return JSON.parse(decrypt(key, sealed, `${tenantId}:${connectionId}`)) as unknown; } catch { throw new SecretUnavailable(); }
+      const read = async () => JSON.parse(decrypt(await keyFor(tenantId, sealed), sealed, `${tenantId}:${connectionId}`)) as unknown;
+      const known = cache.get(tenantId);
+      try { return await read(); } catch (error) {
+        if (!(error instanceof SecretUnavailable || error instanceof SyntaxError)) throw error;
+        // Once more with the key as it is stored now: that of a tenant that was erased and is back has the number of the one this process knows.
+        cache.delete(tenantId);
+        if (!known) throw new SecretUnavailable();
+        try { return await read(); } catch (again) { throw again instanceof SyntaxError ? new SecretUnavailable() : again; }
+      }
     },
     beginRotation,
     async renewed(tenantId, connectionId, sealed) {

@@ -157,7 +157,7 @@ log.info(kept); // { renewed: 41, accepted: 180, ended: 2, failed: 0, skipped: 9
 To go through them yourself, as for a list in your own admin pages:
 
 ```ts
-for await (const { id, tenantId, provider, status } of app.allConnections()) {
+for await (const { id, tenantId, provider, status } of app.allConnections()) { // or { tenantId } for one customer's
   if (status === 'needs_reauth') console.log(tenantId, provider, id);
 }
 ```

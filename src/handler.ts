@@ -11,7 +11,7 @@ import { ConnectionChanged, failureCode, GrantRevoked, ProviderHttpError, Secret
 import { defaultFetch, observe, reporting, type CallEvent, type RetryOptions } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
-import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
+import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, requireId, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
 import { challengeAnswer, deliveryId, eventIds, newWebhookSecret, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
@@ -109,8 +109,8 @@ export type Integrations = {
     /** Who removes it, for `onEvent`. */
     actor?: string }) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
-  /** Everyone's connections, one after the other, for a job or a page of your own team. */
-  allConnections: () => AsyncGenerator<Connection, void, undefined>;
+  /** Everyone's connections, or those of one tenant, one after the other, for a job or a page of your own team. */
+  allConnections: (of?: { tenantId?: string }) => AsyncGenerator<Connection, void, undefined>;
   /** Renews the sign-ins nobody used lately, before the provider ends them, and asks whether each key is still accepted. For a job that runs every day. */
   keepAlive: (options: KeepAliveOptions) => Promise<KeptAlive>;
   /**
@@ -612,8 +612,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
       after = last.id;
     }
   }
-  async function* allConnections(): AsyncGenerator<Connection, void, undefined> {
-    for await (const page of pagesAfter(null)) yield* page;
+  async function* allConnections(of: { tenantId?: string } = {}): AsyncGenerator<Connection, void, undefined> {
+    if ('tenantId' in of) requireId(of.tenantId, 'tenant_invalid');
+    const { tenantId } = of;
+    for await (const page of pagesAfter(null, tenantId)) yield* page.filter(row => tenantId === undefined || row.tenantId === tenantId);
   }
 
   async function rotateTenantKeys({ onError, maxAgeMs = KEY_MAX_AGE_MS, until = Infinity }: RotateKeysOptions): Promise<RotatedKeys> {
