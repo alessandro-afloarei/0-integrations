@@ -76,7 +76,7 @@ queue.process('sync', async job => {
 - **Bookmark:** where the next page starts, saved with each page. After a finished pass of a stream that reads changes, it is the time to read them from.
 - **Sweep:** the end of a full pass, which marks the records that are gone as deleted.
 
-Apply [`postgres-005.sql`, `postgres-006.sql` and `postgres-008.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
+Apply [`postgres-005.sql`, `postgres-006.sql`, `postgres-008.sql` and `postgres-009.sql`](postgres.md#migrations) first. The worker needs PostgreSQL 12 or later.
 
 Give every process that calls `run` or `tick` on one database the same `sources`, `onChanges` and `keep`. A process without `onChanges` saves changes that are then never handed over. One that lacks a source blocks that source's streams for 15 minutes at a time.
 
@@ -276,7 +276,7 @@ const confirmed = await worker.confirmDeletions(connectionId, owner, 'deals', co
 | `sync.recovered` | The trouble is over. |
 | `sync.deletions_held` | A deletion is held, with its `count`. |
 
-To have these sent to a service of your own, signed and retried, give [`eventOutbox`](events.md)'s `add` as `onEvent`.
+To have these sent to a service of your own, signed and retried, give [`eventOutbox`](events.md)'s `add` as `onEvent`. For one list of what is in trouble across all connections, see [`problemList`](problems.md).
 
 ### When something goes wrong
 
@@ -286,7 +286,8 @@ A failed turn keeps the pages it saved, and a later turn goes on from there. "Gr
 |---|---|---|---|
 | `rate_limited` | The provider, or the shared pace, asked to wait. | Waits as long as it was told, at most a day, or a minute if it was told nothing. The state stays. | Nothing. Alert on `freshAsOf` in case it lasts. |
 | `provider_unavailable` | A timeout, a network error or a `5xx`. | Growing wait. `failing` after 5 failures in a row. If only another process was refreshing the token: 5 seconds, not counted. | Nothing. |
-| `provider_error` | The provider refused the request, as with a `403`, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. | Read the provider's `status` and `detail` in `onError`. |
+| `access_denied` | The provider answered `403`: the account may not read this. | As for `provider_error`. | Have the customer give the account access, or switch the stream off. `onError` gets the provider's `detail`. |
+| `provider_error` | The provider refused the request, or its answer was not valid. | Growing wait. At the third failure in a row it drops the bookmark, if it has one, and starts the pass over, because the bookmark may be what is refused. A bookmark that no longer fits the operation (`from_invalid`), or whose cursor repeats (`cursor_repeated`), is dropped at once. `failing` after 5 failures in a row, or the second time it starts over. | Read the provider's `status` and `detail` in `onError`. |
 | `reconnect_needed` | The connection is `needs_reauth`, its grant was revoked, or the provider refused its key or token (a `401`). | `blocked`, with the bookmark kept. While the connection is `needs_reauth`, the provider is asked nothing. `open` marks it so when the sign-in check refuses the key too; a `401` from this list alone is tried again every 15 minutes. | Have the person reconnect, then call `syncNow`. |
 | `stream_unknown` | This worker's `sources` do not have the stream. | `blocked`. Looks again every 15 minutes. | Add the stream to `sources` in every process, then call `syncNow`. Or `disable` it. |
 | `id_missing` | A full pass began with a page on which no item has a usable `id`. | `failing` at once. Tries again every hour. | Use a source of your own that puts the id in `id`, then call `restart`. |
@@ -330,7 +331,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 - **Keep it short and safe to repeat:** the worker renews its claim while `onChanges` runs. If the process is blocked, or cut off from the database, for longer than the claim time, another worker can take the stream, and your app can end with an older version of a record.
 - **Two writes:** with `onChanges` set, each new or changed record is written twice per page. A live row whose `hash` is empty is being handed to your app, as a change or as a deletion, or that hand-over failed, or it had a [field erased](#switch-off-fields-and-kinds-of-record) and has not been read again. Its `payload`, if any, is the last version saved. A deleted row can keep an empty `hash`.
 - **Calls that never return:** an `onChanges` or a database call that never returns keeps its stream, and keeps `run` from resolving. Give both a timeout.
-- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and unexpected errors reach `onError`. So does a `401` behind `reconnect_needed`, whose `status` and `detail` can show that the refusal is not about the key, as for an endpoint the account has turned off. Such an error can quote part of a record, as a database error can, so send it only where record data may go. Events carry ids, counts and reasons only.
+- **Errors:** what `onChanges` throws, the provider's error behind `provider_error` and `access_denied` and unexpected errors reach `onError`. So does a `401` behind `reconnect_needed`, whose `status` and `detail` can show that the refusal is not about the key, as for an endpoint the account has turned off. Such an error can quote part of a record, as a database error can, so send it only where record data may go. Events carry ids, counts and reasons only.
 
 #### Deletions that wait or are missed
 

@@ -651,7 +651,7 @@ describe('the sync statements on a real Postgres', { timeout: 30_000 }, () => {
 
   test('the table takes every reason of the worker, and no other', async () => {
     await add();
-    const known = ['rate_limited', 'provider_unavailable', 'provider_error', 'reconnect_needed', 'destination_failed', 'id_missing', 'stream_unknown', 'internal_error'];
+    const known = ['rate_limited', 'provider_unavailable', 'provider_error', 'access_denied', 'reconnect_needed', 'destination_failed', 'id_missing', 'stream_unknown', 'internal_error'];
     for (const reason of known) await race.pool`update integrations.syncs set reason = ${reason}`;
     await expect(race.pool`update integrations.syncs set reason = 'other'`).rejects.toThrow('syncs_reason_check');
   });

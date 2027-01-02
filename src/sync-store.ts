@@ -4,7 +4,7 @@ import type { Query } from './postgres.js';
 import { keysOf } from './sync-records.js';
 
 type SyncState = 'idle' | 'syncing' | 'failing' | 'blocked' | 'held' | 'disabled';
-export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
+export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'access_denied' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
 type Pass = 'full' | 'changes' | 'sweep';
 export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>; omit: string[];
   everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;
@@ -23,14 +23,14 @@ type Page = { bookmark: Checkpoint | null; incomplete: boolean; changed: readonl
 export type Outcome = { state?: SyncState; reason: SyncReason; retryMs: number; counted: boolean; restart?: true };
 
 type Param = Parameters<Query>[1][number];
-type Time = Date | string;
+export type Time = Date | string;
 // A driver answers bigint as a string, and a time as a Date or a string. Before postgres-008.sql there is no `omit`, and nothing that is switched off.
 type Row = { connection_id: string; stream: string; tenant_id: string; owner_id: string; provider: string; args: Record<string, unknown>; omit?: string[];
   every_seconds: number; full_every_seconds: number; next_run_at: Time; pass: Pass | null; bookmark: Checkpoint | null;
   generation: string; revision: string; pass_started_at: Time | null; incomplete: boolean; state: SyncState; reason: SyncReason | null; attempts: number; restarts: number;
   fresh_as_of: Time | null; last_full_at: Time | null; held_deletions: number; confirmed_generation: string | null };
 
-const iso = (time: Time) => new Date(time).toISOString();
+export const iso = (time: Time) => new Date(time).toISOString();
 const rowOf = (row: Row): SyncRow => ({ connectionId: row.connection_id, stream: row.stream, tenantId: row.tenant_id, ownerId: row.owner_id,
   provider: row.provider, args: row.args, omit: row.omit ?? [], everySeconds: row.every_seconds, fullEverySeconds: row.full_every_seconds, pass: row.pass, bookmark: row.bookmark,
   generation: Number(row.generation), revision: Number(row.revision), passStartedAt: row.pass_started_at && iso(row.pass_started_at),
