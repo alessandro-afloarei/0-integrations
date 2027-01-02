@@ -110,9 +110,38 @@ Use `GET P/providers` to inspect start form fields (such as Shopify's `shop`). P
 - **`open(entry, connectionId, owner, options?)`** — Returns a typed client narrowed to the connection's sign-in kind, or `null` if missing, another user's, or another provider's. Missing or blank stored key or token fields throw `SecretUnavailable`. Call once per request or job. `options.minIntervalMs` overrides the entry's `http.minIntervalMs` for that client. When the interval is above 0 and your `keys` store has `pace`, every client opened for one connection shares that interval across processes (key `pace:<provider>:<connectionId>`); without `pace`, each client keeps its own local clock. Token exchanges are cached per connection version (256 entries for 5 minutes). OAuth 2 refresh uses `lockFrom(keys)` with CAS saves; definitive `GrantRevoked` or rejected token exchange marks the version `needs_reauth`. When a call with an API key gets a `401`, the entry's `identify` request is sent once more; if that is refused too, the version is marked `needs_reauth` with `rejected`. A key stays `active` when only one endpoint refuses it, when the check cannot be reached, or when the entry has no `identify` request. Pass the client to [`slackClient`](slack.md) or [`graphMailbox`](microsoft.md) for specialist methods. `retry: { limit, maxWaitMs }` sets [how often its calls are sent again](client.md#retries-of-your-own). `purpose: 'sync'` has [`onCall`](opentelemetry.md#without-opentelemetry-oncall) told that the calls are for a sync of your own, and `actor: 'user:42'` who makes them, for an [audit trail](audit.md).
 - **`disconnect(connectionId, owner, { actor? })`** — Returns `true` once removed and `false` if this owner has no such connection. If a token refresh or a reconnect saved a new grant meanwhile, it throws `ConnectionChanged` ([`errors`](errors.md); `409 connection_changed` on the HTTP route): the account is still connected, so call it again. It throws `SecretUnavailable` when the store has the connection but not its secret. OAuth 2 revoke is best-effort (10s, no retries) and errors go to `onRevokeFailed`. `actor` is who removes it, for `onEvent`.
 - **`markNeedsReauth(connectionId, owner, reason?, options?)`** — Marks a connection `needs_reauth` (`'grant_revoked' | 'rejected' | 'reauth_required'`, optional `{ expectedVersion }`).
+- **`allConnections()`** — Goes through [everyone's connections](#every-customers-connections), for a job or a page of your own team.
+- **`keepAlive({ onError, … })`** — Renews the sign-ins nobody used lately and asks whether each key is still accepted: [once a day](#every-customers-connections).
 - **`pruneKeys()`** — Deletes expired rows from `keys` when supported (such as `postgresKeys`).
 - **`rewrapTenantKey(tenantId)` / `rewrapAllTenantKeys()`** — Re-wraps tenant DEKs under `keySource.current` for zero-downtime KEK rotation.
 - **Reconnecting:** With a stable account ID, matching `(owner, provider, kind, accountId, values)` reuses the connection and resets its status to `active`. To target an OAuth 2 row, use `POST P/connect/:id?reconnect=<connectionId>`. Its values and any existing account ID must match.
+
+## Every customer's connections
+
+Providers end a sign-in that nobody uses: after 60 days at Xero, 90 at Microsoft, half a year at Google. A customer who connected in spring and runs a report in autumn then has to sign in again. A job that runs once a day prevents it, and finds the keys a customer has withdrawn before anybody needs them:
+
+```ts
+const kept = await app.keepAlive({ onError: (error, { id, provider }) => { report(error, { id, provider }); } });
+log.info(kept); // { renewed: 41, accepted: 180, ended: 2, failed: 0, skipped: 903, done: true, next: null }
+```
+
+- **OAuth 2:** a sign-in that was not renewed for a week is renewed, whether its token has run out or not. `idleMs` is that week, in milliseconds. One the provider gave nothing to renew with is left alone.
+- **Keys:** each is sent with the entry's `identify` request, as when it was entered. One that is refused is marked `needs_reauth` with `rejected`. An entry with no such request has nothing to ask.
+- **Key and secret** (`token`): a token is asked for with them, and a refusal marks the connection in the same way.
+- **What has ended** shows as `connection.needs_reauth` in `onEvent` and in the [list of problems](problems.md), for the customer to connect again. A connection that already waits for that is asked nothing.
+- **A provider that is down** ends nothing. `onError` is told of each connection that could not be looked at, and the next day's run tries again.
+- **`until`**, a time in milliseconds since 1970, stops a run that must end, as in a serverless function. `done` is then `false`: give `next` as `after` to the next call, also when it is `null`.
+- **`concurrency`** is how many connections are looked at together, 4 unless you say. Two runs at once do no harm: a sign-in is renewed by one of them.
+
+To go through them yourself, as for a list in your own admin pages:
+
+```ts
+for await (const { id, tenantId, provider, status } of app.allConnections()) {
+  if (status === 'needs_reauth') console.log(tenantId, provider, id);
+}
+```
+
+It answers every customer's connections, never their secrets, so check who is asking before you show them. Both need `all` in [your own store](#your-own-store), which `postgresStore` has, and throw `store_all_missing` without it.
 
 ## The Node bridge
 
