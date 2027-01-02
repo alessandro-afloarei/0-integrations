@@ -57,6 +57,12 @@ export function postgresStore(query: Query): ConnectionStore {
       async withAccount(provider, accountId) {
         return (await query(`select ${SHOWN} from integrations.connections where provider = $1 and account_id = $2 order by inserted`, [provider, accountId])).map(shown);
       },
+      webhook: {
+        async read(id) { return ((await first('select webhook from integrations.connections where id = $1', [id]))?.webhook ?? null) as Sealed | null; },
+        async write(id, sealed, replace) {
+          return await first(`update integrations.connections set webhook = $2::text::jsonb where id = $1 and ($3::text::boolean or webhook is null) returning id`, [id, JSON.stringify(sealed), String(replace)]) !== undefined;
+        },
+      },
       async all(after, limit) {
         return (await query(`select ${SHOWN} from integrations.connections where $1::text is null or id > $1 order by id limit $2::integer`, [after, limit])).map(shown);
       },

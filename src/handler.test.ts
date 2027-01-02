@@ -18,7 +18,7 @@ import { postgresKeys, postgresStore, type Query } from './postgres.js';
 import { redisKeys, type Command } from './redis.js';
 import { checkConnectionStore, checkKeys, fakeDelivery, fakeFetch, fakeProvider, memoryKeys, memoryStore } from './testing.js';
 import { createVault, keySource } from './vault.js';
-import { accountSecret, challengeAnswer, deliveryId, eventIds, readCappedBody, verifyWebhook, webhookAccount } from './webhooks.js';
+import { accountSecret, challengeAnswer, deliveryId, eventIds, newWebhookSecret, readCappedBody, verifyWebhook, webhookAccount } from './webhooks.js';
 
 const keyB64 = () => randomBytes(32).toString('base64');
 
@@ -734,7 +734,7 @@ describe('handler, stores & testing contracts', () => {
       await db.exec(readFileSync(new URL('postgres.sql', import.meta.url), 'utf8'));
       await db.exec(`insert into integrations.connections (id, tenant_id, owner_id, provider, kind, "values", sealed)
         values ('legacy', 'team', 'owner', 'exa', 'key', '{}', '{}')`);
-      for (const file of ['postgres-002.sql', 'postgres-003.sql', 'postgres-004.sql']) {
+      for (const file of ['002', '003', '004', '005', '006', '007', '008', '009', '010', '011'].map(number => `postgres-${number}.sql`)) {
         const sql = readFileSync(new URL(file, import.meta.url), 'utf8');
         await db.exec(sql);
         await db.exec(sql);
@@ -1113,4 +1113,26 @@ test('open throws SecretUnavailable when stored key or token secret has an inval
       values: entry === tokEntry ? { clientId: 'app', accountId: 'account' } : {}, sealed });
     await expect(app.open(entry, id, owner), id).rejects.toBeInstanceOf(SecretUnavailable);
   }
+});
+
+test('a new webhook secret is one the library\'s own check takes, for each way a provider signs, and none where only the provider has the key', () => {
+  const body = '{"a":1}', stamp = String(Math.floor(Date.now() / 1000)), signed = (key: string | Buffer, text: string, encoding: 'hex' | 'base64' | 'base64url') => createHmac('sha256', key).update(text).digest(encoding);
+  const passes = (webhook: Webhook, headers: (secret: string) => Record<string, string>) => {
+    const [secret, another] = [newWebhookSecret(webhook) ?? '', newWebhookSecret(webhook) ?? ''];
+    const check = (given: string) => verifyWebhook(webhook, { method: 'POST', url: 'https://app.test', headers: new Headers(headers(secret)), rawBody: Buffer.from(body) }, given);
+    return [secret !== another, check(secret), check(another)];
+  };
+  const jwt = (secret: string) => { const text = [{ alg: 'HS256' }, {}].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.'); return `${text}.${signed(secret, text, 'base64url')}`; };
+  const taken: [Webhook, (secret: string) => Record<string, string>][] = [
+    [{ kind: 'hmac', header: 's' }, secret => ({ s: signed(secret, body, 'hex') })],
+    [{ kind: 'hmac', header: 's', secret: 'hex' }, secret => ({ s: signed(Buffer.from(secret, 'hex'), body, 'hex') })],
+    [{ kind: 'hmac', header: 's', secret: 'base64' }, secret => ({ s: signed(Buffer.from(secret, 'base64'), body, 'hex') })],
+    [{ kind: 'standard' }, secret => ({ 'webhook-id': 'm1', 'webhook-timestamp': stamp, 'webhook-signature': `v1,${signed(Buffer.from(secret.slice('whsec_'.length), 'base64'), `m1.${stamp}.${body}`, 'base64')}` })],
+    [{ kind: 'token', header: 's' }, secret => ({ s: secret })],
+    [{ kind: 'basic' }, secret => ({ authorization: `Basic ${Buffer.from(secret).toString('base64')}` })],
+  ];
+  for (const [webhook, headers] of taken) expect(passes(webhook, headers), JSON.stringify(webhook)).toEqual([true, true, false]);
+  const secret = newWebhookSecret({ kind: 'jwt', algorithm: 'hs256' }) ?? '';
+  expect(verifyWebhook({ kind: 'jwt', algorithm: 'hs256' }, { method: 'POST', url: 'https://app.test', headers: new Headers(), rawBody: Buffer.from(jwt(secret)) }, secret)).toBe(true);
+  for (const webhook of [{ kind: 'ed25519', header: 's' }, { kind: 'publicKey', header: 's', algorithm: 'rsa-sha256' }, { kind: 'jwt', algorithm: 'rs256' }] as Webhook[]) expect(newWebhookSecret(webhook)).toBeUndefined();
 });

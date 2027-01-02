@@ -43,6 +43,10 @@ A provider that signs with HTTP Basic shows a webhook's password to the account 
 
 So a `basic` webhook can declare `account`, the body fields that name the account a delivery is from, and each account's webhook gets `accountSecret(secret, account)`. `verifyWebhook` lets that password in only for a delivery that names that account. Begin the entry's `deliveryId` with the same fields, so that one account cannot have another's delivery counted as seen. `verifyWebhook` lets in no password per account for a webhook whose `deliveryId` does not begin with them (one in a header, or one with `each`), or one with `deauthorize`, whose account is read elsewhere in the body. The entry's own `user:password` is let in for every account: keep it out of your customers' accounts.
 
+### A secret per customer
+
+Where each customer creates the webhook in their own account, and so can read its secret, give each connection [an address and a secret of its own](handler.md#a-webhook-address-for-each-connection). That works for every kind above.
+
 ## Declaring a webhook
 
 ```ts

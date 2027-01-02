@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPublicKey, timingSafeEqual, verify, type JsonWebKey } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual, verify, type JsonWebKey } from 'node:crypto';
 import { types } from 'node:util';
 import type { Webhook } from './catalogue.js';
 import { instantMs } from './http-response.js';
@@ -260,6 +260,19 @@ export function webhookAccount(webhook: Webhook, body: unknown): string | null {
 export function accountSecret(secret: string, account: string): string {
   const colon = secret.indexOf(':');
   return `${secret.slice(0, colon + 1)}${createHmac('sha256', secret.slice(colon + 1)).update(account).digest('base64url')}`;
+}
+
+/** @internal A new secret as this kind of webhook takes one, or none where only the provider can have the key it signs with. */
+export function newWebhookSecret(webhook: Webhook): string | undefined {
+  const bytes = randomBytes(32);
+  switch (webhook.kind) {
+    case 'standard': return `whsec_${bytes.toString('base64')}`;
+    case 'hmac': return bytes.toString(webhook.secret ?? 'base64url');
+    case 'basic': return `webhook:${bytes.toString('base64url')}`;
+    case 'token': return bytes.toString('base64url');
+    case 'jwt': return webhook.algorithm === 'hs256' ? bytes.toString('base64url') : undefined;
+    default: return undefined;
+  }
 }
 
 export function deliveryId(webhook: Webhook, request: WebhookRequest): string | null {
