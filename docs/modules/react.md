@@ -1,6 +1,6 @@
 # `react`
 
-`0-integrations/react` provides an unstyled, accessible React connect screen backed by [`handler`](handler.md) and [`screen`](screen.md). React `^18.2.0 || ^19.0.0` is an optional peer dependency.
+`0-integrations/react` provides an unstyled, accessible React connect screen backed by [`handler`](handler.md) and [`screen`](screen.md). React `^18.2.0 || ^19.0.0` is an optional peer dependency. Screens for your own team are in [`operations`](operations.md).
 
 ## Mount it
 

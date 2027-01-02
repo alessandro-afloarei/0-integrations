@@ -1,14 +1,12 @@
 'use client';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement, type SyntheticEvent } from 'react';
 import { connectKey, connectPath, controlOf, disconnect as removeConnection, listConnections, listProviders, readLanding, wordsFor,
-  type ListedConnection, type ListedProvider } from './screen.js';
+  type ListedConnection, type ListedProvider, type Refused, type Words } from './screen.js';
 
 declare const location: { href: string };
 declare const history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
 type Focusable = { focus(): void };
 type Form = { elements: { namedItem(name: string): { value: string } | null }; reset(): void; querySelector(selectors: string): Focusable | null };
-type Words = Readonly<Record<string, string>>;
-type Refused = { error: string; field?: string };
 
 const say = (words: Words, code: string, provider: { name?: string | undefined; kind?: string } = {}) =>
   wordsFor(code, { provider: provider.name, kind: provider.kind, words });

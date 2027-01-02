@@ -5,10 +5,12 @@ export type Query = (text: string, params: Param[]) => Promise<readonly Record<s
 type Param = string | number | null;
 type Row = Record<string, unknown>;
 
-const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", status, last_error, last_refreshed_at, unverified';
+/** @internal */
+export const SHOWN = 'id, tenant_id, owner_id, provider, kind, account_id, account_name, "values", status, last_error, last_refreshed_at, unverified';
 const iso = (value: unknown): string | null => value instanceof Date ? value.toISOString() : typeof value === 'string' ? value : null;
 
-function shown(row: Row): Connection {
+/** @internal */
+export function shown(row: Row): Connection {
   const { id, tenant_id, owner_id, provider, kind, account_id, account_name, values, status, last_error, last_refreshed_at } = row as {
     id: string; tenant_id: string; owner_id: string; provider: string; kind: Connection['kind'];
     account_id: string | null; account_name: string; values: Connection['values'];

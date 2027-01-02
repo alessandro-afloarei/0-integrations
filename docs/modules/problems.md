@@ -15,7 +15,7 @@ await problems.listAll(); // for your own team
 //    detail: 'MISSING_SCOPES', since: '2027-01-02T08:10:00.000Z', lastSeenAt: '2027-01-02T08:40:00.000Z', closedAt: null }]
 ```
 
-Apply [`postgres-009.sql`](postgres.md#migrations) first. It adds `integrations.problems`. To give one event to two functions, call both: `onEvent: event => { void events.add(event); void problems.onEvent(event); }`.
+[`operations`](operations.md) has a screen for the list. Apply [`postgres-009.sql`](postgres.md#migrations) first. It adds `integrations.problems`. To give one event to two functions, call both: `onEvent: event => { void events.add(event); void problems.onEvent(event); }`.
 
 ## The causes
 

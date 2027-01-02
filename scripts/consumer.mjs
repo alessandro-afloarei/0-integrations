@@ -36,7 +36,7 @@ try {
     : [key]));
   const sql = subpaths.filter(path => path.endsWith('.sql'));
   // Each of these needs an optional peer, which is installed further down.
-  const modules = subpaths.filter(path => !path.endsWith('.sql') && !['./react', './mcp', './opentelemetry'].includes(path));
+  const modules = subpaths.filter(path => !path.endsWith('.sql') && !['./react', './react-operations', './mcp', './opentelemetry'].includes(path));
   write('imports.mjs', ["import { readFileSync } from 'node:fs';", "import { fileURLToPath } from 'node:url';",
     "import assert from 'node:assert/strict';",
     "assert.throws(() => import.meta.resolve('react'), { code: 'ERR_MODULE_NOT_FOUND' });",
@@ -75,7 +75,7 @@ export const page: Promise<{ markdown: string; truncated: boolean }> = client(no
 `);
   write('quickstart.ts', example('Quickstart', 'ts'));
   write('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, module: 'nodenext', moduleResolution: 'nodenext',
-    target: 'es2023', types: ['node'], jsx: 'react-jsx', resolveJsonModule: true }, include: ['consumer.ts', 'quickstart.ts', 'screen.tsx', 'mcp.ts', 'spans.ts'] }));
+    target: 'es2023', types: ['node'], jsx: 'react-jsx', resolveJsonModule: true }, include: ['consumer.ts', 'quickstart.ts', 'screen.tsx', 'mcp.ts', 'spans.ts', 'operations.tsx'] }));
   const tsc = join(root, 'node_modules/.bin/tsc');
   run(tsc, ['-p', dir]);
   const form = example('Quickstart', 'html');
@@ -121,11 +121,14 @@ export const api = client(linear, { token: 'a-token', onCall: callSpans() });
     callSpans()({ provider: 'x', operation: null, method: 'GET', kind: 'read', path: null, startedAt: Date.now(), durationMs: 1, status: 200, errorCode: null, detail: null, requestId: null, requests: [request] });`]);
   }
   write('screen.tsx', example('Connect UI', 'tsx'));
+  write('operations.tsx', `import { Operations } from '0-integrations/react-operations';
+export default function Support() { return <Operations base="/api/operations" words={{ 'view.log': 'History' }} className="support" />; }
+`);
   for (const peers of [['react@18.2.0', '@types/react@18.2.0', '@types/scheduler@0.16.8'],
     [`react@${version('react')}`, `@types/react@${version('@types/react')}`]]) {
     add(...peers);
     run(tsc, ['-p', dir]);
-    run('node', ['--input-type=module', '--eval', "import Screen from './screen.js'; if (!Screen().type) throw new Error('missing component');"]);
+    run('node', ['--input-type=module', '--eval', "import Screen from './screen.js'; import Support from './operations.js'; if (!Screen().type || !Support().type) throw new Error('missing component');"]);
   }
   const typescript = realpathSync(join(root, 'node_modules/typescript'));
   const outside = execFileSync(tsc, ['-p', dir, '--listFilesOnly'], { cwd: dir, encoding: 'utf8' }).split('\n')
@@ -151,13 +154,19 @@ export const api = client(linear, { token: 'a-token', onCall: callSpans() });
     write('mount.js', `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';
       import Screen from './screen.js'; createRoot(document.body).render(createElement(Screen));`);
     run(join(dir, 'node_modules/.bin/esbuild'), ['mount.js', '--bundle', '--minify', '--outfile=bundle.js']);
-    run(tsc, [...strict, '--noEmit', 'e2e.config.ts', 'tests/connect.e2e.ts']);
-    const { url, drop } = await testDatabase(server);
-    try {
-      execFileSync(join(dir, 'node_modules/.bin/e2e'), ['run', '--retries', '0', '--reporter', 'list'], {
-        cwd: dir, stdio: 'inherit', env: { ...process.env, E2E_TELEMETRY_DISABLED: '1', INTEGRATIONS_TEST_DATABASE_URL: url },
-      });
-    } finally { await drop(); }
+    write('mount-operations.js', `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';
+      import { Operations } from '0-integrations/react-operations'; createRoot(document.body).render(createElement(Operations, { base: '/api/operations' }));`);
+    run(join(dir, 'node_modules/.bin/esbuild'), ['mount-operations.js', '--bundle', '--minify', '--outfile=operations.js']);
+    run(tsc, [...strict, '--noEmit', 'e2e.config.ts', 'tests/connect.e2e.ts', 'tests/operations.e2e.ts']);
+    // Each with a database of its own: the operator screens show every connection there is.
+    for (const test of ['connect', 'operations']) {
+      const { url, drop } = await testDatabase(server);
+      try {
+        execFileSync(join(dir, 'node_modules/.bin/e2e'), ['run', `tests/${test}.e2e.ts`, '--retries', '0', '--reporter', 'list'], {
+          cwd: dir, stdio: 'inherit', env: { ...process.env, E2E_TELEMETRY_DISABLED: '1', INTEGRATIONS_TEST_DATABASE_URL: url },
+        });
+      } finally { await drop(); }
+    }
   }
   console.log(`consumer: ${process.version}, ${subpaths.length} subpaths, server-only Linear redirect, React 18.2.0 and ${version('react')} passed`);
 } finally {

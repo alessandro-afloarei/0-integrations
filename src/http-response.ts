@@ -127,3 +127,9 @@ export async function readCappedBody(request: Pick<Request, 'body'>, maxBytes: n
     chunks.push(Buffer.from(value));
   }
 }
+
+// What the library's own handlers answer, and how they read a part of a path.
+export const answer = (status: number, body?: unknown, headers: Record<string, string> = {}): Response => new Response(
+  body === undefined ? null : JSON.stringify(body),
+  { status, headers: { 'cache-control': 'no-store', ...body !== undefined && { 'content-type': 'application/json' }, ...headers } });
+export const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return null; } };

@@ -61,6 +61,14 @@
       "types": "./dist/react.d.ts",
       "default": "./dist/react.js"
     },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "default": "./dist/operations.js"
+    },
+    "./react-operations": {
+      "types": "./dist/react-operations.d.ts",
+      "default": "./dist/react-operations.js"
+    },
     "./postgres": {
       "types": "./dist/postgres.d.ts",
       "default": "./dist/postgres.js"

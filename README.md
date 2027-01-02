@@ -168,6 +168,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, `withScopes`, and entry types |
 | [`screen`](docs/modules/screen.md) | Zero-dependency connect UI client and localized messages |
 | [`react`](docs/modules/react.md) | Unstyled React connect screen (optional peer dependency) |
+| [`operations`, `react-operations`](docs/modules/operations.md) | Unstyled React screens for your own team: what is broken, every customer's connections, who did what |
 | [`postgres`](docs/modules/postgres.md) | Postgres `ConnectionStore` and `Keys` over your own SQL client |
 | [`redis`](docs/modules/redis.md) | Redis `Keys` over `ioredis` or `redis` |
 | [`errors`](docs/modules/errors.md) | Coded errors (`ProviderHttpError`, `GrantRevoked`) that never leak secrets |
