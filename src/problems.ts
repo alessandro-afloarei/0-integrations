@@ -97,20 +97,21 @@ export function problemList(config: { query: Query;
   };
 
   // What the connections and the streams are in now, which no lost event can make wrong. A row opens at the statement's own time, which is how this tells that it did.
-  // One that is as it was is written once a minute, for when it was last seen. A problem of calls alone goes when its connection does.
+  // One that is as it was is written once a minute, for when it was last seen. A problem goes when its connection does,
+  // also where the connection's streams are still there: the worker erases those at their next turn.
   const refresh = async ({ connectionId, tenantId, ownerId }: Scope): Promise<void> => {
     const rows = await ask(`with trouble as (
         select id as connection_id, tenant_id, owner_id, provider, 'reconnect_needed' as cause, null as stream from integrations.connections where status = 'needs_reauth'
         union all select connection_id, tenant_id, owner_id, provider, case when state = 'held' then 'deletions_held' else coalesce(reason, 'provider_error') end, stream
-          from integrations.syncs where state in ('failing', 'blocked', 'held')),
+          from integrations.syncs s where state in ('failing', 'blocked', 'held') and not exists (select from integrations.problems p where p.connection_id = s.connection_id and ${GONE})),
       found as (select connection_id, min(tenant_id) as tenant_id, min(owner_id) as owner_id, min(provider) as provider, cause, $4::text::jsonb ->> cause as detail,
           coalesce(jsonb_agg(stream order by stream) filter (where stream is not null), '[]') as streams
         from trouble where ${IN_SCOPE('')} group by connection_id, cause),
-      opened as (insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, streams, detail, opened_at)
-        select connection_id, tenant_id, owner_id, provider, cause, streams, detail, now() from found
+      opened as (insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, streams, detail, opened_at, stored)
+        select connection_id, tenant_id, owner_id, provider, cause, streams, detail, now(), exists (select from integrations.connections c where c.id = connection_id) from found
         on conflict (connection_id, cause) where closed_at is null do update set streams = excluded.streams, detail = coalesce(excluded.detail, p.detail),
-          opened_at = coalesce(p.opened_at, excluded.opened_at), last_seen_at = now()
-        where p.opened_at is null or p.streams <> excluded.streams or p.detail is distinct from coalesce(excluded.detail, p.detail) or p.last_seen_at < now() - interval '1 minute' returning p.*),
+          opened_at = coalesce(p.opened_at, excluded.opened_at), last_seen_at = now(), stored = p.stored or excluded.stored
+        where p.opened_at is null or p.stored <> (p.stored or excluded.stored) or p.streams <> excluded.streams or p.detail is distinct from coalesce(excluded.detail, p.detail) or p.last_seen_at < now() - interval '1 minute' returning p.*),
       closed as (update integrations.problems p set streams = '[]', closed_at = case when p.operations = '[]' or ${GONE} then now() end
         where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]' or ${GONE})
           and not exists (select from found f where f.connection_id = p.connection_id and f.cause = p.cause) returning p.*)
@@ -126,7 +127,7 @@ export function problemList(config: { query: Query;
     // as another process may have closed it.
     const rows = await query(`insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, operations, times, detail, opened_at, stored)
       values ($1, $2, $3, $4, $5, jsonb_build_array($6::text), 1, $7, case when $8::integer <= 1 then now() end, exists (select from integrations.connections where id = $1))
-      on conflict (connection_id, cause) where closed_at is null do update set times = p.times + 1, detail = coalesce(excluded.detail, p.detail), last_seen_at = now(),
+      on conflict (connection_id, cause) where closed_at is null do update set times = p.times + 1, stored = p.stored or excluded.stored, detail = coalesce(excluded.detail, p.detail), last_seen_at = now(),
         operations = case when p.operations @> excluded.operations then p.operations else p.operations || excluded.operations end,
         opened_at = coalesce(p.opened_at, case when p.times + 1 >= $8::integer then now() end)
       where p.opened_at is null or not p.operations @> excluded.operations or p.last_seen_at < now() - interval '1 minute'

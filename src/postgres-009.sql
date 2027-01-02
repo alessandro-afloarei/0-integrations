@@ -17,6 +17,7 @@ create table if not exists integrations.problems (
   closed_at     timestamptz
 );
 create unique index if not exists problems_open on integrations.problems (connection_id, cause) where closed_at is null;
+create index if not exists problems_connection on integrations.problems (connection_id);
 create index if not exists problems_owner on integrations.problems (tenant_id, owner_id);
 create index if not exists problems_closed on integrations.problems (closed_at) where closed_at is not null;
 

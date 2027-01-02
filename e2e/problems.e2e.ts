@@ -167,6 +167,20 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
   });
 
+  test('and so do those of its streams, before the worker has erased them, and stay gone', async () => {
+    await worker().enable(connectionId, owner, { streams: ['contacts'] });
+    world.crm.refuse = () => 403;
+    await run(5);
+    await call('/deals');
+    expect(await short()).toEqual([['access_denied', 'customer', ['contacts'], ['GET']]]);
+    told.length = 0;
+    await world.sql`delete from integrations.connections where id = ${connectionId}`;
+    for (let n = 0; n < 3; n++) expect(await problems.listAll()).toEqual([]);
+    expect(heard()).toEqual(['problem.closed access_denied']);
+    await run();
+    expect([await problems.listAll(), heard(), await world.sql`select from integrations.syncs`]).toEqual([[], [], []]);
+  });
+
   test('a sync that is only ever told to slow down is a problem, and no longer once it gets through', async () => {
     await worker().enable(connectionId, owner, { streams: ['contacts'] });
     world.crm.refuse = () => 429;
