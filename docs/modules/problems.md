@@ -43,7 +43,7 @@ Apply [`postgres-009.sql`](postgres.md#migrations) first. It adds `integrations.
 - **`list(owner, { connectionId?, closedAfter? })`** gives the open problems of one owner's connections, the oldest first. With `closedAfter`, a `Date`, it gives those too that were over since then. It writes what it finds, so use the same database role as for the rest.
 - **`listAll({ tenantId?, connectionId?, closedAfter? })`** gives those of every customer, or of everyone in one. It is for your own team: check who is asking before you answer with it. An empty or missing `tenantId` that is passed throws `tenant_invalid`.
 - **`close(connectionId, owner, cause)`** takes one off the list, and answers `false` when this owner has no such problem. A problem has its `tenantId` and `ownerId`, so it can be given as the owner: `close(problem.connectionId, problem, problem.cause)`.
-- **`onEvent`**, an option, is told once when a problem opens and once when it is over, as `{ type: 'problem.opened' | 'problem.closed', connectionId, tenantId, ownerId, provider, cause, actor, streams, operations }`. Give it [`eventOutbox`](events.md)'s `add` to have them sent to a service of yours. A problem nobody reports by event is told of by the next list that is asked for, so call `listAll` from a job every few minutes if you depend on being told.
+- **`onEvent`**, an option, is told once when a problem opens and once when it is over, as `{ type: 'problem.opened' | 'problem.closed', connectionId, tenantId, ownerId, provider, cause, actor, streams, operations }`. Give it [`eventOutbox`](events.md)'s `add` to have them sent to a service of yours. When one process opens a problem and another ends it at the same moment, the two events can come in either order. A problem nobody reports by event is told of by the next list that is asked for, so call `listAll` from a job every few minutes if you depend on being told.
 - **`onError`** gets a database error that kept a problem from being written. `list`, `listAll` and `close` throw theirs.
 
 To show a customer what is theirs to do:
@@ -54,7 +54,7 @@ const mine = (await problems.list({ tenantId, ownerId })).filter(({ actor }) => 
 
 ## Limits to know
 
-- **It needs Postgres**, as the sync worker does. With connections in [a store of your own](handler.md#your-own-store), pass `connectionsElsewhere: true`, or every problem counts as that of a removed connection and the list stays empty. A sign-in that has ended then shows once a synced stream waits for it, and a removed connection's problems go with its `connection.disconnected` event.
+- **It needs Postgres**, as the sync worker does. With connections in [a store of your own](handler.md#your-own-store), pass `connectionsElsewhere: true`, or every problem counts as that of a removed connection and the list stays empty. A sign-in that has ended then shows once a synced stream waits for it, and a removed connection's problems go with its `connection.disconnected` event, or where a stream is in one, once the worker has erased the stream at its next turn.
 - **Only a `403` counts as missing access.** Some providers say so with another status, and the call then fails with no problem opened.
 - **A refused argument is no problem** of the connection, and neither are webhooks that fail: those go to your own error reporting.
 - **Each failed call that counts costs a query,** and so does the first that works after it. Once the problem is open, it is written at most once a minute. Other calls cost no query, apart from one every half minute in each process.

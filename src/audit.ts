@@ -56,7 +56,14 @@ export function auditTrail(config: { query: Query;
       select coalesce(at, now()), "tenantId", "ownerId", actor, purpose, action, provider, "connectionId", operation, coalesce(times, 1), error from jsonb_to_recordset($1::text::jsonb) as entry
         (at timestamptz, "tenantId" text, "ownerId" text, actor text, purpose text, action text, provider text, "connectionId" text, operation text, times integer, error text)`, [JSON.stringify(entries)]);
   };
-  const keep = (entries: readonly NewEntry[]) => write(entries).catch((error: unknown) => { onError(error, entries); });
+  // What is under way, for `flush` to wait for, whether it succeeds or not.
+  const writing = new Set<Promise<unknown>>();
+  const during = (work: Promise<void>): Promise<void> => {
+    const ended = work.catch(() => undefined).finally(() => { writing.delete(ended); });
+    writing.add(ended);
+    return work;
+  };
+  const keep = (entries: readonly NewEntry[]) => during(write(entries).catch((error: unknown) => { onError(error, entries); }));
 
   const kept = ({ tenantId, ownerId, provider, connectionId }: { tenantId: string; ownerId: string; provider: string; connectionId: string }, action: AuditAction, actor: string | null) =>
     keep([{ tenantId, ownerId, provider, connectionId, actor, action }]);
@@ -68,7 +75,9 @@ export function auditTrail(config: { query: Query;
     timer = undefined;
     const entries = [...held.values()];
     held.clear();
-    await keep(entries);
+    void keep(entries);
+    // Also what a timer or a change began to write: a process that ends after this must not cut it off.
+    await Promise.all(writing);
   };
   const count = async (entry: NewEntry): Promise<void> => {
     const key = JSON.stringify({ ...entry, at: undefined });
@@ -106,8 +115,8 @@ export function auditTrail(config: { query: Query;
       await (kind === 'read' ? count(entry) : keep([entry]));
     },
     /** Adds an act of your own app, such as who switched a sync on. It rejects when it could not be written. */
-    add: (entry: NewEntry): Promise<void> => write([entry]),
-    /** Writes the reads counted so far. Call it before a process ends, and at the end of a serverless request. */
+    add: (entry: NewEntry): Promise<void> => during(write([entry])),
+    /** Writes the reads counted so far, and waits for what is being written. Call it before a process ends, and at the end of a serverless request. */
     flush,
     /** One tenant's entries, the newest first. */
     list: async (tenantId: string, filter: Filter = {}): Promise<AuditEntry[]> => { requireId(tenantId, 'tenant_invalid'); return read(tenantId, filter); },
