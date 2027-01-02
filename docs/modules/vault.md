@@ -26,7 +26,7 @@ const app = integrations({ /* ... */ keySource: awsKms({
 }) });
 ```
 
-- **The role** needs `kms:Encrypt` and `kms:Decrypt` on the key, which is a symmetric one. No AWS package is needed for the requests.
+- **The role** needs `kms:Encrypt` and `kms:Decrypt` on the key, which is a symmetric one. No AWS package is needed for the requests. They go to the region's own address, also in China and the European sovereign cloud; `endpoint` takes another, such as a FIPS or VPC one.
 - **The tenant's id** goes along as the encryption context `{ tenant }`: what was wrapped for one tenant does not unwrap as another's. CloudTrail shows it in plain text.
 - **How often it is asked:** once for a new tenant, then once for each tenant every five minutes in each process that uses its connections. The unwrapped key of a tenant is in the process's memory for that time.
 - **When it does not answer,** a request is tried three times, and then the call fails with `kms_failed: <what AWS called it>`. No connection is marked for it.

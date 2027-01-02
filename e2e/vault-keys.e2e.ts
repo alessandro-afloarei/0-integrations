@@ -124,6 +124,10 @@ describe('the keys of the secrets, on a real Postgres', { timeout: 30_000 }, () 
     expect([String(refused), kms.asked.length]).toEqual(['Error: kms_failed: AccessDeniedException', 1]);
     await expect(works(inKms({ credentials: signer({ secretAccessKey: 'wrong' }) }), id)).rejects.toThrow('kms_failed: IncompleteSignatureException');
     await expect(works(inKms({ fetch: () => Promise.reject(new TypeError('fetch failed')) }), id)).rejects.toThrow('kms_failed: unreachable');
+    const asked: string[] = [], listen: typeof fetch = input => { asked.push((input as URL).href); return Promise.resolve(Response.json({ Plaintext: randomBytes(32).toString('base64') })); };
+    for (const region of ['eu-central-1', 'us-gov-west-1', 'cn-north-1', 'eusc-de-east-1']) await inKms({ region, fetch: listen }).remote?.unwrap(2, new Uint8Array(1), 't');
+    await inKms({ endpoint: 'https://vpce-1.kms.test', fetch: listen }).remote?.unwrap(2, new Uint8Array(1), 't');
+    expect(asked).toEqual(['https://kms.eu-central-1.amazonaws.com/', 'https://kms.us-gov-west-1.amazonaws.com/', 'https://kms.cn-north-1.amazonaws.com.cn/', 'https://kms.eusc-de-east-1.amazonaws.eu/', 'https://vpce-1.kms.test/']);
     // None of it marks the connection.
     expect((await app.store.connections.get(id))?.status).toBe('active');
     for (const [more, code] of [[{ keys: {} }, 'keys_missing'], [{ keys: { 2: '' } }, 'key_invalid: 2'], [{ keys: { 0: KEY } }, 'key_version_invalid'], [{ keys: { 1: KEY }, local }, 'key_version_invalid'], [{ region: 'eu/../x' }, 'region_invalid']] as const) {

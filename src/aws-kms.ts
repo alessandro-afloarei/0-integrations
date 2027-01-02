@@ -10,11 +10,14 @@ const TIMEOUT_MS = 10_000, TRIES = 3, MAX_WAIT_MS = 2000;
 // What is over in a moment, though AWS answers it with a 400.
 const PASSING = /^(?:Throttling|ThrottlingException|TooManyRequestsException)$/u;
 
+// AWS in China and its European sovereign cloud are apart from the rest, with names of their own.
+const domainOf = (region: string) => (region.startsWith('cn-') ? 'amazonaws.com.cn' : region.startsWith('eusc-') ? 'amazonaws.eu' : 'amazonaws.com');
+
 /**
  * Keys that stay in AWS KMS: it wraps and unwraps each tenant's key, and the app never has the key itself. `keys` are the KMS keys by version, as an ARN, an id or an
  * alias, and the highest wraps what is new. The role needs `kms:Encrypt` and `kms:Decrypt` on them. The tenant's id is the encryption context, which CloudTrail shows.
  */
-export function awsKms({ region, keys, credentials, local, endpoint = `https://kms.${region}.amazonaws.com`, fetch: send = fetch }: { region: string; keys: Readonly<Record<number, string>>;
+export function awsKms({ region, keys, credentials, local, endpoint = `https://kms.${region}.${domainOf(region)}`, fetch: send = fetch }: { region: string; keys: Readonly<Record<number, string>>;
   /** Asked before each request, as the providers of the AWS SDK are: `fromNodeProviderChain()` from `@aws-sdk/credential-providers` fits. */
   credentials: () => Promise<AwsCredentials>;
   /** The keys your app held itself before, as `keySource` makes them, with lower versions. They are needed until `rewrapAllTenantKeys` has run. */
