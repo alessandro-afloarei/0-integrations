@@ -287,7 +287,8 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
       await Promise.all(both);
       const [open] = await world.sql<{ opened: boolean; times: number }[]>`select opened_at is not null as opened, times from integrations.problems where closed_at is null`;
       expect([undefined, { opened: false, times: 1 }]).toContainEqual(open);
-      expect(heard()).toEqual(open ? [] : ['problem.opened provider_unavailable', 'problem.closed provider_unavailable']);
+      // Two processes tell it, in no order.
+      expect(heard().sort()).toEqual(open ? [] : ['problem.closed provider_unavailable', 'problem.opened provider_unavailable']);
     }
   });
 
