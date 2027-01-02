@@ -9,7 +9,7 @@ import { finishConnect, startConnect, type Connected } from './connect.js';
 import { accessGrant, lockFrom, paceMs, readSecret, release, storedGrant, type Keys, type PaceAsk } from './credentials.js';
 import { ConnectionChanged, failureCode, GrantRevoked, ProviderHttpError, SecretUnavailable, type FailureCode } from './errors.js';
 import { defaultFetch, observe, reporting, type CallEvent, type RetryOptions } from './http.js';
-import { instantMs, readCappedBody } from './http-response.js';
+import { answer, decoded, instantMs, readCappedBody } from './http-response.js';
 import { exchangeSource, refreshGrant, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, requireId, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
@@ -151,10 +151,6 @@ async function inBatches<T>(items: readonly T[], work: (item: T) => Promise<unkn
   }
 }
 
-const answer = (status: number, body?: unknown, headers: Record<string, string> = {}) => new Response(
-  body === undefined ? null : JSON.stringify(body),
-  { status, headers: { 'cache-control': 'no-store', ...body !== undefined && { 'content-type': 'application/json' }, ...headers } });
-const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return null; } };
 const formPost = ({ auth: [auth] }: Entry) => auth.kind === 'oauth2' && auth.authorizeParams?.response_mode === 'form_post';
 
 const REFUSALS = new Set(['connect_field_required', 'connect_field_invalid', 'value_undeclared', 'base_value_invalid', 'base_host_refused',

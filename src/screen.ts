@@ -2,12 +2,14 @@ import type { Field } from './catalogue.js';
 import type { ListedConnection, ListedProvider } from './handler.js';
 
 export type { ListedConnection, ListedProvider } from './handler.js';
-type Refused = { error: string; field?: string };
+export type Refused = { error: string; field?: string };
+export type Words = Readonly<Record<string, string>>;
 const OWN = ['connected', 'error', 'provider', 'field'] as const;
 type Landing = Partial<Record<typeof OWN[number], string>>;
 const isText = (value: unknown) => typeof value === 'string';
 
-async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.fetch, done: (body: unknown, status: number) => boolean): Promise<T | Refused> {
+/** @internal */
+export async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.fetch, done: (body: unknown, status: number) => boolean): Promise<T | Refused> {
   let answer: Response;
   try { answer = await fetch(url, { ...init, redirect: 'manual' }); } catch { return { error: 'network_failed' }; }
   const body: unknown = answer.status === 204 ? null : await answer.json().catch(() => undefined);
@@ -16,7 +18,8 @@ async function ask<T>(url: string, init: RequestInit, fetch: typeof globalThis.f
   return isText(error) ? { error, ...isText(field) && { field } } : { error: 'answer_invalid' };
 }
 
-const root = (base: string) => base.replace(/\/+$/u, '');
+/** @internal */
+export const root = (base: string) => base.replace(/\/+$/u, '');
 export const connectPath = (base: string, provider: Pick<ListedProvider, 'id'>, reconnect?: string) =>
   `${root(base)}/connect/${encodeURIComponent(provider.id)}${reconnect === undefined ? '' : `?reconnect=${encodeURIComponent(reconnect)}`}`;
 export const listProviders = (base: string, fetch = globalThis.fetch) => ask<ListedProvider[]>(`${root(base)}/providers`, {}, fetch, Array.isArray);

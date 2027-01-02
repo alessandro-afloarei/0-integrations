@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Screens for your own team, to look after every customer's connections.** `<Operations>` in `0-integrations/react-operations` shows what is broken and who has to act, finds a connection and how fresh its synced streams are, lets a held
+  deletion through, and shows who did what. `operationsHandler` in `0-integrations/operations` answers it, for the people your app names. See the [guide](docs/modules/operations.md).
 - **Events say whose they are wherever that is known:** `token.*`, `revoke.failed` and `sync.*` have the `ownerId`, and the `webhook.*` events of a connection's own address its `tenantId` and `ownerId`.
 - **Export or erase all the library has of a person or a customer, in one call.** `personalData` in `0-integrations/personal-data` gives back sign-ins and deletes connections, synced records, problems, audit entries and waiting
   events. See the [guide](docs/modules/personal-data.md).
