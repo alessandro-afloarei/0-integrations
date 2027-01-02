@@ -13,8 +13,8 @@ const shown = ({ id, tenantId, ownerId, provider, kind, account, values, unverif
   structuredClone({ id, tenantId, ownerId, provider, kind, account, values, ...unverified && { unverified }, status, lastError, lastRefreshedAt });
 
 export function memoryStore(): ConnectionStore {
-  const rows = new Map<string, NewConnection & { version: number; authorizedAt: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null }>();
-  const accounts = new Map<string, string>(), hooks = new Map<string, Sealed>();
+  const rows = new Map<string, NewConnection & { version: number; authorizedAt: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null; webhook?: Sealed }>();
+  const accounts = new Map<string, string>();
   const accountOf = (row: NewConnection) => (row.accountKey === null ? null : JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]));
   const tenantKeys = new Map<string, { wrapped: Sealed; version: number }>();
   return {
@@ -42,10 +42,11 @@ export function memoryStore(): ConnectionStore {
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
       withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
       webhook: {
-        read: id => Promise.resolve(structuredClone(hooks.get(id) ?? null)),
+        read: id => Promise.resolve(structuredClone(rows.get(id)?.webhook ?? null)),
         write(id, sealed, replace) {
-          if (!rows.has(id) || (hooks.has(id) && !replace)) return Promise.resolve(false);
-          hooks.set(id, structuredClone(sealed));
+          const row = rows.get(id);
+          if (!row || (row.webhook && !replace)) return Promise.resolve(false);
+          rows.set(id, { ...row, webhook: structuredClone(sealed) });
           return Promise.resolve(true);
         },
       },
@@ -56,7 +57,6 @@ export function memoryStore(): ConnectionStore {
           || (expectedVersion !== undefined && expectedVersion !== row.version)
           || (authorizedBy !== undefined && (!Number.isFinite(authorizedBy) || row.authorizedAt > authorizedBy))) return Promise.resolve(false);
         rows.delete(id);
-        hooks.delete(id);
         const account = accountOf(row);
         if (account !== null) accounts.delete(account);
         return Promise.resolve(true);

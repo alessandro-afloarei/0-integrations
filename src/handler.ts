@@ -385,7 +385,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const account = textOf(readPath(body, notice.account));
     if (account === null || !holds(notice.when, { status: 200, headers, body })) return;
     // Cleanup and onDelivery can fail independently; keep the original cutoff across retries.
-    const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(JSON.stringify([entry.id, ...only ? [only.id] : []])).update(rawBody).digest('base64url')}`;
+    const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(only ? JSON.stringify([entry.id, only.id]) : entry.id).update(rawBody).digest('base64url')}`;
     if (await keys.get?.(effect)) return;
     const occurred = notice.at && readPath(body, notice.at);
     const at = occurred === undefined ? receivedAt : instantMs(occurred);
@@ -393,9 +393,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const cutoff = `${effect}:cutoff`, through = Math.min(at, receivedAt);
     const authorizedBy = await keys.add(cutoff, String(through), WEEK_SECONDS) ? through : Number(await keys.get?.(cutoff));
     if (!Number.isFinite(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
-    for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
-      // What is signed with one connection's secret says nothing of another's.
-      if (only && only.id !== row.id) continue;
+    // What is signed with one connection's secret says nothing of another's.
+    const named = only ? [await connections.get(only.id)].filter(row => row?.account?.id === account) : await connections.withAccount?.(entry.id, account) ?? [];
+    for (const row of named) {
+      if (!row) continue;
       if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy })) {
         emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, actor: null, deauthorized: true });
       }
@@ -404,6 +405,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   const webhookName = (connectionId: string) => `webhook:${connectionId}`;
+  const keptSecret = async ({ id, tenantId }: Pick<Connection, 'id' | 'tenantId'>): Promise<WebhookSecret | undefined> => {
+    const sealed = await connections.webhook?.read(id);
+    return sealed ? await vault.open(tenantId, webhookName(id), sealed) as WebhookSecret : undefined;
+  };
   const validSecret = (secret: unknown): secret is WebhookSecret => [secret].flat().every(each => typeof each === 'string' && each !== '') && [secret].flat().length > 0;
 
   async function webhookOf(connectionId: string, owner: Owner, { secret }: { secret?: WebhookSecret } = {}): Promise<{ url: string; secret: string } | null> {
@@ -413,25 +418,26 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!kept) throw new TypeError('store_webhook_missing');
     if (!hook || !onDelivery) throw new TypeError(`webhook_unknown: ${row.provider}`);
     if ((hook.deliveryId || hook.deauthorize) && !keys.get) throw new TypeError(`keys_get_missing: ${row.provider}`);
-    if (hook.deauthorize && !connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${row.provider}`);
     if (secret !== undefined && !validSecret(secret)) throw new TypeError(`webhook_secret_invalid: ${row.provider}`);
     const url = `${baseUrl}/webhooks/${row.provider}/${connectionId}`, seal = (value: WebhookSecret) => vault.seal(row.tenantId, webhookName(connectionId), value);
     const answerWith = (value: WebhookSecret) => ({ url, secret: typeof value === 'string' ? value : value[0] ?? '' });
     if (secret !== undefined) return await kept.write(connectionId, await seal(secret), true) ? answerWith(secret) : null;
-    const before = await kept.read(connectionId);
-    if (before) return answerWith(await vault.open(row.tenantId, webhookName(connectionId), before) as WebhookSecret);
+    const before = await keptSecret(row);
+    if (before !== undefined) return answerWith(before);
     const made = newWebhookSecret(hook);
     if (made === undefined) throw new TypeError(`webhook_secret_required: ${row.provider}`);
     // Of two first calls one is kept, and both answer it.
     if (await kept.write(connectionId, await seal(made), false)) return answerWith(made);
-    const winner = await kept.read(connectionId);
-    return winner && answerWith(await vault.open(row.tenantId, webhookName(connectionId), winner) as WebhookSecret);
+    const winner = await keptSecret(row);
+    return winner === undefined ? null : answerWith(winner);
   }
 
   // The secret of a connection's own address, and whose it is.
   async function addressed(entry: Entry, connectionId: string): Promise<{ secret: WebhookSecret; connection: NonNullable<Delivery['connection']> } | undefined> {
-    const row = await connections.get(connectionId), sealed = row?.provider === entry.id ? await connections.webhook?.read(connectionId) : undefined;
-    return row && sealed ? { secret: await vault.open(row.tenantId, webhookName(connectionId), sealed) as WebhookSecret, connection: { id: row.id, tenantId: row.tenantId, ownerId: row.ownerId } } : undefined;
+    const row = await connections.get(connectionId);
+    if (row?.provider !== entry.id) return undefined;
+    const secret = await keptSecret(row);
+    return secret === undefined ? undefined : { secret, connection: { id: row.id, tenantId: row.tenantId, ownerId: row.ownerId } };
   }
 
   async function webhook(request: Request, entry: Entry | undefined, connectionId?: string): Promise<Response> {

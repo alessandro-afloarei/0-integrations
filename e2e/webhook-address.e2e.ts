@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterEach, beforeEach, describe, expect, inject, test } from 'vitest';
 import { defineProvider, type Entry } from '0-integrations/catalogue';
@@ -128,6 +128,15 @@ describe('a webhook address for each connection, on a real Postgres', { timeout:
     expect(await app.store.connections.get(b)).not.toBeNull();
     expect(await send(hookB.url, hookB.secret, { id: 1, type: 'removed', account }, false)).toBe(200);
     expect([await app.store.connections.get(a), await app.store.connections.get(b)]).toMatchObject([{ id: a }, null]);
+  });
+
+  test('a notice at the shared address is known again after an update of the library, by the key it always had', async () => {
+    const text = JSON.stringify({ type: 'removed', account: 'nobody' }), plain = defineProvider({ ...calls, id: 'plain', webhook: { kind: 'hmac', header: 'x-signature', deauthorize: { when: { path: 'type', equals: 'removed' }, account: 'account' } } });
+    const shared = await openApp(world, [plain], { databaseUrl: own.url, webhookSecrets: { plain: 'shared-secret' } });
+    try {
+      expect(await send(`${shared.base}/webhooks/plain`, 'shared-secret', { type: 'removed', account: 'nobody' }, false)).toBe(200);
+      expect(shared.added.map(([key]) => key)).toContain(`webhook:deauthorized:${createHash('sha256').update('plain').update(text).digest('base64url')}`);
+    } finally { await shared.close(); }
   });
 
   test('a delivery wakes the synced streams of its own connection that can read what changed, and nobody else\'s', async () => {
