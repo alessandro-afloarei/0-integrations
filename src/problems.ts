@@ -170,8 +170,8 @@ export function problemList(config: { query: Query;
       if (!('connectionId' in event)) return;
       const { connectionId } = event;
       switch (event.type) {
-        // Where nothing here says that the connection is gone, its streams stay in trouble until the worker has erased them.
-        case 'connection.disconnected': await inLine(connectionId, async () => { details.delete(connectionId); await close(connectionId, 'true', [], connectionsElsewhere ? "streams = '[]'" : 'true'); }); return;
+        // Where nothing in the database says that the connection is gone, its streams stay in trouble until the worker has erased them.
+        case 'connection.disconnected': await inLine(connectionId, async () => { await refresh({ connectionId }); await close(connectionId, 'true', [], "streams = '[]'"); }); return;
         // A new sign-in may have the access the last one lacked: the next call will tell, and a stream's next turn.
         case 'connection.connected': if (event.reconnected) await inLine(connectionId, async () => { await refresh({ connectionId }); await close(connectionId, "cause = 'access_denied'", [], "streams = '[]'"); }); return;
         case 'connection.needs_reauth': case 'sync.failing': case 'sync.blocked': case 'sync.recovered': case 'sync.deletions_held':
