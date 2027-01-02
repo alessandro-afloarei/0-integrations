@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { eventOutbox, type OutgoingEvent, type Receiver } from './events.js';
 
 const SECRET = `whsec_${Buffer.from('a secret of the receiver').toString('base64')}`;
-const event: OutgoingEvent = { type: 'sync.recovered', connectionId: 'c1', tenantId: 't1', provider: 'crm', stream: 'contacts' };
+const event: OutgoingEvent = { type: 'sync.recovered', connectionId: 'c1', tenantId: 't1', ownerId: 'o1', provider: 'crm', stream: 'contacts' };
 const outbox = (receivers: readonly Receiver[], query = vi.fn(() => Promise.resolve([])), onError = vi.fn()) => ({ query, onError, events: eventOutbox({ query, receivers, onError }) });
 
 test('a receiver needs an http or https address, given once, and a secret as Standard Webhooks has them', () => {

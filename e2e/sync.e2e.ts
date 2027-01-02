@@ -448,7 +448,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   const status = async () => (await worker.status(connectionId, owner))[0];
   const told = () => events.map(event => event.type);
   const runs = async (count: number) => { for (let run = 0; run < count; run++) await again(); };
-  const failingEvent = () => ({ type: 'sync.failing', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', reason: 'provider_error' });
+  const failingEvent = () => ({ type: 'sync.failing', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', reason: 'provider_error' });
   // Until the next run, on the database's clock. A busy machine can take seconds to come here, so a lower bound needs some room.
   const waits = async () => Number((await world.sql`select extract(epoch from next_run_at - now()) as seconds from integrations.syncs`)[0]?.seconds);
   const between = async (from: number, to: number) => { const seconds = await waits(); expect(seconds).toBeGreaterThan(from); expect(seconds).toBeLessThanOrEqual(to); };
@@ -476,7 +476,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(changes.map(({ records, ...change }) => ({ ...change, ids: records.map(record => record.id) }))).toEqual([['1', '2'], ['3', '4'], ['5']]
       .map(page => ({ connectionId, ...owner, provider: 'crm', stream: 'contacts', deleted: [], ids: page })));
     expect(changes[0]?.records[0]).toEqual({ id: '1', kind: 'new', raw: rows[0]?.payload });
-    expect(events).toEqual([{ type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 5, deleted: 0 }]);
+    expect(events).toEqual([{ type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 5, deleted: 0 }]);
   });
 
   // Everything the database holds of the records and the streams, as text.
@@ -1084,7 +1084,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
     expect(await row()).toMatchObject({ state: 'failing', reason: 'provider_unavailable', attempts: 5 });
     await between(220, 480);
     await again();
-    expect(events).toEqual([{ type: 'sync.failing', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', reason: 'provider_unavailable' }]);
+    expect(events).toEqual([{ type: 'sync.failing', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', reason: 'provider_unavailable' }]);
     world.crm.refuse = undefined;
     await again();
     expect(await row()).toMatchObject({ state: 'idle', reason: null, attempts: 0 });
@@ -1631,8 +1631,8 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
   test('a deletion above the limit is held, raises the event, and confirmDeletions applies it with the count that was shown', async () => {
     await holdThirty();
     expect(await status()).toMatchObject({ state: 'held', heldDeletions: 30, live: 100, deleted: 0 });
-    expect(events.slice(-2)).toEqual([{ type: 'sync.deletions_held', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', count: 30 },
-      { type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 0, deleted: 0 }]);
+    expect(events.slice(-2)).toEqual([{ type: 'sync.deletions_held', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', count: 30 },
+      { type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 0, deleted: 0 }]);
     for (const wrong of [0, 29, 31]) expect(await confirm(wrong)).toBe(false);
     await again();
     expect([await status(), handedDeleted()]).toMatchObject([{ state: 'held', heldDeletions: 30, live: 100 }, []]);

@@ -17,14 +17,14 @@ const PAGE = 500, ROUNDS = 5;
 const EVENT_OF = (name: string) => `o.body::jsonb -> 'data' ->> '${name}'`;
 // $1 the tenant, $2 the person or null, $3 their connections as a JSON list: records and some events name only the connection.
 const OWNED = 'o.tenant_id = $1 and ($2::text is null or o.owner_id = $2)', CONNECTED = 'in (select jsonb_array_elements_text($3::text::jsonb))';
-// In the order they are erased: a record's stream says whose it is, where the connection is gone already. `keys` are what each is listed by.
+// In the order they are erased, streams last: where the connection is gone already, they say whose a record or an event is. `keys` are what each is listed by.
 const HELD = {
   records: { table: 'records', kind: 'record', keys: ['connection_id', 'stream', 'id'], theirs: `o.tenant_id = $1 and ($2::text is null or o.connection_id ${CONNECTED})` },
-  syncs: { table: 'syncs', kind: 'sync', keys: ['connection_id', 'stream'], theirs: OWNED },
   problems: { table: 'problems', kind: 'problem', keys: ['id'], theirs: OWNED },
   // What they did with a colleague's connection too.
   audit: { table: 'audit', kind: 'audit', keys: ['id'], theirs: 'o.tenant_id = $1 and ($2::text is null or o.owner_id = $2 or o.actor = $2)' },
   events: { table: 'outbox', kind: 'event', keys: ['id', 'receiver'], theirs: `(${EVENT_OF('tenantId')} = $1 and ($2::text is null or ${EVENT_OF('ownerId')} = $2) or ${EVENT_OF('connectionId')} ${CONNECTED})` },
+  syncs: { table: 'syncs', kind: 'sync', keys: ['connection_id', 'stream'], theirs: OWNED },
 } as const;
 type Held = keyof typeof HELD;
 

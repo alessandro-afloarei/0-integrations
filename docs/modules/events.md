@@ -33,7 +33,7 @@ webhook-id: 0f8c7c1e-7c0e-4f0a-9d3b-0a4f3f1f6f0e
 webhook-timestamp: 1798650000
 webhook-signature: v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=
 
-{"type":"sync.pass_completed","timestamp":"2026-12-30T18:20:00.000Z","data":{"type":"sync.pass_completed","connectionId":"…","tenantId":"…","provider":"hubspot","stream":"contacts","pass":"changes","changed":3,"deleted":0}}
+{"type":"sync.pass_completed","timestamp":"2026-12-30T18:20:00.000Z","data":{"type":"sync.pass_completed","connectionId":"…","tenantId":"…","ownerId":"…","provider":"hubspot","stream":"contacts","pass":"changes","changed":3,"deleted":0}}
 ```
 
 - **`data`** is the event as `onEvent` got it, and `timestamp` is when it was saved.

@@ -53,7 +53,7 @@ export type SyncChange<Provider extends string = string, Name extends string = s
 type NamesOf<S> = S extends { streams: infer T } ? keyof T & string | (S extends { custom: (object: string) => unknown } ? CustomStream : never) : never;
 // What the worker hands over from its sources: each provider with the streams its own source has.
 type ChangeOf<S> = S extends { entry: { id: infer P extends string }; streams: object } ? SyncChange<P, NamesOf<S>> : never;
-export type SyncEvent = { connectionId: string; tenantId: string; provider: string; stream: string } & (
+export type SyncEvent = { connectionId: string; tenantId: string; ownerId: string; provider: string; stream: string } & (
   | { type: 'sync.pass_completed'; pass: 'full' | 'changes'; changed: number; deleted: number }
   | { type: 'sync.failing' | 'sync.blocked'; reason: SyncReason }
   | { type: 'sync.recovered' }
@@ -151,7 +151,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
   // Every store call on the claim answers the row it leaves, whose revision the next one needs. A null means the turn was evicted or lost its claim: nothing more is written.
   const turn = async ({ row, worker, heldAt }: { row: SyncRow; worker: string; heldAt: number }, until: number, stop?: AbortSignal): Promise<void> => {
     const { connectionId, stream: name, tenantId, ownerId, provider, args } = row;
-    const at = { connectionId, tenantId, provider, stream: name };
+    const at = { connectionId, tenantId, ownerId, provider, stream: name };
     let claim = { ...row, worker }, letGo = true, ended = false;
     const report = (error: unknown) => { observe(() => onError?.(error, { connectionId, stream: name })); };
     const over = () => Date.now() >= until || stop?.aborted === true;
@@ -175,7 +175,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       checkClaim();
       lost.signal.throwIfAborted();
       // What the app throws may look like an error of the provider, so it is marked as the app's here, and goes back to it through onError.
-      try { await onChanges?.({ ...at, ownerId, records, deleted }); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
+      try { await onChanges?.({ ...at, records, deleted }); } catch (cause) { throw new TurnStopped('destination_failed', { cause }); }
     };
 
     // Goes on with the row a store call left, and says so when that call brought the stream into trouble or out of it.

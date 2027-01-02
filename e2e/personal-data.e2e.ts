@@ -114,6 +114,19 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     expect(await left(ids.ana)).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
   });
 
+  test('an erase that is cut off after the connection was disconnected is finished by the next call, with events from before they said whose they are', async () => {
+    await world.app.disconnect(ids.ana, ana);
+    await Promise.all(pending.splice(0));
+    const waiting = () => world.sql`insert into integrations.outbox (id, receiver, type, body) values (${crypto.randomUUID()}, 'r', 'sync.recovered', ${JSON.stringify({ data: { type: 'sync.recovered', connectionId: ids.ana, tenantId: 'acme' } })})`;
+    await waiting();
+    for (const table of ['records', 'problems', 'audit', 'outbox', 'syncs']) {
+      const cut = personalData({ app: world.app, query: (text, params) => (text.includes(`delete from integrations.${table} `) ? Promise.reject(new Error('cut off')) : world.query(text, params)) });
+      await expect(cut.erase(ana)).rejects.toThrow('cut off');
+    }
+    await data.erase(ana);
+    expect(await left(ids.ana)).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
+  });
+
   test('a sign-in made while the person is erased goes too, and one who keeps signing in is said to', async () => {
     let more = 1;
     const app = { allConnections: world.app.allConnections.bind(world.app), disconnect: async (id: string, owner: Owner) => { if (more-- > 0) await world.connect(`another-${crypto.randomUUID()}`, ana); return world.app.disconnect(id, owner); } };
@@ -134,7 +147,7 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     await world.sql`truncate integrations.outbox`;
     await outbox?.add({ type: 'webhook.delivered', ...about, ...ana, events: 1, duplicates: 0 });
     await outbox?.add({ type: 'revoke.failed', ...about, ...ana, errorCode: 'unavailable' });
-    await outbox?.add({ type: 'sync.recovered', ...about, tenantId: 'acme', stream: 'contacts' });
+    await outbox?.add({ type: 'sync.recovered', ...about, ...ana, stream: 'contacts' });
     await outbox?.add({ type: 'webhook.rejected', provider: hook.id, reason: 'invalid_signature' });
     await outbox?.add({ type: 'webhook.delivered', provider: hook.id, connectionId: ids.leo, ...leo, events: 1, duplicates: 0 });
     expect((await all(data.export(ana))).filter(({ kind }) => kind === 'event')).toHaveLength(3);

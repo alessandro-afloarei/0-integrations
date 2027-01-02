@@ -5,7 +5,7 @@
 
 ## Unreleased
 
-- **Events say whose they are wherever that is known:** `token.*` and `revoke.failed` have the `ownerId`, and the `webhook.*` events of a connection's own address its `tenantId` and `ownerId`.
+- **Events say whose they are wherever that is known:** `token.*`, `revoke.failed` and `sync.*` have the `ownerId`, and the `webhook.*` events of a connection's own address its `tenantId` and `ownerId`.
 - **Export or erase all the library has of a person or a customer, in one call.** `personalData` in `0-integrations/personal-data` gives back sign-ins and deletes connections, synced records, problems, audit entries and waiting
   events. See the [guide](docs/modules/personal-data.md).
 - **The key that protects every secret can stay in AWS KMS.** `awsKms` in `0-integrations/aws-kms` is a `keySource` that has KMS wrap and unwrap each tenant's key, so that your app never holds the key. `remoteKeys` does the same for another

@@ -10,8 +10,8 @@ const url = inject('databaseUrl');
 const secretOf = (text: string) => `whsec_${Buffer.from(text).toString('base64')}`;
 const OPS = 'https://ops.app.test/events', CRM = 'https://crm.app.test/hooks';
 const SECRETS = { [OPS]: secretOf('the secret of the ops receiver'), [CRM]: secretOf('the secret of the crm receiver') };
-const completed: OutgoingEvent = { type: 'sync.pass_completed', connectionId: 'c1', tenantId: 't1', provider: 'crm', stream: 'contacts', pass: 'full', changed: 3, deleted: 0 };
-const held: OutgoingEvent = { type: 'sync.deletions_held', connectionId: 'c1', tenantId: 't1', provider: 'crm', stream: 'contacts', count: 30 };
+const completed: OutgoingEvent = { type: 'sync.pass_completed', connectionId: 'c1', tenantId: 't1', ownerId: 'o1', provider: 'crm', stream: 'contacts', pass: 'full', changed: 3, deleted: 0 };
+const held: OutgoingEvent = { type: 'sync.deletions_held', connectionId: 'c1', tenantId: 't1', ownerId: 'o1', provider: 'crm', stream: 'contacts', count: 30 };
 
 describe('the events sent out, on a real Postgres', { timeout: 30_000 }, () => {
   if (url === '') {
@@ -311,7 +311,7 @@ describe('the events sent out, on a real Postgres', { timeout: 30_000 }, () => {
       await expect.poll(async () => (await sync.sql`select 1 from integrations.outbox`).length, { timeout: 10_000 }).toBe(1);
       expect(await events.tick({ until: Date.now() + 20_000 })).toEqual({ deliveries: 1 });
       expect(calls.map(call => JSON.parse(call.body) as unknown)).toEqual([{ type: 'sync.pass_completed', timestamp: expect.any(String) as string,
-        data: { type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 1, deleted: 0 } }]);
+        data: { type: 'sync.pass_completed', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', stream: 'contacts', pass: 'full', changed: 1, deleted: 0 } }]);
       expect(errors).toEqual([]);
     } finally {
       await sync.close();
