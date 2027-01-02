@@ -67,12 +67,16 @@ export function problemList(config: { query: Query;
 
   // The problems by connection that are open or counted, so that a call costs a query only where it may change one.
   let known = new Map<string, readonly Known[]>(), readAt = -Infinity, reading: Promise<void> | undefined;
+  // The connections something was learnt of while they were read, which what was read may not have yet.
+  const learnt = new Set<string>();
   const knownFor = async (connectionId: string): Promise<readonly Known[]> => {
     if (performance.now() - readAt > KNOWN_MS) {
       await (reading ??= (async () => {
-        const rows = await ask('select connection_id, cause, operations from integrations.problems where closed_at is null', []);
-        known = new Map();
-        for (const row of rows) known.set(row.connection_id, [...known.get(row.connection_id) ?? [], row]);
+        learnt.clear();
+        const rows = await ask('select connection_id, cause, operations from integrations.problems where closed_at is null', []), read = new Map<string, readonly Known[]>();
+        for (const row of rows) read.set(row.connection_id, [...read.get(row.connection_id) ?? [], row]);
+        for (const id of learnt) { const newer = known.get(id); if (newer) read.set(id, newer); else read.delete(id); }
+        known = read;
         readAt = performance.now();
       })().finally(() => { reading = undefined; }));
     }
@@ -80,6 +84,7 @@ export function problemList(config: { query: Query;
   };
   const learn = (connectionId: string, change: (before: readonly Known[]) => readonly Known[]) => {
     const now = change(known.get(connectionId) ?? []);
+    learnt.add(connectionId);
     if (now.length > 0) known.set(connectionId, now); else known.delete(connectionId);
   };
   // What the provider last said to a failing sync, until it is written with the stream's trouble. The oldest goes first: a stream can be switched off before it is.
