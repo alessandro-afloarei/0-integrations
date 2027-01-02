@@ -42,7 +42,6 @@ const problemOf = (row: Row): Problem => ({ connectionId: row.connection_id, ten
 const causeOf = ({ errorCode, status }: ConnectionCall): ProblemCause | null => (errorCode === 'rejected' && status === 403 ? 'access_denied'
   : errorCode === 'rate_limited' ? 'rate_limited' : errorCode === 'unavailable' ? 'provider_unavailable' : null);
 
-const GONE = 'p.stored and not exists (select from integrations.connections c where c.id = p.connection_id)';
 const IN_SCOPE = (of: string) => `($1::text is null or ${of}connection_id = $1) and ($2::text is null or ${of}tenant_id = $2) and ($3::text is null or ${of}owner_id = $3)`;
 
 /**
@@ -53,8 +52,11 @@ export function problemList(config: { query: Query;
   /** Told once when a problem opens and once when it is over. */
   onEvent?: (event: ProblemEvent) => void | Promise<void>;
   /** Told of a database error that kept a problem from being written. */
-  onError: (error: unknown) => void }) {
-  const { query, onEvent, onError } = config;
+  onError: (error: unknown) => void;
+  /** Your connections are in a store of your own, and not in `integrations.connections`, where one that is missing counts as removed. */
+  connectionsElsewhere?: boolean }) {
+  const { query, onEvent, onError, connectionsElsewhere = false } = config;
+  const gone = (of: string) => (connectionsElsewhere ? 'false' : `not exists (select from integrations.connections c where c.id = ${of}.connection_id)`);
   const ask = async (text: string, params: Parameters<Query>[1]) => await query(text, params) as readonly Row[];
   // Rows that have just opened or just closed.
   const tell = (rows: readonly Row[]) => {
@@ -104,17 +106,17 @@ export function problemList(config: { query: Query;
     const rows = await ask(`with trouble as (
         select id as connection_id, tenant_id, owner_id, provider, 'reconnect_needed' as cause, null as stream from integrations.connections where status = 'needs_reauth'
         union all select connection_id, tenant_id, owner_id, provider, case when state = 'held' then 'deletions_held' else coalesce(reason, 'provider_error') end, stream
-          from integrations.syncs s where state in ('failing', 'blocked', 'held') and not exists (select from integrations.problems p where p.connection_id = s.connection_id and ${GONE})),
+          from integrations.syncs s where state in ('failing', 'blocked', 'held') and not ${gone('s')}),
       found as (select connection_id, min(tenant_id) as tenant_id, min(owner_id) as owner_id, min(provider) as provider, cause, $4::text::jsonb ->> cause as detail,
           coalesce(jsonb_agg(stream order by stream) filter (where stream is not null), '[]') as streams
         from trouble where ${IN_SCOPE('')} group by connection_id, cause),
-      opened as (insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, streams, detail, opened_at, stored)
-        select connection_id, tenant_id, owner_id, provider, cause, streams, detail, now(), exists (select from integrations.connections c where c.id = connection_id) from found
+      opened as (insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, streams, detail, opened_at)
+        select connection_id, tenant_id, owner_id, provider, cause, streams, detail, now() from found
         on conflict (connection_id, cause) where closed_at is null do update set streams = excluded.streams, detail = coalesce(excluded.detail, p.detail),
-          opened_at = coalesce(p.opened_at, excluded.opened_at), last_seen_at = now(), stored = p.stored or excluded.stored
-        where p.opened_at is null or p.stored <> (p.stored or excluded.stored) or p.streams <> excluded.streams or p.detail is distinct from coalesce(excluded.detail, p.detail) or p.last_seen_at < now() - interval '1 minute' returning p.*),
-      closed as (update integrations.problems p set streams = '[]', closed_at = case when p.operations = '[]' or ${GONE} then now() end
-        where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]' or ${GONE})
+          opened_at = coalesce(p.opened_at, excluded.opened_at), last_seen_at = now()
+        where p.opened_at is null or p.streams <> excluded.streams or p.detail is distinct from coalesce(excluded.detail, p.detail) or p.last_seen_at < now() - interval '1 minute' returning p.*),
+      closed as (update integrations.problems p set streams = '[]', closed_at = case when p.operations = '[]' or ${gone('p')} then now() end
+        where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]' or ${gone('p')})
           and not exists (select from found f where f.connection_id = p.connection_id and f.cause = p.cause) returning p.*)
       select * from opened where opened_at = now() union all select * from closed where closed_at is not null and opened_at is not null`,
     [connectionId ?? null, tenantId ?? null, ownerId ?? null, JSON.stringify(connectionId === undefined ? {} : details.get(connectionId) ?? {})]);
@@ -126,9 +128,9 @@ export function problemList(config: { query: Query;
   const failed = async ({ tenantId, ownerId, provider, detail }: ConnectionCall, connectionId: string, cause: ProblemCause, operation: string): Promise<void> => {
     // Once it is open and has the call, it is written once a minute: during an outage each call would else write the same row again. The database is asked each time,
     // as another process may have closed it.
-    const rows = await query(`insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, operations, times, detail, opened_at, stored)
-      values ($1, $2, $3, $4, $5, jsonb_build_array($6::text), 1, $7, case when $8::integer <= 1 then now() end, exists (select from integrations.connections where id = $1))
-      on conflict (connection_id, cause) where closed_at is null do update set times = p.times + 1, stored = p.stored or excluded.stored, detail = coalesce(excluded.detail, p.detail), last_seen_at = now(),
+    const rows = await query(`insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, operations, times, detail, opened_at)
+      values ($1, $2, $3, $4, $5, jsonb_build_array($6::text), 1, $7, case when $8::integer <= 1 then now() end)
+      on conflict (connection_id, cause) where closed_at is null do update set times = p.times + 1, detail = coalesce(excluded.detail, p.detail), last_seen_at = now(),
         operations = case when p.operations @> excluded.operations then p.operations else p.operations || excluded.operations end,
         opened_at = coalesce(p.opened_at, case when p.times + 1 >= $8::integer then now() end)
       where p.opened_at is null or not p.operations @> excluded.operations or p.last_seen_at < now() - interval '1 minute'

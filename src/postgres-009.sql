@@ -9,7 +9,6 @@ create table if not exists integrations.problems (
   cause         text not null,
   streams       jsonb not null default '[]',  -- the synced streams that are in trouble for it
   operations    jsonb not null default '[]',  -- the calls of the app that failed for it
-  stored        boolean not null default false,  -- the connection was in integrations.connections, so the problem goes when it does
   times         integer not null default 0,
   detail        text,
   opened_at     timestamptz,
@@ -17,7 +16,6 @@ create table if not exists integrations.problems (
   closed_at     timestamptz
 );
 create unique index if not exists problems_open on integrations.problems (connection_id, cause) where closed_at is null;
-create index if not exists problems_connection on integrations.problems (connection_id);
 create index if not exists problems_owner on integrations.problems (tenant_id, owner_id);
 create index if not exists problems_closed on integrations.problems (closed_at) where closed_at is not null;
 

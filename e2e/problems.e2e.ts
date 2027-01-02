@@ -167,16 +167,14 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
   });
 
-  test('and so do those of its streams, before the worker has erased them, and stay gone', async () => {
+  test('a removed connection\'s streams are no problem, before the worker has erased them and whether or not anybody had seen one', async () => {
+    listening = false;
     await worker().enable(connectionId, owner, { streams: ['contacts'] });
     world.crm.refuse = () => 403;
     await run(5);
-    await call('/deals');
-    expect(await short()).toEqual([['access_denied', 'customer', ['contacts'], ['GET']]]);
-    told.length = 0;
     await world.sql`delete from integrations.connections where id = ${connectionId}`;
     for (let n = 0; n < 3; n++) expect(await problems.listAll()).toEqual([]);
-    expect(heard()).toEqual(['problem.closed access_denied']);
+    expect(heard()).toEqual([]);
     await run();
     expect([await problems.listAll(), heard(), await world.sql`select from integrations.syncs`]).toEqual([[], [], []]);
   });
@@ -295,13 +293,20 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
 
   test('a connection that went while nobody was told takes the problems of its calls with it', async () => {
     await problems.onCall(callOf({ status: 403, errorCode: 'rejected' }));
-    // One of a store elsewhere has no row here, and stays until it is told of.
-    await problems.onCall(callOf({ connectionId: 'elsewhere', status: 403, errorCode: 'rejected' }));
-    expect(await problems.listAll()).toHaveLength(2);
+    expect(await problems.listAll()).toHaveLength(1);
     await world.sql`delete from integrations.connections where id = ${connectionId}`;
-    expect((await problems.listAll()).map(problem => problem.connectionId)).toEqual(['elsewhere']);
-    await problems.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: 'elsewhere', ...owner, actor: null, deauthorized: false });
-    expect(await problems.listAll()).toEqual([]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.opened access_denied', 'problem.closed access_denied']]);
+  });
+
+  test('connections of a store elsewhere keep their problems until they are told of as removed', async () => {
+    const elsewhere = problemList({ query: world.query, connectionsElsewhere: true, onError: error => { errors.push(error); } }), at = { connectionId: 'elsewhere' };
+    await elsewhere.onCall(callOf({ ...at, status: 403, errorCode: 'rejected' }));
+    await world.sql`insert into integrations.syncs (connection_id, stream, tenant_id, owner_id, provider, every_seconds, full_every_seconds, state, reason)
+      values ('elsewhere', 'contacts', ${owner.tenantId}, ${owner.ownerId}, 'crm', 300, 3600, 'blocked', 'reconnect_needed')`;
+    expect((await elsewhere.list(owner)).map(({ cause, streams }) => [cause, streams])).toEqual([['access_denied', []], ['reconnect_needed', ['contacts']]]);
+    await elsewhere.onEvent({ type: 'connection.disconnected', provider: 'crm', ...at, ...owner, actor: null, deauthorized: false });
+    await world.sql`delete from integrations.syncs`;
+    expect(await elsewhere.list(owner)).toEqual([]);
   });
 
   test('a database that fails is told of, and never throws into the call or the worker', async () => {
