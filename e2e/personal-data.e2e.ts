@@ -144,6 +144,9 @@ describe('what the library has of a person or a customer, on a real Postgres', {
         if (at > 60) throw new Error('no end');
         await Promise.all(pending.splice(0));
         await data.erase(ana);
+        // Where the first was cut off, this one disconnected, and reports it just after.
+        await Promise.all(pending.splice(0));
+        await data.erase(ana);
         expect(await left(connectionId), `switched on at query ${String(at)}`).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
       }
     }
