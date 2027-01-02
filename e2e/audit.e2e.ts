@@ -61,8 +61,11 @@ describe('who did what, on a real Postgres', { timeout: 30_000 }, () => {
   test('what a person does on the handler\'s own routes is theirs, and what the provider did is nobody\'s', async () => {
     const apiKey = crypto.randomUUID();
     const again = await world.connect(apiKey);
+    await settled();
     await world.connect(apiKey);
+    await settled();
     await world.app.markNeedsReauth(again.connectionId, owner);
+    await settled();
     await trail.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: again.connectionId, ...owner, actor: null, deauthorized: true });
     await trail.onEvent({ type: 'token.refreshed', provider: 'crm', connectionId: again.connectionId, tenantId: owner.tenantId });
     await settled();
