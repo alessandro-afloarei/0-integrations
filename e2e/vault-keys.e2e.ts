@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import postgres from 'postgres';
-import { afterEach, beforeEach, describe, expect, inject, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, onTestFinished, test, vi } from 'vitest';
 import { awsKms, type AwsCredentials } from '0-integrations/aws-kms';
 import { defineProvider, type Entry } from '0-integrations/catalogue';
 import { integrations, type IntegrationsConfig } from '0-integrations/handler';
@@ -118,6 +118,10 @@ describe('the keys of the secrets, on a real Postgres', { timeout: 30_000 }, () 
     const [id = ''] = await open(inKms());
     kms.fails.push([400, 'ThrottlingException'], [500, 'KMSInternalException']);
     expect(await works(inKms(), id)).toBe(true);
+    // An answer that breaks off while it is read is asked for again too.
+    let broken = 0;
+    expect(await works(inKms({ fetch: (...given) => (broken++ === 0 ? Promise.resolve(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('terminated')); } }))) : kms.fetch(...given)) }), id)).toBe(true);
+    expect(broken).toBe(2);
     kms.asked.length = 0;
     kms.fails.push([400, 'AccessDeniedException']);
     const refused = await works(inKms(), id).catch((error: unknown) => error);
@@ -177,6 +181,11 @@ describe('the keys of the secrets, on a real Postgres', { timeout: 30_000 }, () 
     expect(await rotate(process(local), { until: Date.now() - 1 })).toEqual({ started: 0, resealed: 0, ended: 0, failed: 0, done: false });
     expect((await tenantKey()).previous).toBeDefined();
     expect(await rotate(process(local))).toMatchObject({ ended: 0, failed: 1 });
+    // Its time can also be over once everything is sealed anew, and the old key then stays for the next run.
+    await sql`update integrations.connections set sealed = jsonb_set(sealed, '{dekVersion}', '2')`;
+    const until = Date.now() + 300, late = process(local, { store: { ...app.store, connections: { ...app.store.connections, read: async id => { await vi.waitUntil(() => Date.now() >= until); return app.store.connections.read(id); } } } });
+    expect(await rotate(late, { until })).toMatchObject({ ended: 0, failed: 0, done: false });
+    expect((await tenantKey()).previous).toBeDefined();
     // The customer signs in again, and the change can end.
     failures.length = 0;
     await sql`delete from integrations.connections where id = ${two}`;

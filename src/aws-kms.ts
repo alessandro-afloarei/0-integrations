@@ -32,7 +32,9 @@ export function awsKms({ region, keys, credentials, local, endpoint = `https://k
       const headers = new Headers({ 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': `TrentService.${action}`, 'x-amz-content-sha256': sha256(text), ...sessionToken !== undefined && { 'x-amz-security-token': sessionToken } });
       for (const [name, value] of signedHeaders({ accessKey: accessKeyId, secret: secretAccessKey, region, service: 'kms' }, 'POST', url, headers, new Date())) headers.set(name, value);
       const answered = await send(url, { method: 'POST', headers, body: text, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
-        .then(async response => ({ ok: response.ok, status: response.status, body: parseJson(await response.text()) }), (error: unknown) => ({ ok: false, status: 0, body: undefined, error }));
+        .then(async response => ({ ok: response.ok, status: response.status, body: parseJson(await response.text()) }))
+        // An answer that breaks off half way is none either.
+        .catch((error: unknown) => ({ ok: false, status: 0, body: undefined, error }));
       const answer = isRecord(answered.body) ? answered.body : {};
       if (answered.ok) return answer;
       // `com.amazonaws.kms#AccessDeniedException`, of which only the last part is a name.
