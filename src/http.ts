@@ -51,8 +51,8 @@ export type CallEvent = {
   requestId: string | null;
   requests: readonly CallRequest[];
 };
-/** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. `mayBeEmpty`: so is a body with nothing in it. */
-type About = { operation: string; path: string | null; mayMiss: boolean; mayBeEmpty: boolean };
+/** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. `mayBeEmpty`: so is a body with nothing in it, or only one with this status. */
+type About = { operation: string; path: string | null; mayMiss: boolean; mayBeEmpty: boolean | 204 };
 /** `json`: an answer that is no JSON, or empty, fails the call. */
 type Target = { url?: string | undefined; about?: About | undefined; json?: true };
 
@@ -761,7 +761,8 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!onCall) return;
       const response = 'response' in ended ? ended.response : undefined, error = 'thrown' in ended ? ended.thrown : classify(entry, ended.response);
       const failure = about?.mayMiss === true && error instanceof ProviderHttpError && error.code === 'not_found' ? null : error;
-      const unreadable = response !== undefined && response.data === undefined && (needsJson === true || (about !== undefined && !(about.mayBeEmpty && emptyAnswers.has(response))));
+      const empty = response !== undefined && emptyAnswers.has(response) && (about?.mayBeEmpty === true || about?.mayBeEmpty === response.status);
+      const unreadable = error === null && response?.data === undefined && !empty && (needsJson === true || about !== undefined);
       // The error of a renewal can be one the app's own token function made, whose texts nobody has checked.
       const told = renewalFailed ? null : failure;
       observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),

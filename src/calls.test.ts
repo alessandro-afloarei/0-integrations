@@ -14,6 +14,7 @@ const crm = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', 
     'contacts.get': { path: '/contacts/{id}', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
     'contacts.list': { path: '/contacts', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } },
     'contacts.add': { method: 'POST', path: '/contacts', params: { email: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
+    'contacts.next': { path: '/next', noContent: 'null', result: { id: 'string' } },
     'contacts.touch': { method: 'POST', path: '/touch' },
     'files.export': { method: 'POST', kind: 'read', path: '/exports', result: 'bytes' },
     'files.get': { path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: 'bytes' },
@@ -56,6 +57,11 @@ test('an answer that fails the call for what is in it is a failure, and one that
   expect((await api.request('/raw')).status).toBe(200);
   expect(await api.contacts.touch()).toBeNull();
   expect(calls.map(({ errorCode }) => errorCode)).toEqual(['invalid_response', 'invalid_response', 'invalid_response', null, null]);
+
+  const bare = (status: number) => () => new Response(null, { status }), more = opened([bare(404), () => new Response('<html>', { status: 404 }), bare(204), bare(200)]);
+  expect([await more.api.contacts.get({ id: 'c1' }), await more.api.contacts.get({ id: 'c1' }), await more.api.contacts.next()]).toEqual([null, null, null]);
+  await expect(more.api.contacts.next()).rejects.toThrow('invalid_response');
+  expect(more.calls.map(({ errorCode }) => errorCode)).toEqual([null, null, null, 'invalid_response']);
 });
 
 test('what an app\'s own token function throws is not passed on, only its code', async () => {
