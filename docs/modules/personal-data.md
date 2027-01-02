@@ -34,14 +34,14 @@ Leave out `ownerId` for everyone of the tenant. An `ownerId` that is passed but 
 An erase goes through these steps:
 
 1. The sync worker's `remove` stops each stream, erases its records and takes back the webhook it made at the provider. That is why it needs the worker, and why `syncs` and `records` then count 0.
-2. `disconnect` gives the sign-in back to the provider and deletes the connection. A provider that does not take it back goes to the handler's `onRevokeFailed`, and the connection is deleted all the same.
-3. What is left in the tables goes. With no `ownerId`, so does the key that the tenant's secrets were sealed with.
-
-A customer can come back at once, with new connections and a new key.
+2. What is left in the tables goes.
+3. `disconnect` gives the sign-in back to the provider and deletes the connection. A provider that does not take it back goes to the handler's `onRevokeFailed`, and the connection is deleted all the same.
+4. It looks again, for a sign-in that was made meanwhile, until there is none. After five rounds it gives up with `erase_unfinished`: keep the person from signing in first.
 
 ## Good to know
 
-- **After an error, call it again.** What was erased stays so, and the next call does the rest.
+- **After an error, call it again.** What was erased stays so, what is left is still known as theirs, and the next call does the rest.
+- **A customer's key stays.** It is a row of `integrations.tenant_keys` with the tenant's id and random bytes, and nothing is sealed with it any more. Once the account is closed for good, delete it: `delete from integrations.tenant_keys where tenant_id = $1`. A sign-in under way at that moment could not be opened again, so an erase does not do it by itself.
 - **Call it once more when the day is over.** Its own steps are reported to your `onEvent` and `onCall`, and the audit trail and the list of problems write those just after it. Reads that the audit trail was still counting come later too, unless you call its `flush` first.
 - **`keepAudit: true`** leaves the audit trail as it is, where a law has you keep it for longer. Decide that with whoever advises you.
 - **It needs Postgres,** and `connections.all` in [a store of your own](handler.md#your-own-store). Tables that your app does not have are passed over. The role needs `delete` on all of them, which an [audit trail of its own role](audit.md#keep-it-from-being-changed) does not have: give `personalData` a `query` of a role that does, or pass `keepAudit`.

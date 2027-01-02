@@ -12,7 +12,8 @@ export type HeldItem = { kind: 'connection'; data: Connection } | { kind: 'sync'
 export type Erased = { connections: number; syncs: number; records: number; problems: number; audit: number; events: number };
 
 const PAGE = 500, TRIES = 5;
-const TABLES = { syncs: 'syncs', records: 'records', problems: 'problems', audit: 'audit', events: 'outbox' } as const;
+// In the order they are erased: a record's stream says whose it is, where the connection is gone already.
+const TABLES = { records: 'records', syncs: 'syncs', problems: 'problems', audit: 'audit', events: 'outbox' } as const;
 // An event waiting to be sent has whose it is in its body.
 const EVENT_OF = (name: string) => `o.body::jsonb -> 'data' ->> '${name}'`;
 // $1 the tenant, $2 the person or null, $3 their connections as a JSON list: records and some events name only the connection.
@@ -22,7 +23,7 @@ const THEIRS: Record<keyof typeof TABLES, string> = {
   problems: 'o.tenant_id = $1 and ($2::text is null or o.owner_id = $2)',
   // What they did with a colleague's connection too.
   audit: 'o.tenant_id = $1 and ($2::text is null or o.owner_id = $2 or o.actor = $2)',
-  events: `${EVENT_OF('tenantId')} = $1 and ($2::text is null or ${EVENT_OF('ownerId')} = $2 or ${EVENT_OF('connectionId')} in (select jsonb_array_elements_text($3::text::jsonb)))`,
+  events: `(${EVENT_OF('tenantId')} = $1 and ($2::text is null or ${EVENT_OF('ownerId')} = $2) or ${EVENT_OF('connectionId')} in (select jsonb_array_elements_text($3::text::jsonb)))`,
 };
 const KINDS = { syncs: 'sync', records: 'record', problems: 'problem', audit: 'audit', events: 'event' } as const;
 const ORDER: Record<keyof typeof TABLES, readonly string[]> = { syncs: ['connection_id', 'stream'], records: ['connection_id', 'stream', 'id'], problems: ['id'], audit: ['id'], events: ['id', 'receiver'] };
@@ -42,6 +43,11 @@ export function personalData({ app, query, worker }: { app: Pick<Integrations, '
     for await (const connection of app.allConnections({ tenantId })) if (ownerId === null || connection.ownerId === ownerId) found.push(connection);
     return found;
   };
+  // With those whose connection is gone and whose streams are not, as after an erase that was cut off.
+  const idsOf = async ({ tenantId, ownerId }: ReturnType<typeof checked>, connections: readonly Connection[], names: readonly string[]): Promise<string> => {
+    const rows = names.includes('syncs') ? await query('select distinct connection_id from integrations.syncs where tenant_id = $1 and ($2::text is null or owner_id = $2)', [tenantId, ownerId]) : [];
+    return JSON.stringify([...new Set([...connections.map(({ id }) => id), ...rows.map(row => String(row.connection_id))])]);
+  };
   // An app has the tables of what it uses.
   const tables = async () => {
     const [row] = await query(`select ${Object.entries(TABLES).map(([name, table]) => `to_regclass('integrations.${table}') is not null as ${name}`).join()}`, []);
@@ -51,9 +57,9 @@ export function personalData({ app, query, worker }: { app: Pick<Integrations, '
   return {
     /** All the library has of them, one thing after the other, to write to a file as it comes. */
     async *export(whose: Whose): AsyncGenerator<HeldItem, void, undefined> {
-      const given = checked(whose), connections = await connectionsOf(given), ids = JSON.stringify(connections.map(({ id }) => id));
+      const given = checked(whose), connections = await connectionsOf(given), names = await tables(), ids = await idsOf(given, connections, names);
       for (const data of connections) yield { kind: 'connection', data };
-      for (const name of await tables()) {
+      for (const name of names) {
         const keys = ORDER[name], columns = keys.map(key => `o.${key}`).join();
         for (let after: Record<string, unknown> | undefined; ;) {
           const last: string | null = after ? JSON.stringify(after) : null;
@@ -67,28 +73,30 @@ export function personalData({ app, query, worker }: { app: Pick<Integrations, '
       }
     },
     /**
-     * Erases it: gives the sign-ins back to the providers, and deletes the connections, every synced record, and what is kept about them. With no `ownerId` the tenant's
-     * key goes too. It can be called again, and after an error has to be: what was erased stays so. `keepAudit` leaves the audit trail, where the law has you keep it.
+     * Erases it: gives the sign-ins back to the providers, and deletes the connections, every synced record, and what is kept about them. It can be called again, and after
+     * an error has to be: what was erased stays so, and what is left is still known as theirs. `keepAudit` leaves the audit trail, where the law has you keep it.
      */
     async erase(whose: Whose, { keepAudit = false }: { keepAudit?: boolean } = {}): Promise<Erased> {
-      const given = checked(whose), connections = await connectionsOf(given), erased: Erased = { connections: 0, syncs: 0, records: 0, problems: 0, audit: 0, events: 0 };
-      for (const { id, tenantId, ownerId } of connections) {
-        const owner = { tenantId, ownerId };
+      const given = checked(whose), names = (await tables()).filter(name => name !== 'audit' || !keepAudit), erased: Erased = { connections: 0, syncs: 0, records: 0, problems: 0, audit: 0, events: 0 };
+      for (let round = 1; ; round++) {
+        const connections = await connectionsOf(given), params = [given.tenantId, given.ownerId, await idsOf(given, connections, names)];
         // While the sign-in still works, or the webhook at the provider would stay.
-        await worker?.remove(id, owner);
-        for (let tries = 1; ; tries++) {
-          try { if (await app.disconnect(id, owner)) erased.connections++; break; } catch (error) { if (!(error instanceof ConnectionChanged) || tries === TRIES) throw error; }
+        for (const { id, tenantId, ownerId } of connections) await worker?.remove(id, { tenantId, ownerId });
+        // Before the connections, which say whose all this is. A turn that is under way is waited for and stopped, or it would write records after they are deleted.
+        if (names.includes('syncs')) await query(`update integrations.syncs o set state = 'disabled', revision = revision + 1 where ${THEIRS.syncs} and $3::text is not null`, params);
+        for (const name of names) {
+          const [row] = await query(`with gone as (delete from integrations.${TABLES[name]} o where ${THEIRS[name]} and $3::text is not null returning 1) select count(*)::integer as count from gone`, params);
+          erased[name] += Number(row?.count ?? 0);
         }
+        for (const { id, tenantId, ownerId } of connections) {
+          for (let tries = 1; ; tries++) {
+            try { if (await app.disconnect(id, { tenantId, ownerId })) erased.connections++; break; } catch (error) { if (!(error instanceof ConnectionChanged) || tries === TRIES) throw error; }
+          }
+        }
+        // Once more, until there is none: one may have been made meanwhile.
+        if (connections.length === 0) return erased;
+        if (round === TRIES) throw new Error('erase_unfinished');
       }
-      // The streams first: a turn that is under way then finds its own gone, and writes no record after this.
-      for (const name of await tables()) {
-        if (name === 'audit' && keepAudit) continue;
-        const [row] = await query(`with gone as (delete from integrations.${TABLES[name]} o where ${THEIRS[name]} and $3::text is not null returning 1) select count(*)::integer as count from gone`,
-          [given.tenantId, given.ownerId, JSON.stringify(connections.map(({ id }) => id))]);
-        erased[name] = Number(row?.count ?? 0);
-      }
-      if (given.ownerId === null) await query('delete from integrations.tenant_keys where tenant_id = $1 and not exists (select from integrations.connections where tenant_id = $1)', [given.tenantId]);
-      return erased;
     },
   };
 }

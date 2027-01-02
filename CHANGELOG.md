@@ -5,8 +5,9 @@
 
 ## Unreleased
 
-- **Export or erase all the library has of a person or a customer, in one call.** `personalData` in `0-integrations/personal-data` gives back sign-ins, deletes connections, synced records, problems, audit entries and waiting events, and for a
-  customer their key. See the [guide](docs/modules/personal-data.md).
+- **Events say whose they are wherever that is known:** `token.*` and `revoke.failed` have the `ownerId`, and the `webhook.*` events of a connection's own address its `tenantId` and `ownerId`.
+- **Export or erase all the library has of a person or a customer, in one call.** `personalData` in `0-integrations/personal-data` gives back sign-ins and deletes connections, synced records, problems, audit entries and waiting
+  events. See the [guide](docs/modules/personal-data.md).
 - **The key that protects every secret can stay in AWS KMS.** `awsKms` in `0-integrations/aws-kms` is a `keySource` that has KMS wrap and unwrap each tenant's key, so that your app never holds the key. `remoteKeys` does the same for another
   KMS with two functions of yours, and an app can move there while it runs. See the [guide](docs/modules/vault.md#keep-the-key-in-a-kms).
 - **Each tenant's own key is changed when it grows old.** `app.rotateTenantKeys({ onError })`, run once a day, makes a new one after 90 days and seals the tenant's secrets with it, with no interruption. A store of your own needs

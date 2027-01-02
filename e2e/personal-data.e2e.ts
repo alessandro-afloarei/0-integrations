@@ -38,7 +38,7 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     await Promise.all(pending.splice(0));
     data = personalData({ app: world.app, query: world.query, worker: world.worker() });
   });
-  afterEach(async () => { await world.close(); });
+  afterEach(async () => { await Promise.all(pending.splice(0)); await world.close(); });
 
   const all = async (items: AsyncIterable<HeldItem>) => { const found: HeldItem[] = []; for await (const item of items) found.push(item); return found; };
   const counted = (items: readonly HeldItem[]) => Object.fromEntries([...new Set(items.map(({ kind }) => kind))].sort().map(kind => [kind, items.filter(item => item.kind === kind).length]));
@@ -79,16 +79,64 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     expect(await data.erase(ana)).toEqual({ connections: 0, syncs: 0, records: 0, problems: 0, audit: 0, events: 0 });
   });
 
-  test('a customer is erased with the key of their secrets, and can come back at once', async () => {
+  test('a customer is erased, and can come back at once', async () => {
     await data.erase({ tenantId: 'acme' });
     await Promise.all(pending.splice(0));
     await data.erase({ tenantId: 'acme' });
-    expect(await left('acme')).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
+    expect(await left('acme')).toEqual({ connections: 0, tenant_keys: 1, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
     expect(counted(await all(data.export(eve)))).toMatchObject({ connection: 1, record: 3 });
-    // The process that erased them still has their old key in its memory, and must not seal with it.
     const { connectionId } = await world.connect('a-new-key', ana);
     await expect((await world.app.open(world.entry, connectionId, ana))?.json('/notes')).resolves.toBeDefined();
-    expect((await left('acme')).tenant_keys).toBe(1);
+  });
+
+  test('an erase that is cut off anywhere is finished by the next call, with the worker and without', async () => {
+    for (const worker of [undefined, world.worker()]) {
+      const { connectionId } = await world.connect(`key-of-ana-${crypto.randomUUID()}`, ana);
+      await world.worker().enable(connectionId, ana, { streams: ['contacts'] });
+      await world.worker().tick({ until: Date.now() + 10_000 });
+      for (let at = 1, cut = true; cut; at++) {
+        let calls = 0;
+        cut = await personalData({ app: world.app, query: (text, params) => (++calls === at ? Promise.reject(new Error('cut off')) : world.query(text, params)), ...worker && { worker } }).erase(ana).then(() => false, (error: unknown) => { expect(error).toEqual(new Error('cut off')); return true; });
+        if (at > 60) throw new Error('no end');
+      }
+      await Promise.all(pending.splice(0));
+      await data.erase(ana);
+      expect(await left(connectionId)).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
+    }
+    expect(counted(await all(data.export(leo)))).toMatchObject({ connection: 1, record: 3 });
+  });
+
+  test('what is left of a connection that somebody disconnected before is theirs all the same', async () => {
+    await world.app.disconnect(ids.ana, ana);
+    await Promise.all(pending.splice(0));
+    expect(counted(await all(data.export(ana)))).toMatchObject({ record: 3, sync: 1 });
+    await data.erase(ana);
+    expect(await left(ids.ana)).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
+  });
+
+  test('a sign-in made while the person is erased goes too, and one who keeps signing in is said to', async () => {
+    let more = 1;
+    const app = { allConnections: world.app.allConnections.bind(world.app), disconnect: async (id: string, owner: Owner) => { if (more-- > 0) await world.connect(`another-${crypto.randomUUID()}`, ana); return world.app.disconnect(id, owner); } };
+    expect(await personalData({ app, query: world.query, worker: world.worker() }).erase(ana)).toMatchObject({ connections: 2 });
+    expect(await world.store.connections.list(ana.tenantId, ana.ownerId)).toEqual([]);
+    await world.connect('once-more', ana);
+    more = 99;
+    await expect(personalData({ app, query: world.query }).erase(ana)).rejects.toThrow('erase_unfinished');
+  });
+
+  test('an event of any kind the library writes is found as theirs, and nobody else\'s', async () => {
+    const hook = { ...world.entry, id: 'crm' }, outbox = observers?.events, about = { provider: hook.id, connectionId: ids.ana };
+    await world.sql`truncate integrations.outbox`;
+    await outbox?.add({ type: 'webhook.delivered', ...about, ...ana, events: 1, duplicates: 0 });
+    await outbox?.add({ type: 'revoke.failed', ...about, ...ana, errorCode: 'unavailable' });
+    await outbox?.add({ type: 'sync.recovered', ...about, tenantId: 'acme', stream: 'contacts' });
+    await outbox?.add({ type: 'webhook.rejected', provider: hook.id, reason: 'invalid_signature' });
+    await outbox?.add({ type: 'webhook.delivered', provider: hook.id, connectionId: ids.leo, ...leo, events: 1, duplicates: 0 });
+    expect((await all(data.export(ana))).filter(({ kind }) => kind === 'event')).toHaveLength(3);
+    expect((await all(data.export({ tenantId: 'acme' }))).filter(({ kind }) => kind === 'event')).toHaveLength(4);
+    await data.erase(ana);
+    await Promise.all(pending.splice(0));
+    expect((await world.sql<{ type: string }[]>`select type from integrations.outbox where type <> 'connection.disconnected' order by 1`).map(({ type }) => type)).toEqual(['webhook.delivered', 'webhook.rejected']);
   });
 
   test('a stream that is being read while its customer is erased leaves no record behind', async () => {
