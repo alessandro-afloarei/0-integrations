@@ -331,7 +331,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const walkers = new Map<string, (args?: Given, options?: Common & Resume) => AsyncGenerator<Walked<unknown>>>();
 
   function operation({ id, op, head, records, result, paged }: Planned) {
-    const on = () => http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null' });
+    const on = () => http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null', mayBeEmpty: head || result === undefined || op.noContent !== undefined });
     if (paged === undefined) {
       return async (args: Given = {}, { signal, retry, extra, idempotencyKey }: Common & Extra & Keyed = {}) => {
         try {

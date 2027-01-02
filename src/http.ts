@@ -43,15 +43,17 @@ export type CallEvent = {
   /** From asking for the token to the end of the answer, with every wait between. */
   durationMs: number;
   status: number | null;
-  errorCode: FailureCode | null;
+  /** `aborted`: the caller's own `signal` ended it. */
+  errorCode: FailureCode | 'aborted' | null;
   /** The provider's own code for the error, where the entry says which field has it. */
   detail: string | null;
   requestId: string | null;
   requests: readonly CallRequest[];
 };
-/** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. */
-type About = { operation: string; path: string | null; mayMiss: boolean };
-type Target = { url?: string | undefined; about?: About | undefined };
+/** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. `mayBeEmpty`: so is a body with nothing in it. */
+type About = { operation: string; path: string | null; mayMiss: boolean; mayBeEmpty: boolean };
+/** `json`: an answer that is no JSON, or empty, fails the call. */
+type Target = { url?: string | undefined; about?: About | undefined; json?: true };
 
 export function callRequest(call: Call, extra: CallOptions & { variables?: Values } = {}): [path: string, options: CallOptions] {
   const { variables = {}, ...options } = extra;
@@ -713,7 +715,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
 
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), { url: named, about }: Target = {}, download = false, link?: Path | true): Promise<ProviderResponse> => {
+  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), { url: named, about, json: needsJson }: Target = {}, download = false, link?: Path | true): Promise<ProviderResponse> => {
     const { method = 'GET', query = {}, headers: own = {}, idempotent, write = !bodiless(method), signal, json, form, parts, file } = call, policy = chosen(call.retry);
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
@@ -746,7 +748,9 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     const sendAs = (bearer: string) => follow(url, bearer, credentialOf(entry, bearer, values), prepared);
     const reader = readToken ??= tokenReader(input.token);
     // What a renewal fails with is about the renewal. The call itself was not sent, or was refused for its old token.
+    let renewalFailed = false;
     const token = (rejected?: Parameters<typeof reader>[0]) => reader(rejected).catch((error: unknown) => {
+      renewalFailed = true;
       progress.answer = undefined;
       throw withOutcome(error, progress.unsure ? 'unknown' : progress.requests.length > 0 ? 'refused' : 'not_sent');
     });
@@ -756,9 +760,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       if (!onCall) return;
       const response = 'response' in ended ? ended.response : undefined, error = 'thrown' in ended ? ended.thrown : classify(entry, ended.response);
       const known = error instanceof ProviderHttpError ? error : undefined, failure = about?.mayMiss === true && known?.code === 'not_found' ? null : error;
+      const unreadable = response !== undefined && response.data === undefined && (needsJson === true || (about !== undefined && !(about.mayBeEmpty && emptyAnswers.has(response))));
+      // The error of a renewal can be one the app's own token function made, whose texts nobody has checked.
+      const told = renewalFailed ? null : failure;
       observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
-        status: response?.status ?? known?.status ?? null, errorCode: failure === null ? null : failureCode(failure),
-        detail: failure instanceof ProviderHttpError || failure instanceof GrantRevoked ? failure.detail : null, requestId: response ? requestIdOf(response) : known?.requestId ?? null,
+        status: response?.status ?? known?.status ?? null, errorCode: failure === null ? unreadable ? 'invalid_response' : null : !response && signal?.aborted ? 'aborted' : failureCode(failure),
+        detail: told instanceof ProviderHttpError || told instanceof GrantRevoked ? told.detail : null, requestId: response ? requestIdOf(response) : told instanceof ProviderHttpError ? told.requestId : null,
         requests: progress.requests }));
     };
     try {
@@ -786,7 +793,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
   };
 
   const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, to?: Target) => {
-    const response = await request(path, options, app, to);
+    const response = await request(path, options, app, { ...to, json: true });
     return { data: responseJson(entry, response), headers: response.headers };
   };
   const hidden = credentialQuery(entry);

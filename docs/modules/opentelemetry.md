@@ -23,7 +23,7 @@ nightly job                          1,420 ms
 ```
 
 - **The call's span** is named after the provider and the operation. It has `integrations.provider`, `.operation`, `.purpose`, `.connection_id`, `.tenant_id`, `.owner_id`, and where there is one the provider's `.request_id`. A call that failed is marked as an error with its [code](errors.md) in `error.type`, and the provider's own code in `integrations.error_detail`.
-- **Each request under it** follows OpenTelemetry's conventions for HTTP clients: `http.request.method`, `http.response.status_code`, `server.address`, `url.template`, and `http.request.resend_count` from the second one on. A request that got no answer has `no_answer` in `error.type`. The full address is left out on purpose: it can name a person.
+- **Each request under it** follows OpenTelemetry's conventions for HTTP clients: `http.request.method`, `http.response.status_code`, `server.address`, `url.template`, and `http.request.resend_count` from the second one on. A request that got no answer has `no_answer` in `error.type`. A call your own `signal` ended is no error, and has `integrations.aborted`. The full address is left out on purpose: it can name a person.
 - **A call outside any trace,** such as one of the [sync worker](sync.md#syncworker), begins one of its own.
 
 ## Without OpenTelemetry: `onCall`
@@ -42,7 +42,7 @@ onCall: ({ provider, operation, status, errorCode, durationMs, requests, connect
 | `method`, `path` | `path` is as the entry declares it, `/contacts/{id}`, and `null` for a raw call. |
 | `startedAt`, `durationMs` | When the call began, in milliseconds since 1970, and how long it took, with every wait between its requests. |
 | `status` | The status of the last answer, or `null` when it ended without one. |
-| `errorCode`, `detail`, `requestId` | As on the [error](errors.md) the call ended with. `errorCode` is `null` for a call that worked, and for a `404` where the operation answers `null` for it. |
+| `errorCode`, `detail`, `requestId` | As on the [error](errors.md) the call ended with. `errorCode` is `null` for a call that worked, and for a `404` where the operation answers `null` for it. It is `aborted` when your own `signal` ended the call. When the token could not be renewed, `detail` and `requestId` are `null`. |
 | `requests` | Each request the call took, as `{ host, startedAt, durationMs, status }`: the tries, the redirects it followed, and the repeat with a renewed token. Empty when nothing was sent. `durationMs` is the time until the answer began. |
 | `connectionId`, `tenantId`, `ownerId` | Whose call it was. Only from `integrations`. `connectionId` is `null` while a connection is being made. |
 | `purpose` | Only from `integrations`: `call` for your own calls, `sign_in` for those the library makes to exchange, renew or give back a token and to ask whose account it is. Each of those is one request, judged by its status alone, without `detail` or `requestId`. |

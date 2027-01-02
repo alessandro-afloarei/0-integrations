@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { defineProvider, type Entry } from './catalogue.js';
 import { client, type CallEvent, type ClientOptions } from './client.js';
-import { GrantRevoked } from './errors.js';
+import { GrantRevoked, ProviderHttpError } from './errors.js';
 import { integrations, type ConnectionCall } from './handler.js';
 import { fakeFetch, memoryKeys, memoryStore, sequence } from './testing.js';
 import { keySource } from './vault.js';
@@ -14,6 +14,7 @@ const crm = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', 
     'contacts.get': { path: '/contacts/{id}', notFound: 'null', params: { id: { in: 'path', type: 'string', required: true } }, result: { id: 'string' } },
     'contacts.list': { path: '/contacts', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } },
     'contacts.add': { method: 'POST', path: '/contacts', params: { email: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
+    'contacts.touch': { method: 'POST', path: '/touch' },
     'files.get': { path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: 'bytes' },
   } });
 
@@ -46,6 +47,25 @@ test('it says how the call failed, and a record that is not there is no failure'
     [200, 'request_failed', 'locked', null], [400, 'grant_revoked', 'app_removed', null], [null, 'unavailable', null, null]]);
 });
 
+test('an answer that fails the call for what is in it is a failure, and one that may be empty is none', async () => {
+  const text = (body: string) => () => new Response(body), { api, calls } = opened([text('not json'), text(''), text('not json'), text('not json'), text('')]);
+  await expect(api.contacts.add({ email: 'a' })).rejects.toThrow('invalid_response');
+  await expect(api.contacts.add({ email: 'a' })).rejects.toThrow('invalid_response');
+  await expect(api.json('/raw')).rejects.toThrow('invalid_response');
+  expect((await api.request('/raw')).status).toBe(200);
+  expect(await api.contacts.touch()).toBeNull();
+  expect(calls.map(({ errorCode }) => errorCode)).toEqual(['invalid_response', 'invalid_response', 'invalid_response', null, null]);
+});
+
+test('what an app\'s own token function throws is not passed on, only its code', async () => {
+  for (const thrown of [new ProviderHttpError('rejected', 401, 'Bearer private-secret', { requestId: 'private-secret' }), new GrantRevoked('private-secret'), new ProviderHttpError('private-secret' as 'rejected', 401), new Error('private-secret')]) {
+    const { api, calls } = opened([], { token: () => Promise.reject(thrown) });
+    await expect(api.contacts.add({ email: 'a' })).rejects.toThrow();
+    expect(calls.map(({ detail, requestId, requests }) => [detail, requestId, requests])).toEqual([[null, null, []]]);
+    expect(JSON.stringify(calls)).not.toContain('private-secret');
+  }
+});
+
 test('each page of a list is a call, and its bookmark is that of a list nobody watches', async () => {
   const bookmarks = async (watched: boolean) => {
     const answers = [json({ items: [{ id: 'c1' }], next: 'p2' }), json({ items: [{ id: 'c2' }] })], found: unknown[] = [];
@@ -73,7 +93,7 @@ test('a call that never left is told of too, with no request', async () => {
   const { api, calls } = opened([], { pace: () => Promise.resolve(90_000) });
   await expect(api.contacts.add({ email: 'a' })).rejects.toThrow('rate_limited');
   await expect(api.contacts.add({ email: 'a' }, { signal: AbortSignal.abort() })).rejects.toThrow('unavailable');
-  expect(calls.map(({ errorCode, detail, requests }) => [errorCode, detail, requests])).toEqual([['rate_limited', 'paced', []], ['unavailable', null, []]]);
+  expect(calls.map(({ errorCode, detail, requests }) => [errorCode, detail, requests])).toEqual([['rate_limited', 'paced', []], ['aborted', null, []]]);
 });
 
 test('a renewed token is a second request of the same call', async () => {

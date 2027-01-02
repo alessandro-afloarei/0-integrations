@@ -7,14 +7,15 @@ import type { ConnectionCall } from './handler.js';
  * trace the call was made in. Needs `@opentelemetry/api`.
  */
 export function callSpans(tracer: Tracer = trace.getTracer('0-integrations')): (call: CallEvent & Partial<ConnectionCall>) => void {
+  // By OpenTelemetry's conventions a call that was given up on purpose is no error.
   return ({ provider, operation, method, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose }) => {
-    const call = tracer.startSpan(`${provider} ${operation ?? purpose ?? 'call'}`, { startTime: startedAt, attributes: {
+    const aborted = errorCode === 'aborted', call = tracer.startSpan(`${provider} ${operation ?? purpose ?? 'call'}`, { startTime: startedAt, attributes: {
       'integrations.provider': provider, 'integrations.operation': operation ?? undefined, 'integrations.purpose': purpose, 'integrations.connection_id': connectionId ?? undefined,
       'integrations.tenant_id': tenantId, 'integrations.owner_id': ownerId, 'integrations.request_id': requestId ?? undefined,
-      'integrations.error_detail': detail ?? undefined, 'error.type': errorCode ?? undefined } });
+      'integrations.error_detail': detail ?? undefined, 'integrations.aborted': aborted || undefined, 'error.type': aborted ? undefined : errorCode ?? undefined } });
     const within = trace.setSpan(context.active(), call);
     for (const [at, { host, startedAt: sentAt, durationMs: took, status }] of requests.entries()) {
-      const { hostname, port } = new URL(`https://${host}`), failed = status === null || status >= 400;
+      const { hostname, port } = new URL(`https://${host}`), failed = status === null ? !aborted : status >= 400;
       const request = tracer.startSpan(path === null ? method : `${method} ${path}`, { kind: SpanKind.CLIENT, startTime: sentAt, attributes: {
         'http.request.method': method, 'server.address': hostname, 'server.port': Number(port || 443), 'url.template': path ?? undefined,
         'http.response.status_code': status ?? undefined, 'http.request.resend_count': at === 0 ? undefined : at,
@@ -22,7 +23,7 @@ export function callSpans(tracer: Tracer = trace.getTracer('0-integrations')): (
       if (failed) request.setStatus({ code: SpanStatusCode.ERROR });
       request.end(sentAt + took);
     }
-    if (errorCode !== null) call.setStatus({ code: SpanStatusCode.ERROR, message: errorCode });
+    if (errorCode !== null && !aborted) call.setStatus({ code: SpanStatusCode.ERROR, message: errorCode });
     call.end(startedAt + durationMs);
   };
 }
