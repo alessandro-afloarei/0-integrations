@@ -6,11 +6,11 @@ import { signInWith, type Auth, type Category, type Entry, type Field, type Webh
 import { deepFreeze } from './catalogue-helpers.js';
 import { client, type Client } from './client.js';
 import { finishConnect, startConnect, type Connected } from './connect.js';
-import { accessGrant, lockFrom, paceMs, readSecret, release, type Keys, type PaceAsk } from './credentials.js';
+import { accessGrant, lockFrom, paceMs, readSecret, release, storedGrant, type Keys, type PaceAsk } from './credentials.js';
 import { ConnectionChanged, failureCode, GrantRevoked, ProviderHttpError, SecretUnavailable, type FailureCode } from './errors.js';
 import { defaultFetch, observe, reporting, type CallEvent, type RetryOptions } from './http.js';
 import { instantMs, readCappedBody } from './http-response.js';
-import { exchangeSource, refreshGrant, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
+import { exchangeSource, refreshGrant, requestToken, revokeGrant, type Grant, type OAuthClient } from './oauth.js';
 import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
@@ -250,7 +250,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     catch (error) { emit({ type: 'connection.status_update_failed', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, errorCode: errorCodeOf(error) }); }
   }
 
-  // A 401 may be about one endpoint only, so the sign-in check decides. When it cannot tell, the caller still gets its 401.
+  // The request the key was checked with when it was entered.
   const checkKey = (provider: Entry, key: string, values: Connection['values'], ref: ConnectionRef) =>
     identifyAccount(provider, { fetch: defaultFetch(provider), ...signInOptions(provider, ref), token: key, values });
   const isRefusal = (error: unknown) => error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.code === 'rejected');
@@ -476,7 +476,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   // The token of an OAuth connection, renewed when it has run out or is the one given as rejected.
-  const grantOf = (row: Connection, provider: Entry) => {
+  const accessFor = (row: Connection, provider: Entry) => {
     const { id: connectionId, tenantId: owns, ownerId, values } = row, app = clientOf(provider.id), signIn = signInOptions(provider, { tenantId: owns, ownerId, connectionId });
     return async (rejected?: string, rejectedVersion?: number) => accessGrant({ connectionId, secrets: connections, vault, provider, withLock, rejected,
       refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(provider.id), ...signIn }),
@@ -510,7 +510,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, opened?.purpose ?? 'call', opened?.actor) };
     const { values } = row;
     if (row.kind === 'oauth2') {
-      const grant = grantOf(row, provider);
+      const grant = accessFor(row, provider);
       const token = managedToken(async (rejected, rejectedVersion) => {
         const access = await grant(rejected, rejectedVersion);
         return { ...access, revoked: () => tryFlagReauth(row, 'grant_revoked', access.version) };
@@ -527,6 +527,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
     }
     let flagged = row.status === 'needs_reauth';
+    // A 401 may be about one endpoint only, so the sign-in check decides. When it cannot tell, the caller still gets its 401.
     const token = managedToken(async rejected => {
       if (rejected !== undefined && !flagged && await checkKey(provider, key, values, ref).then(() => false, isRefusal)) {
         flagged = true;
@@ -537,17 +538,18 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
   }
 
-  const pageOf = (after: string | null) => {
+  // Everyone's connections, a page at a time.
+  async function* pagesAfter(start: string | null): AsyncGenerator<readonly Connection[], void, undefined> {
     if (!connections.all) throw new TypeError('store_all_missing');
-    return connections.all(after, PAGE);
-  };
-  async function* allConnections(): AsyncGenerator<Connection, void, undefined> {
-    for (let after: string | null = null; ;) {
-      const page = await pageOf(after);
-      yield* page;
-      after = page.at(-1)?.id ?? null;
-      if (after === null) return;
+    for (let after = start; ;) {
+      const page = await connections.all(after, PAGE), last = page.at(-1);
+      if (!last) return;
+      yield page;
+      after = last.id;
     }
+  }
+  async function* allConnections(): AsyncGenerator<Connection, void, undefined> {
+    for await (const page of pagesAfter(null)) yield* page;
   }
 
   async function keepOne(row: Connection, idleSince: number): Promise<'renewed' | 'accepted' | 'ended' | 'skipped'> {
@@ -557,25 +559,22 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const provider = signInOf(configured, kind);
     if (kind === 'oauth2') {
       if (Date.parse(row.lastRefreshedAt ?? '') > idleSince || !Object.hasOwn(oauth, row.provider)) return 'skipped';
-      const { value } = await readSecret({ connectionId, secrets: connections, vault });
+      const { accessToken, refreshToken } = storedGrant((await readSecret({ connectionId, secrets: connections, vault })).value);
       // With nothing to renew it with, its token is good until the provider says otherwise.
-      if (!isRecord(value) || typeof value.accessToken !== 'string' || typeof value.refreshToken !== 'string') return 'skipped';
-      try { await grantOf(row, provider)(value.accessToken); } catch (error) { if (error instanceof GrantRevoked) return 'ended'; throw error; }
+      if (refreshToken === null) return 'skipped';
+      try { await accessFor(row, provider)(accessToken); } catch (error) { if (error instanceof GrantRevoked) return 'ended'; throw error; }
       return 'renewed';
     }
+    if (kind === 'key' && provider.identify?.request === undefined) return 'skipped';
     const { value, version } = await readSecret({ connectionId, secrets: connections, vault }), credentials = credentialsOf(provider, value), ref = { tenantId, ownerId, connectionId };
-    if (kind === 'token') {
-      try { await exchangeSource(provider, { secret: Object.fromEntries(credentials), values, ...signInOptions(provider, ref) }, () => tryFlagReauth(row, 'rejected', version))(); }
-      catch (error) { if (error instanceof ProviderHttpError && error.code === 'rejected') return 'ended'; throw error; }
+    try {
+      await (kind === 'token' ? requestToken(provider, { secret: Object.fromEntries(credentials), values, ...signInOptions(provider, ref) }) : checkKey(provider, credentials[0][1], values, ref));
       return 'accepted';
-    }
-    if (provider.identify?.request === undefined) return 'skipped';
-    try { await checkKey(provider, credentials[0][1], values, ref); } catch (error) {
+    } catch (error) {
       if (!isRefusal(error)) throw error;
       await tryFlagReauth(row, 'rejected', version);
       return 'ended';
     }
-    return 'accepted';
   }
 
   async function keepAlive({ onError, idleMs = IDLE_MS, until = Infinity, after = null, concurrency = 4 }: KeepAliveOptions): Promise<KeptAlive> {
@@ -583,9 +582,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (Number.isNaN(until)) throw new TypeError('until_invalid');
     if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new TypeError('concurrency_invalid');
     const kept: KeptAlive = { renewed: 0, accepted: 0, ended: 0, failed: 0, skipped: 0, done: false, next: after };
-    for (;;) {
-      const page = await pageOf(kept.next);
-      if (page.length === 0) return { ...kept, done: true, next: null };
+    for await (const page of pagesAfter(after)) {
       for (let at = 0; at < page.length; at += concurrency) {
         if (Date.now() >= until) return kept;
         const some = page.slice(at, at + concurrency);
@@ -595,6 +592,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
         kept.next = some.at(-1)?.id ?? kept.next;
       }
     }
+    return { ...kept, done: true, next: null };
   }
 
   async function disconnect(connectionId: string, owner: Owner, actor: string | null = null): Promise<boolean | 'changed'> {

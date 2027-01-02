@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
-import { afterEach, beforeEach, describe, expect, inject, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, inject, test, vi } from 'vitest';
 import { defineProvider, type Entry } from '0-integrations/catalogue';
 import { integrations, type Owner } from '0-integrations/handler';
 import { memoryKeys } from '0-integrations/testing';
@@ -49,7 +49,7 @@ describe('every customer\'s connections, on a real Postgres', { timeout: 30_000 
     { url: /\/me$/u, respond: request => { const sent = request.headers.get('authorization') ?? '', status = statusFor(sent); checks.push(sent.slice('Bearer '.length));
       return status === undefined ? Response.json({ id: sent.slice(-36) }) : Response.json({}, { status }); } }]);
   });
-  afterEach(async () => { await Promise.all([sql.end(), app.close(), world.close()]); await own.drop(); });
+  afterEach(async () => { vi.restoreAllMocks(); await Promise.all([sql.end(), app.close(), world.close()]); await own.drop(); });
 
   const signIn = async () => (await outcome((await connectOAuth(app, world, crm)).done, crm)).connection ?? '';
   const withKey = async (entry: Entry, key: string, owner = app.owner) => {
@@ -126,14 +126,17 @@ describe('every customer\'s connections, on a real Postgres', { timeout: 30_000 
     checks.length = 0;
     const seen: string[] = [];
     let after: string | null = null, done = false, accepted = 0;
+    // A clock that moves on each time it is read, so that a run has time for some twenty connections, or for none.
+    let time = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => time++);
     for (let runs = 0; !done; runs++) {
-      // Time for a few connections, or for none.
-      const run = await keep({ after, concurrency: 1, until: Date.now() + runs % 3 * 8 });
+      const run = await keep({ after, concurrency: 1, until: time + runs % 3 * 20 });
       accepted += run.accepted;
       if (run.next !== null) seen.push(run.next);
       [after, done] = [run.next, run.done];
       if (runs > 1000) throw new Error('no end');
     }
+    clock.mockRestore();
     expect([accepted, checks.length, new Set(checks).size]).toEqual([9, 9, 9]);
     expect(seen.length).toBeGreaterThan(2);
     expect(made.every(id => all.some(connection => connection.id === id))).toBe(true);

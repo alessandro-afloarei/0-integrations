@@ -850,8 +850,8 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
     (mine[0]?.values as Record<string, unknown>).host = 'changed';
     ok(isDeepStrictEqual(shown((await connections.list(first.tenantId, first.ownerId))[0] as Connection), afterRaceShown), 'a list answered the stored rows, not copies');
 
+    const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
     if (connections.withAccount) {
-      const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
       const theirs = new Set(stored.filter(row => row.provider === 'check' && row.account?.id === 'account').map(({ id }) => id));
       const found = (await connections.withAccount('check', 'account')).filter(row => stored.some(({ id }) => id === row.id));
       ok(found.every(hidden), 'withAccount answered the sealed secret, the version or the account key');
@@ -866,7 +866,6 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
         after = page.at(-1)?.id ?? null;
         if (after === null) break;
       }
-      const stored = (await Promise.all(inserted.map(row => connections.get(row.id)))).filter(row => row !== null);
       ok(new Set(ids).size === ids.length && stored.every(({ id }) => ids.includes(id)), 'all left out a connection from its pages, or answered one twice');
     }
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId], [first.tenantId, `${run}:Owner`]] as const) {

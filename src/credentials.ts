@@ -49,7 +49,8 @@ export async function readSecret(input: SecretInput): Promise<{ value: unknown; 
   return { value: await input.vault.open(row.tenantId, input.connectionId, row.sealed), tenantId: row.tenantId, version: row.version };
 }
 
-function grant(value: unknown): Grant {
+/** @internal A stored grant, or an error where it is none. */
+export function storedGrant(value: unknown): Grant {
   if (typeof value !== 'object' || value === null
     || !('accessToken' in value) || typeof value.accessToken !== 'string' || !value.accessToken
     || !('refreshToken' in value) || !(value.refreshToken === null || (typeof value.refreshToken === 'string' && value.refreshToken.length > 0))
@@ -81,7 +82,7 @@ export async function accessGrant(input: AccessInput, rejectedVersion?: number) 
     at > Date.now() && (value.token !== input.rejected || (rejectedVersion !== undefined && value.version !== rejectedVersion));
   const read = async () => {
     const { value, version, tenantId } = await readSecret(input);
-    const saved = grant(value);
+    const saved = storedGrant(value);
     return { tenantId, version, refreshToken: saved.refreshToken, access: access(saved, version) };
   };
   const valid = (row: Awaited<ReturnType<typeof read>>) => usable(row.access, row.access.expiresAt);
