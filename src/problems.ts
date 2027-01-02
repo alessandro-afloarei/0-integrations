@@ -12,7 +12,7 @@ export type Problem = {
   cause: ProblemCause; actor: ProblemActor;
   /** The synced streams that are in trouble for it. */
   streams: string[];
-  /** The calls of your app that failed for it, as the entry names them, or by their method for a raw one. */
+  /** The calls that failed for it, as the entry names them, or by their method for a raw one: those of your app, and for a rate limit the sync worker's too. */
   operations: string[];
   /** The provider's own code for it, where it gave one. */
   detail: string | null;
@@ -99,7 +99,7 @@ export function problemList(config: { query: Query;
   // What the connections and the streams are in now, which no lost event can make wrong. A row opens at the statement's own time, which is how this tells that it did.
   // One that is as it was is written once a minute, for when it was last seen. A problem of calls alone goes when its connection does.
   const refresh = async ({ connectionId, tenantId, ownerId }: Scope): Promise<void> => {
-    tell(await ask(`with trouble as (
+    const rows = await ask(`with trouble as (
         select id as connection_id, tenant_id, owner_id, provider, 'reconnect_needed' as cause, null as stream from integrations.connections where status = 'needs_reauth'
         union all select connection_id, tenant_id, owner_id, provider, case when state = 'held' then 'deletions_held' else coalesce(reason, 'provider_error') end, stream
           from integrations.syncs where state in ('failing', 'blocked', 'held')),
@@ -115,8 +115,10 @@ export function problemList(config: { query: Query;
         where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]' or ${GONE})
           and not exists (select from found f where f.connection_id = p.connection_id and f.cause = p.cause) returning p.*)
       select * from opened where opened_at = now() union all select * from closed where closed_at is not null and opened_at is not null`,
-    [connectionId ?? null, tenantId ?? null, ownerId ?? null, JSON.stringify(connectionId === undefined ? {} : details.get(connectionId) ?? {})]));
+    [connectionId ?? null, tenantId ?? null, ownerId ?? null, JSON.stringify(connectionId === undefined ? {} : details.get(connectionId) ?? {})]);
+    for (const row of rows) learn(row.connection_id, before => [...before.filter(({ cause }) => cause !== row.cause), ...row.closed_at === null ? [row] : []]);
     if (connectionId !== undefined) details.delete(connectionId);
+    tell(rows);
   };
 
   const failed = async ({ tenantId, ownerId, provider, detail }: ConnectionCall, connectionId: string, cause: ProblemCause, operation: string): Promise<void> => {
@@ -145,10 +147,10 @@ export function problemList(config: { query: Query;
     if (opened.length < ended.length) await query('delete from integrations.problems where connection_id = $1 and closed_at is not null and opened_at is null', [connectionId]);
   };
 
-  const close = async (connectionId: string, where: string, params: string[] = []): Promise<number> => {
-    const rows = await ask(`update integrations.problems set closed_at = now() where connection_id = $1 and closed_at is null and ${where} returning *`, [connectionId, ...params]);
-    learn(connectionId, before => before.filter(({ cause }) => !rows.some(row => row.cause === cause)));
-    tell(rows.filter(row => row.opened_at !== null));
+  const close = async (connectionId: string, where: string, params: string[] = [], ends = 'true'): Promise<number> => {
+    const rows = await ask(`update integrations.problems set operations = '[]', closed_at = case when ${ends} then now() end where connection_id = $1 and closed_at is null and ${where} returning *`, [connectionId, ...params]);
+    learn(connectionId, before => [...before.filter(({ cause }) => !rows.some(row => row.cause === cause)), ...rows.filter(row => row.closed_at === null)]);
+    tell(rows.filter(row => row.closed_at !== null && row.opened_at !== null));
     return rows.length;
   };
 
@@ -167,12 +169,12 @@ export function problemList(config: { query: Query;
       const { connectionId } = event;
       switch (event.type) {
         case 'connection.disconnected': await inLine(connectionId, async () => { details.delete(connectionId); await close(connectionId, 'true'); }); return;
-        // A new sign-in may have the access the last one lacked: the next call will tell.
-        case 'connection.connected': if (event.reconnected) await inLine(connectionId, async () => { await refresh({ connectionId }); await close(connectionId, "cause = 'access_denied' and streams = '[]'"); }); return;
+        // A new sign-in may have the access the last one lacked: the next call will tell, and a stream's next turn.
+        case 'connection.connected': if (event.reconnected) await inLine(connectionId, async () => { await refresh({ connectionId }); await close(connectionId, "cause = 'access_denied'", [], "streams = '[]'"); }); return;
         case 'connection.needs_reauth': case 'sync.failing': case 'sync.blocked': case 'sync.recovered': case 'sync.deletions_held':
           await inLine(connectionId, () => refresh({ connectionId })); return;
-        // What ends a held deletion is the pass after it, and no event says so.
-        case 'sync.pass_completed': await inLine(connectionId, async () => { if ((await knownFor(connectionId)).some(({ cause }) => cause === 'deletions_held')) await refresh({ connectionId }); }); return;
+        // What ends a held deletion is the pass that deletes, or one that finds the records again, and no event of its own says so.
+        case 'sync.pass_completed': await inLine(connectionId, async () => { if (event.deleted > 0 || (await knownFor(connectionId)).some(({ cause }) => cause === 'deletions_held')) await refresh({ connectionId }); }); return;
         default:
       }
     },
@@ -181,8 +183,8 @@ export function problemList(config: { query: Query;
       const { connectionId, operation: named, method, errorCode, detail, purpose } = call, cause = causeOf(call), operation = named ?? method;
       if (connectionId === null || purpose === 'sign_in' || (cause === null && errorCode !== null)) return;
       await inLine(connectionId, async () => {
-        // A stream's trouble is read from the stream, which also knows when it is over or was switched off.
-        if (cause !== null && purpose === 'sync') { if (detail !== null) noteDetail(connectionId, cause, detail); return; }
+        // A stream's trouble is read from the stream, which also knows when it is over or was switched off. Only a limit it just waits out, and is in no trouble for.
+        if (cause !== null && purpose === 'sync' && cause !== 'rate_limited') { if (detail !== null) noteDetail(connectionId, cause, detail); return; }
         if (cause !== null) { await failed(call, connectionId, cause, operation); return; }
         details.delete(connectionId);
         if ((await knownFor(connectionId)).some(each => (PASSING.includes(each.cause) ? each.operations.length > 0 : each.operations.includes(operation)))) await worked(connectionId, operation);

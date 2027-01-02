@@ -33,7 +33,7 @@ Apply [`postgres-009.sql`](postgres.md#migrations) first. It adds `integrations.
 ## When one opens and when it is over
 
 - **Connections and synced streams** are read from the library's own tables each time you ask for the list, so an event lost in a crash never leaves a problem that is over, or hides one that is not. `onEvent` only makes it known sooner.
-- **Calls of your app** come in through `onCall`. A `403` is a problem at once. An outage or a rate limit is one from the fifth call in a row that meets it.
+- **Calls of your app** come in through `onCall`. A `403` is a problem at once. An outage or a rate limit is one from the fifth call in a row that meets it. The sync worker's calls count for a rate limit, which its streams only wait out.
 - **A call that works** ends an outage and a rate limit for its connection, and `access_denied` for that operation. When another process found the problem, that can take half a minute, and the next call that works after it.
 - **Signing in again** ends the `access_denied` of calls: the next one shows whether the access is there. A removed connection takes its problems with it.
 - **A call you no longer make** ends nothing. Take its problem off the list with [`close`](#functions). One that is still there opens again.

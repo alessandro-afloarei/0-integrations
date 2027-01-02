@@ -167,6 +167,48 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
   });
 
+  test('a sync that is only ever told to slow down is a problem, and no longer once it gets through', async () => {
+    await worker().enable(connectionId, owner, { streams: ['contacts'] });
+    world.crm.refuse = () => 429;
+    await run(4);
+    expect(await problems.list(owner)).toEqual([]);
+    await run();
+    expect([await short(), heard()]).toEqual([[['rate_limited', 'provider', [], ['contacts.list']]], ['problem.opened rate_limited']]);
+    world.crm.refuse = undefined;
+    await run();
+    expect([await short(), heard()]).toEqual([[], ['problem.closed rate_limited']]);
+  });
+
+  test('a held deletion is over with the pass that deletes, without anybody asking for the list', async () => {
+    for (let id = 1; id <= 30; id++) world.crm.put('contacts', { id });
+    await worker().enable(connectionId, owner, { streams: ['contacts'] });
+    await run();
+    world.crm.clear();
+    world.crm.put('contacts', { id: 1 });
+    await world.sql`update integrations.syncs set last_full_at = null`;
+    await run();
+    expect(heard()).toEqual(['problem.opened deletions_held']);
+    expect(await worker().confirmDeletions(connectionId, owner, 'contacts', 29)).toBe(true);
+    await run();
+    expect(heard()).toEqual(['problem.closed deletions_held']);
+  });
+
+  test('a new sign-in ends what calls were refused, and leaves the streams to their next turn', async () => {
+    const apiKey = crypto.randomUUID();
+    ({ connectionId, owner } = await world.connect(apiKey));
+    await worker().enable(connectionId, owner, { streams: ['contacts'] });
+    world.crm.refuse = () => 403;
+    await call('/deals');
+    await run(5);
+    expect(await short()).toEqual([['access_denied', 'customer', ['contacts'], ['GET']]]);
+    world.crm.refuse = undefined;
+    await world.connect(apiKey);
+    await settled();
+    expect(await short()).toEqual([['access_denied', 'customer', ['contacts'], []]]);
+    await run();
+    expect([await short(), heard()]).toEqual([[], ['problem.opened access_denied', 'problem.closed access_denied']]);
+  });
+
   test('a customer, or one connection, sees its own', async () => {
     const theirs = await world.connect(crypto.randomUUID(), { tenantId: 'another-tenant', ownerId: 'another-owner' });
     for (const each of [{ connectionId, owner }, theirs]) await world.app.markNeedsReauth(each.connectionId, each.owner);
