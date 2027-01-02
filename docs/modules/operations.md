@@ -53,7 +53,7 @@ No CSS is shipped. Pass `className`, and style by these attributes:
 
 | Attribute | On | Values |
 |---|---|---|
-| `data-slot` | each part | `operations`, `heading`, `problems`, `problem-table`, `problem`, `detail`, `connections`, `search`, `connection-table`, `connection`, `stream-table`, `stream`, `confirm`, `log`, `log-table`, `entry`, `message`, `said`, `back`, `more`, `sync`, `close` |
+| `data-slot` | each part | `operations`, `heading`, `problems`, `problem-table`, `problem`, `detail`, `connections`, `search`, `connection-table`, `connection`, `stream-table`, `stream`, `confirm`, `log`, `log-table`, `entry`, `message`, `said`, `back`, `refresh`, `more`, `sync`, `close` |
 | `data-state` | `message`, `stream`, `entry` | `loading`, `failed`, `empty`; the stream's state; `done`, `failed` |
 | `data-cause`, `data-actor` | `problem` | as in [`problems`](problems.md#the-causes) |
 | `data-status` | `connection` | `active`, `needs_reauth` |

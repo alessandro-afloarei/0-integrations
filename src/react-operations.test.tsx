@@ -114,6 +114,13 @@ test('on a connection, a deletion asks for a second yes with the number that was
   expect([...host.querySelectorAll('[data-slot="entry"]')].map(row => row.getAttribute('data-action'))).toEqual(['sync.deletions_confirmed', 'connection.connected']);
   expect(host.textContent).toContain('Delete 36 here too');
 
+  // The worker has deleted them meanwhile: one button reads the whole page again.
+  [held.state, held.live] = ['idle', 5];
+  entries = [entry('3', 'data.read'), ...entries];
+  await press('Refresh');
+  expect(host.querySelector('[data-slot="stream"]')?.getAttribute('data-state')).toBe('idle');
+  expect([[...host.querySelectorAll('[data-slot="entry"]')].length, host.querySelector('[data-slot="said"]')?.textContent]).toEqual([3, '']);
+
   answers['POST /ops/connections/c%2F1/problems'] = () => Response.json({ error: 'problem_unknown' }, { status: 404 });
   await press('Take off the list: The account may not read or write this');
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('This problem is over already.');

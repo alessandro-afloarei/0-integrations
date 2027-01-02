@@ -77,7 +77,7 @@ function State<T>({ of, say, empty, children }: { of: Loaded<T>; say: Say; empty
   const none = empty(of.data);
   return none === undefined ? <>{children(of.data)}</> : <p role="status" data-slot="message" data-state="empty">{say(none)}</p>;
 }
-const heading = (say: Say, view: View, load: () => Promise<void>) => <header data-slot="heading"><h2>{say(`view.${view}`)}</h2><button type="button" onClick={() => { void load(); }}>{say('refresh')}</button></header>;
+const heading = (say: Say, view: View, load?: () => Promise<void>) => <header data-slot="heading"><h2>{say(`view.${view}`)}</h2>{load && <button type="button" onClick={() => { void load(); }}>{say('refresh')}</button>}</header>;
 function Open({ id, name, tenantId, say, onOpen }: { id: string; name: string; tenantId: string; say: Say; onOpen: (id: string) => void }) {
   return <button type="button" aria-label={say('open', { name: `${name}, ${tenantId}` })} onClick={() => { onOpen(id); }}>{name}</button>;
 }
@@ -128,7 +128,7 @@ function Connections({ base, say, onOpen }: Screen) {
 function Log({ base, say, connection }: { base: string; say: Say; connection?: string }) {
   const { loaded, load, more } = usePages<AuditEntry>(`${base}/log?${new URLSearchParams(connection === undefined ? {} : { connection }).toString()}`, 'before', say);
   const who = ({ actor, purpose }: AuditEntry) => actor ?? say(purpose === 'sync' ? 'who.sync' : 'who.unknown');
-  return <section data-slot="log">{heading(say, 'log', load)}
+  return <section data-slot="log">{heading(say, 'log', connection === undefined ? load : undefined)}
     <State of={loaded} say={say} empty={({ items }) => (items.length === 0 ? 'log.none' : undefined)}>{({ items }) => <>
       <Table slot="log-table" say={say} columns={['when', ...connection === undefined ? ['customer', 'service'] : [], 'who', 'what', 'times', 'result']}>{items.map(entry =>
         <tr key={entry.id} data-slot="entry" data-action={entry.action} data-state={entry.error === null ? 'done' : 'failed'}>
@@ -159,6 +159,7 @@ function Detail({ base, say, id, onBack }: { base: string; say: Say; id: string;
     await load();
   };
   return <section data-slot="detail"><button type="button" data-slot="back" onClick={onBack}>{say('back')}</button>
+    <button type="button" data-slot="refresh" onClick={() => { setSaid(({ times }) => ({ times: times + 1 })); void load(); }}>{say('refresh')}</button>
     <p role="status" data-slot="said">{said.done !== undefined && say(said.done)}</p>{said.error !== undefined && <p role="alert" data-slot="message" data-state="failed">{say(`error.${said.error}`)}</p>}
     <State of={loaded} say={say} empty={() => undefined}>{({ connection, streams, problems }) => <>
       <h2 ref={title} tabIndex={-1}>{accountOf(connection.providerName, connection.account?.name)}</h2>
@@ -171,7 +172,7 @@ function Detail({ base, say, id, onBack }: { base: string; say: Say; id: string;
         <Table slot="stream-table" say={say} columns={['stream', 'state', 'fresh', 'records', 'act']}>{streams.map(stream =>
           <Stream key={stream.stream} stream={stream} say={say} onConfirm={count => { void act('deletions', { stream: stream.stream, count }, 'action.deletions.done'); }} />)}</Table>
         <button type="button" data-slot="sync" onClick={() => { void act('sync', {}, 'action.sync.done'); }}>{say('action.sync')}</button></>}
-      {/* Read again after each act, which is in it. */}
+      {/* Read again after each act, which is in it, and with the rest of the page. */}
       <Log key={said.times} base={base} say={say} connection={connection.id} />
     </>}</State></section>;
 }
