@@ -32,7 +32,7 @@ const statuses = (calls: readonly CallEvent[]) => calls.map(({ requests }) => re
 test('a call is told of once, with every request it took', async () => {
   const before = Date.now(), { api, calls } = opened([json({}, 429), lost, json({ id: 'c1' }, 200, { 'x-request-id': 'req_3' })]);
   await api.contacts.get({ id: 'ana@example.com' });
-  expect(calls).toEqual([{ provider: 'crm', operation: 'contacts.get', method: 'GET', path: '/contacts/{id}', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number,
+  expect(calls).toEqual([{ provider: 'crm', operation: 'contacts.get', method: 'GET', kind: 'read', path: '/contacts/{id}', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number,
     status: 200, errorCode: null, detail: null, requestId: 'req_3', requests: [429, null, 200].map(status => ({ method: 'GET', host: 'api.crm.test', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number, status })) }]);
   const [call] = calls, times = [before, call?.startedAt ?? 0, ...call?.requests.map(({ startedAt }) => startedAt) ?? [], Date.now()];
   expect(times).toEqual([...times].sort((a, b) => a - b));
@@ -77,6 +77,15 @@ test('a renewal that failed says nothing of the call itself', async () => {
   const { api, calls } = opened([json({}, 401)], { token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(new ProviderHttpError('unavailable', 503))) });
   await expect(api.contacts.add({ email: 'a' })).rejects.toThrow('unavailable');
   expect(calls.map(({ status, errorCode }) => [status, errorCode])).toEqual([[401, 'unavailable']]);
+});
+
+test('it says what the call can do to the account, by the entry or by the method of a raw one', async () => {
+  const answer = json({ id: 'c1' }), { api, calls } = opened(Array.from({ length: 6 }, () => answer));
+  await api.contacts.get({ id: 'c1' });
+  await api.contacts.add({ email: 'a' });
+  await api.files.export();
+  for (const method of ['GET', 'PUT', 'DELETE'] as const) await api.request('/raw', { method });
+  expect(calls.map(({ kind }) => kind)).toEqual(['read', 'write', 'read', 'read', 'write', 'delete']);
 });
 
 test('each page of a list is a call, and its bookmark is that of a list nobody watches', async () => {

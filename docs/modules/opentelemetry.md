@@ -22,7 +22,7 @@ nightly job                          1,420 ms
    └─ GET /crm/v3/objects/contacts/{id} 110 ms   200, resend 1
 ```
 
-- **The call's span** is named after the provider and the operation. It has `integrations.provider`, `.operation`, `.purpose`, `.connection_id`, `.tenant_id`, `.owner_id`, and where there is one the provider's `.request_id`. A call that failed is marked as an error with its [code](errors.md) in `error.type`, and the provider's own code in `integrations.error_detail`.
+- **The call's span** is named after the provider and the operation. It has `integrations.provider`, `.operation`, `.purpose`, `.connection_id`, `.tenant_id`, `.owner_id`, and where there is one `.actor` and the provider's `.request_id`. A call that failed is marked as an error with its [code](errors.md) in `error.type`, and the provider's own code in `integrations.error_detail`.
 - **Each request under it** follows OpenTelemetry's conventions for HTTP clients: `http.request.method`, `http.response.status_code`, `server.address`, `url.template`, and `http.request.resend_count` from the second one on. A request that got no answer has `no_answer` in `error.type`. A call your own `signal` ended is no error, and has `integrations.aborted`. The full address is left out on purpose: it can name a person.
 - **A call outside any trace,** such as one of the [sync worker](sync.md#syncworker), begins one of its own.
 
@@ -39,6 +39,7 @@ onCall: ({ provider, operation, status, errorCode, durationMs, requests, connect
 | Field | What it is |
 |---|---|
 | `provider`, `operation` | The entry's id, and its name for the call, such as `contacts.get`. `operation` is `null` for a [raw call](client.md#raw-calls). |
+| `kind` | `read`, `write` or `delete`: what the entry says the call can do, and for a raw call by its method. |
 | `method`, `path` | `path` is as the entry declares it, `/contacts/{id}`, and `null` for a raw call. |
 | `startedAt`, `durationMs` | When the call began, in milliseconds since 1970, and how long it took, with every wait between its requests. |
 | `status` | The status the last request was answered with, or `null` when it was not, or when nothing was sent. |
@@ -46,6 +47,7 @@ onCall: ({ provider, operation, status, errorCode, durationMs, requests, connect
 | `requests` | Each request the call took, as `{ method, host, startedAt, durationMs, status }`: the tries, the redirects it followed, and the repeat with a renewed token. Empty when nothing was sent. `durationMs` is the time until the answer began. |
 | `connectionId`, `tenantId`, `ownerId` | Whose call it was. Only from `integrations`. `connectionId` is `null` while a connection is being made. |
 | `purpose` | Only from `integrations`: `call` for your own calls, `sync` for those of the [sync worker](sync.md#syncworker), `sign_in` for those the library makes to exchange, renew or give back a token and to ask whose account it is. Each of those is one request, judged by its status alone, without `detail` or `requestId`. |
+| `actor` | Only from `integrations`: who makes the calls, as you named them to `app.open`, or `null`. |
 
 - **It never holds what was sent or answered:** no argument, header, address, record or token.
 - **It is called once, when the call has ended.** A list calls it for each page. A download ends when its answer begins, before you read it.

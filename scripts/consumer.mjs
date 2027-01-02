@@ -118,7 +118,7 @@ export const api = client(linear, { token: 'a-token', onCall: callSpans() });
     run(tsc, ['-p', dir]);
     run('node', ['--input-type=module', '--eval', `import { callSpans } from '0-integrations/opentelemetry';
     const request = { method: 'GET', host: 'api.test:8443', startedAt: Date.now(), durationMs: 1, status: 200 };
-    callSpans()({ provider: 'x', operation: null, method: 'GET', path: null, startedAt: Date.now(), durationMs: 1, status: 200, errorCode: null, detail: null, requestId: null, requests: [request] });`]);
+    callSpans()({ provider: 'x', operation: null, method: 'GET', kind: 'read', path: null, startedAt: Date.now(), durationMs: 1, status: 200, errorCode: null, detail: null, requestId: null, requests: [request] });`]);
   }
   write('screen.tsx', example('Connect UI', 'tsx'));
   for (const peers of [['react@18.2.0', '@types/react@18.2.0', '@types/scheduler@0.16.8'],

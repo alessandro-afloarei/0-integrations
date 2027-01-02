@@ -26,7 +26,11 @@ export type IntegrationErrorCode =
   | 'provider_unknown' | 'oauth_client_missing' | 'sign_in_unknown';
 export type IntegrationEvent =
   | { type: 'connection.connected'; provider: string; connectionId: string; tenantId: string; ownerId: string; kind: Auth['kind']; reconnected: boolean }
-  | { type: 'connection.disconnected'; provider: string; connectionId: string; tenantId: string; ownerId: string }
+  | { type: 'connection.disconnected'; provider: string; connectionId: string; tenantId: string; ownerId: string;
+    /** Who removed it: the owner on the handler's own route, whom you name to `disconnect`, or null. */
+    actor: string | null;
+    /** Whether it was removed at the provider, which said so. */
+    deauthorized: boolean }
   | { type: 'connection.needs_reauth'; provider: string; connectionId: string; tenantId: string; ownerId: string; reason: ReauthReason }
   | { type: 'connection.status_update_failed'; provider: string; connectionId: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode }
   | { type: 'token.refreshed'; provider: string; connectionId: string; tenantId: string }
@@ -39,7 +43,9 @@ export type IntegrationEvent =
  * A call for a connection. `purpose` is `sync` for those of the sync worker, and `sign_in` for the requests the library makes itself: to exchange, renew or give back a token, and to ask whose account it is.
  * `connectionId` is null while a connection is being made.
  */
-export type ConnectionCall = CallEvent & ConnectionRef & { purpose: 'call' | 'sync' | 'sign_in' };
+export type ConnectionCall = CallEvent & ConnectionRef & { purpose: 'call' | 'sync' | 'sign_in';
+  /** Who made it, as you named them to `open`, or null. */
+  actor: string | null };
 type ConnectionRef = Owner & { connectionId: string | null };
 type ClientConfig<E extends Entry> = { client: OAuthClient<E>; values?: Readonly<Record<string, string>> };
 export type IntegrationsConfig<Entries extends readonly Entry[] = readonly Entry[]> = {
@@ -63,13 +69,18 @@ export type ListedProvider = { id: string; name: string; categories: readonly Ca
 export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'account'> & {
   status: ConnectionStatus; lastError: ReauthReason | null; lastRefreshedAt: string | null; unverified?: true;
 };
+export type OpenOptions = { minIntervalMs?: number; retry?: RetryOptions;
+  /** What `onCall` is told the calls are for: `call` unless you say. */
+  purpose?: 'call' | 'sync';
+  /** Who makes the calls, for `onCall`: a colleague, an assistant or a job, as your app names them. */
+  actor?: string };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
-  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number; retry?: RetryOptions;
-    /** What `onCall` is told the calls are for: `call` unless you say. */
-    purpose?: 'call' | 'sync' }) => Promise<Client<E> | null>;
+  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: OpenOptions) => Promise<Client<E> | null>;
   /** `false` when the owner has no such connection. Throws `ConnectionChanged` when a refresh or a reconnect saved a new grant meanwhile: it is still connected. */
-  disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
+  disconnect: (connectionId: string, owner: Owner, options?: {
+    /** Who removes it, for `onEvent`. */
+    actor?: string }) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
   pruneKeys: () => Promise<number>;
   rewrapTenantKey: (tenantId: string) => Promise<boolean>;
@@ -183,7 +194,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource });
   const withLock = lockFrom(keys);
   const options = (id: string) => ({ ...fetch && { fetch }, ...Object.hasOwn(appKeys, id) && { appKey: appKeys[id] } });
-  const observerFor = (ref: ConnectionRef, purpose: ConnectionCall['purpose']) => onCall && ((call: CallEvent) => onCall({ ...call, ...ref, purpose }));
+  const observerFor = (ref: ConnectionRef, purpose: ConnectionCall['purpose'], actor: string | null = null) => onCall && ((call: CallEvent) => onCall({ ...call, ...ref, purpose, actor }));
   const signInOptions = (entry: Entry, ref: ConnectionRef) => {
     const onRequest = observerFor(ref, 'sign_in');
     return { ...options(entry.id), ...onRequest && { fetch: reporting(entry, fetch ?? defaultFetch(entry), onRequest) } };
@@ -358,7 +369,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (!Number.isFinite(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
     for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
       if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy })) {
-        emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId });
+        emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, actor: null, deauthorized: true });
       }
     }
     await keys.add(effect, '1', WEEK_SECONDS);
@@ -448,7 +459,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
-  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number; retry?: RetryOptions; purpose?: 'call' | 'sync' }): Promise<Client<E> | null> {
+  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: OpenOptions): Promise<Client<E> | null> {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
@@ -458,7 +469,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
       ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
     const ref = { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, signIn = signInOptions(provider, ref);
-    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, opened?.purpose ?? 'call') };
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, opened?.purpose ?? 'call', opened?.actor) };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
@@ -502,7 +513,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return client(provider, { token, values, ...clientOptions }) as unknown as Client<E>;
   }
 
-  async function disconnect(connectionId: string, owner: Owner): Promise<boolean | 'changed'> {
+  async function disconnect(connectionId: string, owner: Owner, actor: string | null = null): Promise<boolean | 'changed'> {
     const row = await owned(connectionId, owner);
     if (!row) return false;
     const kept = await connections.read(connectionId);
@@ -522,7 +533,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       onRevokeFailed(failed.error);
       emit({ type: 'revoke.failed', provider: row.provider, connectionId, errorCode: errorCodeOf(failed.error) });
     }
-    if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId });
+    if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, actor, deauthorized: false });
     return !removed && await owned(connectionId, owner) ? 'changed' : removed;
   }
 
@@ -576,7 +587,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
     if (route === 'connect') return entry ? connect(request, owner, entry) : answer(404, { error: 'provider_unknown' });
     if (route === 'disconnect') {
-      const removed = await disconnect(id ?? '', owner);
+      const removed = await disconnect(id ?? '', owner, owner.ownerId);
       if (removed === 'changed') return answer(409, { error: 'connection_changed' });
       return removed ? answer(204) : answer(404, { error: 'connection_unknown' });
     }
@@ -588,8 +599,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
   return {
     handler,
     open,
-    disconnect: async (id, owner) => {
-      const removed = await disconnect(id, owner);
+    disconnect: async (id, owner, given) => {
+      const removed = await disconnect(id, owner, given?.actor);
       if (removed === 'changed') throw new ConnectionChanged();
       return removed;
     },

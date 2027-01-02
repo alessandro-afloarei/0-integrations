@@ -4,7 +4,7 @@ import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallE
 import { classify, emptyAnswers, requestIdOf, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { entryId } from './parse.js';
-import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, oncePlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
+import { argumentShape, bytesPlaced, callKindOf, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, oncePlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused, type CallKind } from './rules.js';
 
 export type { CallEvent, CallRequest, Checkpoint, ProviderResponse, RequestOptions, RetryOptions };
 export { guardedFetch } from './guard.js';
@@ -293,15 +293,15 @@ const checked = frozenMemo((entry: Entry) => {
   return bases;
 });
 
-type Planned = { id: string; op: Operation; head: boolean; records: Operation['records']; result: Operation['result'];
+type Planned = { id: string; op: Operation; kind: CallKind; head: boolean; records: Operation['records']; result: Operation['result'];
   paged?: { shape: Paging; holder: readonly string[] | undefined; item: Shape | undefined; counted: boolean; firstNames: string[] } };
 
 const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}).map(([id, op]): Planned => {
   const { paging, records, result } = op;
-  const head = 'method' in op && op.method === 'HEAD';
+  const head = 'method' in op && op.method === 'HEAD', kind = callKindOf(op);
   for (const path of op.anyOf?.flat() ?? []) if (argumentShape(op, path) === undefined) refuse(`param_group_unknown: ${id} ${path}`);
   if (op.anyOf?.length === 0 || op.anyOf?.some(set => set.length === 0)) refuse(`param_group_unknown: ${id}`);
-  if (paging === undefined) return { id, op, head, records, result };
+  if (paging === undefined) return { id, op, kind, head, records, result };
   const shape = op.notFound === undefined ? pagingOf(entry, paging) : refuse(`not_found_paged: ${id}`);
   const holder = optionalRecords(op);
   if (!pagedRecords(op, shape) || (shape.kind === 'last' && holder !== undefined)) refuse(`records_unpaged: ${id}`);
@@ -312,7 +312,7 @@ const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}
   const item = Array.isArray(list) ? (list as readonly [Shape])[0] : records === undefined ? undefined : refuse(`records_unshaped: ${id}`);
   const counted = (shape.kind === 'page' || shape.kind === 'offset') && shape.total !== undefined;
   const firstNames = Object.keys(op.params ?? {}).filter(name => op.params?.[name]?.firstPage);
-  return { id, op, head, records, result, paged: { shape, holder, item, counted, firstNames } };
+  return { id, op, kind, head, records, result, paged: { shape, holder, item, counted, firstNames } };
 }));
 
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
@@ -330,8 +330,8 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const signed = signsEach(entry);
   const walkers = new Map<string, (args?: Given, options?: Common & Resume) => AsyncGenerator<Walked<unknown>>>();
 
-  function operation({ id, op, head, records, result, paged }: Planned) {
-    const on = () => http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null', mayBeEmpty: head || result === undefined || (op.noContent !== undefined && 204) });
+  function operation({ id, op, kind, head, records, result, paged }: Planned) {
+    const on = () => http.at(bases.get(id), { operation: id, kind, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null', mayBeEmpty: head || result === undefined || (op.noContent !== undefined && 204) });
     if (paged === undefined) {
       return async (args: Given = {}, { signal, retry, extra, idempotencyKey }: Common & Extra & Keyed = {}) => {
         try {

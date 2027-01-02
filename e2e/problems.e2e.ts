@@ -36,7 +36,7 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
   };
   const call = async (path = '/contacts') => { await (await api()).json(path).catch(() => undefined); await settled(); };
   const short = async () => (await problems.listAll()).map(({ cause, actor, streams, operations }) => [cause, actor, streams, operations]);
-  const callOf = (of: Partial<ConnectionCall>): ConnectionCall => ({ provider: 'crm', operation: 'deals.list', connectionId, ...owner, purpose: 'call', method: 'GET', path: null, startedAt: 0, durationMs: 1,
+  const callOf = (of: Partial<ConnectionCall>): ConnectionCall => ({ provider: 'crm', operation: 'deals.list', connectionId, ...owner, purpose: 'call', actor: null, method: 'GET', kind: 'read', path: null, startedAt: 0, durationMs: 1,
     status: 200, errorCode: null, detail: null, requestId: null, requests: [], ...of });
   const heard = () => told.splice(0).map(({ type, cause }) => `${type} ${cause}`);
   const time = expect.any(String) as string;
@@ -300,7 +300,7 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     expect(await problems.listAll()).toHaveLength(2);
     await world.sql`delete from integrations.connections where id = ${connectionId}`;
     expect((await problems.listAll()).map(problem => problem.connectionId)).toEqual(['elsewhere']);
-    await problems.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: 'elsewhere', ...owner });
+    await problems.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: 'elsewhere', ...owner, actor: null, deauthorized: false });
     expect(await problems.listAll()).toEqual([]);
   });
 

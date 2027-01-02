@@ -3,9 +3,9 @@ import type { Entry, Operation, Param, Shape } from './catalogue.js';
 import type { Client } from './client.js';
 import { ConnectRequired, GrantRevoked, ProviderHttpError } from './errors.js';
 import type { Checkpoint } from './paging.js';
-import { bytesIn, isRead, isRecord, parseUrl } from './rules.js';
+import { bytesIn, isRecord, callKindOf, parseUrl, type CallKind } from './rules.js';
 
-export type ToolKind = 'read' | 'write' | 'delete';
+export type ToolKind = CallKind;
 /** JSON Schema, as far as a tool's input needs it. */
 export type ToolSchema = { type?: 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array' | 'null'; description?: string; enum?: string[];
   const?: string | boolean; properties?: Record<string, ToolSchema>; required?: string[]; additionalProperties?: boolean; items?: ToolSchema; anyOf?: ToolSchema[] };
@@ -31,7 +31,6 @@ function paramSchema({ type, enum: choices, nullable, description }: Param): Too
   return { ...(nullable ? { anyOf: [schema, { type: 'null' }] } : schema), ...(description === undefined ? {} : { description }) };
 }
 
-const kindOf = (op: Operation): ToolKind => (isRead(op) ? 'read' : op.kind === 'delete' || ('method' in op && op.method === 'DELETE') ? 'delete' : 'write');
 // A file cannot go through a model, in or out.
 const carriesBytes = (op: Operation) => bytesIn(op.result ?? {}) || Object.values(op.params ?? {}).some(({ type }) => bytesIn(type));
 
@@ -81,9 +80,9 @@ export function agentTools<const E extends Entry>(entry: E, api: Client<E> | nul
   const declared: Readonly<Record<string, Operation>> = entry.operations ?? {};
   // A misspelt name would only make a tool disappear.
   for (const id of operations ?? []) if (!Object.hasOwn(declared, id)) throw new TypeError(`operation_unknown: ${id}`);
-  return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(kindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {
+  return Object.entries(declared).filter(([id, op]) => !carriesBytes(op) && allow.includes(callKindOf(op)) && (operations?.includes(id) ?? true)).map(([id, op]): AgentTool => {
     const paged = op.paging !== undefined, params = Object.entries(op.params ?? {}), cursor = cursors(key, id);
-    return { name: `${entry.id}_${id.replaceAll('.', '_')}`, kind: kindOf(op),
+    return { name: `${entry.id}_${id.replaceAll('.', '_')}`, kind: callKindOf(op),
       description: `${entry.name} ${id} (${'graphql' in op ? 'GraphQL' : `${op.method ?? 'GET'} ${op.path}`}).`
         + (paged ? ' Returns one page as { records, cursor }. Pass cursor back for the next page, until it is null.' : '')
         + (op.anyOf ? ` Give ${op.anyOf.map(group => group.join(' and ')).join(', or ')}.` : ''),

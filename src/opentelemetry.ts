@@ -8,10 +8,10 @@ import type { ConnectionCall } from './handler.js';
  */
 export function callSpans(tracer: Tracer = trace.getTracer('0-integrations')): (call: CallEvent & Partial<ConnectionCall>) => void {
   // By OpenTelemetry's conventions a call that was given up on purpose is no error.
-  return ({ provider, operation, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose }) => {
+  return ({ provider, operation, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose, actor }) => {
     const aborted = errorCode === 'aborted', call = tracer.startSpan(`${provider} ${operation ?? purpose ?? 'call'}`, { startTime: startedAt, attributes: {
       'integrations.provider': provider, 'integrations.operation': operation ?? undefined, 'integrations.purpose': purpose, 'integrations.connection_id': connectionId ?? undefined,
-      'integrations.tenant_id': tenantId, 'integrations.owner_id': ownerId, 'integrations.request_id': requestId ?? undefined,
+      'integrations.tenant_id': tenantId, 'integrations.owner_id': ownerId, 'integrations.actor': actor ?? undefined, 'integrations.request_id': requestId ?? undefined,
       'integrations.error_detail': detail ?? undefined, 'integrations.aborted': aborted || undefined, 'error.type': aborted ? undefined : errorCode ?? undefined } });
     const within = trace.setSpan(context.active(), call);
     for (const [at, { method: sent, host, startedAt: sentAt, durationMs: took, status }] of requests.entries()) {

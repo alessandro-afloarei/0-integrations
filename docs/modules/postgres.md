@@ -37,10 +37,11 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 7. [`0-integrations/postgres-007.sql`](../../src/postgres-007.sql) — adds `integrations.outbox`, which [`eventOutbox`](events.md) needs: one row per event and receiver until the receiver has it. Skip it if you do not send events out.
 8. [`0-integrations/postgres-008.sql`](../../src/postgres-008.sql) — adds `omit` to `integrations.syncs`: the [fields that are switched off](sync.md#switch-off-fields-and-kinds-of-record) for a stream. `enable` fails without it. Skip it if you skipped 005. It rewrites no row.
 9. [`0-integrations/postgres-009.sql`](../../src/postgres-009.sql) — adds `integrations.problems`, which [`problemList`](problems.md) needs, two small indexes, and the reason `access_denied` to `integrations.syncs`. Apply it before you run a worker of this version: without it, a stream that the provider refuses with a `403` cannot be written as such, and is tried again every few minutes instead of with a growing wait. Skip it if you skipped 005 and do not use the list.
+10. [`0-integrations/postgres-010.sql`](../../src/postgres-010.sql) — adds `integrations.audit`, which [`auditTrail`](audit.md) needs. Skip it if you keep no audit trail.
 
 ## Operations & security
 
 - **Locks:** Refresh locks use lease rows in `integrations.keys` (not advisory locks), so they work across poolers.
 - **Expired keys:** Ignored automatically via `clock_timestamp()`. Reclaim rows periodically with `await app.pruneKeys()` (or `delete from integrations.keys where expires_at <= now()` and `delete from integrations.paces where next_at <= now()`).
-- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its eight tables (`connections`, `tenant_keys`, `keys`, `paces`, `syncs`, `records`, `outbox`, `problems`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
+- **Permissions:** Grant `usage` on schema `integrations` and `select, insert, update, delete` on its nine tables (`connections`, `tenant_keys`, `keys`, `paces`, `syncs`, `records`, `outbox`, `problems`, `audit`). **Never expose schema `integrations`** through a public data API (such as PostgREST).
 - **Testing & Redis:** Verify with `checkConnectionStore` and `checkKeys` ([`testing`](testing.md)), or pair `postgresStore` with [`redisKeys`](redis.md).
