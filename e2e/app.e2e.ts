@@ -48,7 +48,7 @@ afterEach(async () => {
   try {
     const sent = world.seen.flatMap(call => [...new URLSearchParams(call.body), ...new URL(call.url).searchParams])
       .filter(([name]) => name === 'code' || name === 'code_verifier').map(([, value]) => value);
-    const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`), JSON.stringify(app.events)]).join('\n');
+    const answers = apps.flatMap(app => [...app.answers, ...app.added.map(([key, value]) => `${key} ${value}`), JSON.stringify([app.events, app.calls])]).join('\n');
     for (const secret of [GOOD_KEY, 'kit-key-a', 'kit-key-b', 'kit-token', 'kit-refresh', 'kit-secret', ...sent]) {
       for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) expect(answers).not.toContain(form);
     }

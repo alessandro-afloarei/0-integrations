@@ -1,12 +1,12 @@
 import type { ClientAppKeyOption, Entry, Operation, Paging, Shape, TypeOf } from './catalogue.js';
 import { ProviderHttpError } from './errors.js';
-import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallOptions, type HttpOptions, type ProviderResponse, type RequestOptions, type RetryOptions, signsEach } from './http.js';
+import { appKeyOf, callBase, callRequest, createClient, defaultFetch, type CallEvent, type CallOptions, type CallRequest, type HttpOptions, type ProviderResponse, type RequestOptions, type RetryOptions, signsEach } from './http.js';
 import { classify, emptyAnswers, requestIdOf, responseJson } from './http-response.js';
 import { pages, walk, type Checkpoint } from './paging.js';
 import { entryId } from './parse.js';
 import { argumentShape, bytesPlaced, clashing, fill, firstPagePlaced, frozenMemo, headPlaced, isRead, isRecord, jsonPlaced, linkCursorPlaced, linkPlaced, multipartPlaced, namesClientAppKey, oncePlaced, optionalRecords, pagedParam, pagedRecords, pagingPlaced, placement, placeholders, readPath, readValues, setOwn, shapeAt, sinceRefused } from './rules.js';
 
-export type { Checkpoint, ProviderResponse, RequestOptions, RetryOptions };
+export type { CallEvent, CallRequest, Checkpoint, ProviderResponse, RequestOptions, RetryOptions };
 export { guardedFetch } from './guard.js';
 
 type ArgOf<P> = (P extends { enum: readonly (infer E)[] } ? E : P extends { type: infer S } ? TypeOf<S> : never)
@@ -316,14 +316,14 @@ const plans = frozenMemo((entry: Entry) => Object.entries(entry.operations ?? {}
 }));
 
 export function client<const E extends Entry>(entry: E, options: ClientOptions & ClientIdOption<E> & ClientAppKeyOption<E>): Client<E> {
-  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs, pace, retry } = options;
+  const { values: given, baseUrl, headers, minIntervalMs, beforeRequest, fetch, timeoutMs, pace, retry, onCall } = options;
   if (timeoutMs !== undefined && !(Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647)) refuse('timeout_invalid');
   const values = readValues(entry, given);
   const bases = checked(entry);
   const { clientId } = options;
   let key: [unknown] | undefined;
   const app = { get appKey() { return (key ??= [options.appKey])[0]; } };
-  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, pace, retry,
+  const http = createClient(entry, { values, clientId, get appKey() { return appKeyOf(entry, app, namesKey(entry)); }, baseUrl, headers, minIntervalMs, timeoutMs, beforeRequest, pace, retry, onCall,
     fetch: fetch ?? defaultFetch(entry), foreignFetch: fetch,
     get token() { return options.token ?? ''; } });
   const xml = entry.http.xml === true;
@@ -331,13 +331,12 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const walkers = new Map<string, (args?: Given, options?: Common & Resume) => AsyncGenerator<Walked<unknown>>>();
 
   function operation({ id, op, head, records, result, paged }: Planned) {
-    const baseUrl = bases.get(id);
-    const on = baseUrl === undefined ? http : http.at(baseUrl);
+    const on = () => http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null', mayBeEmpty: head || result === undefined || (op.noContent !== undefined && 204) });
     if (paged === undefined) {
       return async (args: Given = {}, { signal, retry, extra, idempotencyKey }: Common & Extra & Keyed = {}) => {
         try {
           const [path, sent] = operationRequest(id, op, args, signal, signed, extra, idempotencyKey), request = [path, { ...sent, ...retry && { retry } }] as const;
-          const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
+          const response = await (result === 'bytes' ? on().download(...request, op.link) : on().request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
           if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers), response) as object };
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
@@ -353,7 +352,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const { shape, holder, item, counted, firstNames } = paged;
     const walked = async function* (args: Given = {}, { signal, retry, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Pick<Common, 'retry'> & Resume & Keyed = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed, undefined, idempotencyKey);
-      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}), ...retry && { retry } }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
+      for await (const { items, next, done } of pages(on(), shape, path, { ...request, ...(signal ? { signal } : {}), ...retry && { retry } }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
           if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : answerOf(result, xml, answer)); continue; }
