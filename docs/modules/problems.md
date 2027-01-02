@@ -54,7 +54,7 @@ const mine = (await problems.list({ tenantId, ownerId })).filter(({ actor }) => 
 
 ## Limits to know
 
-- **It needs Postgres**, as the sync worker does. With connections in [a store of your own](handler.md#your-own-store), pass `connectionsElsewhere: true`, or every problem counts as that of a removed connection and the list stays empty. A sign-in that has ended then shows once a synced stream waits for it, and a removed connection's problems go with its `connection.disconnected` event.
+- **It needs Postgres**, as the sync worker does. With connections in [a store of your own](handler.md#your-own-store), pass `connectionsElsewhere: true`, or every problem counts as that of a removed connection and the list stays empty. A sign-in that has ended then shows once a synced stream waits for it, and a removed connection's problems go with its `connection.disconnected` event, or where a stream is in one, once the worker has erased the stream at its next turn.
 - **Only a `403` counts as missing access.** Some providers say so with another status, and the call then fails with no problem opened.
 - **A refused argument is no problem** of the connection, and neither are webhooks that fail: those go to your own error reporting.
 - **Each failed call that counts costs a query,** and so does the first that works after it. Once the problem is open, it is written at most once a minute. Other calls cost no query, apart from one every half minute in each process.

@@ -299,14 +299,17 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
   });
 
   test('connections of a store elsewhere keep their problems until they are told of as removed', async () => {
-    const elsewhere = problemList({ query: world.query, connectionsElsewhere: true, onError: error => { errors.push(error); } }), at = { connectionId: 'elsewhere' };
+    const elsewhere = problemList({ query: world.query, connectionsElsewhere: true, onEvent: event => { told.push(event); }, onError: error => { errors.push(error); } }), at = { connectionId: 'elsewhere' };
     await elsewhere.onCall(callOf({ ...at, status: 403, errorCode: 'rejected' }));
     await world.sql`insert into integrations.syncs (connection_id, stream, tenant_id, owner_id, provider, every_seconds, full_every_seconds, state, reason)
       values ('elsewhere', 'contacts', ${owner.tenantId}, ${owner.ownerId}, 'crm', 300, 3600, 'blocked', 'reconnect_needed')`;
     expect((await elsewhere.list(owner)).map(({ cause, streams }) => [cause, streams])).toEqual([['access_denied', []], ['reconnect_needed', ['contacts']]]);
     await elsewhere.onEvent({ type: 'connection.disconnected', provider: 'crm', ...at, ...owner });
+    for (let n = 0; n < 2; n++) expect((await elsewhere.list(owner)).map(({ cause, streams }) => [cause, streams])).toEqual([['reconnect_needed', ['contacts']]]);
+    // As the worker does at the stream's next turn.
     await world.sql`delete from integrations.syncs`;
     expect(await elsewhere.list(owner)).toEqual([]);
+    expect(heard()).toEqual(['problem.opened access_denied', 'problem.opened reconnect_needed', 'problem.closed access_denied', 'problem.closed reconnect_needed']);
   });
 
   test('a database that fails is told of, and never throws into the call or the worker', async () => {
