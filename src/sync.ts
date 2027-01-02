@@ -338,7 +338,10 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
         const { omit: list } = row;
         if (!await enable(row) && list) await store.erase({ ...row, omit: list }, fieldsAt(source, list));
       }
-      return true;
+      // One that was disconnected meanwhile, as by an erase that is over by now, takes its streams with it.
+      if (await connections.get(connectionId)) return true;
+      await remove(connectionId, owner);
+      return false;
     },
     // This and `remove` take any name: a stream that is in no source any more is stopped with it.
     disable, status,

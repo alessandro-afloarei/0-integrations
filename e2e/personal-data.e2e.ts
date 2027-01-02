@@ -5,7 +5,7 @@ import type { Owner } from '0-integrations/handler';
 import { personalData, type HeldItem } from '0-integrations/personal-data';
 import { problemList } from '0-integrations/problems';
 import { ConnectionChanged } from '0-integrations/errors';
-import { openSyncWorld } from './support/sync-world.js';
+import { openSyncWorld, pause } from './support/sync-world.js';
 
 const url = inject('databaseUrl');
 
@@ -147,6 +147,17 @@ describe('what the library has of a person or a customer, on a real Postgres', {
         expect(await left(connectionId), `switched on at query ${String(at)}`).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
       }
     }
+  });
+
+  test('a stream whose start was under way when the erase began, and that is written after it, goes too', async () => {
+    const start = pause(), { connections } = world.store;
+    const slow = world.worker({ store: { ...world.store, connections: { ...connections, get: async id => { const found = await connections.get(id); await start.wait(); return found; } } } });
+    const enabling = slow.enable(ids.ana, ana, { streams: ['notes'] });
+    await start.reached;
+    await data.erase(ana);
+    start.go();
+    expect(await enabling).toBe(false);
+    expect(await left(ids.ana)).toMatchObject({ connections: 0, syncs: 0, records: 0 });
   });
 
   test('a sign-in made while the person is erased goes too, and one who keeps signing in is said to', async () => {

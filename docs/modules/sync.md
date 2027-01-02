@@ -303,7 +303,7 @@ Every function but `run`, `tick` and `onDelivery` takes `connectionId` and `owne
 
 | Function | What it does | Returns |
 |---|---|---|
-| `enable(connectionId, owner, { streams?, args?, omit?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. `omit` [switches fields off](#switch-off-fields-and-kinds-of-record), per stream too. | `false` if the connection is not this owner's or has no source. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` or `omit` that is not among the streams it starts. |
+| `enable(connectionId, owner, { streams?, args?, omit?, every?, fullEvery? })` | Starts streams, all of the source's by default, or changes their schedule. `args` is per stream: `{ deals: { org_id: 7 } }`. `omit` [switches fields off](#switch-off-fields-and-kinds-of-record), per stream too. | `false` if the connection is not this owner's, has no source, or was disconnected meanwhile. Throws `stream_unknown` for a name in `streams` that the source does not have, or one in `args` or `omit` that is not among the streams it starts. |
 | `disable(connectionId, owner, streams?)` | Stops streams and keeps their records and bookmarks. `enable` resumes them. | Nothing |
 | `remove(connectionId, owner, streams?)` | Stops every stream, or the ones named, erases their syncs and records, and deletes the provider's webhook that the worker created once nothing uses it. [`onChanges` is not told](#operating-it). | Nothing |
 | `syncNow(connectionId, owner, streams?)` | Makes waiting streams due now. | How many it moved |
