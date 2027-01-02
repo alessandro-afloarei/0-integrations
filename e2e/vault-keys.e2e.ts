@@ -88,8 +88,8 @@ describe('the keys of the secrets, on a real Postgres', { timeout: 30_000 }, () 
   const versions = async () => (await sql<{ kind: string; version: number }[]>`select 'sealed' as kind, (sealed->>'dekVersion')::integer as version from integrations.connections
     union all select 'webhook', (webhook->>'dekVersion')::integer from integrations.connections where webhook is not null order by 1, 2`).map(({ kind, version }) => `${kind} ${String(version)}`);
   const rotate = (of: ReturnType<typeof process>, more: object = {}) => of.rotateTenantKeys({ onError: (...given) => { failures.push(given); }, ...more });
-  // The change began two hours ago, as far as the next run can tell.
-  const later = () => sql`update integrations.tenant_keys set wrapped = jsonb_set(wrapped, '{madeAt}', to_jsonb(to_char(now() at time zone 'utc' - interval '2 hours', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))`;
+  // The change began yesterday, as far as the next run can tell.
+  const later = () => sql`update integrations.tenant_keys set wrapped = jsonb_set(wrapped, '{madeAt}', to_jsonb(to_char(now() at time zone 'utc' - interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))`;
 
   test('with the key in AWS KMS the app and the database only ever have what it wrapped, and each request is signed as AWS has it', async () => {
     const [id = ''] = await open(inKms());
@@ -187,12 +187,16 @@ describe('the keys of the secrets, on a real Postgres', { timeout: 30_000 }, () 
 
   test('a store that would lose the key in use is found out before anything depends on it', async () => {
     const [id = ''] = await open(local), { tenantKeys } = app.store;
-    const narrow = (wrapped: TenantKey) => { const kept = { ...wrapped }; delete kept.previous; delete kept.madeAt; return kept; };
-    const losing = process(local, { store: { ...app.store, tenantKeys: { ...tenantKeys, replace: (tenant, wrapped, expected) => tenantKeys.replace(tenant, narrow(wrapped), expected) } } });
-    expect(await rotate(losing, { maxAgeMs: 0 })).toMatchObject({ started: 0, failed: 1, done: true });
-    expect(failures).toEqual([[new TypeError('store_previous_key_lost'), { tenantId: app.owner.tenantId }]]);
-    expect(await works(local, id)).toBe(true);
-    for (const [change, code] of [[{ connections: { ...app.store.connections, reseal: undefined } }, 'store_reseal_missing'], [{ tenantKeys: { ...tenantKeys, list: undefined } }, 'tenant_key_list_unsupported']] as const) {
+    for (const lost of ['previous', 'madeAt'] as const) {
+      const losing = process(local, { store: { ...app.store, tenantKeys: { ...tenantKeys, replace: (tenant, wrapped, expected) => { return tenantKeys.replace(tenant, Object.fromEntries(Object.entries(wrapped).filter(([name]) => name !== lost)) as TenantKey, expected); } } } });
+      expect(await rotate(losing, { maxAgeMs: 0 })).toMatchObject({ started: 0, failed: 1, done: true });
+      expect(failures.splice(0)).toEqual([[new TypeError('store_previous_key_lost'), { tenantId: app.owner.tenantId }]]);
+      expect([await works(local, id), await versions()]).toEqual([true, ['sealed 1', 'sealed 1']]);
+    }
+    // What the trial left is no harm: with a store that keeps everything, the next run goes on from it.
+    expect(await rotate(process(local))).toMatchObject({ started: 1, resealed: 2, failed: 0 });
+    expect([await works(local, id), await versions(), (await tenantKey()).previous?.dekVersion]).toEqual([true, ['sealed 2', 'sealed 2'], 1]);
+    for (const [change, code] of [[{ connections: { ...app.store.connections, reseal: undefined } }, 'store_reseal_missing'], [{ tenantKeys: { ...tenantKeys, list: undefined } }, 'tenant_key_list_unsupported'], [{ connections: { ...app.store.connections, all: undefined } }, 'store_all_missing']] as const) {
       await expect(rotate(process(local, { store: { ...app.store, ...change } as unknown as typeof app.store }))).rejects.toThrow(new TypeError(code));
     }
     for (const maxAgeMs of [-1, Number.NaN]) await expect(rotate(process(local), { maxAgeMs })).rejects.toThrow(new TypeError('max_age_invalid'));

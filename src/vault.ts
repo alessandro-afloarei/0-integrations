@@ -1,5 +1,4 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import type { Account } from './account.js';
 import { credentialCache } from './cache.js';
 import type { Entry } from './catalogue.js';
@@ -46,8 +45,8 @@ export interface Connections extends SecretStore {
   webhook?: { read(id: string): Promise<Sealed | null>; write(id: string, sealed: Sealed, replace: boolean): Promise<boolean> };
   // Puts `to` where the connection's secret, or that of its webhook address, is exactly `from`, and answers whether it was. Nothing else changes, the version included.
   reseal?(id: string, from: Sealed, to: Sealed): Promise<boolean>;
-  // Everyone's, in the order of their ids, from the one after `after` on.
-  all?(after: string | null, limit: number): Promise<readonly Connection[]>;
+  // Everyone's, or those of one tenant, in the order of their ids, from the one after `after` on.
+  all?(after: string | null, limit: number, tenantId?: string): Promise<readonly Connection[]>;
   // Enforce guard atomically; refresh bumps version without changing authorizedAt.
   remove(id: string, tenantId: string, ownerId: string, guard?: { expectedVersion?: number; authorizedBy?: number }): Promise<boolean>;
   setStatus?(id: string, status: ConnectionStatus, error: string | null, expected?: number): Promise<boolean>;
@@ -96,14 +95,19 @@ export function decrypt(key: Uint8Array, sealed: Sealed, aad: string): string {
   } catch { throw new SecretUnavailable(); }
 }
 
+function versionOf(text: string): number {
+  if (!/^[1-9]\d*$/u.test(text) || !Number.isSafeInteger(Number(text))) throw new TypeError('key_version_invalid');
+  return Number(text);
+}
+
 export function keySource(keys: Readonly<Record<number, string | Uint8Array | undefined>>): KeySource {
   const known = new Map<number, Uint8Array>();
   for (const [version, key] of Object.entries(keys)) {
-    if (!/^[1-9]\d*$/u.test(version) || !Number.isSafeInteger(Number(version))) throw new TypeError('key_version_invalid');
+    const number = versionOf(version);
     if (key === undefined) continue;
     const bytes = typeof key === 'string' ? base64(key) : key instanceof Uint8Array ? Buffer.from(key) : null;
     if (bytes?.length !== 32 || (typeof key === 'string' && bytes.toString('base64') !== key)) throw new TypeError(`key_invalid: ${version}`);
-    known.set(Number(version), bytes);
+    known.set(number, bytes);
   }
   if (known.size === 0) throw new TypeError('keys_missing');
   return { current: Math.max(...known.keys()), writeFormat: 2, get(version) {
@@ -118,12 +122,9 @@ export function keySource(keys: Readonly<Record<number, string | Uint8Array | un
  */
 export function remoteKeys({ versions, wrap, unwrap, local }: { versions: Readonly<Record<number, string>>;
   wrap: (key: Uint8Array, name: string, tenantId: string) => Promise<Uint8Array>; unwrap: (wrapped: Uint8Array, name: string, tenantId: string) => Promise<Uint8Array>; local?: KeySource }): KeySource {
-  const names = new Map(Object.entries(versions).map(([version, name]) => [Number(version), name]));
+  const names = new Map(Object.entries(versions).map(([version, name]) => [versionOf(version), name]));
   if (names.size === 0) throw new TypeError('keys_missing');
-  for (const [version, name] of names) {
-    if (!Number.isSafeInteger(version) || version < 1) throw new TypeError('key_version_invalid');
-    if (name === '') throw new TypeError(`key_invalid: ${String(version)}`);
-  }
+  for (const [version, name] of names) if (name === '') throw new TypeError(`key_invalid: ${String(version)}`);
   const current = Math.max(...names.keys());
   // A version is one key: with a local one of the same number, a tenant's key could not say which it was wrapped with.
   if (local && local.current >= Math.min(...names.keys())) throw new TypeError('key_version_invalid');
@@ -148,7 +149,7 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
     if (keys.remote) return { ...about, format: 3, iv: '', authTag: '', ciphertext: Buffer.from(await keys.remote.wrap(keys.current, bytes, tenantId)).toString('base64') };
     return encrypt(await keys.get(keys.current), bytes.toString('base64'), tenantId, { ...about, format: keys.writeFormat });
   }
-  const isCurrent = (wrapped: Sealed) => wrapped.kekVersion === keys.current && wrapped.format === format;
+  const isCurrent = ({ previous, ...key }: TenantKey): boolean => key.kekVersion === keys.current && key.format === format && (!previous || isCurrent(previous));
 
   async function load(tenantId: string, create: boolean): Promise<Dek> {
     const cached = cache.get(tenantId);
@@ -178,27 +179,32 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
   async function rewrapTenantKey(tenantId: string): Promise<boolean> {
     const row = await tenantKeys.read(tenantId);
     if (!row) throw new SecretUnavailable();
-    const { previous, madeAt } = row.wrapped;
-    if (isCurrent(row.wrapped) && (!previous || isCurrent(previous))) return false;
+    const { previous } = row.wrapped;
+    if (isCurrent(row.wrapped)) return false;
     const anew = async (kept: Sealed) => wrap(tenantId, await unwrap(tenantId, kept), kept.dekVersion);
-    const wrote = await tenantKeys.replace(tenantId, { ...await anew(row.wrapped), ...madeAt !== undefined && { madeAt }, ...previous && { previous: await anew(previous) } }, row.version);
+    const wrote = await tenantKeys.replace(tenantId, { ...row.wrapped, ...await anew(row.wrapped), ...previous && { previous: await anew(previous) } }, row.version);
     cache.delete(tenantId);
     return wrote;
   }
 
-  const bare = ({ ciphertext, iv, authTag, kekVersion, dekVersion, format: kept }: Sealed): Sealed => ({ ciphertext, iv, authTag, kekVersion, dekVersion, format: kept });
-  const madeAtOf = ({ madeAt }: TenantKey) => (madeAt === undefined ? 0 : Date.parse(madeAt));
+  // The new key is put beside the one in use first, and read back: a store that loses it there would lose the key in use in the next step, and with it every secret of
+  // the tenant. One that loses the date would not keep that key for long enough. A run that ended between the two steps is gone on with, here or in another process.
   async function beginRotation(tenantId: string, madeBefore: number): Promise<'started' | 'running' | 'current'> {
     const row = await tenantKeys.read(tenantId);
     if (!row) throw new SecretUnavailable();
-    if (row.wrapped.previous) return 'running';
-    if (madeAtOf(row.wrapped) >= madeBefore) return 'current';
-    // Beside the key in use first. A store that loses it there would lose the key in use in the next step, and with it every secret of the tenant.
-    const old = bare(row.wrapped), next = await wrap(tenantId, randomBytes(32), old.dekVersion + 1);
-    if (!await tenantKeys.replace(tenantId, { ...row.wrapped, previous: next }, row.version)) return 'running';
+    // A key from before there was a date is an old one.
+    const { previous, madeAt = new Date(0).toISOString(), ...old } = row.wrapped;
+    if (previous && previous.dekVersion < old.dekVersion) return 'running';
+    if (!previous && Date.parse(madeAt) >= madeBefore) return 'current';
+    const next = previous ?? await wrap(tenantId, randomBytes(32), old.dekVersion + 1);
+    if (!await tenantKeys.replace(tenantId, { ...old, madeAt, previous: next }, row.version)) return 'running';
     const kept = await tenantKeys.read(tenantId);
-    if (!isDeepStrictEqual(kept?.wrapped.previous, next)) throw new TypeError('store_previous_key_lost');
-    const started = await tenantKeys.replace(tenantId, { ...next, madeAt: new Date().toISOString(), previous: old }, kept?.version ?? 0);
+    if (kept?.wrapped.dekVersion !== old.dekVersion) return 'running';
+    // As the store has them now: both may have been wrapped anew meanwhile.
+    const { previous: beside, madeAt: date, ...inUse } = kept.wrapped;
+    if (date !== madeAt || beside?.dekVersion !== next.dekVersion) throw new TypeError('store_previous_key_lost');
+    await unwrap(tenantId, beside);
+    const started = await tenantKeys.replace(tenantId, { ...beside, madeAt: new Date().toISOString(), previous: inUse }, kept.version);
     cache.delete(tenantId);
     return started ? 'started' : 'running';
   }
@@ -224,8 +230,11 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
     },
     async endRotation(tenantId, madeBefore) {
       const row = await tenantKeys.read(tenantId);
-      if (!row?.wrapped.previous || madeAtOf(row.wrapped) >= madeBefore) return false;
-      const { madeAt } = row.wrapped, ended = await tenantKeys.replace(tenantId, { ...bare(row.wrapped), ...madeAt !== undefined && { madeAt } }, row.version);
+      if (!row) return false;
+      const kept = { ...row.wrapped };
+      if (!kept.previous || kept.previous.dekVersion > kept.dekVersion || kept.madeAt === undefined || Date.parse(kept.madeAt) >= madeBefore) return false;
+      delete kept.previous;
+      const ended = await tenantKeys.replace(tenantId, kept, row.version);
       cache.delete(tenantId);
       return ended;
     },
@@ -239,7 +248,7 @@ export function createVault({ tenantKeys, keys }: { tenantKeys: TenantKeyStore; 
           if (await rewrapTenantKey(tenantId)) { rotated += 1; done = true; break; }
           const latest = await tenantKeys.read(tenantId);
           if (!latest) throw new SecretUnavailable();
-          if (isCurrent(latest.wrapped) && (!latest.wrapped.previous || isCurrent(latest.wrapped.previous))) { skipped += 1; done = true; break; }
+          if (isCurrent(latest.wrapped)) { skipped += 1; done = true; break; }
         }
         if (!done) conflicts += 1;
       }

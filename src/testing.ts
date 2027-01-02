@@ -56,7 +56,7 @@ export function memoryStore(): ConnectionStore {
         rows.set(id, { ...row, ...sealed && { sealed: structuredClone(to) }, ...webhook && { webhook: structuredClone(to) } });
         return Promise.resolve(true);
       },
-      all: (after, limit) => Promise.resolve([...rows.values()].filter(({ id }) => after === null || id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map(shown)),
+      all: (after, limit, tenantId) => Promise.resolve([...rows.values()].filter(row => (after === null || row.id > after) && (tenantId === undefined || row.tenantId === tenantId)).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map(shown)),
       remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         const row = rows.get(id);
         if (!row || row.tenantId !== tenantId || row.ownerId !== ownerId
@@ -899,6 +899,8 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
         if (after === null) break;
       }
       ok(new Set(ids).size === ids.length && stored.every(({ id }) => ids.includes(id)), 'all left out a connection from its pages, or answered one twice');
+      const theirs = await connections.all(null, 1000, `${run}:other-tenant`);
+      ok(theirs.length === stored.filter(({ tenantId }) => tenantId === `${run}:other-tenant`).length && theirs.every(row => row.tenantId === `${run}:other-tenant`), 'all answered another tenant\'s connection for one, or left out one of theirs');
     }
     for (const [tenantId, ownerId] of [[`${run}:other-tenant`, first.ownerId], [first.tenantId, `${run}:other-owner`], [`${run}:Tenant`, first.ownerId], [first.tenantId, `${run}:Owner`]] as const) {
       ok(!await connections.remove(first.id, tenantId, ownerId) && await connections.get(first.id) !== null, `a remove by another tenant or owner deleted connection ${first.id}`);

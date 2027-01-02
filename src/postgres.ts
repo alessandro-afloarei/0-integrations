@@ -67,8 +67,8 @@ export function postgresStore(query: Query): ConnectionStore {
         return await first(`update integrations.connections set sealed = case when sealed = $2::text::jsonb then $3::text::jsonb else sealed end, webhook = case when webhook = $2::text::jsonb then $3::text::jsonb else webhook end
           where id = $1 and (sealed = $2::text::jsonb or webhook = $2::text::jsonb) returning id`, [id, JSON.stringify(from), JSON.stringify(to)]) !== undefined;
       },
-      async all(after, limit) {
-        return (await query(`select ${SHOWN} from integrations.connections where $1::text is null or id > $1 order by id limit $2::integer`, [after, limit])).map(shown);
+      async all(after, limit, tenantId) {
+        return (await query(`select ${SHOWN} from integrations.connections where ($1::text is null or id > $1) and ($3::text is null or tenant_id = $3) order by id limit $2::integer`, [after, limit, tenantId ?? null])).map(shown);
       },
       async remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         if (authorizedBy !== undefined && !Number.isFinite(authorizedBy)) return false;

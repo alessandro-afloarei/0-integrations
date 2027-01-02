@@ -55,10 +55,10 @@ Each tenant's secrets are sealed with a key of their own. `app.rotateTenantKeys(
 await app.rotateTenantKeys({ onError: (error, at) => { report(error, at); } }); // { started: 3, resealed: 41, ended: 2, failed: 0, done: true }
 ```
 
-- **A change takes two runs.** The first makes the new key and seals the tenant's secrets with it: sign-ins and webhook secrets. Another process can go on sealing with the old one for some minutes, so both are kept. A run at least an hour later seals anew what it still finds, and when nothing is left forgets the old key. Customers notice nothing.
+- **A change takes two runs.** The first makes the new key and seals the tenant's secrets with it: sign-ins and webhook secrets. Another process can go on sealing with the old one for some minutes, so both are kept. The next day's run, at least 20 hours later, seals anew what it still finds, and when nothing is left forgets the old key. Customers notice nothing. (A process that stands still for all that time, just between sealing a renewed sign-in and writing it, writes one that no longer opens: that customer signs in again.)
 - **What could not be opened** goes to `onError` and keeps the tenant's old key, so that nothing is lost. Each run tries again.
 - **`maxAgeMs`** is how old a key may get. A key from before 0.22.0 has no date, and is changed by the first run. **`until`** stops a run that must end, with `done: false`; the next one begins anew and passes over what is done.
-- **Your own store** needs `connections.reseal` and `connections.all`, and has to keep a tenant key's `madeAt` and `previous`. The first change for a tenant checks that, and throws `store_previous_key_lost` before anything depends on it.
+- **Your own store** needs `connections.reseal` and `connections.all`, and has to keep a tenant key's `madeAt` and `previous`. Each change checks that first, and throws `store_previous_key_lost` before anything depends on it.
 
 ## The `ConnectionStore` seam
 
@@ -72,5 +72,5 @@ await app.rotateTenantKeys({ onError: (error, at) => { report(error, at); } }); 
 - Optional `withAccount(provider, accountId)` returns every owner's connections to that provider account. The handler requires it for an entry whose webhook declares `deauthorize` and has a shared secret. Custom stores must enforce the deletion guards even when the row changed after lookup.
 - Optional `webhook` has `read(id)` and `write(id, sealed, replace)`, for the sealed secret of [a connection's own webhook address](handler.md#a-webhook-address-for-each-connection). `write` keeps a secret that is there unless `replace` is true, decides that atomically, and answers whether it wrote. The secret is never in what `get` and `list` return, and is deleted with the connection.
 - Optional `reseal(id, from, to)` puts `to` in the place of the connection's sealed secret, or of that of its webhook address, where that is exactly `from`, and answers whether it was. It changes nothing else: not the version, the status or any time. [`rotateTenantKeys`](#change-the-tenants-keys) needs it.
-- Optional `all(after, limit)` returns everyone's connections in the order of their ids, at most `limit` of them, beginning with the one that follows `after`, or with the first for `null`. [`keepAlive` and `allConnections`](handler.md#every-customers-connections) need it.
+- Optional `all(after, limit, tenantId?)` returns everyone's connections, or those of one tenant, in the order of their ids, at most `limit` of them, beginning with the one that follows `after`, or with the first for `null`. [`keepAlive` and `allConnections`](handler.md#every-customers-connections) need it.
 - Use [`postgresStore`](postgres.md), [`memoryStore`](testing.md), or verify a custom store with `checkConnectionStore`.

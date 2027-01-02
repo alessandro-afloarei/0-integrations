@@ -134,8 +134,9 @@ const LEASE_SECONDS = 5 * 60;
 const WEBHOOK_BATCH = 16;
 const REVOKE_BUDGET_MS = 10_000;
 const IDLE_MS = WEEK_SECONDS * 1000, PAGE = 100;
-// A process goes by the key it has for five minutes, and a sign-in under way is sealed for ten. After this, nothing is sealed with the old one any more.
-const KEY_MAX_AGE_MS = 90 * 24 * 60 * 60_000, KEY_SETTLED_MS = 60 * 60_000;
+// A process goes by the key it has for five minutes, and a sign-in under way is sealed for ten. Most of a day is for one that stood still with a secret it had sealed
+// and not yet written, and less than a day for the next run to find it over.
+const KEY_MAX_AGE_MS = 90 * 24 * 60 * 60_000, KEY_SETTLED_MS = 20 * 60 * 60_000;
 const REAUTH_REASONS = new Set<ReauthReason>(['grant_revoked', 'rejected', 'reauth_required']);
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string>; reconnectId?: string };
 type Kept = Partial<{ tenantId: string; sealed: Sealed }>;
@@ -602,10 +603,10 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   // Everyone's connections, a page at a time.
-  async function* pagesAfter(start: string | null): AsyncGenerator<readonly Connection[], void, undefined> {
+  async function* pagesAfter(start: string | null, tenantId?: string): AsyncGenerator<readonly Connection[], void, undefined> {
     if (!connections.all) throw new TypeError('store_all_missing');
     for (let after = start; ;) {
-      const page = await connections.all(after, PAGE), last = page.at(-1);
+      const page = await connections.all(after, PAGE, tenantId), last = page.at(-1);
       if (!last) return;
       yield page;
       after = last.id;
@@ -618,7 +619,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
   async function rotateTenantKeys({ onError, maxAgeMs = KEY_MAX_AGE_MS, until = Infinity }: RotateKeysOptions): Promise<RotatedKeys> {
     if (!(maxAgeMs >= 0)) throw new TypeError('max_age_invalid');
     if (Number.isNaN(until)) throw new TypeError('until_invalid');
-    if (!connections.reseal) throw new TypeError('store_reseal_missing');
+    const reseal = connections.reseal?.bind(connections);
+    if (!reseal) throw new TypeError('store_reseal_missing');
+    if (!connections.all) throw new TypeError('store_all_missing');
     if (!store.tenantKeys.list) throw new TypeError('tenant_key_list_unsupported');
     const began = Date.now(), counts: RotatedKeys = { started: 0, resealed: 0, ended: 0, failed: 0, done: false };
     // The tenants that have two keys. One of whose secrets could not be looked at, or changed meanwhile, keeps both until the next run.
@@ -632,16 +635,19 @@ export function integrations(config: IntegrationsConfig): Integrations {
         if (state !== 'current') changing.add(tenantId);
       } catch (error) { failed(error, { tenantId }); }
     }
-    if (changing.size > 0) for await (const page of pagesAfter(null)) for (const { id, tenantId } of page) {
-      if (Date.now() >= until) return counts;
-      if (!changing.has(tenantId)) continue;
+    const resealOne = async ({ id, tenantId }: Connection) => {
       try {
         for (const [name, sealed] of [[id, (await connections.read(id))?.sealed], [webhookName(id), await connections.webhook?.read(id)]] as const) {
           const anew = sealed && await vault.renewed(tenantId, name, sealed);
           if (!sealed || !anew) continue;
-          if (await connections.reseal(id, sealed, anew)) counts.resealed++; else changing.delete(tenantId);
+          if (await reseal(id, sealed, anew)) counts.resealed++; else changing.delete(tenantId);
         }
       } catch (error) { failed(error, { tenantId, connectionId: id }); }
+    };
+    // Tenant by tenant, so that each tenant's keys are unwrapped once.
+    for (const tenantId of [...changing]) for await (const page of pagesAfter(null, tenantId)) {
+      if (Date.now() >= until) return counts;
+      await inBatches(page.filter(row => row.tenantId === tenantId), resealOne);
     }
     for (const tenantId of changing) {
       try { if (await vault.endRotation(tenantId, began - KEY_SETTLED_MS)) counts.ended++; } catch (error) { failed(error, { tenantId }); }

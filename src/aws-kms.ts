@@ -1,12 +1,14 @@
+import { sleep } from './http.js';
+import { backoffMs } from './http-response.js';
 import { isRecord, parseJson } from './rules.js';
 import { sha256, signedHeaders } from './sigv4.js';
 import { remoteKeys, type KeySource } from './vault.js';
 
 export type AwsCredentials = { accessKeyId: string; secretAccessKey: string; sessionToken?: string | undefined };
 
-const TIMEOUT_MS = 10_000, TRIES = 3, FIRST_WAIT_MS = 200;
-// What AWS says of itself and not of the request.
-const PASSING = /^(?:Throttling|ThrottlingException|TooManyRequestsException|LimitExceededException|KMSInternalException|DependencyTimeoutException|KeyUnavailableException|InternalFailure|ServiceUnavailable)$/u;
+const TIMEOUT_MS = 10_000, TRIES = 3, MAX_WAIT_MS = 2000;
+// What is over in a moment, though AWS answers it with a 400.
+const PASSING = /^(?:Throttling|ThrottlingException|TooManyRequestsException)$/u;
 
 /**
  * Keys that stay in AWS KMS: it wraps and unwraps each tenant's key, and the app never has the key itself. `keys` are the KMS keys by version, as an ARN, an id or an
@@ -32,7 +34,7 @@ export function awsKms({ region, keys, credentials, local, endpoint = `https://k
       if (answered.ok) return answer;
       // `com.amazonaws.kms#AccessDeniedException`, of which only the last part is a name.
       const type = (typeof answer.__type === 'string' ? answer.__type : '').split('#').at(-1) ?? '';
-      if (tries < TRIES && (answered.status === 0 || answered.status >= 500 || PASSING.test(type))) { await new Promise<void>(resolve => { setTimeout(resolve, FIRST_WAIT_MS * 2 ** (tries - 1)); }); continue; }
+      if (tries < TRIES && (answered.status === 0 || answered.status >= 500 || PASSING.test(type))) { await sleep(backoffMs(MAX_WAIT_MS, tries - 1)); continue; }
       // The message of AWS names the account and the key, and is left out.
       throw new Error(`kms_failed: ${/^\w{1,64}$/u.test(type) ? type : answered.status === 0 ? 'unreachable' : String(answered.status)}`, 'error' in answered ? { cause: answered.error } : undefined);
     }
