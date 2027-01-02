@@ -650,6 +650,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       await inBatches(page.filter(row => row.tenantId === tenantId), resealOne);
     }
     for (const tenantId of changing) {
+      if (Date.now() >= until) return counts;
       try { if (await vault.endRotation(tenantId, began - KEY_SETTLED_MS)) counts.ended++; } catch (error) { failed(error, { tenantId }); }
     }
     return { ...counts, done: true };
