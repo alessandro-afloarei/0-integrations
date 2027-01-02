@@ -185,7 +185,7 @@ type Held = { mostMs: number; unstatedMs: number };
 type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean; acceptMs: number; held: Held };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
 // `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
-type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined; requests: CallRequest[] };
+type Progress = { unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined; requests: CallRequest[] };
 
 const signatureForms = (value: string) => {
   const rest = value.slice(value.indexOf(' ') + 1);
@@ -446,20 +446,21 @@ export type HttpOptions = {
 
 const msSince = (time: number) => Math.max(0, Date.now() - time);
 /** @internal A `fetch` that reports each request as a call of its own, for those the engine makes to sign in. */
-export const reporting = (entry: Entry, fetch: typeof globalThis.fetch, onCall: (call: CallEvent) => void): typeof globalThis.fetch => async (input, init) => {
+export const reporting = (entry: Entry, fetch: typeof globalThis.fetch, onCall: NonNullable<HttpOptions['onCall']>): typeof globalThis.fetch => async (input, init) => {
   const { host } = new URL(input instanceof Request ? input.url : input), method = (init?.method ?? (input instanceof Request ? input.method : 'GET')) as Method;
   const startedAt = Date.now();
-  const report = (status: number | null, error: unknown) => {
+  const report = (status: number | null, errorCode: FailureCode | null) => {
     const durationMs = msSince(startedAt);
-    onCall({ provider: entry.id, operation: null, method, path: null, startedAt, durationMs, status, errorCode: error === null ? null : failureCode(error), detail: null, requestId: null,
-      requests: [{ host, startedAt, durationMs, status }] });
+    observe(() => onCall({ provider: entry.id, operation: null, method, path: null, startedAt, durationMs, status, errorCode, detail: null, requestId: null,
+      requests: [{ host, startedAt, durationMs, status }] }));
   };
   try {
     const response = await fetch(input, init);
-    report(response.status, classify({ http: entry.http }, { status: response.status, headers: response.headers, data: undefined }));
+    const failed = classify({ http: entry.http }, { status: response.status, headers: response.headers, data: undefined });
+    report(response.status, failed && failureCode(failed));
     return response;
   } catch (error) {
-    report(null, hasOutcome(error) ? error : unavailable('unknown'));
+    report(null, hasOutcome(error) ? failureCode(error) : 'unavailable');
     throw error;
   }
 };
@@ -552,7 +553,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       try {
         const fetched = Promise.resolve().then(() => {
           if (combined.aborted) throw unavailable('not_sent');
-          sent = progress.sent = true;
+          sent = true;
           progress.requests.push(tried);
           return fetch(req);
         }).then(raw => {
@@ -737,7 +738,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : ''));
     }
     if (named === undefined) base ??= home;
-    const progress: Progress = { sent: false, unsure: false, shown: () => [], requests: [] };
+    const progress: Progress = { unsure: false, shown: () => [], requests: [] };
     // An upload is not sent again, nor what the caller says must not be.
     const once = idempotent === false || body instanceof Blob;
     const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: write && idempotent !== true, ...shares(call.retry) }, signal, download: download && link === undefined, appKey, link, progress };
@@ -747,16 +748,17 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
     // What a renewal fails with is about the renewal. The call itself was not sent, or was refused for its old token.
     const token = (rejected?: Parameters<typeof reader>[0]) => reader(rejected).catch((error: unknown) => {
       progress.answer = undefined;
-      throw withOutcome(error, progress.unsure ? 'unknown' : progress.sent ? 'refused' : 'not_sent');
+      throw withOutcome(error, progress.unsure ? 'unknown' : progress.requests.length > 0 ? 'refused' : 'not_sent');
     });
     const startedAt = Date.now();
-    const report = (error: unknown, response?: ProviderResponse) => {
+    const report = (ended: { response: ProviderResponse } | { thrown: unknown }) => {
       const { onCall } = input;
       if (!onCall) return;
-      const known = error instanceof ProviderHttpError ? error : undefined, missed = about?.mayMiss === true && known?.code === 'not_found';
+      const response = 'response' in ended ? ended.response : undefined, error = 'thrown' in ended ? ended.thrown : classify(entry, ended.response);
+      const known = error instanceof ProviderHttpError ? error : undefined, failure = about?.mayMiss === true && known?.code === 'not_found' ? null : error;
       observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
-        status: response?.status ?? known?.status ?? null, errorCode: error === null || missed ? null : failureCode(error),
-        detail: missed ? null : known?.detail ?? (error instanceof GrantRevoked ? error.detail : null), requestId: response ? requestIdOf(response) : known?.requestId ?? null,
+        status: response?.status ?? known?.status ?? null, errorCode: failure === null ? null : failureCode(failure),
+        detail: failure instanceof ProviderHttpError || failure instanceof GrantRevoked ? failure.detail : null, requestId: response ? requestIdOf(response) : known?.requestId ?? null,
         requests: progress.requests }));
     };
     try {
@@ -772,13 +774,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
       if (progress.unsure) repeatedAnswers.add(response);
       if (used.revoked && entry.errors?.revoked && classify(entry, response) instanceof GrantRevoked) await used.revoked();
-      report(classify(entry, response), response);
+      report({ response });
       return response;
     } catch (error) {
       // One made for this call is still what it was: the guard's refusal, or a limit with its own wait.
       if (progress.unsure && hasOutcome(error) && error.outcome !== 'unknown') Object.assign(error, { outcome: 'unknown' });
       if (progress.answer && error instanceof ProviderHttpError && error.requestId === null) Object.assign(error, { requestId: requestIdOf(sentWith(progress.answer, progress.shown())) });
-      report(error);
+      report({ thrown: error });
       throw error;
     }
   };

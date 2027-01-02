@@ -181,10 +181,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
   const vault = createVault({ tenantKeys: store.tenantKeys, keys: keySource });
   const withLock = lockFrom(keys);
   const options = (id: string) => ({ ...fetch && { fetch }, ...Object.hasOwn(appKeys, id) && { appKey: appKeys[id] } });
-  const told = ({ connectionId, tenantId, ownerId }: ConnectionRef, purpose: ConnectionCall['purpose']) => onCall
-    && ((call: CallEvent) => { observe(() => onCall({ ...call, connectionId, tenantId, ownerId, purpose })); });
-  const signInOptions = (entry: Entry, of: ConnectionRef) => {
-    const onRequest = told(of, 'sign_in');
+  const observerFor = (ref: ConnectionRef, purpose: ConnectionCall['purpose']) => onCall && ((call: CallEvent) => onCall({ ...call, ...ref, purpose }));
+  const signInOptions = (entry: Entry, ref: ConnectionRef) => {
+    const onRequest = observerFor(ref, 'sign_in');
     return { ...options(entry.id), ...onRequest && { fetch: reporting(entry, fetch ?? defaultFetch(entry), onRequest) } };
   };
   const clientOf = (id: string) => {
@@ -221,8 +220,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
   }
 
   // A 401 may be about one endpoint only, so the sign-in check decides. When it cannot tell, the caller still gets its 401.
-  async function refusesKey(provider: Entry, key: string, values: Connection['values'], of: ConnectionRef): Promise<boolean> {
-    try { await identifyAccount(provider, { fetch: defaultFetch(provider), ...signInOptions(provider, of), token: key, values }); }
+  async function refusesKey(provider: Entry, key: string, values: Connection['values'], ref: ConnectionRef): Promise<boolean> {
+    try { await identifyAccount(provider, { fetch: defaultFetch(provider), ...signInOptions(provider, ref), token: key, values }); }
     catch (error) { return error instanceof GrantRevoked || (error instanceof ProviderHttpError && error.code === 'rejected'); }
     return false;
   }
@@ -313,11 +312,11 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const code = params.get('code');
     if (!code) return land('error', 'denied');
     const client = clientOf(entry.id);
-    const failedRevokes: unknown[] = [], signingIn = { ...owner, connectionId: pending.reconnectId ?? null };
+    const failedRevokes: unknown[] = [], ref = { ...owner, connectionId: pending.reconnectId ?? null };
     let done: Connected | { refused: unknown };
     try {
       done = await finishConnect(entry, { client, code, redirectUri: redirectUri(entry.id), codeVerifier: pending.codeVerifier,
-        values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...signInOptions(entry, signingIn) });
+        values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...signInOptions(entry, ref) });
     } catch (error) { done = { refused: error }; }
     for (const error of failedRevokes) {
       onRevokeFailed(error);
@@ -328,7 +327,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       if (typeof saved === 'string') return land('connected', saved);
       const [auth] = entry.auth;
       if (auth.kind === 'oauth2' && !auth.reusesGrant && entry.revoke !== undefined) {
-        const failed = await revokeWithBudget(entry, done.values, signingIn, () => Promise.resolve(done.secret as Grant));
+        const failed = await revokeWithBudget(entry, done.values, ref, () => Promise.resolve(done.secret as Grant));
         if (failed) {
           onRevokeFailed(failed.error);
           emit({ type: 'revoke.failed', provider: entry.id, errorCode: errorCodeOf(failed.error) });
@@ -456,8 +455,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const sharedPace = keys.pace?.bind(keys);
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
       ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
-    const of = { ...owner, connectionId }, signIn = signInOptions(provider, of);
-    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: told(of, 'call') };
+    const ref = { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, signIn = signInOptions(provider, ref);
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, 'call') };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {
@@ -492,7 +491,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     }
     let flagged = row.status === 'needs_reauth';
     const token = managedToken(async rejected => {
-      if (rejected !== undefined && !flagged && await refusesKey(provider, key, values, of)) {
+      if (rejected !== undefined && !flagged && await refusesKey(provider, key, values, ref)) {
         flagged = true;
         await tryFlagReauth(row, 'rejected', version);
       }
@@ -515,7 +514,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const provider: Entry | null = configured && offered && Object.hasOwn(oauth, row.provider) ? signInOf(configured, 'oauth2') : null;
     const failed = row.kind === 'oauth2' && !provider ? { error: new TypeError(!configured ? `provider_unknown: ${row.provider}`
       : offered ? `oauth_client_missing: ${row.provider}` : `sign_in_unknown: ${row.provider} oauth2`) }
-      : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, { ...owner, connectionId }, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
+      : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
     const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId, { expectedVersion: kept.version });
     if (failed) {
       onRevokeFailed(failed.error);
@@ -535,7 +534,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return expected === undefined ? false : flagReauth(row, reason, expected);
   }
 
-  async function revokeWithBudget(provider: Entry, values: Readonly<Record<string, unknown>>, of: ConnectionRef, loadGrant: () => Promise<Grant>): Promise<{ error: unknown } | null> {
+  async function revokeWithBudget(provider: Entry, values: Readonly<Record<string, unknown>>, ref: ConnectionRef, loadGrant: () => Promise<Grant>): Promise<{ error: unknown } | null> {
     const budget = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<{ error: unknown }>(resolve => {
@@ -546,7 +545,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       try { grant = await loadGrant(); }
       catch (error) { if (error instanceof SecretUnavailable) return { error }; throw error; }
       if (budget.signal.aborted) return null;
-      try { await revokeGrant(provider, { ...grant, client: clientOf(provider.id), values, ...signInOptions(provider, of), signal: budget.signal }); return null; }
+      try { await revokeGrant(provider, { ...grant, client: clientOf(provider.id), values, ...signInOptions(provider, ref), signal: budget.signal }); return null; }
       catch (error) { return { error }; }
     };
     try { return await Promise.race([late, revoke()]); } finally { clearTimeout(timer); }

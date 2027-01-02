@@ -331,12 +331,12 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
   const walkers = new Map<string, (args?: Given, options?: Common & Resume) => AsyncGenerator<Walked<unknown>>>();
 
   function operation({ id, op, head, records, result, paged }: Planned) {
-    const on = http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null' });
+    const on = () => http.at(bases.get(id), { operation: id, path: 'path' in op ? op.path : null, mayMiss: op.notFound === 'null' });
     if (paged === undefined) {
       return async (args: Given = {}, { signal, retry, extra, idempotencyKey }: Common & Extra & Keyed = {}) => {
         try {
           const [path, sent] = operationRequest(id, op, args, signal, signed, extra, idempotencyKey), request = [path, { ...sent, ...retry && { retry } }] as const;
-          const response = await (result === 'bytes' ? on.download(...request, op.link) : on.request(...request));
+          const response = await (result === 'bytes' ? on().download(...request, op.link) : on().request(...request));
           // A copy, which has no `rawOf`: the other headers are not part of the answer.
           if (head && classify(entry, response) === null) return { ...answerOf(result ?? {}, true, Object.fromEntries(response.headers), response) as object };
           if ((result === undefined || (op.noContent !== undefined && response.status === 204)) && emptyAnswers.has(response)
@@ -352,7 +352,7 @@ export function client<const E extends Entry>(entry: E, options: ClientOptions &
     const { shape, holder, item, counted, firstNames } = paged;
     const walked = async function* (args: Given = {}, { signal, retry, from, lookbackMs, lenient, idempotencyKey }: { signal?: AbortSignal | undefined } & Pick<Common, 'retry'> & Resume & Keyed = {}) {
       const [path, request] = operationRequest(id, op, args, undefined, signed, undefined, idempotencyKey);
-      for await (const { items, next, done } of pages(on, shape, path, { ...request, ...(signal ? { signal } : {}), ...retry && { retry } }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
+      for await (const { items, next, done } of pages(on(), shape, path, { ...request, ...(signal ? { signal } : {}), ...retry && { retry } }, op.noContent && entry, firstNames, from, [entry.id, id, op], lookbackMs)) {
         const page: Walked<unknown> = { records: [], raw: [], skipped: [], misread: [], next, done };
         for (const answer of items) {
           if (item === undefined) { page.raw.push(answer); page.records.push(result === undefined ? answer : answerOf(result, xml, answer)); continue; }

@@ -3,7 +3,7 @@ import { defineProvider, type Entry } from './catalogue.js';
 import { client, type CallEvent, type ClientOptions } from './client.js';
 import { GrantRevoked } from './errors.js';
 import { integrations, type ConnectionCall } from './handler.js';
-import { fakeFetch, memoryKeys, memoryStore } from './testing.js';
+import { fakeFetch, memoryKeys, memoryStore, sequence } from './testing.js';
 import { keySource } from './vault.js';
 
 const crm = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', title: 'Key', secret: true }], auth: [{ kind: 'key' }],
@@ -19,8 +19,8 @@ const crm = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', 
 
 const lost = () => { throw new TypeError('fetch failed'); };
 function opened(answers: (() => Response)[], more: Partial<Pick<ClientOptions, 'token' | 'pace' | 'onCall'>> = {}) {
-  const calls: CallEvent[] = [];
-  const api = client(crm, { token: 'secret-key', fetch: () => Promise.resolve().then(() => (answers.shift() ?? (() => Response.json({})))()), onCall: call => { calls.push(call); }, ...more });
+  const calls: CallEvent[] = [], respond = sequence(...answers);
+  const api = client(crm, { token: 'secret-key', fetch: () => Promise.resolve().then(respond), onCall: call => { calls.push(call); }, ...more });
   return { api, calls };
 }
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => () => Response.json(body, { status, headers });

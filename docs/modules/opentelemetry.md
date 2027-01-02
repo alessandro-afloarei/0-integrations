@@ -45,7 +45,7 @@ onCall: ({ provider, operation, status, errorCode, durationMs, requests, connect
 | `errorCode`, `detail`, `requestId` | As on the [error](errors.md) the call ended with. `errorCode` is `null` for a call that worked, and for a `404` where the operation answers `null` for it. |
 | `requests` | Each request the call took, as `{ host, startedAt, durationMs, status }`: the tries, the redirects it followed, and the repeat with a renewed token. Empty when nothing was sent. `durationMs` is the time until the answer began. |
 | `connectionId`, `tenantId`, `ownerId` | Whose call it was. Only from `integrations`. `connectionId` is `null` while a connection is being made. |
-| `purpose` | Only from `integrations`: `call` for your own calls, `sign_in` for those the library makes to exchange, renew or give back a token and to ask whose account it is. |
+| `purpose` | Only from `integrations`: `call` for your own calls, `sign_in` for those the library makes to exchange, renew or give back a token and to ask whose account it is. Each of those is one request, judged by its status alone, without `detail` or `requestId`. |
 
 - **It never holds what was sent or answered:** no argument, header, address, record or token.
 - **It is called once, when the call has ended.** A list calls it for each page. A download ends when its answer begins, before you read it.
