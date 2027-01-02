@@ -246,7 +246,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       if (connection.status === 'needs_reauth') throw new TurnStopped('reconnect_needed');
       if (!source || !stream) throw new TurnStopped('stream_unknown');
       const { entry, minIntervalMs } = source;
-      const client = await app.open(entry, connectionId, { tenantId, ownerId }, { ...minIntervalMs !== undefined && { minIntervalMs } });
+      const client = await app.open(entry, connectionId, { tenantId, ownerId }, { purpose: 'sync', ...minIntervalMs !== undefined && { minIntervalMs } });
       if (!client) { await store.removeGone(claim); return; }
       // Nothing is in flight yet, so there is nothing to finish.
       if (stop?.aborted) return;
@@ -354,7 +354,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
         const source = connection && byProvider.get(connection.provider);
         if (!source) return;
         const { entry, minIntervalMs } = source;
-        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { ...minIntervalMs !== undefined && { minIntervalMs } }));
+        await unfollowUnused(source, connection, () => app.open(entry, connectionId, owner, { purpose: 'sync', ...minIntervalMs !== undefined && { minIntervalMs } }));
       }).catch((error: unknown) => { observe(() => onError?.(error)); });
     },
     /**

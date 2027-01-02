@@ -1014,7 +1014,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
         await worker.enable(connectionId, owner, { streams: ['contacts'], args: { contacts: { limit: minIntervalMs ?? 7 } } });
         await drain();
       }
-      expect(open.mock.calls.map(call => call.slice(1))).toEqual([[connectionId, owner, {}], [connectionId, owner, { minIntervalMs: 1 }]]);
+      expect(open.mock.calls.map(call => call.slice(1))).toEqual([[connectionId, owner, { purpose: 'sync' }], [connectionId, owner, { purpose: 'sync', minIntervalMs: 1 }]]);
     } finally { open.mockRestore(); }
     expect(world.crm.requests.map(request => request.query.get('limit'))).toEqual(['7', '1']);
   });

@@ -36,10 +36,10 @@ export type IntegrationEvent =
   | { type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode }
   | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
 /**
- * A call for a connection. `purpose` is `sign_in` for the requests the library makes itself: to exchange, renew or give back a token, and to ask whose account it is.
+ * A call for a connection. `purpose` is `sync` for those of the sync worker, and `sign_in` for the requests the library makes itself: to exchange, renew or give back a token, and to ask whose account it is.
  * `connectionId` is null while a connection is being made.
  */
-export type ConnectionCall = CallEvent & ConnectionRef & { purpose: 'call' | 'sign_in' };
+export type ConnectionCall = CallEvent & ConnectionRef & { purpose: 'call' | 'sync' | 'sign_in' };
 type ConnectionRef = Owner & { connectionId: string | null };
 type ClientConfig<E extends Entry> = { client: OAuthClient<E>; values?: Readonly<Record<string, string>> };
 export type IntegrationsConfig<Entries extends readonly Entry[] = readonly Entry[]> = {
@@ -65,7 +65,9 @@ export type ListedConnection = Pick<Connection, 'id' | 'provider' | 'kind' | 'ac
 };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
-  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number; retry?: RetryOptions }) => Promise<Client<E> | null>;
+  open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: { minIntervalMs?: number; retry?: RetryOptions;
+    /** What `onCall` is told the calls are for: `call` unless you say. */
+    purpose?: 'call' | 'sync' }) => Promise<Client<E> | null>;
   /** `false` when the owner has no such connection. Throws `ConnectionChanged` when a refresh or a reconnect saved a new grant meanwhile: it is still connected. */
   disconnect: (connectionId: string, owner: Owner) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
@@ -446,7 +448,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
-  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number; retry?: RetryOptions }): Promise<Client<E> | null> {
+  async function open<const E extends Entry>(entry: E, connectionId: string, owner: Owner, opened?: { minIntervalMs?: number; retry?: RetryOptions; purpose?: 'call' | 'sync' }): Promise<Client<E> | null> {
     const configured = configuredEntry(entry.id);
     const row = await owned(connectionId, owner);
     if (row?.provider !== entry.id) return null;
@@ -456,7 +458,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const pace = sharedPace && minIntervalMs !== undefined && minIntervalMs > 0
       ? (ask: PaceAsk) => sharedPace(`pace:${entry.id}:${connectionId}`, paceMs(minIntervalMs), ask) : undefined;
     const ref = { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, signIn = signInOptions(provider, ref);
-    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, 'call') };
+    const clientOptions = { ...options(entry.id), minIntervalMs, pace, retry: opened?.retry, onCall: observerFor(ref, opened?.purpose ?? 'call') };
     const stored = { connectionId, secrets: connections, vault };
     const { values } = row;
     if (row.kind === 'oauth2') {

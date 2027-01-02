@@ -7,9 +7,8 @@ create table if not exists integrations.problems (
   owner_id      text not null,
   provider      text not null,
   cause         text not null,
-  sign_in       boolean not null default false,  -- the connection itself waits for a new sign-in
-  streams       jsonb not null default '[]',     -- the synced streams that are in trouble for it
-  operations    jsonb not null default '[]',     -- the calls of the app that failed for it
+  streams       jsonb not null default '[]',  -- the synced streams that are in trouble for it
+  operations    jsonb not null default '[]',  -- the calls of the app that failed for it
   times         integer not null default 0,
   detail        text,
   opened_at     timestamptz,
@@ -17,6 +16,7 @@ create table if not exists integrations.problems (
   closed_at     timestamptz
 );
 create unique index if not exists problems_open on integrations.problems (connection_id, cause) where closed_at is null;
+create index if not exists problems_owner on integrations.problems (tenant_id, owner_id);
 create index if not exists problems_closed on integrations.problems (closed_at) where closed_at is not null;
 
 -- What the list is made from, without reading every connection and stream.

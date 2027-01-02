@@ -35,7 +35,9 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     return client;
   };
   const call = async (path = '/contacts') => { await (await api()).json(path).catch(() => undefined); await settled(); };
-  const short = async () => (await problems.list()).map(({ cause, actor, streams, operations }) => [cause, actor, streams, operations]);
+  const short = async () => (await problems.listAll()).map(({ cause, actor, streams, operations }) => [cause, actor, streams, operations]);
+  const callOf = (of: Partial<ConnectionCall>): ConnectionCall => ({ provider: 'crm', operation: 'deals.list', connectionId, ...owner, purpose: 'call', method: 'GET', path: null, startedAt: 0, durationMs: 1,
+    status: 200, errorCode: null, detail: null, requestId: null, requests: [], ...of });
   const heard = () => told.splice(0).map(({ type, cause }) => `${type} ${cause}`);
   const time = expect.any(String) as string;
 
@@ -44,11 +46,11 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     ({ connectionId, owner } = await world.connect(apiKey));
     await worker().enable(connectionId, owner);
     await run();
-    expect([await problems.list(), heard()]).toEqual([[], []]);
+    expect([await problems.listAll(), heard()]).toEqual([[], []]);
 
     await world.app.markNeedsReauth(connectionId, owner);
     await run();
-    expect(await problems.list()).toEqual([{ connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', cause: 'reconnect_needed', actor: 'customer', streams: ['contacts', 'notes'],
+    expect(await problems.listAll()).toEqual([{ connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', cause: 'reconnect_needed', actor: 'customer', streams: ['contacts', 'notes'],
       operations: [], detail: null, since: time, lastSeenAt: time, closedAt: null }]);
     expect(told).toEqual([{ type: 'problem.opened', connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, provider: 'crm', cause: 'reconnect_needed', actor: 'customer', streams: [], operations: [] }]);
     told.length = 0;
@@ -58,9 +60,9 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     // The streams still wait, until their next turn.
     expect(await short()).toEqual([['reconnect_needed', 'customer', ['contacts', 'notes'], []]]);
     await run();
-    expect([await problems.list(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
-    expect(await problems.list({ closedAfter: new Date(Date.now() - 60_000) })).toMatchObject([{ cause: 'reconnect_needed', closedAt: time }]);
-    expect(await problems.list({ closedAfter: new Date(Date.now() + 60_000) })).toEqual([]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
+    expect(await problems.listAll({ closedAfter: new Date(Date.now() - 60_000) })).toMatchObject([{ cause: 'reconnect_needed', closedAt: time }]);
+    expect(await problems.listAll({ closedAfter: new Date(Date.now() + 60_000) })).toEqual([]);
   });
 
   test('a stream that keeps failing says why and for whom, and the list needs to be told of nothing', async () => {
@@ -68,13 +70,13 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     await worker().enable(connectionId, owner, { streams: ['contacts'] });
     world.crm.refuse = () => 503;
     await run(4);
-    expect(await problems.list()).toEqual([]);
+    expect(await problems.listAll()).toEqual([]);
     await run();
     expect([await short(), heard()]).toEqual([[['provider_unavailable', 'provider', ['contacts'], []]], ['problem.opened provider_unavailable']]);
 
     world.crm.refuse = undefined;
     await run();
-    expect([await problems.list(), heard()]).toEqual([[], ['problem.closed provider_unavailable']]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed provider_unavailable']]);
     await world.sql`update integrations.syncs set state = 'held', held_deletions = 30`;
     expect([await short(), heard()]).toEqual([[['deletions_held', 'app', ['contacts'], []]], ['problem.opened deletions_held']]);
     expect([await short(), heard()]).toEqual([[['deletions_held', 'app', ['contacts'], []]], []]);
@@ -86,7 +88,7 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     await call('/deals');
     expect([await short(), heard()]).toEqual([[['access_denied', 'customer', [], ['GET']]], ['problem.opened access_denied']]);
     await run(5);
-    expect([await short(), heard()]).toEqual([[['access_denied', 'customer', ['contacts'], ['GET', 'contacts.list']]], []]);
+    expect([await short(), heard()]).toEqual([[['access_denied', 'customer', ['contacts'], ['GET']]], []]);
 
     world.crm.refuse = undefined;
     await run();
@@ -99,36 +101,35 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
   test('an outage is a problem from the fifth call in a row that meets it, and a call that works ends the count and the problem', async () => {
     const down = async (times: number) => { world.crm.refuse = () => 503; for (let n = 0; n < times; n++) await call(); world.crm.refuse = undefined; };
     await down(4);
-    expect(await problems.list()).toEqual([]);
+    expect(await problems.listAll()).toEqual([]);
     await call();
     await down(4);
-    expect(await problems.list()).toEqual([]);
+    expect(await problems.listAll()).toEqual([]);
     world.crm.refuse = () => 503;
     await call();
     expect([await short(), heard()]).toEqual([[['provider_unavailable', 'provider', [], ['GET']]], ['problem.opened provider_unavailable']]);
     // A refused argument or a record that is not there says nothing either way.
     world.crm.refuse = () => 422;
     await call();
-    expect(await problems.list()).toHaveLength(1);
+    expect(await problems.listAll()).toHaveLength(1);
     world.crm.refuse = undefined;
     await call('/notes');
-    expect([await problems.list(), heard()]).toEqual([[], ['problem.closed provider_unavailable']]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed provider_unavailable']]);
     expect(await world.sql`select count(*)::integer as rows from integrations.problems`).toEqual([{ rows: 1 }]);
   });
 
   test('a call that works ends a problem that another process has found', async () => {
-    const other = listOf(world.query), report = { provider: 'crm', operation: 'contacts.create', connectionId, ...owner, purpose: 'call', method: 'POST', path: '/contacts', startedAt: 0, durationMs: 1, requestId: null, requests: [] } as const;
-    const failed: ConnectionCall = { ...report, status: 403, errorCode: 'rejected', detail: 'MISSING_SCOPES' }, worked: ConnectionCall = { ...report, status: 200, errorCode: null, detail: null };
+    const other = listOf(world.query), worked = callOf({ operation: 'contacts.create' }), failed = callOf({ operation: 'contacts.create', status: 403, errorCode: 'rejected', detail: 'MISSING_SCOPES' });
     await other.onCall(failed);
-    expect(await problems.list()).toMatchObject([{ cause: 'access_denied', operations: ['contacts.create'], detail: 'MISSING_SCOPES' }]);
+    expect(await problems.listAll()).toMatchObject([{ cause: 'access_denied', operations: ['contacts.create'], detail: 'MISSING_SCOPES' }]);
     await problems.onCall({ ...worked, operation: 'contacts.list' });
-    expect(await problems.list()).toHaveLength(1);
+    expect(await problems.listAll()).toHaveLength(1);
     await problems.onCall(worked);
-    expect([await problems.list(), heard()]).toEqual([[], ['problem.opened access_denied', 'problem.closed access_denied']]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.opened access_denied', 'problem.closed access_denied']]);
     // What the library asks for itself to sign in, and a call for no connection yet, are no calls of the app.
     await problems.onCall({ ...failed, purpose: 'sign_in' });
     await problems.onCall({ ...failed, connectionId: null });
-    expect(await problems.list()).toEqual([]);
+    expect(await problems.listAll()).toEqual([]);
   });
 
   test('a problem opens once and is over once, also where many processes report it at the same time', async () => {
@@ -137,15 +138,15 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     await settled();
     expect(heard()).toEqual(['problem.opened reconnect_needed']);
     await world.sql`update integrations.connections set status = 'active'`;
-    await Promise.all(many.map(list => list.list()));
+    await Promise.all(many.map(list => list.listAll()));
     expect(heard()).toEqual(['problem.closed reconnect_needed']);
     await world.sql`update integrations.connections set status = 'needs_reauth'`;
-    await Promise.all(many.map(list => list.list()));
+    await Promise.all(many.map(list => list.listAll()));
     expect(heard()).toEqual(['problem.opened reconnect_needed']);
-    const report = { provider: 'crm', operation: 'deals.list', connectionId, ...owner, purpose: 'call', method: 'GET', path: null, startedAt: 0, durationMs: 1, requestId: null, requests: [], status: 503, errorCode: 'unavailable', detail: null } as const;
+    const report = callOf({ status: 503, errorCode: 'unavailable' });
     await Promise.all(many.map(list => list.onCall(report)));
     expect(heard()).toEqual(['problem.opened provider_unavailable']);
-    await Promise.all(many.map(list => list.onCall({ ...report, status: 200, errorCode: null })));
+    await Promise.all(many.map(list => list.onCall(callOf({}))));
     expect(heard()).toEqual(['problem.closed provider_unavailable']);
   });
 
@@ -155,31 +156,58 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
     await world.app.markNeedsReauth(connectionId, owner);
     await settled();
     expect(await short()).toEqual([['access_denied', 'customer', [], ['GET']], ['reconnect_needed', 'customer', [], []]]);
-    expect([await problems.close(connectionId, 'access_denied'), await problems.close(connectionId, 'access_denied')]).toEqual([true, false]);
+    const close = (cause: 'access_denied' | 'reconnect_needed', who = owner) => problems.close(connectionId, who, cause);
+    expect([await close('access_denied', { ...owner, ownerId: 'another-owner' }), await close('access_denied', { ...owner, tenantId: 'another-tenant' }), await close('access_denied'), await close('access_denied')]).toEqual([false, false, true, false]);
     // One that is still there opens again.
-    expect(await problems.close(connectionId, 'reconnect_needed')).toBe(true);
+    expect(await close('reconnect_needed')).toBe(true);
     expect(await short()).toEqual([['reconnect_needed', 'customer', [], []]]);
     told.length = 0;
     await world.app.disconnect(connectionId, owner);
     await settled();
-    expect([await problems.list(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
+    expect([await problems.listAll(), heard()]).toEqual([[], ['problem.closed reconnect_needed']]);
   });
 
   test('a customer, or one connection, sees its own', async () => {
     const theirs = await world.connect(crypto.randomUUID(), { tenantId: 'another-tenant', ownerId: 'another-owner' });
     for (const each of [{ connectionId, owner }, theirs]) await world.app.markNeedsReauth(each.connectionId, each.owner);
     await settled();
-    const ids = async (...given: Parameters<Problems['list']>) => (await problems.list(...given)).map(problem => problem.connectionId);
-    expect(await ids()).toEqual([connectionId, theirs.connectionId]);
-    expect([await ids({ tenantId: 'another-tenant' }), await ids({ ownerId: owner.ownerId }), await ids({ connectionId }), await ids({ tenantId: owner.tenantId, ownerId: 'another-owner' })])
-      .toEqual([[theirs.connectionId], [connectionId], [connectionId], []]);
+    const ids = async (found: ReturnType<Problems['list']>) => (await found).map(problem => problem.connectionId);
+    expect(await ids(problems.listAll())).toEqual([connectionId, theirs.connectionId]);
+    expect([await ids(problems.list(owner)), await ids(problems.list(theirs.owner)), await ids(problems.list(owner, { connectionId: theirs.connectionId })), await ids(problems.list({ ...owner, ownerId: 'another-owner' })),
+      await ids(problems.listAll({ tenantId: 'another-tenant' })), await ids(problems.listAll({ connectionId }))]).toEqual([[connectionId], [theirs.connectionId], [], [], [theirs.connectionId], [connectionId]]);
+    // An id that got lost on the way never reads as everyone's.
+    for (const lost of [{}, { tenantId: owner.tenantId }, { ownerId: owner.ownerId }, { tenantId: '', ownerId: '' }]) await expect(problems.list(lost as Owner)).rejects.toThrow(new TypeError('owner_invalid'));
+    for (const tenantId of [undefined, '', null]) await expect(problems.listAll({ tenantId } as { tenantId: string })).rejects.toThrow(new TypeError('tenant_invalid'));
+  });
+
+  test('a stream that is refused has what the provider said, and is off the list once it is switched off', async () => {
+    await worker().enable(connectionId, owner, { streams: ['contacts'] });
+    world.crm.refuse = () => 403;
+    await run(4);
+    await problems.onCall(callOf({ purpose: 'sync', operation: 'contacts.list', status: 403, errorCode: 'rejected', detail: 'MISSING_SCOPES' }));
+    await run();
+    expect(await problems.list(owner)).toMatchObject([{ cause: 'access_denied', streams: ['contacts'], operations: [], detail: 'MISSING_SCOPES' }]);
+    await worker().disable(connectionId, owner, ['contacts']);
+    expect(await problems.list(owner)).toEqual([]);
+  });
+
+  test('a long outage does not write the same thing for every call', async () => {
+    let writes = 0;
+    const counting = listOf((text, params) => { writes += Number(text.includes('insert into')); return world.query(text, params); }), down = callOf({ status: 503, errorCode: 'unavailable' });
+    for (let n = 0; n < 50; n++) await counting.onCall(down);
+    expect(writes).toBe(5);
+    await counting.onCall({ ...down, operation: 'deals.get' });
+    expect([writes, (await problems.list(owner))[0]?.operations]).toEqual([6, ['deals.list', 'deals.get']]);
+    await counting.onCall(callOf({}));
+    await counting.onCall(down);
+    expect([writes, await problems.list(owner)]).toEqual([7, []]);
   });
 
   test('a database that fails is told of, and never throws into the call or the worker', async () => {
     const lost = new Error('connection lost'), failing: unknown[] = [], broken = problemList({ query: () => Promise.reject(lost), onError: error => { failing.push(error); } });
     await broken.onEvent({ type: 'connection.needs_reauth', provider: 'crm', connectionId, ...owner, reason: 'rejected' });
-    await broken.onCall({ provider: 'crm', operation: 'x', connectionId, ...owner, purpose: 'call', method: 'GET', path: null, startedAt: 0, durationMs: 1, requestId: null, requests: [], status: 200, errorCode: null, detail: null });
+    await broken.onCall(callOf({}));
     expect(failing).toEqual([lost, lost]);
-    await expect(broken.list()).rejects.toBe(lost);
+    await expect(broken.listAll()).rejects.toBe(lost);
   });
 });
