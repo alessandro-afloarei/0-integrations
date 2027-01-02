@@ -596,6 +596,9 @@ export function integrations(config: IntegrationsConfig): Integrations {
     for await (const page of pagesAfter(null)) yield* page;
   }
 
+  // False where the customer has signed in anew meanwhile. What keeps it from being written is the run's to report.
+  const markEnded: typeof flagReauth = async (...given) => await flagReauth(...given) || !connections.setStatus;
+
   async function keepOne(row: Connection, idleSince: number): Promise<'renewed' | 'accepted' | 'ended' | 'skipped'> {
     const { id: connectionId, tenantId, ownerId, kind, values } = row, configured = byId.get(row.provider);
     // One that waits for the customer, or whose provider or way to sign in the app no longer offers.
@@ -608,8 +611,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
       // With nothing to renew it with, its token is good until the provider says otherwise. And it may have been renewed since the page was read: asked only now, one
       // that is renewed after this has another version than the one read above, and is not renewed again.
       if (refreshToken === null || isFresh(await connections.get(connectionId))) return 'skipped';
-      // What keeps it from being marked is this run's to report.
-      try { await accessFor(row, provider, flagReauth)(accessToken, version); } catch (error) { if (error instanceof GrantRevoked) return 'ended'; throw error; }
+      const marked = { ended: false };
+      try { await accessFor(row, provider, async (...given) => { marked.ended = await markEnded(...given); })(accessToken, version); } catch (error) { if (error instanceof GrantRevoked) return marked.ended ? 'ended' : 'skipped'; throw error; }
       return 'renewed';
     }
     if (kind === 'key' && provider.identify?.request === undefined) return 'skipped';
@@ -619,8 +622,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       return 'accepted';
     } catch (error) {
       if (!isRefusal(error)) throw error;
-      // Not where the customer has given another one meanwhile.
-      return await flagReauth(row, 'rejected', version) || !connections.setStatus ? 'ended' : 'skipped';
+      return await markEnded(row, 'rejected', version) ? 'ended' : 'skipped';
     }
   }
 

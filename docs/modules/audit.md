@@ -34,11 +34,12 @@ Apply [`postgres-010.sql`](postgres.md#migrations) first. It adds `integrations.
 - **`purpose`** is `sync` for the [sync worker](sync.md#syncworker), and `call` for your own calls.
 - **`error`** is the [code](errors.md) a call failed with. With `unavailable` a change may have been made all the same. A call that was never sent is not kept.
 - **Changes are written at once,** each on its own. **Reads are counted** for a minute and written as one entry per actor, connection and operation, with `times`, since a sync or an assistant can make hundreds.
+- **`at`** is when it happened. Entries are listed in the order they were written, which can differ for two at the same moment, and for reads, which are written a minute later.
 - **It never holds what was read or written:** no record, argument or token. It says that `contacts.get` was called, not for which contact.
 
 ## Functions
 
-- **`list(tenantId, { connectionId?, actor?, since?, before?, limit? })`** gives one tenant's entries, the newest first, 100 unless you say and at most 1,000. For the next page give the last `id` you have as `before`. A missing or empty tenant throws `tenant_invalid`, a wrong number `limit_invalid`, something that is no id `before_invalid`.
+- **`list(tenantId, { connectionId?, actor?, since?, before?, limit? })`** gives one tenant's entries, the last written first, 100 unless you say and at most 1,000. For the next page give the last `id` you have as `before`. A missing or empty tenant throws `tenant_invalid`, a wrong number `limit_invalid`, something that is no id `before_invalid`.
 - **`listAll(filter?)`** gives those of every tenant. It is for your own team: check who is asking before you answer with it.
 - **`add({ tenantId, action, ownerId?, actor?, connectionId?, provider?, operation?, error?, at? })`** keeps an act of your own app, and rejects when it could not be written. The library does not see who switched a sync on, who confirmed a deletion, or who said yes to an [assistant's call](approvals.md), so add those where your app handles them:
 

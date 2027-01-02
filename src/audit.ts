@@ -6,8 +6,9 @@ import { iso, type Time } from './sync-store.js';
 /** What the library writes itself. Your app adds actions of its own. */
 export type AuditAction = 'connection.connected' | 'connection.reconnected' | 'connection.disconnected' | 'connection.deauthorized' | 'connection.needs_reauth' | 'data.read' | 'data.written' | 'data.deleted';
 export type AuditEntry = {
-  /** Later entries have a higher one. */
+  /** Higher for an entry that was written later. */
   id: string;
+  /** When it happened. */
   at: string;
   tenantId: string;
   /** Whose connection it was. */
@@ -66,7 +67,7 @@ export function auditTrail(config: { query: Query;
   const keep = (entries: readonly NewEntry[]) => during(write(entries).catch((error: unknown) => { onError(error, entries); }));
 
   const kept = ({ tenantId, ownerId, provider, connectionId }: { tenantId: string; ownerId: string; provider: string; connectionId: string }, action: AuditAction, actor: string | null) =>
-    keep([{ tenantId, ownerId, provider, connectionId, actor, action }]);
+    keep([{ at: new Date().toISOString(), tenantId, ownerId, provider, connectionId, actor, action }]);
 
   const held = new Map<string, NewEntry & { times: number }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
