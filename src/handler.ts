@@ -475,15 +475,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     return answer(201, { connection: typeof saved === 'string' ? saved : '', account: done.account, unverified: done.unverified });
   }
 
-  // The token of an OAuth connection, renewed when it has run out or is the one given as rejected.
-  const accessFor = (row: Connection, provider: Entry) => {
+  // The token of an OAuth connection, renewed when it has run out or is the one given as rejected. `flag` marks one whose grant has ended.
+  const accessFor = (row: Connection, provider: Entry, flag: (row: Connection, reason: ReauthReason, version: number) => Promise<unknown> = tryFlagReauth) => {
     const { id: connectionId, tenantId: owns, ownerId, values } = row, app = clientOf(provider.id), signIn = signInOptions(provider, { tenantId: owns, ownerId, connectionId });
     return async (rejected?: string, rejectedVersion?: number) => accessGrant({ connectionId, secrets: connections, vault, provider, withLock, rejected,
       refresh: refreshToken => refreshGrant(provider, app, refreshToken, { values, redirectUri: redirectUri(provider.id), ...signIn }),
       onRefreshed: ({ tenantId }) => { emit({ type: 'token.refreshed', provider: provider.id, connectionId, tenantId }); },
       onRefreshFailed: async ({ tenantId, version, error, revoked }) => {
         emit({ type: 'token.refresh_failed', provider: provider.id, connectionId, tenantId, errorCode: errorCodeOf(error) });
-        if (revoked) await tryFlagReauth(row, 'grant_revoked', version);
+        if (revoked) await flag(row, 'grant_revoked', version);
       } }, rejectedVersion);
   };
   const credentialsOf = (provider: Entry, value: unknown): [first: readonly [string, string], ...(readonly [string, string])[]] => {
@@ -558,11 +558,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
     if (row.status === 'needs_reauth' || !configured?.auth.some(auth => auth.kind === kind)) return 'skipped';
     const provider = signInOf(configured, kind);
     if (kind === 'oauth2') {
-      if (Date.parse(row.lastRefreshedAt ?? '') > idleSince || !Object.hasOwn(oauth, row.provider)) return 'skipped';
-      const { accessToken, refreshToken } = storedGrant((await readSecret({ connectionId, secrets: connections, vault })).value);
-      // With nothing to renew it with, its token is good until the provider says otherwise.
-      if (refreshToken === null) return 'skipped';
-      try { await accessFor(row, provider)(accessToken); } catch (error) { if (error instanceof GrantRevoked) return 'ended'; throw error; }
+      const isFresh = (at: Connection | null) => at === null || Date.parse(at.lastRefreshedAt ?? '') > idleSince;
+      if (isFresh(row) || !Object.hasOwn(oauth, row.provider)) return 'skipped';
+      const { value, version } = await readSecret({ connectionId, secrets: connections, vault }), { accessToken, refreshToken } = storedGrant(value);
+      // With nothing to renew it with, its token is good until the provider says otherwise. And it may have been renewed since the page was read: asked only now, one
+      // that is renewed after this has another version than the one read above, and is not renewed again.
+      if (refreshToken === null || isFresh(await connections.get(connectionId))) return 'skipped';
+      // What keeps it from being marked is this run's to report.
+      try { await accessFor(row, provider, flagReauth)(accessToken, version); } catch (error) { if (error instanceof GrantRevoked) return 'ended'; throw error; }
       return 'renewed';
     }
     if (kind === 'key' && provider.identify?.request === undefined) return 'skipped';
@@ -572,8 +575,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
       return 'accepted';
     } catch (error) {
       if (!isRefusal(error)) throw error;
-      await tryFlagReauth(row, 'rejected', version);
-      return 'ended';
+      // Not where the customer has given another one meanwhile.
+      return await flagReauth(row, 'rejected', version) || !connections.setStatus ? 'ended' : 'skipped';
     }
   }
 

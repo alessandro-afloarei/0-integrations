@@ -6,7 +6,7 @@ import { integrations, type Owner } from '0-integrations/handler';
 import { memoryKeys } from '0-integrations/testing';
 import type { Connection } from '0-integrations/vault';
 import { testDatabase } from './support/database.js';
-import { connectOAuth, KIT_USER, keyConnect, openApp, outcome, type App } from './support/derive.js';
+import { connectOAuth, KIT_USER, keyConnect, OAUTH_CLIENT, openApp, outcome, type App } from './support/derive.js';
 import { openWorld } from './support/world.js';
 
 const url = inject('databaseUrl');
@@ -149,6 +149,35 @@ describe('every customer\'s connections, on a real Postgres', { timeout: 30_000 
     await idle(30);
     const [one, two] = await Promise.all([keep(), keep()]);
     expect([renewals.length, one.renewed + two.renewed, one.failed + two.failed, one.ended + two.ended]).toEqual([1, 2, 0, 0]);
+  });
+
+  test('a run that read its page before another one renewed the sign-in leaves it alone, though the provider gave the same token again', async () => {
+    const id = await signIn();
+    await idle(30);
+    // The second run has its page already, and looks at the connection only once the first is through.
+    const old = await app.store.connections.get(id);
+    await keep();
+    expect(renewals).toHaveLength(1);
+    const late = integrations({ entries, baseUrl: 'https://app.test/api', store: { ...app.store, connections: { ...app.store.connections, all: after => Promise.resolve(after === null && old ? [old] : []) } }, keys: memoryKeys(),
+      keySource: app.keySource, oauth: { crm: { client: OAUTH_CLIENT } }, user: () => Promise.resolve(null), returnTo: '/', onRevokeFailed: () => undefined, fetch: world.fetch });
+    expect(await late.keepAlive({ onError: (error, connection) => { failures.push([error, connection.id]); } })).toMatchObject({ renewed: 0, skipped: 1, failed: 0 });
+    expect([renewals.length, failures]).toEqual([1, []]);
+  });
+
+  test('one the provider refuses counts as ended only once it is marked, and not where the customer has given another key meanwhile', async () => {
+    const [grant, key] = [await signIn(), await withKey(desk, `bad-${randomUUID()}`)];
+    await idle(30);
+    refuse.set('bad-', 401);
+    refuse.set('refresh_token=', 400);
+    const lost = new Error('connection lost'), run = (setStatus: NonNullable<typeof app.store.connections.setStatus>) => integrations({ entries, baseUrl: 'https://app.test/api',
+      store: { ...app.store, connections: { ...app.store.connections, setStatus } }, keys: memoryKeys(), keySource: app.keySource, oauth: { crm: { client: OAUTH_CLIENT } }, user: () => Promise.resolve(null), returnTo: '/',
+      onRevokeFailed: () => undefined, fetch: world.fetch }).keepAlive({ onError: (error, connection) => { failures.push([error, connection.id]); } });
+    expect(await run(() => Promise.reject(lost))).toMatchObject({ ended: 0, failed: 2 });
+    expect(failures.splice(0).sort()).toEqual([[lost, grant], [lost, key]].sort());
+    expect([await row(grant), await row(key)]).toMatchObject([{ status: 'active' }, { status: 'active' }]);
+    await sql`delete from integrations.connections where id = ${grant}`;
+    expect(await run(() => Promise.resolve(false))).toMatchObject({ ended: 0, failed: 0, skipped: 1 });
+    expect(await keep()).toMatchObject({ ended: 1 });
   });
 
   test('what it is asked for is checked, and a store that cannot go through them all says so', async () => {
