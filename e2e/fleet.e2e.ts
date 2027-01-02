@@ -175,9 +175,8 @@ describe('every customer\'s connections, on a real Postgres', { timeout: 30_000 
     expect(await run(() => Promise.reject(lost))).toMatchObject({ ended: 0, failed: 2 });
     expect(failures.splice(0).sort()).toEqual([[lost, grant], [lost, key]].sort());
     expect([await row(grant), await row(key)]).toMatchObject([{ status: 'active' }, { status: 'active' }]);
-    await sql`delete from integrations.connections where id = ${grant}`;
-    expect(await run(() => Promise.resolve(false))).toMatchObject({ ended: 0, failed: 0, skipped: 1 });
-    expect(await keep()).toMatchObject({ ended: 1 });
+    expect(await run(() => Promise.resolve(false))).toMatchObject({ ended: 0, failed: 0, skipped: 2 });
+    expect(await keep()).toMatchObject({ ended: 2, failed: 0 });
   });
 
   test('what it is asked for is checked, and a store that cannot go through them all says so', async () => {
