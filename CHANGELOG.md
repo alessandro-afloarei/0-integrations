@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- **What is broken right now, and who has to act.** `problemList` in `0-integrations/problems` keeps one problem for each cause and connection: a sign-in that ended, access the customer has to give, an outage, a held deletion. It closes by
+  itself once it is over, and your app is told when one opens and when it ends. See the [guide](docs/modules/problems.md). It needs the new [postgres-009.sql](src/postgres-009.sql).
+- **A synced stream that is refused with a `403` has the reason `access_denied`,** where it had `provider_error`. To upgrade: apply [postgres-009.sql](src/postgres-009.sql) before you run a worker of this version, and look for the
+  new reason where your code compares `reason`.
 - **Every call to a provider can be seen, with each of its tries.** `integrations` and `client` take `onCall`, told of each call once it has ended: whose connection it was, the operation, each request it took, how each was
   answered and how long it took, and never what was sent or answered. `callSpans` in `0-integrations/opentelemetry` puts them in your traces. See the [guide](docs/modules/opentelemetry.md).
 - **Assistants that register themselves can sign people in, and each caller can send only so many requests.** `mcpAuthServer` takes `registration`, the addresses such an assistant may send a person back to, and `caller`,

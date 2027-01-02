@@ -79,10 +79,10 @@ function fakeCrm() {
 }
 
 // Each world has a database of its own: a worker claims any stream that is due, another test file's too.
-export async function openSyncWorld(url: string) {
+export async function openSyncWorld(url: string, observers: Pick<NonNullable<Parameters<typeof openApp>[2]>, 'onCall' | 'onEvent'> = {}) {
   const { url: databaseUrl, drop } = await testDatabase(url);
   const world = await openWorld();
-  const key = randomBytes(32), app = await openApp(world, [crmEntry], { databaseUrl, keySource: keySource({ 1: key }) });
+  const key = randomBytes(32), app = await openApp(world, [crmEntry], { databaseUrl, keySource: keySource({ 1: key }), ...observers });
   const sql = postgres(databaseUrl, { max: 10 }), query = queryOf(sql);
   const { crm, respond } = fakeCrm();
   // An API key is an account of its own, so connecting with the same key again is a reconnect.

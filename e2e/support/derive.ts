@@ -42,7 +42,7 @@ function storage(url = inject('databaseUrl')) {
 
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string | readonly string[]>>;
   values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource; databaseUrl?: string;
-  onCall?: (call: ConnectionCall) => void } = {}) {
+  onCall?: (call: ConnectionCall) => void; onEvent?: (event: IntegrationEvent) => void } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
@@ -79,7 +79,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
       return Promise.resolve(tenantId && ownerId ? { tenantId, ownerId } : null);
     },
     onRevokeFailed: error => { revokeFailures.push(error); },
-    onEvent: event => { events.push(event); },
+    onEvent: event => { events.push(event); options.onEvent?.(event); },
     onCall: call => { calls.push(call); options.onCall?.(call); },
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };

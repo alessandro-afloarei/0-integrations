@@ -1184,7 +1184,7 @@ describe('a turn of the sync worker on a real Postgres', { timeout: 30_000 }, ()
       world.crm.failNext(code);
       await again();
     }
-    expect(await row()).toMatchObject({ reason: 'provider_error' });
+    expect(await row()).toMatchObject({ reason: 'access_denied' });
     expect(errors).toEqual([expect.any(ProviderHttpError)]);
     expect(errors).toMatchObject([{ status: 403 }]);
   });

@@ -4,7 +4,7 @@ import type { Query } from './postgres.js';
 import { keysOf } from './sync-records.js';
 
 type SyncState = 'idle' | 'syncing' | 'failing' | 'blocked' | 'held' | 'disabled';
-export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
+export type SyncReason = 'rate_limited' | 'provider_unavailable' | 'provider_error' | 'access_denied' | 'reconnect_needed' | 'destination_failed' | 'id_missing' | 'stream_unknown' | 'internal_error';
 type Pass = 'full' | 'changes' | 'sweep';
 export type SyncRow = { connectionId: string; stream: string; tenantId: string; ownerId: string; provider: string; args: Record<string, unknown>; omit: string[];
   everySeconds: number; fullEverySeconds: number; pass: Pass | null; bookmark: Checkpoint | null;

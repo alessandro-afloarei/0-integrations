@@ -78,7 +78,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
   /**
    * Called with:
    * - an error recorded as `internal_error`
-   * - one recorded as `provider_error`, with the provider's status and detail
+   * - one recorded as `provider_error` or `access_denied`, with the provider's status and detail
    * - a provider's refusal of the key or token, recorded as `reconnect_needed`, with its status and detail
    * - one that kept the engine from claiming a stream, from keeping or letting go of a claim, from recording a failure or from counting a pass
    * - what `onChanges` threw, as it was thrown
@@ -289,7 +289,7 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
       // The abort of a lost claim ends a request as a failure would, and says nothing about the stream. What the app threw is still the app's.
       if (lost.signal.aborted && outcome.reason !== 'destination_failed') return;
       // A 401 may be about other than the key, such as an endpoint the account has turned off: only the provider's own status and detail tell.
-      if (['internal_error', 'provider_error', 'destination_failed'].includes(outcome.reason) || (error instanceof ProviderHttpError && outcome.reason === 'reconnect_needed')) {
+      if (['internal_error', 'provider_error', 'access_denied', 'destination_failed'].includes(outcome.reason) || (error instanceof ProviderHttpError && outcome.reason === 'reconnect_needed')) {
         report(error instanceof TurnStopped ? error.cause : error);
       }
       try {

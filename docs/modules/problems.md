@@ -1,0 +1,59 @@
+# `problems`
+
+`problemList` (`0-integrations/problems`) answers "what is broken right now?" for every customer's connections: one problem for each cause and connection, with who has to act and since when. A problem closes by itself once it is over.
+
+```ts
+import { problemList } from '0-integrations/problems';
+
+const problems = problemList({ query, onError: error => { report(error); } }); // your Query and your error reporting
+
+const app = integrations({ /* ... */ onEvent: problems.onEvent, onCall: problems.onCall });
+const worker = syncWorker({ app, store, query, sources, onEvent: problems.onEvent });
+
+await problems.list();
+// [{ connectionId, tenantId, ownerId, provider: 'hubspot', cause: 'access_denied', actor: 'customer', streams: ['deals'], operations: ['deals.list'],
+//    detail: 'MISSING_SCOPES', since: '2027-01-02T08:10:00.000Z', lastSeenAt: '2027-01-02T08:40:00.000Z', closedAt: null }]
+```
+
+Apply [`postgres-009.sql`](postgres.md#migrations) first. It adds `integrations.problems`. To give one event to two functions, call both: `onEvent: event => { void events.add(event); void problems.onEvent(event); }`.
+
+## The causes
+
+| `cause` | What it means | `actor` | What helps |
+|---|---|---|---|
+| `reconnect_needed` | The provider no longer accepts the sign-in. | `customer` | They connect again. |
+| `access_denied` | The provider answered `403`: the account they connected may not read or write this. | `customer` | They give the account the access, or connect one that has it. `detail` often says what is missing. |
+| `provider_unavailable` | The provider does not answer, or answers with a `5xx`. | `provider` | Nothing but waiting. The library tries again by itself. |
+| `rate_limited` | The provider keeps saying that it is asked too often. | `provider` | Ask less often: a longer `every`, fewer calls. |
+| `provider_error` | A synced stream keeps being refused, or its answers cannot be read. | `app` | Read the error the worker gave to `onError`. |
+| `deletions_held` | A large deletion waits for [`confirmDeletions`](sync.md#deletions). | `app` | Ask the customer whether it is meant. |
+| `destination_failed` | Your `onChanges` throws. | `app` | Repair what it writes to. |
+| `stream_unknown`, `id_missing`, `internal_error` | As the [sync guide](sync.md#when-something-goes-wrong) has them. | `app` | See there. |
+
+## When one opens and when it is over
+
+- **Connections and synced streams** are read from the library's own tables each time you call `list`, so an event lost in a crash never leaves a problem that is over, or hides one that is not. `onEvent` only makes it known sooner.
+- **Calls of your app** come in through `onCall`. A `403` is a problem at once. An outage or a rate limit is one from the fifth call in a row that meets it.
+- **A call that works** ends an outage and a rate limit for its connection, and `access_denied` for that operation. When another process found the problem, that can take half a minute, and the next call that works after it.
+- **Signing in again** ends the `access_denied` of calls: the next one shows whether the access is there. A removed connection takes its problems with it.
+- **A call you no longer make** ends nothing. Take its problem off the list with `close(connectionId, cause)`, which answers `false` when there is none. One that is still there opens again.
+
+## Functions
+
+- **`list({ tenantId?, ownerId?, connectionId?, closedAfter? })`** gives the open problems, the oldest first. With `closedAfter`, a `Date`, it gives those too that were over since then. It writes what it finds, so use the same database role as for the rest.
+- **`onEvent`**, an option, is told once when a problem opens and once when it is over, as `{ type: 'problem.opened' | 'problem.closed', connectionId, tenantId, ownerId, provider, cause, actor, streams, operations }`. Give it [`eventOutbox`](events.md)'s `add` to have them sent to a service of yours. A problem nobody reports by event is told of by the next `list`, so call `list` from a job every few minutes if you depend on being told.
+- **`onError`** gets a database error that kept a problem from being written. `list` and `close` throw theirs.
+
+To show a customer what is theirs to do:
+
+```ts
+const mine = (await problems.list({ tenantId, ownerId })).filter(({ actor }) => actor === 'customer');
+```
+
+## Limits to know
+
+- **It needs Postgres**, as the sync worker does. Connections kept in [a store of your own](handler.md#your-own-store) are not looked at: a sign-in that has ended then shows once a synced stream waits for it.
+- **Only a `403` counts as missing access.** Some providers say so with another status, and the call then fails with no problem opened.
+- **A refused argument is no problem** of the connection, and neither are webhooks that fail: those go to your own error reporting.
+- **Each failed call that counts writes a row,** and so does the first that works after it. Other calls cost no query, apart from one every half minute in each process.
+- **Problems that are over stay** in the table with `closed_at`. Delete them when you like: `delete from integrations.problems where closed_at < now() - interval '90 days'`.

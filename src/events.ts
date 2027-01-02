@@ -2,9 +2,10 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { IntegrationEvent } from './handler.js';
 import { sleep } from './http.js';
 import type { Query } from './postgres.js';
+import type { ProblemEvent } from './problems.js';
 import type { SyncEvent } from './sync.js';
 
-export type OutgoingEvent = IntegrationEvent | SyncEvent;
+export type OutgoingEvent = IntegrationEvent | SyncEvent | ProblemEvent;
 /** Where events go: an address of your own, the `whsec_` secret it checks them with, and the types it wants, which is all of them when left out. */
 export type Receiver = { url: string; secret: string; types?: readonly OutgoingEvent['type'][] };
 type Row = { id: string; receiver: string; type: string; body: string; attempts: number; claimed_by: string };
@@ -19,8 +20,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 const timed = (ms: number) => Number.isInteger(ms) && ms >= 1 && ms <= MAX_TIMER_MS;
 
 /**
- * Keeps the events of the handler and of the sync worker in `integrations.outbox` and sends each to your receivers, signed as Standard Webhooks
- * (https://www.standardwebhooks.com), until a receiver answers 2xx or a day has passed. Give `add` to both as `onEvent`, and call `run` in a long-running process.
+ * Keeps the events of the handler, of the sync worker and of the list of problems in `integrations.outbox` and sends each to your receivers, signed as Standard Webhooks
+ * (https://www.standardwebhooks.com), until a receiver answers 2xx or a day has passed. Give `add` to them as `onEvent`, and call `run` in a long-running process.
  */
 export function eventOutbox(config: { query: Query; receivers: readonly Receiver[]; onError: (error: unknown, at?: { id: string; receiver: string; type: string }) => void;
   fetch?: typeof fetch; timeoutMs?: number; pollMs?: number }) {
@@ -90,8 +91,8 @@ export function eventOutbox(config: { query: Query; receivers: readonly Receiver
 
   return {
     /**
-     * For `onEvent` of `integrations()` and of `syncWorker()`: saves the event once for each receiver that wants its type. Both call it after what the event
-     * reports has happened, and neither waits for it, so a failure to save goes to `onError` here.
+     * For `onEvent` of `integrations()`, of `syncWorker()` and of `problemList()`: saves the event once for each receiver that wants its type. Each calls it after what the event
+     * reports has happened, and none waits for it, so a failure to save goes to `onError` here.
      */
     add: async (event: OutgoingEvent): Promise<void> => {
       const to = receivers.filter(({ types }) => !types || types.includes(event.type)).map(({ url }) => url);
