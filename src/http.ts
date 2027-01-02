@@ -7,7 +7,7 @@ import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, repeatedAnswers, requestIdOf, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
 import { retryAfterMs } from './retry-after.js';
-import { declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
+import { type CallKind, declaredUrls, fill, frozenMemo, holds, hostPart, hostValue, methodKind, namedHosts, namesAppKey, OAUTH_FORBIDDEN_HEADERS, optionalIn, parseJson, parseUrl, placeholders, plainFields, plainValue, readPath, readValues, secretFields } from './rules.js';
 import { canonicalize, sha256, signedHeaders } from './sigv4.js';
 import { tokenReader } from './token.js';
 import { readXml } from './xml.js';
@@ -37,6 +37,8 @@ export type CallEvent = {
   /** The entry's name for the call, such as `contacts.list`, or null for a raw one. */
   operation: string | null;
   method: Method;
+  /** What it can do to the account: for a raw call, by its method. */
+  kind: CallKind;
   /** The path as the entry declares it, such as `/contacts/{id}`, or null for a raw call, whose path may name a person. */
   path: string | null;
   startedAt: number;
@@ -52,7 +54,7 @@ export type CallEvent = {
   requests: readonly CallRequest[];
 };
 /** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. `mayBeEmpty`: so is a body with nothing in it, or only one with this status. */
-type About = { operation: string; path: string | null; mayMiss: boolean; mayBeEmpty: boolean | 204 };
+type About = { operation: string; kind: CallKind; path: string | null; mayMiss: boolean; mayBeEmpty: boolean | 204 };
 /** `json`: an answer that is no JSON, or empty, fails the call. */
 type Target = { url?: string | undefined; about?: About | undefined; json?: true };
 
@@ -454,7 +456,7 @@ export const reporting = (entry: Entry, fetch: typeof globalThis.fetch, onCall: 
   const startedAt = Date.now();
   const report = (status: number | null, errorCode: FailureCode | null) => {
     const durationMs = msSince(startedAt);
-    observe(() => onCall({ provider: entry.id, operation: null, method, path: null, startedAt, durationMs, status, errorCode, detail: null, requestId: null,
+    observe(() => onCall({ provider: entry.id, operation: null, method, kind: methodKind(method), path: null, startedAt, durationMs, status, errorCode, detail: null, requestId: null,
       requests: [{ method, host, startedAt, durationMs, status }] }));
   };
   try {
@@ -765,7 +767,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const unreadable = error === null && response?.data === undefined && !empty && (needsJson === true || about !== undefined);
       // The error of a renewal can be one the app's own token function made, whose texts nobody has checked.
       const told = renewalFailed ? null : failure;
-      observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
+      observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, kind: about?.kind ?? methodKind(method), path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
         status: progress.requests.at(-1)?.status ?? null, errorCode: failure === null ? unreadable ? 'invalid_response' : null : !response && signal?.aborted ? 'aborted' : failureCode(failure),
         detail: told instanceof ProviderHttpError || told instanceof GrantRevoked ? told.detail : null, requestId: response ? requestIdOf(response) : told instanceof ProviderHttpError ? told.requestId : null,
         requests: progress.requests }));

@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- **Who connected, read, changed or deleted what.** `auditTrail` in `0-integrations/audit` keeps it for a customer's security review: each change at once, and reads counted by the minute, never with what was read. Say who is calling
+  with `app.open(entry, id, owner, { actor })`. See the [guide](docs/modules/audit.md). It needs the new [postgres-010.sql](src/postgres-010.sql).
+- **`connection.disconnected` says who removed it,** in `actor`, and whether the provider reported it, in `deauthorized`.
 - **What is broken right now, and who has to act.** `problemList` in `0-integrations/problems` keeps one problem for each cause and connection: a sign-in that ended, access the customer has to give, an outage, a held deletion. It closes by
   itself once it is over, and your app is told when one opens and when it ends. See the [guide](docs/modules/problems.md). It needs the new [postgres-009.sql](src/postgres-009.sql).
 - **A synced stream that is refused with a `403` has the reason `access_denied`,** where it had `provider_error`. To upgrade: apply [postgres-009.sql](src/postgres-009.sql) before you run a worker of this version, and look for the

@@ -77,6 +77,10 @@
       "types": "./dist/events.d.ts",
       "default": "./dist/events.js"
     },
+    "./audit": {
+      "types": "./dist/audit.d.ts",
+      "default": "./dist/audit.js"
+    },
     "./problems": {
       "types": "./dist/problems.d.ts",
       "default": "./dist/problems.js"
@@ -302,7 +306,8 @@
     "./postgres-006.sql": "./dist/postgres-006.sql",
     "./postgres-007.sql": "./dist/postgres-007.sql",
     "./postgres-008.sql": "./dist/postgres-008.sql",
-    "./postgres-009.sql": "./dist/postgres-009.sql"
+    "./postgres-009.sql": "./dist/postgres-009.sql",
+    "./postgres-010.sql": "./dist/postgres-010.sql"
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/catalogue.mjs && node -e \"const fs = require('node:fs'); for (const path of fs.globSync('postgres*.sql', { cwd: 'src' })) fs.copyFileSync('src/' + path, 'dist/' + path)\"",

@@ -883,8 +883,8 @@ describe('Zoom webhook: endpoint validation and deauthorization', () => {
     expect(await store.connections.get('c')).not.toBeNull();
     expect(await store.connections.get('d')).not.toBeNull();
     expect(events.filter(event => event.type === 'connection.disconnected')).toEqual([
-      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'a', tenantId: 'u1', ownerId: 'u1' },
-      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'b', tenantId: 'u2', ownerId: 'u2' },
+      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'a', tenantId: 'u1', ownerId: 'u1', actor: null, deauthorized: true },
+      { type: 'connection.disconnected', provider: 'zoom', connectionId: 'b', tenantId: 'u2', ownerId: 'u2', actor: null, deauthorized: true },
     ]);
     expect((await app.handler(request.clone())).status).toBe(200);
     expect(delivered).toHaveLength(1);

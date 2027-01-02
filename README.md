@@ -160,6 +160,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`sync`](docs/modules/sync.md) | `syncWorker`, which keeps a copy of a connection's records in your Postgres, and `sync`, a resumable, lease-guarded paged read for background jobs ([Linear example](examples/linear-sync/store.ts)) |
 | [`events`](docs/modules/events.md) | `eventOutbox`, which sends the handler's and the worker's events to your own addresses as Standard Webhooks, retried for a day |
 | [`problems`](docs/modules/problems.md) | `problemList`, what is broken right now for every customer: one problem per cause and connection, who has to act, closed once it is over |
+| [`audit`](docs/modules/audit.md) | `auditTrail`, who connected an account and who read, changed or deleted what in it |
 | [`opentelemetry`](docs/modules/opentelemetry.md) | `callSpans`, which shows each call to a provider in your OpenTelemetry traces, with every try (optional peer dependency) |
 | [`paginate`](docs/modules/paginate.md) | Page walker with cursor-repeat protection |
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, `withScopes`, and entry types |

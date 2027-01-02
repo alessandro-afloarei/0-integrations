@@ -1,6 +1,7 @@
 import type { ConnectionCall, IntegrationEvent, Owner } from './handler.js';
 import { observe } from './http.js';
 import type { Query } from './postgres.js';
+import { requireId } from './rules.js';
 import { iso, type Time } from './sync-store.js';
 import type { SyncEvent, SyncReason } from './sync.js';
 
@@ -167,8 +168,6 @@ export function problemList(config: { query: Query;
     return (await ask(`select * from integrations.problems where opened_at is not null and (closed_at is null or closed_at > $4::text::timestamptz) and ${IN_SCOPE('')} order by opened_at, id`,
       [scope.connectionId ?? null, scope.tenantId ?? null, scope.ownerId ?? null, closedAfter?.toISOString() ?? null])).map(problemOf);
   };
-  // Left out by mistake, an id must not read as everyone's.
-  const given = (id: unknown, code: string) => { if (typeof id !== 'string' || id === '') throw new TypeError(code); };
 
   return {
     /** For `onEvent` of `integrations()` and of `syncWorker()`: looks again at a connection whose state has changed. */
@@ -201,13 +200,13 @@ export function problemList(config: { query: Query;
     },
     /** The open problems of one owner's connections, the oldest first, as they are at this moment. With `closedAfter`, also those that were over since then. */
     list: async ({ tenantId, ownerId }: Owner, { connectionId, closedAfter }: { connectionId?: string; closedAfter?: Date } = {}): Promise<Problem[]> => {
-      given(tenantId, 'owner_invalid');
-      given(ownerId, 'owner_invalid');
+      requireId(tenantId, 'owner_invalid');
+      requireId(ownerId, 'owner_invalid');
       return read({ tenantId, ownerId, connectionId }, closedAfter);
     },
     /** As `list`, for every customer, or for everyone in one. It is for your own team: whoever asks is shown all of it. */
     listAll: async (options: { tenantId?: string; connectionId?: string; closedAfter?: Date } = {}): Promise<Problem[]> => {
-      if ('tenantId' in options) given(options.tenantId, 'tenant_invalid');
+      if ('tenantId' in options) requireId(options.tenantId, 'tenant_invalid');
       return read({ tenantId: options.tenantId, connectionId: options.connectionId }, options.closedAfter);
     },
     /** Takes a problem off the list that nothing else will end, such as that of a call your app no longer makes. One that is still there opens again. */

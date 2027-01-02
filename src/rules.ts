@@ -136,7 +136,14 @@ export const oncePlaced = (entry: Entry, op: Operation) => {
 export const multipartPlaced = (op: Operation) => op.multipart === undefined || (!('graphql' in op) && (op.method ?? 'GET') !== 'GET'
   && op.kind !== 'read' && op.paging === undefined && op.json === undefined && !paramsOf(op).some(param => param.in === 'body'));
 
-export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && ['GET', 'HEAD'].includes(op.method ?? 'GET') : op.kind === 'read');
+/** What a call can do to the account. */
+export type CallKind = 'read' | 'write' | 'delete';
+/** Of a raw call, for which no entry says it. */
+export const methodKind = (method: string): CallKind => (['GET', 'HEAD'].includes(method) ? 'read' : method === 'DELETE' ? 'delete' : 'write');
+export const callKindOf = (op: Operation): CallKind => (isRead(op) ? 'read' : op.kind === 'delete' || ('method' in op && op.method === 'DELETE') ? 'delete' : 'write');
+/** Left out by mistake, an id must not read as everyone's. */
+export function requireId(id: unknown, code: string): void { if (typeof id !== 'string' || id === '') throw new TypeError(code); }
+export const isRead = (op: Operation) => (op.kind === undefined ? !('graphql' in op) && methodKind(op.method ?? 'GET') === 'read' : op.kind === 'read');
 
 const HEAD_FORBIDDEN = ['set-cookie', 'set-cookie2', 'authorization', 'proxy-authorization', 'www-authenticate', 'proxy-authenticate', 'location'];
 export const headPlaced = (op: Operation) => !('method' in op && op.method === 'HEAD') || (!('graphql' in op) && op.paging === undefined && op.records === undefined
