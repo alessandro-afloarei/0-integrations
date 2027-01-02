@@ -82,16 +82,19 @@ export function personalData({ app, query, worker }: { app: Pick<Integrations, '
         const connections = await connectionsOf(given), params = [given.tenantId, given.ownerId, await idsOf(given, connections, names)];
         // While the sign-in still works, or the webhook at the provider would stay.
         for (const { id, tenantId, ownerId } of connections) await worker?.remove(id, { tenantId, ownerId });
-        // Before the connections, which say whose all this is. A turn that is under way is waited for and stopped, or it would write records after they are deleted.
-        if (names.includes('syncs')) await query(`update integrations.syncs o set state = 'disabled', ${EVICTED} where ${HELD.syncs.theirs} and $3::text is not null`, params);
-        for (const name of names) {
+        const clear = async (name: Held) => {
           const [row] = await query(`with gone as (delete from integrations.${HELD[name].table} o where ${HELD[name].theirs} and $3::text is not null returning 1) select count(*)::integer as count from gone`, params);
           erased[name] += Number(row?.count ?? 0);
-        }
+        };
+        // Before the connections, which say whose all this is.
+        for (const name of names) if (name !== 'syncs') await clear(name);
         for (const { id, tenantId, ownerId } of connections) {
           // One that was renewed meanwhile is there again in the next round.
           try { if (await app.disconnect(id, { tenantId, ownerId })) erased.connections++; } catch (error) { if (!(error instanceof ConnectionChanged)) throw error; }
         }
+        // Only now can no stream be switched on any more. A turn that is under way is waited for and stopped, and what it wrote goes before its stream, which says whose that is.
+        if (names.includes('syncs')) await query(`update integrations.syncs o set state = 'disabled', ${EVICTED} where ${HELD.syncs.theirs} and $3::text is not null`, params);
+        for (const name of names) await clear(name);
         // Once more, until there is none at the start of a round and none at its end: one may have been made meanwhile.
         if (connections.length === 0 && (await connectionsOf(given)).length === 0) return erased;
         if (round === ROUNDS) throw new Error('erase_unfinished');

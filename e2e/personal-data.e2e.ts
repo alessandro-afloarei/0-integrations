@@ -127,6 +127,28 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     expect(await left(ids.ana)).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
   });
 
+  test('a stream that is switched on while the person is erased leaves nothing behind, when the erase is cut off right after it too', async () => {
+    for (const cutAfter of [false, true]) {
+      for (let at = 1, reached = true; reached; at++) {
+        const { connectionId } = await world.connect(`key-of-ana-${crypto.randomUUID()}`, ana);
+        let calls = 0;
+        reached = false;
+        await personalData({ app: world.app, query: async (text, params) => {
+          if (++calls === at) {
+            reached = true;
+            if (await world.worker().enable(connectionId, ana, { streams: ['contacts'] })) await world.worker().tick({ until: Date.now() + 10_000 });
+          }
+          if (cutAfter && calls === at + 1) throw new Error('cut off');
+          return world.query(text, params);
+        } }).erase(ana).catch((error: unknown) => { expect(error).toEqual(new Error('cut off')); });
+        if (at > 60) throw new Error('no end');
+        await Promise.all(pending.splice(0));
+        await data.erase(ana);
+        expect(await left(connectionId), `switched on at query ${String(at)}`).toEqual({ connections: 0, tenant_keys: 0, syncs: 0, records: 0, problems: 0, audit: 0, outbox: 0 });
+      }
+    }
+  });
+
   test('a sign-in made while the person is erased goes too, and one who keeps signing in is said to', async () => {
     let more = 1;
     const app = { allConnections: world.app.allConnections.bind(world.app), disconnect: async (id: string, owner: Owner) => { if (more-- > 0) await world.connect(`another-${crypto.randomUUID()}`, ana); return world.app.disconnect(id, owner); } };

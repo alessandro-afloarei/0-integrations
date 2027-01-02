@@ -34,9 +34,10 @@ Leave out `ownerId` for everyone of the tenant. An `ownerId` that is passed but 
 An erase goes through these steps:
 
 1. The sync worker's `remove` stops each stream, erases its records and takes back the webhook it made at the provider. That is why it needs the worker, and why `syncs` and `records` then count 0.
-2. What is left in the tables goes.
+2. Their records, problems, audit entries and events go.
 3. `disconnect` gives the sign-in back to the provider and deletes the connection. A provider that does not take it back goes to the handler's `onRevokeFailed`, and the connection is deleted all the same.
-4. It looks again, for a sign-in that was made meanwhile, until there is none. After five rounds it gives up with `erase_unfinished`: keep the person from signing in first.
+4. What came in meanwhile goes, such as the records of a stream that was being read, and then the streams.
+5. It looks again, for a sign-in that was made meanwhile, until there is none. After five rounds it gives up with `erase_unfinished`: keep the person from signing in first.
 
 ## Good to know
 
