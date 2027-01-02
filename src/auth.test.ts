@@ -60,7 +60,7 @@ describe('vault & credentials', () => {
     await expect(v1.open('t2', 'c1', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c2', sealed)).rejects.toThrow();
     await expect(v1.open('t1', 'c1', { ...sealed, ciphertext: Buffer.from('bad').toString('base64') })).rejects.toThrow();
-    await expect(v1.open('t1', 'c1', { ...sealed, format: 3 as unknown as 2 })).rejects.toBeInstanceOf(SecretUnavailable);
+    await expect(v1.open('t1', 'c1', { ...sealed, format: 3 })).rejects.toBeInstanceOf(SecretUnavailable);
     const v2 = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 1: k1, 2: k2 }) });
     await v2.rewrapTenantKey('t1');
     const v2Only = createVault({ tenantKeys: store.tenantKeys, keys: keySource({ 2: k2 }) });

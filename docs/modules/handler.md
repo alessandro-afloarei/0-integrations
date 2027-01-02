@@ -50,7 +50,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 | `baseUrl` | `string` | Yes | Mount origin + path (HTTPS, or HTTP on loopback; no trailing `/`, query, or fragment). | `base_url_invalid` |
 | `store` | `ConnectionStore` | Yes | Stores connections and wrapped tenant keys ([your own store](#your-own-store)). | — |
 | `keys` | `Keys` | Yes | Expiring keys for pending connects, webhook dedupe, and refresh locks. Webhooks with delivery IDs or deauthorization require `get`. | `keys_get_missing` |
-| `keySource` | `KeySource` | Yes | Versioned 32-byte KEKs ([`vault`](vault.md)); must write format 2. | `key_format_unsupported` |
+| `keySource` | `KeySource` | Yes | Versioned 32-byte KEKs, or [keys in a KMS](vault.md#keep-the-key-in-a-kms) ([`vault`](vault.md)); must write format 2. | `key_format_unsupported` |
 | `user` | `(req: Request) => Promise<Owner \| null>` | Yes | Returns `{ tenantId, ownerId }` or `null`. Called on every user route, never cached. | — |
 | `returnTo` | `string` | Yes | Same-origin path starting with `/` (existing query kept except `connected`, `error`, `provider`, `field`). | `return_to_invalid` |
 | `onRevokeFailed` | `(error: unknown) => void` | Yes | Called when best-effort revoke fails during cleanup or `disconnect`. | — |
@@ -134,6 +134,7 @@ The address is no secret, and answers `404 webhook_unknown` until `app.webhook` 
 - **`keepAlive({ onError, … })`** — Renews the sign-ins nobody used lately and asks whether each key is still accepted: [once a day](#every-customers-connections).
 - **`pruneKeys()`** — Deletes expired rows from `keys` when supported (such as `postgresKeys`).
 - **`rewrapTenantKey(tenantId)` / `rewrapAllTenantKeys()`** — Re-wraps tenant DEKs under `keySource.current` for zero-downtime KEK rotation.
+- **`rotateTenantKeys({ onError, maxAgeMs?, until? })`** — Gives each tenant whose key has grown old a new one and seals its secrets with it: [once a day](vault.md#change-the-tenants-keys).
 - **Reconnecting:** With a stable account ID, matching `(owner, provider, kind, accountId, values)` reuses the connection and resets its status to `active`. To target an OAuth 2 row, use `POST P/connect/:id?reconnect=<connectionId>`. Its values and any existing account ID must match.
 
 ## Every customer's connections

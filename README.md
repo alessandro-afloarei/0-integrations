@@ -161,6 +161,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`events`](docs/modules/events.md) | `eventOutbox`, which sends the handler's and the worker's events to your own addresses as Standard Webhooks, retried for a day |
 | [`problems`](docs/modules/problems.md) | `problemList`, what is broken right now for every customer: one problem per cause and connection, who has to act, closed once it is over |
 | [`audit`](docs/modules/audit.md) | `auditTrail`, who connected an account and who read, changed or deleted what in it |
+| [`aws-kms`](docs/modules/vault.md#keep-the-key-in-a-kms) | `awsKms`, which keeps the key that protects every secret in AWS KMS, so that your app never has it |
 | [`opentelemetry`](docs/modules/opentelemetry.md) | `callSpans`, which shows each call to a provider in your OpenTelemetry traces, with every try (optional peer dependency) |
 | [`paginate`](docs/modules/paginate.md) | Page walker with cursor-repeat protection |
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, `withScopes`, and entry types |

@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- **The key that protects every secret can stay in AWS KMS.** `awsKms` in `0-integrations/aws-kms` is a `keySource` that has KMS wrap and unwrap each tenant's key, so that your app never holds the key. `remoteKeys` does the same for another
+  KMS with two functions of yours, and an app can move there while it runs. See the [guide](docs/modules/vault.md#keep-the-key-in-a-kms).
+- **Each tenant's own key is changed when it grows old.** `app.rotateTenantKeys({ onError })`, run once a day, makes a new one after 90 days and seals the tenant's secrets with it, with no interruption. A store of your own needs
+  `connections.reseal`, and has to keep two more fields of a tenant key. See the [guide](docs/modules/vault.md#change-the-tenants-keys).
 - **A webhook address for each connection, with its own secret.** `app.webhook(connectionId, owner)` gives both, so that no customer can sign a delivery about another. `onDelivery` is told whose address a delivery came to, in `connection`, and
   the sync worker reads what changed for that connection only. `webhooks.secrets` is optional now. See the [guide](docs/modules/handler.md#a-webhook-address-for-each-connection). It needs the new [postgres-011.sql](src/postgres-011.sql).
 - **Sign-ins that nobody uses stay alive.** `app.keepAlive({ onError })`, run once a day, renews every OAuth sign-in that was not renewed for a week, before the provider ends it, and asks whether each key is still accepted. What has
