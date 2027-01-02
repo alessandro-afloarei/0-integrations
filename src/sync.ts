@@ -359,10 +359,17 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
     },
     /**
      * For the handler's `onDelivery`: what a provider's webhook says has changed is read within seconds, for every connection to the account it names.
-     * It changes nothing for a provider whose source has no `wakes`.
+     * For a provider whose source has no `wakes`, only one that came to a connection's own address does anything.
      */
-    onDelivery: async ({ entry, request }: Pick<Delivery, 'entry' | 'request'>): Promise<void> => {
-      const wakes = byProvider.get(entry.id)?.wakes;
+    onDelivery: async ({ entry, request, connection }: Pick<Delivery, 'entry' | 'request'> & Partial<Pick<Delivery, 'connection'>>): Promise<void> => {
+      const source = byProvider.get(entry.id), wakes = source?.wakes;
+      // One that came to a connection's own address is about that connection, whatever account it names: it was signed with a secret that customer may know.
+      // Where the source cannot read it, every stream that can read only what changed is asked.
+      if (source && connection) {
+        const streams = wakes ? wakes(parseJson(new TextDecoder().decode(request.rawBody))).flatMap(each => each.streams) : Object.keys(source.streams).filter(name => source.streams[name]?.changes);
+        if (streams.length > 0) await wake(connection.id, connection, [...new Set(streams)]);
+        return;
+      }
       if (!wakes) return;
       // Left out in silence, no delivery would ever wake a stream.
       if (!connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${entry.id}`);

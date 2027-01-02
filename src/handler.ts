@@ -14,10 +14,12 @@ import { exchangeSource, refreshGrant, requestToken, revokeGrant, type Grant, ty
 import { appPlaced, holds, isImmutable, isRecord, parseJson, personFields, plainFields, plainValue, readPath, secretFields, textOf } from './rules.js';
 import { managedToken } from './token.js';
 import { createVault, type Connection, type ConnectionStatus, type ConnectionStore, type KeySource, type Sealed } from './vault.js';
-import { challengeAnswer, deliveryId, eventIds, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
+import { challengeAnswer, deliveryId, eventIds, newWebhookSecret, verifyWebhook, type WebhookRequest, type WebhookSecret } from './webhooks.js';
 
 export type Owner = { tenantId: string; ownerId: string };
-export type Delivery = { entry: Entry; request: WebhookRequest; events: readonly { id: string | null; duplicate: boolean }[] };
+export type Delivery = { entry: Entry; request: WebhookRequest; events: readonly { id: string | null; duplicate: boolean }[];
+  /** Whose address it came to: that of one connection, or null for the one all customers of the provider share. */
+  connection: (Owner & { id: string }) | null };
 export type ReauthReason = 'grant_revoked' | 'rejected' | 'reauth_required';
 export type IntegrationErrorCode =
   | FailureCode
@@ -35,9 +37,9 @@ export type IntegrationEvent =
   | { type: 'connection.status_update_failed'; provider: string; connectionId: string; tenantId: string; ownerId: string; errorCode: IntegrationErrorCode }
   | { type: 'token.refreshed'; provider: string; connectionId: string; tenantId: string }
   | { type: 'token.refresh_failed'; provider: string; connectionId: string; tenantId: string; errorCode: IntegrationErrorCode }
-  | { type: 'webhook.rejected'; provider: string; reason: 'invalid_signature' | 'body_too_large' | 'delivery_in_progress' }
-  | { type: 'webhook.delivered'; provider: string; events: number; duplicates: number }
-  | { type: 'webhook.failed'; provider: string; errorCode: IntegrationErrorCode }
+  | { type: 'webhook.rejected'; provider: string; connectionId?: string; reason: 'invalid_signature' | 'body_too_large' | 'delivery_in_progress' }
+  | { type: 'webhook.delivered'; provider: string; connectionId?: string; events: number; duplicates: number }
+  | { type: 'webhook.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode }
   | { type: 'revoke.failed'; provider: string; connectionId?: string; errorCode: IntegrationErrorCode };
 /**
  * A call for a connection. `purpose` is `sync` for those of the sync worker, and `sign_in` for the requests the library makes itself: to exchange, renew or give back a token, and to ask whose account it is.
@@ -62,7 +64,10 @@ export type IntegrationsConfig<Entries extends readonly Entry[] = readonly Entry
   onCall?: (call: ConnectionCall) => void | Promise<void>;
   oauth?: { readonly [E in Entries[number] as E['id']]?: ClientConfig<E> };
   appKeys?: Readonly<Record<string, string>>;
-  webhooks?: { secrets: Readonly<Record<string, WebhookSecret>>; onDelivery: (delivery: Delivery) => Promise<void> };
+  webhooks?: {
+    /** By entry, what its deliveries to the address all customers share are signed with. */
+    secrets?: Readonly<Record<string, WebhookSecret>>;
+    onDelivery: (delivery: Delivery) => Promise<void> };
   fetch?: typeof fetch;
 };
 export type ListedProvider = { id: string; name: string; categories: readonly Category[]; kind: Auth['kind']; fields: readonly Field[]; help?: string | undefined };
@@ -99,6 +104,11 @@ export type Integrations = {
   allConnections: () => AsyncGenerator<Connection, void, undefined>;
   /** Renews the sign-ins nobody used lately, before the provider ends them, and asks whether each key is still accepted. For a job that runs every day. */
   keepAlive: (options: KeepAliveOptions) => Promise<KeptAlive>;
+  /**
+   * The webhook address of one connection, and the secret its deliveries are signed with: made on the first call, or the one the provider gave, which you pass as
+   * `secret`. Null when the owner has no such connection.
+   */
+  webhook: (connectionId: string, owner: Owner, options?: { secret?: WebhookSecret }) => Promise<{ url: string; secret: string } | null>;
   pruneKeys: () => Promise<number>;
   rewrapTenantKey: (tenantId: string) => Promise<boolean>;
   rewrapAllTenantKeys: () => Promise<{ rotated: number; skipped: number; conflicts: number }>;
@@ -369,13 +379,13 @@ export function integrations(config: IntegrationsConfig): Integrations {
     throw done.refused;
   }
 
-  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, receivedAt: number, deliveryKey?: string): Promise<void> {
+  async function deauthorize(entry: Entry, { deauthorize: notice }: Webhook, { headers, rawBody }: WebhookRequest, receivedAt: number, only: Delivery['connection'], deliveryKey?: string): Promise<void> {
     if (notice === undefined) return;
     const body = parseJson(new TextDecoder().decode(rawBody));
     const account = textOf(readPath(body, notice.account));
     if (account === null || !holds(notice.when, { status: 200, headers, body })) return;
     // Cleanup and onDelivery can fail independently; keep the original cutoff across retries.
-    const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(entry.id).update(rawBody).digest('base64url')}`;
+    const effect = `webhook:deauthorized:${deliveryKey ?? createHash('sha256').update(JSON.stringify([entry.id, ...only ? [only.id] : []])).update(rawBody).digest('base64url')}`;
     if (await keys.get?.(effect)) return;
     const occurred = notice.at && readPath(body, notice.at);
     const at = occurred === undefined ? receivedAt : instantMs(occurred);
@@ -384,6 +394,8 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const authorizedBy = await keys.add(cutoff, String(through), WEEK_SECONDS) ? through : Number(await keys.get?.(cutoff));
     if (!Number.isFinite(authorizedBy) || authorizedBy <= 0) throw new Error('deauthorization_cutoff_missing');
     for (const row of await connections.withAccount?.(entry.id, account) ?? []) {
+      // What is signed with one connection's secret says nothing of another's.
+      if (only && only.id !== row.id) continue;
       if (row.kind === 'oauth2' && await connections.remove(row.id, row.tenantId, row.ownerId, { authorizedBy })) {
         emit({ type: 'connection.disconnected', provider: row.provider, connectionId: row.id, tenantId: row.tenantId, ownerId: row.ownerId, actor: null, deauthorized: true });
       }
@@ -391,14 +403,46 @@ export function integrations(config: IntegrationsConfig): Integrations {
     await keys.add(effect, '1', WEEK_SECONDS);
   }
 
-  async function webhook(request: Request, entry: Entry | undefined): Promise<Response> {
+  const webhookName = (connectionId: string) => `webhook:${connectionId}`;
+  const validSecret = (secret: unknown): secret is WebhookSecret => [secret].flat().every(each => typeof each === 'string' && each !== '') && [secret].flat().length > 0;
+
+  async function webhookOf(connectionId: string, owner: Owner, { secret }: { secret?: WebhookSecret } = {}): Promise<{ url: string; secret: string } | null> {
+    const row = await owned(connectionId, owner);
+    if (!row) return null;
+    const { webhook: kept } = connections, hook = byId.get(row.provider)?.webhook;
+    if (!kept) throw new TypeError('store_webhook_missing');
+    if (!hook || !onDelivery) throw new TypeError(`webhook_unknown: ${row.provider}`);
+    if ((hook.deliveryId || hook.deauthorize) && !keys.get) throw new TypeError(`keys_get_missing: ${row.provider}`);
+    if (hook.deauthorize && !connections.withAccount) throw new TypeError(`store_account_lookup_missing: ${row.provider}`);
+    if (secret !== undefined && !validSecret(secret)) throw new TypeError(`webhook_secret_invalid: ${row.provider}`);
+    const url = `${baseUrl}/webhooks/${row.provider}/${connectionId}`, seal = (value: WebhookSecret) => vault.seal(row.tenantId, webhookName(connectionId), value);
+    const answerWith = (value: WebhookSecret) => ({ url, secret: typeof value === 'string' ? value : value[0] ?? '' });
+    if (secret !== undefined) return await kept.write(connectionId, await seal(secret), true) ? answerWith(secret) : null;
+    const before = await kept.read(connectionId);
+    if (before) return answerWith(await vault.open(row.tenantId, webhookName(connectionId), before) as WebhookSecret);
+    const made = newWebhookSecret(hook);
+    if (made === undefined) throw new TypeError(`webhook_secret_required: ${row.provider}`);
+    // Of two first calls one is kept, and both answer it.
+    if (await kept.write(connectionId, await seal(made), false)) return answerWith(made);
+    const winner = await kept.read(connectionId);
+    return winner && answerWith(await vault.open(row.tenantId, webhookName(connectionId), winner) as WebhookSecret);
+  }
+
+  // The secret of a connection's own address, and whose it is.
+  async function addressed(entry: Entry, connectionId: string): Promise<{ secret: WebhookSecret; connection: NonNullable<Delivery['connection']> } | undefined> {
+    const row = await connections.get(connectionId), sealed = row?.provider === entry.id ? await connections.webhook?.read(connectionId) : undefined;
+    return row && sealed ? { secret: await vault.open(row.tenantId, webhookName(connectionId), sealed) as WebhookSecret, connection: { id: row.id, tenantId: row.tenantId, ownerId: row.ownerId } } : undefined;
+  }
+
+  async function webhook(request: Request, entry: Entry | undefined, connectionId?: string): Promise<Response> {
     const receivedAt = performance.timeOrigin + performance.now();
     const hook = entry?.webhook;
-    const secret = entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
+    const own = entry && hook && connectionId !== undefined ? await addressed(entry, connectionId) : undefined, connection = own?.connection ?? null, about = connection && { connectionId: connection.id };
+    const secret = connectionId !== undefined ? own?.secret : entry && Object.hasOwn(secrets, entry.id) ? secrets[entry.id] : undefined;
     if (!entry || !hook || secret === undefined || !onDelivery) return answer(404, { error: 'webhook_unknown' });
     const rawBody = await readCappedBody(request, MAX_BODY_BYTES);
     if (rawBody === null) {
-      emit({ type: 'webhook.rejected', provider: entry.id, reason: 'body_too_large' });
+      emit({ type: 'webhook.rejected', provider: entry.id, ...about, reason: 'body_too_large' });
       return answer(413, { error: 'body_too_large' });
     }
     const { pathname, search } = new URL(request.url);
@@ -406,7 +450,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const challenge = challengeAnswer(hook, delivery, secret);
     if (challenge) { challenge.headers.set('cache-control', 'no-store'); return challenge; }
     if (!verifyWebhook(hook, delivery, secret)) {
-      emit({ type: 'webhook.rejected', provider: entry.id, reason: 'invalid_signature' });
+      emit({ type: 'webhook.rejected', provider: entry.id, ...about, reason: 'invalid_signature' });
       return answer(401);
     }
     const token = randomUUID();
@@ -423,7 +467,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       await inBatches(events, async event => {
         const { id } = event;
         if (id === null || event.duplicate) return;
-        const hash = createHash('sha256').update(JSON.stringify([entry.id, id])).digest('base64url');
+        const hash = createHash('sha256').update(JSON.stringify([entry.id, ...connection ? [connection.id] : [], id])).digest('base64url');
         const claim = `webhook:claim:${hash}`;
         if (!await keys.add(claim, token, LEASE_SECONDS)) return;
         claims.push(claim);
@@ -431,23 +475,23 @@ export function integrations(config: IntegrationsConfig): Integrations {
         if (!event.duplicate) fresh.push(hash);
       });
       if (claims.length !== seen.size) {
-        emit({ type: 'webhook.rejected', provider: entry.id, reason: 'delivery_in_progress' });
+        emit({ type: 'webhook.rejected', provider: entry.id, ...about, reason: 'delivery_in_progress' });
         return answer(503, { error: 'delivery_in_progress' });
       }
       const duplicates = events.filter(event => event.duplicate).length;
       if (events.every(event => event.duplicate)) {
-        emit({ type: 'webhook.delivered', provider: entry.id, events: events.length, duplicates });
+        emit({ type: 'webhook.delivered', provider: entry.id, ...about, events: events.length, duplicates });
         return answer(200);
       }
       try {
-        await deauthorize(entry, hook, delivery, receivedAt, events.length === 1 ? fresh[0] : undefined);
-        await onDelivery({ entry, request: delivery, events });
+        await deauthorize(entry, hook, delivery, receivedAt, connection, events.length === 1 ? fresh[0] : undefined);
+        await onDelivery({ entry, request: delivery, events, connection });
       } catch (error) {
-        emit({ type: 'webhook.failed', provider: entry.id, errorCode: errorCodeOf(error) });
+        emit({ type: 'webhook.failed', provider: entry.id, ...about, errorCode: errorCodeOf(error) });
         throw error;
       }
       await inBatches(fresh, async hash => keys.add(`webhook:done:${hash}`, '', WEEK_SECONDS));
-      emit({ type: 'webhook.delivered', provider: entry.id, events: events.length, duplicates });
+      emit({ type: 'webhook.delivered', provider: entry.id, ...about, events: events.length, duplicates });
       return answer(200);
     } finally {
       await inBatches(claims, claim => release(keys, claim, token));
@@ -654,14 +698,15 @@ export function integrations(config: IntegrationsConfig): Integrations {
     const segments = pathname.startsWith(`${path}/`) ? pathname.slice(path.length + 1).split('/').map(decoded) : [];
     const [area, id, ...rest] = segments;
     const { method } = request;
-    const route = segments.includes(null) || rest.length > 0 ? undefined
+    // A connection's own webhook address has its id at the end.
+    const route = segments.includes(null) || rest.length > (area === 'webhooks' ? 1 : 0) ? undefined
       : method === 'GET' && id === undefined && (area === 'providers' || area === 'connections') ? area
       : method === 'POST' && area === 'connect' && id !== undefined ? 'connect'
       : (method === 'GET' || method === 'POST') && (area === 'callback' || area === 'webhooks') && id !== undefined ? area
       : method === 'DELETE' && area === 'connections' && id !== undefined ? 'disconnect' : undefined;
     if (route === undefined) return answer(404, { error: 'route_unknown' });
     const entry = byId.get(id ?? '');
-    if (route === 'webhooks') return webhook(request, entry);
+    if (route === 'webhooks') return webhook(request, entry, rest[0] ?? undefined);
     if (route === 'callback') return entry?.auth[0].kind === 'oauth2' ? callback(request, entry) : answer(404, { error: 'provider_unknown' });
     if ((route === 'connect' || route === 'disconnect') && request.headers.get('origin') !== origin) return answer(403, { error: 'origin_refused' });
     const owner = await signedIn(request);
@@ -692,6 +737,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     markNeedsReauth,
     allConnections,
     keepAlive,
+    webhook: webhookOf,
     pruneKeys: () => (keys.prune ? keys.prune() : Promise.resolve(0)),
     rewrapTenantKey: tenantId => vault.rewrapTenantKey(tenantId),
     rewrapAllTenantKeys: () => vault.rewrapAllTenantKeys(),

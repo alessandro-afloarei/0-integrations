@@ -38,6 +38,7 @@ Apply these idempotent SQL files in order (also shipped under `node_modules/0-in
 8. [`0-integrations/postgres-008.sql`](../../src/postgres-008.sql) — adds `omit` to `integrations.syncs`: the [fields that are switched off](sync.md#switch-off-fields-and-kinds-of-record) for a stream. `enable` fails without it. Skip it if you skipped 005. It rewrites no row.
 9. [`0-integrations/postgres-009.sql`](../../src/postgres-009.sql) — adds `integrations.problems`, which [`problemList`](problems.md) needs, two small indexes, and the reason `access_denied` to `integrations.syncs`. Apply it before you run a worker of this version: without it, a stream that the provider refuses with a `403` cannot be written as such, and is tried again every few minutes instead of with a growing wait. Skip it if you skipped 005 and do not use the list.
 10. [`0-integrations/postgres-010.sql`](../../src/postgres-010.sql) — adds `integrations.audit`, which [`auditTrail`](audit.md) needs. Skip it if you keep no audit trail.
+11. [`0-integrations/postgres-011.sql`](../../src/postgres-011.sql) — adds `webhook` to `integrations.connections`: the sealed secret of [a connection's own webhook address](handler.md#a-webhook-address-for-each-connection). Skip it if you give out none. It rewrites no row.
 
 ## Operations & security
 

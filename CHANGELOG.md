@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **A webhook address for each connection, with its own secret.** `app.webhook(connectionId, owner)` gives both, so that no customer can sign a delivery about another. `onDelivery` is told whose address a delivery came to, in `connection`, and
+  the sync worker reads what changed for that connection only. `webhooks.secrets` is optional now. See the [guide](docs/modules/handler.md#a-webhook-address-for-each-connection). It needs the new [postgres-011.sql](src/postgres-011.sql).
 - **Sign-ins that nobody uses stay alive.** `app.keepAlive({ onError })`, run once a day, renews every OAuth sign-in that was not renewed for a week, before the provider ends it, and asks whether each key is still accepted. What has
   ended is marked for the customer. `app.allConnections()` goes through every customer's connections. A store of your own needs `connections.all` for both. See the [guide](docs/modules/handler.md#every-customers-connections).
 - **Who connected, read, changed or deleted what.** `auditTrail` in `0-integrations/audit` keeps it for a customer's security review: each change at once, and reads counted by the minute, never with what was read. Say who is calling

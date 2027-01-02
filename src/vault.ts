@@ -33,6 +33,8 @@ export interface Connections extends SecretStore {
   get(id: string): Promise<Connection | null>;
   list(tenantId: string, ownerId: string): Promise<readonly Connection[]>;
   withAccount?(provider: string, accountId: string): Promise<readonly Connection[]>;
+  // The sealed secret of the connection's own webhook address. `write` answers false where there is no such connection, or one is kept already and `replace` is false.
+  webhook?: { read(id: string): Promise<Sealed | null>; write(id: string, sealed: Sealed, replace: boolean): Promise<boolean> };
   // Everyone's, in the order of their ids, from the one after `after` on.
   all?(after: string | null, limit: number): Promise<readonly Connection[]>;
   // Enforce guard atomically; refresh bumps version without changing authorizedAt.

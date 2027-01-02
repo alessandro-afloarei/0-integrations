@@ -58,7 +58,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 | `onCall` | `(call: ConnectionCall) => void \| Promise<void>` | No | Told of each call to a provider once it has ended, with every try it took ([`opentelemetry`](opentelemetry.md#without-opentelemetry-oncall)). Errors are ignored. | — |
 | `oauth` | `Record<id, { client, values? }>` | Per OAuth 2 entry | OAuth client credentials and app-pinned plain values. | `oauth_client_missing`, `oauth_value_missing` |
 | `appKeys` | `Record<id, string>` | If entry uses `{appKey}` | App-level API key issued by the provider. | — |
-| `webhooks` | `{ secrets, onDelivery }` | No | Per-entry webhook secrets (`string` or `readonly string[]` for rotation) and delivery callback. | — |
+| `webhooks` | `{ secrets?, onDelivery }` | No | Delivery callback, and by entry the secrets of the address all its customers share (`string` or `readonly string[]` for rotation). For [an address of each connection's own](#a-webhook-address-for-each-connection) no secret is given here. | — |
 | `fetch` | `typeof fetch` | No | Tests only. Defaults to `guardedFetch` for user-typed hosts. | — |
 
 ## Routes
@@ -71,7 +71,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 | `POST P/connect/:id` (OAuth 2) | Same `Origin`, session, form or empty body (≤ 2 KiB) | `303` to provider consent (sets state cookie); validation errors redirect `303` to `returnTo?error=...`; `403`, `401`, `404`, `413`, `415` |
 | `POST P/connect/:id` (key/token) | Same `Origin`, session, `application/json` (≤ 1 MiB) | `201 { connection, account, unverified? }`, `400 { error, field? }`, `403`, `401`, `404`, `413`, `415` |
 | `GET`/`POST P/callback/:id` | State cookie | `303` to `returnTo` with `connected` or `error` + `provider` (clears cookie); `404 provider_unknown` |
-| `GET`/`POST P/webhooks/:id` | Signed delivery (≤ 1 MiB) | `200`, challenge answer, `401`, `404 webhook_unknown`, `413`, `503 delivery_in_progress` |
+| `GET`/`POST P/webhooks/:id`, `P/webhooks/:id/:connection` | Signed delivery (≤ 1 MiB), at the second with the connection's own secret | `200`, challenge answer, `401`, `404 webhook_unknown`, `413`, `503 delivery_in_progress` |
 | `GET P/connections` | Session | `200 [{ id, provider, kind, account, unverified?, status, lastError, lastRefreshedAt }]` (oldest first), `401` |
 | `DELETE P/connections/:id` | Same `Origin`, session | `204`, `404 connection_unknown`, `409 connection_changed`, `403`, `401` |
 
@@ -99,11 +99,31 @@ Use `GET P/providers` to inspect start form fields (such as Shopify's `shop`). P
 
 ## `onDelivery`
 
-`onDelivery({ entry, request, events })` receives `{ method, url, headers, rawBody }` and `events: [{ id, duplicate }]` in provider order. Skip events with `duplicate: true` and use `id` as your write idempotency key (keep work within provider timeout and the 5-minute claim lease; events without an ID remain eligible on every delivery).
+`onDelivery({ entry, request, events, connection })` receives `{ method, url, headers, rawBody }` and `events: [{ id, duplicate }]` in provider order. `connection` is `{ id, tenantId, ownerId }` for a delivery to [a connection's own address](#a-webhook-address-for-each-connection), and `null` for one to the shared address. Skip events with `duplicate: true` and use `id` as your write idempotency key (keep work within provider timeout and the 5-minute claim lease; events without an ID remain eligible on every delivery).
 
 - **Failures:** If `onDelivery` throws, claims are released and the error rethrows — return `5xx` so the provider retries.
 - **Sync:** Give the delivery to [`syncWorker`'s `onDelivery`](sync.md#follow-a-providers-webhooks-ondelivery) and the records it is about are read within seconds.
 - **Deauthorization:** Configured deauthorization webhooks (such as Zoom `app_deauthorized`) require `connections.withAccount` and atomic deletion guards ([`vault`](vault.md)). Matching OAuth 2 connections are removed across owners before calling `onDelivery`, emitting `connection.disconnected`, using the signed `deauthorization_time` (or first-receipt cutoff if absent) so newer reconnects survive.
+
+## A webhook address for each connection
+
+With many providers each customer has a webhook of their own, and can read the secret it signs with in their account. Use one secret for all of them, and any customer can sign a delivery that says it is about another. So give each connection its own address and secret:
+
+```ts
+const hook = await app.webhook(connectionId, owner); // null if missing or not theirs
+// { url: 'https://app.example.com/api/integrations/webhooks/typeform/0b6c…', secret: 'nJx…' }
+await createWebhookAtTheProvider(hook.url, hook.secret); // yours, or the customer enters both in their account
+```
+
+- **The secret** is made on the first call, in the form this provider's signature takes, and is the same on every later one. It is kept sealed with the connection, survives a new sign-in, and goes with the connection.
+- **A provider that makes the secret itself** tells it once, when the webhook is created. Keep it with `app.webhook(connectionId, owner, { secret })`. Where only the provider has the key it signs with, give its public key in the same way: without one the call throws `webhook_secret_required`.
+- **To change it,** pass `secret: [theNewOne, theOldOne]`, which lets both in, and later the new one alone.
+- **What is signed with it** is let in at this address and no other, and the other way round: the shared secret of `webhooks.secrets` is not let in here. In `onDelivery`, go by `connection`, and never by the account the body names, which the customer can write there.
+- **A notice that access was taken away** removes this connection only.
+- **The [sync worker](sync.md#follow-a-providers-webhooks-ondelivery)** reads what changed for this connection only, also for a provider whose webhooks it cannot read.
+- **It needs** [`postgres-011.sql`](postgres.md#migrations), or `connections.webhook` in [your own store](#your-own-store) (`store_webhook_missing`), an entry that declares `webhook`, and `webhooks.onDelivery` (`webhook_unknown`).
+
+The address is no secret, and answers `404 webhook_unknown` until `app.webhook` was called for the connection.
 
 ## `open`, `disconnect` & lifecycle helpers
 

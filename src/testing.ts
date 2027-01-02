@@ -14,7 +14,7 @@ const shown = ({ id, tenantId, ownerId, provider, kind, account, values, unverif
 
 export function memoryStore(): ConnectionStore {
   const rows = new Map<string, NewConnection & { version: number; authorizedAt: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null }>();
-  const accounts = new Map<string, string>();
+  const accounts = new Map<string, string>(), hooks = new Map<string, Sealed>();
   const accountOf = (row: NewConnection) => (row.accountKey === null ? null : JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]));
   const tenantKeys = new Map<string, { wrapped: Sealed; version: number }>();
   return {
@@ -41,6 +41,14 @@ export function memoryStore(): ConnectionStore {
       get: id => Promise.resolve(rows.has(id) ? shown(rows.get(id) as Connection) : null),
       list: (tenantId, ownerId) => Promise.resolve([...rows.values()].filter(row => row.tenantId === tenantId && row.ownerId === ownerId).map(shown)),
       withAccount: (provider, accountId) => Promise.resolve([...rows.values()].filter(row => row.provider === provider && row.account?.id === accountId).map(shown)),
+      webhook: {
+        read: id => Promise.resolve(structuredClone(hooks.get(id) ?? null)),
+        write(id, sealed, replace) {
+          if (!rows.has(id) || (hooks.has(id) && !replace)) return Promise.resolve(false);
+          hooks.set(id, structuredClone(sealed));
+          return Promise.resolve(true);
+        },
+      },
       all: (after, limit) => Promise.resolve([...rows.values()].filter(({ id }) => after === null || id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map(shown)),
       remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
         const row = rows.get(id);
@@ -48,6 +56,7 @@ export function memoryStore(): ConnectionStore {
           || (expectedVersion !== undefined && expectedVersion !== row.version)
           || (authorizedBy !== undefined && (!Number.isFinite(authorizedBy) || row.authorizedAt > authorizedBy))) return Promise.resolve(false);
         rows.delete(id);
+        hooks.delete(id);
         const account = accountOf(row);
         if (account !== null) accounts.delete(account);
         return Promise.resolve(true);
@@ -856,6 +865,15 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
       const found = (await connections.withAccount('check', 'account')).filter(row => stored.some(({ id }) => id === row.id));
       ok(found.every(hidden), 'withAccount answered the sealed secret, the version or the account key');
       ok(found.length === theirs.size && found.every(row => theirs.has(row.id)), 'withAccount left out an owner\'s connection to the account, or answered another provider\'s or account\'s');
+    }
+    if (connections.webhook) {
+      const { webhook } = connections, other = inserted.at(-1)?.id ?? '';
+      ok(await webhook.read(first.id) === null, 'a connection that was given no webhook secret has one');
+      const wrote = await Promise.all(['one', 'two'].map(text => webhook.write(first.id, sealed(text), false)));
+      ok(wrote.filter(Boolean).length === 1 && isDeepStrictEqual(await webhook.read(first.id), sealed(wrote[0] ? 'one' : 'two')), 'two first webhook secrets were both kept, or the one kept is not the one that was said to be');
+      ok(!await webhook.write(first.id, sealed('three'), false) && await webhook.write(first.id, sealed('three'), true) && isDeepStrictEqual(await webhook.read(first.id), sealed('three')), 'a webhook secret was replaced unasked, or not when asked');
+      ok(!await webhook.write(randomUUID(), sealed('four'), true) && await webhook.read(other) === null, 'a webhook secret was kept for no connection, or for another one');
+      ok(hidden(await connections.get(first.id) as Connection) && !JSON.stringify(await connections.get(first.id)).includes(sealed('three').ciphertext), 'get answered the webhook secret');
     }
     if (connections.all) {
       const ids: string[] = [];
