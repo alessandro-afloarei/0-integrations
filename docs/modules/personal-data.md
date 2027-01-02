@@ -44,7 +44,7 @@ An erase goes through these steps:
 - **A customer's key stays.** It is a row of `integrations.tenant_keys` with the tenant's id and random bytes, and nothing is sealed with it any more. Once the account is closed for good, delete it: `delete from integrations.tenant_keys where tenant_id = $1`. A sign-in under way at that moment could not be opened again, so an erase does not do it by itself.
 - **Call it once more when the day is over.** Its own steps are reported to your `onEvent` and `onCall`, and the audit trail and the list of problems write those just after it. Reads that the audit trail was still counting come later too, unless you call its `flush` first.
 - **`keepAudit: true`** leaves the audit trail as it is, where a law has you keep it for longer. Decide that with whoever advises you.
-- **It needs Postgres,** and `connections.all` in [a store of your own](handler.md#your-own-store). Tables that your app does not have are passed over. The role needs `delete` on all of them, which an [audit trail of its own role](audit.md#keep-it-from-being-changed) does not have: give `personalData` a `query` of a role that does, or pass `keepAudit`.
+- **It needs Postgres,** and for a whole customer `connections.all` in [a store of your own](handler.md#your-own-store). Tables that your app does not have are passed over. The role needs `delete` on all of them, which an [audit trail of its own role](audit.md#keep-it-from-being-changed) does not have: give `personalData` a `query` of a role that does, or pass `keepAudit`.
 
 ## What it does not reach
 

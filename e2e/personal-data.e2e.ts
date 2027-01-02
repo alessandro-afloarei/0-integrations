@@ -119,6 +119,11 @@ describe('what the library has of a person or a customer, on a real Postgres', {
     const app = { allConnections: world.app.allConnections.bind(world.app), disconnect: async (id: string, owner: Owner) => { if (more-- > 0) await world.connect(`another-${crypto.randomUUID()}`, ana); return world.app.disconnect(id, owner); } };
     expect(await personalData({ app, query: world.query, worker: world.worker() }).erase(ana)).toMatchObject({ connections: 2 });
     expect(await world.store.connections.list(ana.tenantId, ana.ownerId)).toEqual([]);
+    // And one that comes while nothing but the tables is left to clear.
+    let late = true;
+    const slow = personalData({ app: world.app, query: async (text, params) => { if (late && text.includes('delete from integrations.outbox') && (await world.store.connections.list(ana.tenantId, ana.ownerId)).length === 0) { late = false; await world.connect('a-late-one', ana); } return world.query(text, params); } });
+    expect(await slow.erase(ana)).toMatchObject({ connections: 1 });
+    expect([late, await world.store.connections.list(ana.tenantId, ana.ownerId)]).toEqual([false, []]);
     await world.connect('once-more', ana);
     more = 99;
     await expect(personalData({ app, query: world.query }).erase(ana)).rejects.toThrow('erase_unfinished');
@@ -175,6 +180,8 @@ describe('what the library has of a person or a customer, on a real Postgres', {
       await expect(data.export(whose as Owner).next()).rejects.toThrow(new TypeError(code));
     }
     await expect(world.app.allConnections({ tenantId: '' }).next()).rejects.toThrow(new TypeError('tenant_invalid'));
+    await expect(world.app.allConnections({ ownerId: 'ana' } as Owner).next()).rejects.toThrow(new TypeError('tenant_invalid'));
+    await expect(world.app.allConnections({ tenantId: 'acme', ownerId: '' }).next()).rejects.toThrow(new TypeError('owner_invalid'));
     expect(await left('acme')).toEqual(before);
   });
 });

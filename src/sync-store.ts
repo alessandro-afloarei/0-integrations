@@ -53,7 +53,7 @@ const WOKEN = 'woken_at >= pass_started_at';
 // Stops the turn that holds the stream, whose next fenced statement finds no row, and leaves it the claim: freed here, the stream would go to a second turn
 // while the first one's onChanges still runs, and the app would keep whichever of the two it applied last. A disabled stream has no turn left to stop,
 // and a remove that waits on its row would take a raised revision for a stream that came and went.
-const EVICTED = "revision = revision + case when state = 'disabled' then 0 else 1 end";
+export const EVICTED = "revision = revision + case when state = 'disabled' then 0 else 1 end";
 const gone = (param: 3 | 5) => `r.deleted_at is null and r.generation < s.generation and ($${String(param)}::text::boolean or r.missing_since < s.generation)`;
 const JOINED = 'r.connection_id = s.connection_id and r.stream = s.stream';
 // A changes pass learns nothing about deletions, and an incomplete one nothing sure: both leave a held one held.

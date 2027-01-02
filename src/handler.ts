@@ -110,8 +110,8 @@ export type Integrations = {
     /** Who removes it, for `onEvent`. */
     actor?: string }) => Promise<boolean>;
   markNeedsReauth: (connectionId: string, owner: Owner, reason?: ReauthReason, options?: { expectedVersion?: number }) => Promise<boolean>;
-  /** Everyone's connections, or those of one tenant, one after the other, for a job or a page of your own team. */
-  allConnections: (of?: { tenantId?: string }) => AsyncGenerator<Connection, void, undefined>;
+  /** Everyone's connections, or those of one tenant or one owner, one after the other, for a job or a page of your own team. */
+  allConnections: (of?: { tenantId?: string } | Owner) => AsyncGenerator<Connection, void, undefined>;
   /** Renews the sign-ins nobody used lately, before the provider ends them, and asks whether each key is still accepted. For a job that runs every day. */
   keepAlive: (options: KeepAliveOptions) => Promise<KeptAlive>;
   /**
@@ -192,6 +192,10 @@ export function integrations<const Entries extends readonly Entry[]>(config: Int
 export function integrations(config: IntegrationsConfig): Integrations {
   const { entries, baseUrl, store, keys, keySource, user, returnTo, onRevokeFailed, onEvent, onCall, webhooks, fetch } = config;
   const emit = (event: IntegrationEvent) => { observe(() => onEvent?.(event)); };
+  const revokeFailed = (error: unknown, provider: string, { tenantId, ownerId }: Owner, connectionId?: string) => {
+    onRevokeFailed(error);
+    emit({ type: 'revoke.failed', provider, ...connectionId !== undefined && { connectionId }, tenantId, ownerId, errorCode: errorCodeOf(error) });
+  };
   const base = URL.canParse(baseUrl) ? new URL(baseUrl) : null;
   const path = base?.pathname === '/' ? '' : base?.pathname ?? '';
   if (!base || `${base.origin}${path}` !== baseUrl || path.endsWith('/')
@@ -373,8 +377,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
         values: pending.values, callback: params, onRevokeFailed: error => { failedRevokes.push(error); }, ...signInOptions(entry, ref) });
     } catch (error) { done = { refused: error }; }
     for (const error of failedRevokes) {
-      onRevokeFailed(error);
-      emit({ type: 'revoke.failed', provider: entry.id, tenantId: owner.tenantId, ownerId: owner.ownerId, errorCode: errorCodeOf(error) });
+      revokeFailed(error, entry.id, owner);
     }
     if (!('refused' in done)) {
       const saved = await save(owner, entry, done, pending.reconnectId);
@@ -383,8 +386,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       if (auth.kind === 'oauth2' && !auth.reusesGrant && entry.revoke !== undefined) {
         const failed = await revokeWithBudget(entry, done.values, ref, () => Promise.resolve(done.secret as Grant));
         if (failed) {
-          onRevokeFailed(failed.error);
-          emit({ type: 'revoke.failed', provider: entry.id, tenantId: owner.tenantId, ownerId: owner.ownerId, errorCode: errorCodeOf(failed.error) });
+          revokeFailed(failed.error, entry.id, owner);
         }
       }
       return land('error', saved.error);
@@ -613,9 +615,14 @@ export function integrations(config: IntegrationsConfig): Integrations {
       after = last.id;
     }
   }
-  async function* allConnections(of: { tenantId?: string } = {}): AsyncGenerator<Connection, void, undefined> {
-    if ('tenantId' in of) requireId(of.tenantId, 'tenant_invalid');
+  async function* allConnections(of: { tenantId?: string } | Owner = {}): AsyncGenerator<Connection, void, undefined> {
     const { tenantId } = of;
+    if ('tenantId' in of || 'ownerId' in of) requireId(tenantId, 'tenant_invalid');
+    if ('ownerId' in of) {
+      requireId(of.ownerId, 'owner_invalid');
+      yield* await connections.list(of.tenantId, of.ownerId);
+      return;
+    }
     for await (const page of pagesAfter(null, tenantId)) yield* page.filter(row => tenantId === undefined || row.tenantId === tenantId);
   }
 
@@ -723,8 +730,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
       : provider?.revoke === undefined ? null : await revokeWithBudget(provider, row.values, { tenantId: row.tenantId, ownerId: row.ownerId, connectionId }, async () => await vault.open(kept.tenantId, row.id, kept.sealed) as Grant);
     const removed = await connections.remove(connectionId, owner.tenantId, owner.ownerId, { expectedVersion: kept.version });
     if (failed) {
-      onRevokeFailed(failed.error);
-      emit({ type: 'revoke.failed', provider: row.provider, connectionId, tenantId: row.tenantId, ownerId: row.ownerId, errorCode: errorCodeOf(failed.error) });
+      revokeFailed(failed.error, row.provider, row, connectionId);
     }
     if (removed) emit({ type: 'connection.disconnected', provider: row.provider, connectionId, tenantId: owner.tenantId, ownerId: owner.ownerId, actor, deauthorized: false });
     return !removed && await owned(connectionId, owner) ? 'changed' : removed;
