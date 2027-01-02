@@ -1,0 +1,28 @@
+import { context, SpanKind, SpanStatusCode, trace, type Tracer } from '@opentelemetry/api';
+import type { CallEvent } from './client.js';
+import type { ConnectionCall } from './handler.js';
+
+/**
+ * For `onCall` of `integrations()` or of `client()`: a span for each call to a provider, and under it one for each request the call took. They are part of the
+ * trace the call was made in. Needs `@opentelemetry/api`.
+ */
+export function callSpans(tracer: Tracer = trace.getTracer('0-integrations')): (call: CallEvent & Partial<ConnectionCall>) => void {
+  return ({ provider, operation, method, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose }) => {
+    const call = tracer.startSpan(`${provider} ${operation ?? purpose ?? 'call'}`, { startTime: startedAt, attributes: {
+      'integrations.provider': provider, 'integrations.operation': operation ?? undefined, 'integrations.purpose': purpose, 'integrations.connection_id': connectionId ?? undefined,
+      'integrations.tenant_id': tenantId, 'integrations.owner_id': ownerId, 'integrations.request_id': requestId ?? undefined,
+      'integrations.error_detail': detail ?? undefined, 'error.type': errorCode ?? undefined } });
+    const within = trace.setSpan(context.active(), call);
+    for (const [at, { host, startedAt: sentAt, durationMs: took, status }] of requests.entries()) {
+      const { hostname, port } = new URL(`https://${host}`), failed = status === null || status >= 400;
+      const request = tracer.startSpan(path === null ? method : `${method} ${path}`, { kind: SpanKind.CLIENT, startTime: sentAt, attributes: {
+        'http.request.method': method, 'server.address': hostname, 'server.port': Number(port || 443), 'url.template': path ?? undefined,
+        'http.response.status_code': status ?? undefined, 'http.request.resend_count': at === 0 ? undefined : at,
+        'error.type': failed ? status === null ? 'no_answer' : String(status) : undefined } }, within);
+      if (failed) request.setStatus({ code: SpanStatusCode.ERROR });
+      request.end(sentAt + took);
+    }
+    if (errorCode !== null) call.setStatus({ code: SpanStatusCode.ERROR, message: errorCode });
+    call.end(startedAt + durationMs);
+  };
+}

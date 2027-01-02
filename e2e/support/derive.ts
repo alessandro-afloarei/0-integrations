@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, inject, vi } from 'vitest';
 import type { Entry, Operation, Shape } from '0-integrations/catalogue';
-import { integrations, type Delivery, type IntegrationEvent, type IntegrationsConfig, type Owner } from '0-integrations/handler';
+import { integrations, type ConnectionCall, type Delivery, type IntegrationEvent, type IntegrationsConfig, type Owner } from '0-integrations/handler';
 import { postgresKeys, postgresStore } from '0-integrations/postgres';
 import { ProviderForm } from '0-integrations/react';
 import { redisKeys } from '0-integrations/redis';
@@ -41,7 +41,8 @@ function storage(url = inject('databaseUrl')) {
 }
 
 export async function openApp(world: World, entries: readonly Entry[], options: { webhookSecrets?: Readonly<Record<string, string | readonly string[]>>;
-  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource; databaseUrl?: string } = {}) {
+  values?: Readonly<Record<string, string>>; appKey?: string; onDelivery?: (delivery: Delivery) => Promise<void>; keysOnRedis?: boolean; keySource?: KeySource; databaseUrl?: string;
+  onCall?: (call: ConnectionCall) => void } = {}) {
   const { webhookSecrets = {}, values, appKey = KIT_APP_KEY, onDelivery, keysOnRedis = false } = options;
   const oauth = Object.fromEntries(entries.filter(entry => entry.auth[0].kind === 'oauth2')
     .map(entry => [entry.id, { client: OAUTH_CLIENT, values: values ?? (entry.http.host === '*' ? kitValues(entry) : {}) }]));
@@ -56,7 +57,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
   const prefix = `${randomUUID()}:`;
   const added: [key: string, value: string][] = [];
   const deliveries: Delivery[] = [];
-  const events: IntegrationEvent[] = [];
+  const events: IntegrationEvent[] = [], calls: ConnectionCall[] = [];
   const revokeFailures: unknown[] = [];
   const errors: unknown[] = [];
   const origins: string[] = [];
@@ -79,6 +80,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     },
     onRevokeFailed: error => { revokeFailures.push(error); },
     onEvent: event => { events.push(event); },
+    onCall: call => { calls.push(call); options.onCall?.(call); },
     webhooks: { secrets: webhookSecrets, onDelivery: async delivery => { deliveries.push(delivery); await onDelivery?.(delivery); } },
     fetch: world.fetch };
   listener = referenceApp(config, error => { errors.push(error); });
@@ -102,7 +104,7 @@ export async function openApp(world: World, entries: readonly Entry[], options: 
     headers.set(KIT_USER, `${owner.tenantId}:${owner.ownerId}`);
     return fetch(input, { ...init, headers });
   };
-  return { url, owner, base: `${url}/integrations`, page, store: config.store, keys: config.keys, keySource: config.keySource, added, deliveries, events, revokeFailures, errors, origins, answers, raw, fetch, send,
+  return { url, owner, base: `${url}/integrations`, page, store: config.store, keys: config.keys, keySource: config.keySource, added, deliveries, events, calls, revokeFailures, errors, origins, answers, raw, fetch, send,
     jobs: integrations(config),
     async close() {
       server.closeAllConnections();

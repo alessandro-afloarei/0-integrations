@@ -96,6 +96,11 @@ export class ResultBlocked extends Error {
 /** @internal The errors a call can end with that say what became of it. */
 export const hasOutcome = (error: unknown): error is ProviderHttpError | GrantRevoked | RefreshBusy | SecretUnavailable | ConnectRequired =>
   error instanceof ProviderHttpError || error instanceof GrantRevoked || error instanceof RefreshBusy || error instanceof SecretUnavailable || error instanceof ConnectRequired;
+const PROVIDER_CODES: readonly string[] = ['rejected', 'rate_limited', 'unavailable', 'not_found', 'request_failed', 'invalid_response'] satisfies ProviderErrorCode[];
+export type FailureCode = ProviderErrorCode | 'grant_revoked' | 'refresh_busy' | 'secret_unavailable' | 'unknown';
+/** @internal The code of an error for a report, which holds no other text: an app's own callback can throw one with a code of its making. */
+export const failureCode = (error: unknown): FailureCode => (error instanceof ProviderHttpError ? PROVIDER_CODES.includes(error.code) ? error.code : 'unknown'
+  : error instanceof GrantRevoked ? 'grant_revoked' : error instanceof RefreshBusy ? 'refresh_busy' : error instanceof SecretUnavailable ? 'secret_unavailable' : 'unknown');
 /** @internal What an error from outside the call, such as that of a token's renewal, is to the call. It may be another call's too, so it is left as it is and is the cause. */
 export function withOutcome(error: unknown, outcome: Outcome): unknown {
   if (!hasOutcome(error) || error.outcome === outcome) return error;

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- **Every call to a provider can be seen, with each of its tries.** `integrations` and `client` take `onCall`, told of each call once it has ended: whose connection it was, the operation, each request it took, how each was
+  answered and how long it took, and never what was sent or answered. `callSpans` in `0-integrations/opentelemetry` puts them in your traces. See the [guide](docs/modules/opentelemetry.md).
 - **Assistants that register themselves can sign people in, and each caller can send only so many requests.** `mcpAuthServer` takes `registration`, the addresses such an assistant may send a person back to, and `caller`,
   who a request comes from, for a limit of ten a second. Both are off until you set them. See the [guide](docs/modules/mcp-auth-server.md#assistants-that-register-themselves).
 - **A person can end an assistant's sign-in, and the page that asks them is in your look and their language.** `mcpAuthServer` has `signOut(subject, client)`, which takes effect at the assistant's next request, a `/revoke`

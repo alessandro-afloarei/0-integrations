@@ -77,6 +77,10 @@
       "types": "./dist/events.d.ts",
       "default": "./dist/events.js"
     },
+    "./opentelemetry": {
+      "types": "./dist/opentelemetry.d.ts",
+      "default": "./dist/opentelemetry.js"
+    },
     "./mcp": {
       "types": "./dist/mcp.d.ts",
       "default": "./dist/mcp.js"
@@ -308,6 +312,9 @@
     "@electric-sql/pglite": "^0.5.16",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.2.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -327,10 +334,14 @@
   },
   "peerDependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
+    "@opentelemetry/api": "^1.0.0",
     "react": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/server": {
+      "optional": true
+    },
+    "@opentelemetry/api": {
       "optional": true
     },
     "react": {

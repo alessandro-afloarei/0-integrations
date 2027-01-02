@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { Call, Entry, Method, Path, Values } from './catalogue.js';
 import { paceMs, type PaceAsk } from './credentials.js';
-import { GrantRevoked, hasOutcome, maybeDone, ProviderHttpError, withOutcome, type Outcome } from './errors.js';
+import { failureCode, GrantRevoked, hasOutcome, maybeDone, ProviderHttpError, withOutcome, type FailureCode, type Outcome } from './errors.js';
 import { blockedHost, guardedFetch, refusal, refused } from './guard.js';
 import { backoffMs, classify, codeOf, declaredLimit, declaredWait, DEFAULT_MAX_WAIT_MS, emptyAnswers, foreignAnswers, repeatedAnswers, requestIdOf, responseJson, retryPolicy, sentWith } from './http-response.js';
 import { decodings, normal } from './normal.js';
@@ -26,6 +26,33 @@ export type ProviderResponse = { status: number; headers: Headers; data: unknown
 /** `write`: what the entry says is a write, also where it is a `GET`, such as a lookup that is paid for. */
 export type CallOptions = RequestOptions & { write?: boolean; parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
+/** One request of a call. `durationMs` is the time until the answer began, and `status` is null where none came. */
+export type CallRequest = { host: string; startedAt: number; durationMs: number; status: number | null };
+/**
+ * A call to a provider that has ended, with every request it took: each try, each redirect it followed, and the repeat with a renewed token.
+ * It names the call and never holds what was sent or answered. Times are milliseconds since 1970.
+ */
+export type CallEvent = {
+  provider: string;
+  /** The entry's name for the call, such as `contacts.list`, or null for a raw one. */
+  operation: string | null;
+  method: Method;
+  /** The path as the entry declares it, such as `/contacts/{id}`, or null for a raw call, whose path may name a person. */
+  path: string | null;
+  startedAt: number;
+  /** From asking for the token to the end of the answer, with every wait between. */
+  durationMs: number;
+  status: number | null;
+  errorCode: FailureCode | null;
+  /** The provider's own code for the error, where the entry says which field has it. */
+  detail: string | null;
+  requestId: string | null;
+  requests: readonly CallRequest[];
+};
+/** What the entry says of the call. `mayMiss`: a 404 is an answer, and no failure. */
+type About = { operation: string; path: string | null; mayMiss: boolean };
+type Target = { url?: string | undefined; about?: About | undefined };
+
 export function callRequest(call: Call, extra: CallOptions & { variables?: Values } = {}): [path: string, options: CallOptions] {
   const { variables = {}, ...options } = extra;
   return call.graphql === undefined
@@ -43,7 +70,7 @@ export type HttpClient = {
   readonly credentialQuery: readonly string[];
   readonly route: { headers: Record<string, string>; url: string };
   once(): HttpClient;
-  at(url: string): HttpClient;
+  at(url: string | undefined, about?: About): HttpClient;
 };
 
 const TEXT = new TextDecoder();
@@ -69,6 +96,10 @@ export const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>(res
   const timer = setTimeout(done, ms);
   signal?.addEventListener('abort', done, { once: true });
 });
+/** @internal Calls an app's observer, whose own failure is not to end what it is told of. */
+export const observe = (call: () => unknown) => {
+  try { void Promise.resolve(call()).catch(() => undefined); } catch { /* the app's own failure */ }
+};
 // Once the call is aborted the store's answer no longer matters: this ends with 0, and the caller checks its signal.
 const unlessAborted = (answer: Promise<number>, signal?: AbortSignal) => new Promise<number>((resolve, reject) => {
   const stop = () => { resolve(0); };
@@ -154,7 +185,7 @@ type Held = { mostMs: number; unstatedMs: number };
 type Policy = ReturnType<typeof retryPolicy> & { refusedOnly: boolean; acceptMs: number; held: Held };
 // One call can be many requests: tried again, sent on by a redirect, sent anew with a renewed token. `unsure` once any of them may have been done, and no later one undoes that.
 // `shown` is what they sent as credentials, which an answer to a later one may still name, and `answer` the headers of the last one, while its body is read.
-type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined };
+type Progress = { sent: boolean; unsure: boolean; shown: () => readonly string[]; answer?: ProviderResponse | undefined; requests: CallRequest[] };
 
 const signatureForms = (value: string) => {
   const rest = value.slice(value.indexOf(' ') + 1);
@@ -409,6 +440,28 @@ export type HttpOptions = {
   minIntervalMs?: number | undefined; timeoutMs?: number | undefined; retry?: RetryOptions | undefined;
   foreignFetch?: typeof fetch | undefined; beforeRequest?: ((url: URL) => void | Promise<void>) | undefined;
   pace?: ((ask: PaceAsk) => Promise<number>) | undefined;
+  /** Told of each call once it has ended. What it throws is ignored. */
+  onCall?: ((call: CallEvent) => void | Promise<void>) | undefined;
+};
+
+const msSince = (time: number) => Math.max(0, Date.now() - time);
+/** @internal A `fetch` that reports each request as a call of its own, for those the engine makes to sign in. */
+export const reporting = (entry: Entry, fetch: typeof globalThis.fetch, onCall: (call: CallEvent) => void): typeof globalThis.fetch => async (input, init) => {
+  const { host } = new URL(input instanceof Request ? input.url : input), method = (init?.method ?? (input instanceof Request ? input.method : 'GET')) as Method;
+  const startedAt = Date.now();
+  const report = (status: number | null, error: unknown) => {
+    const durationMs = msSince(startedAt);
+    onCall({ provider: entry.id, operation: null, method, path: null, startedAt, durationMs, status, errorCode: error === null ? null : failureCode(error), detail: null, requestId: null,
+      requests: [{ host, startedAt, durationMs, status }] });
+  };
+  try {
+    const response = await fetch(input, init);
+    report(response.status, classify({ http: entry.http }, { status: response.status, headers: response.headers, data: undefined }));
+    return response;
+  } catch (error) {
+    report(null, hasOutcome(error) ? error : unavailable('unknown'));
+    throw error;
+  }
 };
 
 const within = (value: number | undefined, most: number) => value === undefined || (Number.isSafeInteger(value) && value >= 0 && value <= most);
@@ -489,6 +542,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       let invalid = false;
       let sent = false as boolean;
       let kept: Response | undefined;
+      const tried: CallRequest = { host: url.host, startedAt: Date.now(), durationMs: 0, status: null };
       const clear = () => { clearTimeout(timer); timer = undefined; };
       // A body being read is locked, and cancelling it only rejects: the reader ends it.
       const release = () => { if (kept?.body?.locked === false) void kept.body.cancel().catch(() => undefined); kept = undefined; };
@@ -499,6 +553,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         const fetched = Promise.resolve().then(() => {
           if (combined.aborted) throw unavailable('not_sent');
           sent = progress.sent = true;
+          progress.requests.push(tried);
           return fetch(req);
         }).then(raw => {
           if (ended && Object.prototype.toString.call(raw) === '[object Response]') void raw.body?.cancel().catch(() => undefined);
@@ -507,12 +562,13 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
         fetched.catch(() => undefined);
         const raw = await Promise.race([fetched, new Promise<never>((_, reject) => {
           timer = setTimeout(() => { ended = true; attempt.abort(new DOMException('timeout', 'TimeoutError')); reject(new DOMException('timeout', 'TimeoutError')); }, timeoutMs);
-        })]);
+        })]).finally(() => { tried.durationMs = msSince(tried.startedAt); });
         clear();
         if (Object.prototype.toString.call(raw) !== '[object Response]') { invalid = true; throw new ProviderHttpError('invalid_response', null); }
         kept = raw;
         if (method === 'HEAD') release();
         ({ status, headers: respHeaders } = raw);
+        tried.status = status;
         progress.unsure ||= maybeDone(status);
         progress.answer = { status, headers: respHeaders, data: undefined };
         try {
@@ -656,7 +712,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
 
   const appSide = () => ({ values: readValues(entry, input.values), appHeaders: Object.entries(input.headers ?? {}) });
 
-  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), named?: string, download = false, link?: Path | true): Promise<ProviderResponse> => {
+  const request = async (path: string, call: CallOptions = {}, { values, appHeaders } = appSide(), { url: named, about }: Target = {}, download = false, link?: Path | true): Promise<ProviderResponse> => {
     const { method = 'GET', query = {}, headers: own = {}, idempotent, write = !bodiless(method), signal, json, form, parts, file } = call, policy = chosen(call.retry);
     const home = named === undefined ? based(values) : homeOf(entry, named);
     const url = callUrl(entry, home, path === '' && home.slash ? '/' : path, query);
@@ -681,7 +737,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       headers.set('x-amz-content-sha256', sha256(typeof body === 'string' ? body : ''));
     }
     if (named === undefined) base ??= home;
-    const progress: Progress = { sent: false, unsure: false, shown: () => [] };
+    const progress: Progress = { sent: false, unsure: false, shown: () => [], requests: [] };
     // An upload is not sent again, nor what the caller says must not be.
     const once = idempotent === false || body instanceof Blob;
     const prepared = { method, headers, body, retry: { ...policy, ...once && { limit: 0 }, refusedOnly: write && idempotent !== true, ...shares(call.retry) }, signal, download: download && link === undefined, appKey, link, progress };
@@ -693,6 +749,16 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       progress.answer = undefined;
       throw withOutcome(error, progress.unsure ? 'unknown' : progress.sent ? 'refused' : 'not_sent');
     });
+    const startedAt = Date.now();
+    const report = (error: unknown, response?: ProviderResponse) => {
+      const { onCall } = input;
+      if (!onCall) return;
+      const known = error instanceof ProviderHttpError ? error : undefined, missed = about?.mayMiss === true && known?.code === 'not_found';
+      observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
+        status: response?.status ?? known?.status ?? null, errorCode: error === null || missed ? null : failureCode(error),
+        detail: missed ? null : known?.detail ?? (error instanceof GrantRevoked ? error.detail : null), requestId: response ? requestIdOf(response) : known?.requestId ?? null,
+        requests: progress.requests }));
+    };
     try {
       let used = await token();
       let response = await sendAs(used.token);
@@ -706,30 +772,32 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       }
       if (progress.unsure) repeatedAnswers.add(response);
       if (used.revoked && entry.errors?.revoked && classify(entry, response) instanceof GrantRevoked) await used.revoked();
+      report(classify(entry, response), response);
       return response;
     } catch (error) {
       // One made for this call is still what it was: the guard's refusal, or a limit with its own wait.
       if (progress.unsure && hasOutcome(error) && error.outcome !== 'unknown') Object.assign(error, { outcome: 'unknown' });
       if (progress.answer && error instanceof ProviderHttpError && error.requestId === null) Object.assign(error, { requestId: requestIdOf(sentWith(progress.answer, progress.shown())) });
+      report(error);
       throw error;
     }
   };
 
-  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, named?: string) => {
-    const response = await request(path, options, app, named);
+  const answer = async (path: string, options?: RequestOptions, app?: ReturnType<typeof appSide>, to?: Target) => {
+    const response = await request(path, options, app, to);
     return { data: responseJson(entry, response), headers: response.headers };
   };
   const hidden = credentialQuery(entry);
-  const view = (app?: ReturnType<typeof appSide>, named?: string): HttpClient => ({
-    get baseUrl() { return (named === undefined ? based((app ?? appSide()).values) : homeOf(entry, named)).url; },
+  const view = (app?: ReturnType<typeof appSide>, to: Target = {}): HttpClient => ({
+    get baseUrl() { return (to.url === undefined ? based((app ?? appSide()).values) : homeOf(entry, to.url)).url; },
     credentialQuery: hidden,
-    get route() { const { values } = app ?? appSide(); const home = named === undefined ? based(values) : homeOf(entry, named); return { headers: Object.fromEntries(filledHeaders(entry, values, beforeSave, 'client', 'app-key')), url: callUrl(entry, home, home.slash ? '/' : '', {}).href }; },
-    request: (path, options) => request(path, options, app, named),
-    download: (path, options, link) => request(path, options, app, named, true, link),
-    answer: (path, options) => answer(path, options, app, named),
-    async json(path, options) { return (await answer(path, options, app, named)).data; },
-    once: () => view(appSide(), named),
-    at: url => view(app, url),
+    get route() { const { values } = app ?? appSide(); const home = to.url === undefined ? based(values) : homeOf(entry, to.url); return { headers: Object.fromEntries(filledHeaders(entry, values, beforeSave, 'client', 'app-key')), url: callUrl(entry, home, home.slash ? '/' : '', {}).href }; },
+    request: (path, options) => request(path, options, app, to),
+    download: (path, options, link) => request(path, options, app, to, true, link),
+    answer: (path, options) => answer(path, options, app, to),
+    async json(path, options) { return (await answer(path, options, app, to)).data; },
+    once: () => view(appSide(), to),
+    at: (url, about) => view(app, { url, about }),
   });
   return view();
 }

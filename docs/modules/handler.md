@@ -55,6 +55,7 @@ Works on any Node 22+ Web-Request framework (Next.js Node runtime, Hono via `c.r
 | `returnTo` | `string` | Yes | Same-origin path starting with `/` (existing query kept except `connected`, `error`, `provider`, `field`). | `return_to_invalid` |
 | `onRevokeFailed` | `(error: unknown) => void` | Yes | Called when best-effort revoke fails during cleanup or `disconnect`. | — |
 | `onEvent` | `(event: IntegrationEvent) => void \| Promise<void>` | No | Structured lifecycle observer (`connection.*`, `token.*`, `webhook.*`, `revoke.failed`) with allowlisted error codes only; errors are isolated. | — |
+| `onCall` | `(call: ConnectionCall) => void \| Promise<void>` | No | Told of each call to a provider once it has ended, with every try it took ([`opentelemetry`](opentelemetry.md#without-opentelemetry-oncall)). Errors are ignored. | — |
 | `oauth` | `Record<id, { client, values? }>` | Per OAuth 2 entry | OAuth client credentials and app-pinned plain values. | `oauth_client_missing`, `oauth_value_missing` |
 | `appKeys` | `Record<id, string>` | If entry uses `{appKey}` | App-level API key issued by the provider. | — |
 | `webhooks` | `{ secrets, onDelivery }` | No | Per-entry webhook secrets (`string` or `readonly string[]` for rotation) and delivery callback. | — |

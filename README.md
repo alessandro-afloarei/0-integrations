@@ -159,6 +159,7 @@ These providers also ship a dedicated module and test fake (`0-integrations/<id>
 | [`webhooks`](docs/modules/webhooks.md) | Signature verification (HMAC, Ed25519, RSA, JWT, Standard Webhooks, Basic, token), dedupe IDs, challenges |
 | [`sync`](docs/modules/sync.md) | `syncWorker`, which keeps a copy of a connection's records in your Postgres, and `sync`, a resumable, lease-guarded paged read for background jobs ([Linear example](examples/linear-sync/store.ts)) |
 | [`events`](docs/modules/events.md) | `eventOutbox`, which sends the handler's and the worker's events to your own addresses as Standard Webhooks, retried for a day |
+| [`opentelemetry`](docs/modules/opentelemetry.md) | `callSpans`, which shows each call to a provider in your OpenTelemetry traces, with every try (optional peer dependency) |
 | [`paginate`](docs/modules/paginate.md) | Page walker with cursor-repeat protection |
 | [`catalogue`](docs/modules/catalogue.md) | `defineProvider`, `signInWith`, `withScopes`, and entry types |
 | [`screen`](docs/modules/screen.md) | Zero-dependency connect UI client and localized messages |

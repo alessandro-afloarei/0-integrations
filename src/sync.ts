@@ -3,7 +3,7 @@ import type { Misread } from './client.js';
 import type { WithLock } from './credentials.js';
 import { ProviderHttpError } from './errors.js';
 import type { Delivery, Integrations, Owner } from './handler.js';
-import { sleep } from './http.js';
+import { observe, sleep } from './http.js';
 import type { Checkpoint } from './paging.js';
 import type { Query } from './postgres.js';
 import { parseJson } from './rules.js';
@@ -109,9 +109,6 @@ export function syncWorker<Sources extends readonly Source[]>(config: {
   }
   const store = syncStore(query);
   const { enable, disable, remove, syncNow, wake, restart, confirm: confirmDeletions, status } = store;
-  const observe = (call: () => unknown) => {
-    try { void Promise.resolve(call()).catch(() => undefined); } catch { /* telemetry observer must not abort a sync */ }
-  };
   const emit = (event: SyncEvent) => { observe(() => onEvent?.(event)); };
   // Where an account's webhooks go and what they sign in with: the first secret, where the handler takes several. The provider shows it to the account,
   // so where the entry says which account a delivery names, it is the one made for this account, which lets in no delivery of another.
