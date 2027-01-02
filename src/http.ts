@@ -27,7 +27,7 @@ export type ProviderResponse = { status: number; headers: Headers; data: unknown
 export type CallOptions = RequestOptions & { write?: boolean; parts?: readonly (readonly [name: string, value: string | Blob])[]; file?: Blob };
 
 /** One request of a call. `durationMs` is the time until the answer began, and `status` is null where none came. */
-export type CallRequest = { host: string; startedAt: number; durationMs: number; status: number | null };
+export type CallRequest = { method: Method; host: string; startedAt: number; durationMs: number; status: number | null };
 /**
  * A call to a provider that has ended, with every request it took: each try, each redirect it followed, and the repeat with a renewed token.
  * It names the call and never holds what was sent or answered. Times are milliseconds since 1970.
@@ -42,6 +42,7 @@ export type CallEvent = {
   startedAt: number;
   /** From asking for the token to the end of the answer, with every wait between. */
   durationMs: number;
+  /** Of the last request. */
   status: number | null;
   /** `aborted`: the caller's own `signal` ended it. */
   errorCode: FailureCode | 'aborted' | null;
@@ -454,7 +455,7 @@ export const reporting = (entry: Entry, fetch: typeof globalThis.fetch, onCall: 
   const report = (status: number | null, errorCode: FailureCode | null) => {
     const durationMs = msSince(startedAt);
     observe(() => onCall({ provider: entry.id, operation: null, method, path: null, startedAt, durationMs, status, errorCode, detail: null, requestId: null,
-      requests: [{ host, startedAt, durationMs, status }] }));
+      requests: [{ method, host, startedAt, durationMs, status }] }));
   };
   try {
     const response = await fetch(input, init);
@@ -545,7 +546,7 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       let invalid = false;
       let sent = false as boolean;
       let kept: Response | undefined;
-      const tried: CallRequest = { host: url.host, startedAt: Date.now(), durationMs: 0, status: null };
+      const tried: CallRequest = { method, host: url.host, startedAt: Date.now(), durationMs: 0, status: null };
       const clear = () => { clearTimeout(timer); timer = undefined; };
       // A body being read is locked, and cancelling it only rejects: the reader ends it.
       const release = () => { if (kept?.body?.locked === false) void kept.body.cancel().catch(() => undefined); kept = undefined; };
@@ -759,12 +760,12 @@ export function createClient(entry: Entry, input: HttpOptions, beforeSave = fals
       const { onCall } = input;
       if (!onCall) return;
       const response = 'response' in ended ? ended.response : undefined, error = 'thrown' in ended ? ended.thrown : classify(entry, ended.response);
-      const known = error instanceof ProviderHttpError ? error : undefined, failure = about?.mayMiss === true && known?.code === 'not_found' ? null : error;
+      const failure = about?.mayMiss === true && error instanceof ProviderHttpError && error.code === 'not_found' ? null : error;
       const unreadable = response !== undefined && response.data === undefined && (needsJson === true || (about !== undefined && !(about.mayBeEmpty && emptyAnswers.has(response))));
       // The error of a renewal can be one the app's own token function made, whose texts nobody has checked.
       const told = renewalFailed ? null : failure;
       observe(() => onCall({ provider: entry.id, operation: about?.operation ?? null, method, path: about?.path ?? null, startedAt, durationMs: msSince(startedAt),
-        status: response?.status ?? known?.status ?? null, errorCode: failure === null ? unreadable ? 'invalid_response' : null : !response && signal?.aborted ? 'aborted' : failureCode(failure),
+        status: progress.requests.at(-1)?.status ?? null, errorCode: failure === null ? unreadable ? 'invalid_response' : null : !response && signal?.aborted ? 'aborted' : failureCode(failure),
         detail: told instanceof ProviderHttpError || told instanceof GrantRevoked ? told.detail : null, requestId: response ? requestIdOf(response) : told instanceof ProviderHttpError ? told.requestId : null,
         requests: progress.requests }));
     };

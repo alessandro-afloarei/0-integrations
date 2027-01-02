@@ -8,16 +8,17 @@ import type { ConnectionCall } from './handler.js';
  */
 export function callSpans(tracer: Tracer = trace.getTracer('0-integrations')): (call: CallEvent & Partial<ConnectionCall>) => void {
   // By OpenTelemetry's conventions a call that was given up on purpose is no error.
-  return ({ provider, operation, method, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose }) => {
+  return ({ provider, operation, path, startedAt, durationMs, errorCode, detail, requestId, requests, connectionId, tenantId, ownerId, purpose }) => {
     const aborted = errorCode === 'aborted', call = tracer.startSpan(`${provider} ${operation ?? purpose ?? 'call'}`, { startTime: startedAt, attributes: {
       'integrations.provider': provider, 'integrations.operation': operation ?? undefined, 'integrations.purpose': purpose, 'integrations.connection_id': connectionId ?? undefined,
       'integrations.tenant_id': tenantId, 'integrations.owner_id': ownerId, 'integrations.request_id': requestId ?? undefined,
       'integrations.error_detail': detail ?? undefined, 'integrations.aborted': aborted || undefined, 'error.type': aborted ? undefined : errorCode ?? undefined } });
     const within = trace.setSpan(context.active(), call);
-    for (const [at, { host, startedAt: sentAt, durationMs: took, status }] of requests.entries()) {
+    for (const [at, { method: sent, host, startedAt: sentAt, durationMs: took, status }] of requests.entries()) {
       const { hostname, port } = new URL(`https://${host}`), failed = status === null ? !aborted : status >= 400;
-      const request = tracer.startSpan(path === null ? method : `${method} ${path}`, { kind: SpanKind.CLIENT, startTime: sentAt, attributes: {
-        'http.request.method': method, 'server.address': hostname, 'server.port': Number(port || 443), 'url.template': path ?? undefined,
+      // What a redirect to another host asks for there is not the declared path.
+      const template = host === requests[0]?.host ? path : null, request = tracer.startSpan(template === null ? sent : `${sent} ${template}`, { kind: SpanKind.CLIENT, startTime: sentAt, attributes: {
+        'http.request.method': sent, 'server.address': hostname, 'server.port': Number(port || 443), 'url.template': template ?? undefined,
         'http.response.status_code': status ?? undefined, 'http.request.resend_count': at === 0 ? undefined : at,
         'error.type': failed ? status === null ? 'no_answer' : String(status) : undefined } }, within);
       if (failed) request.setStatus({ code: SpanStatusCode.ERROR });

@@ -49,6 +49,14 @@ test('one trace shows a call an app made: whose connection, what it asked, each 
   expect(JSON.stringify(spans.map(({ name, attributes }) => [name, attributes]))).not.toMatch(/contacts\/c1|kit-1|kit-good-key|kit-refresh|kit-secret/u);
 });
 
+test('a file that another host serves is shown as asked for there, under the call that led to it', () => {
+  const at = { startedAt: 1_767_312_000_000, durationMs: 5 };
+  callSpans(provider.getTracer('0-integrations'))({ ...at, provider: 'crm', operation: 'files.export', method: 'POST', path: '/exports', status: 200, errorCode: null, detail: null, requestId: null,
+    requests: [{ ...at, method: 'POST', host: 'api.crm.test', status: 302 }, { ...at, method: 'GET', host: 'files.test:8443', status: 200 }] });
+  expect(exporter.getFinishedSpans().map(({ name, attributes }) => [name, attributes['http.request.method'], attributes['server.address'], attributes['server.port'], attributes['url.template']])).toEqual([
+    ['POST /exports', 'POST', 'api.crm.test', 443, '/exports'], ['GET', 'GET', 'files.test', 8443, undefined], ['crm files.export', undefined, undefined, undefined, undefined]]);
+});
+
 test('a call that failed is marked with why, and outside any trace it begins one of its own', async () => {
   const world = await openWorld(), app = await openApp(world, [crm], { onCall: callSpans(provider.getTracer('0-integrations')) });
   onTestFinished(async () => { await app.close(); await world.close(); });

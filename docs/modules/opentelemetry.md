@@ -41,9 +41,9 @@ onCall: ({ provider, operation, status, errorCode, durationMs, requests, connect
 | `provider`, `operation` | The entry's id, and its name for the call, such as `contacts.get`. `operation` is `null` for a [raw call](client.md#raw-calls). |
 | `method`, `path` | `path` is as the entry declares it, `/contacts/{id}`, and `null` for a raw call. |
 | `startedAt`, `durationMs` | When the call began, in milliseconds since 1970, and how long it took, with every wait between its requests. |
-| `status` | The status of the last answer, or `null` when it ended without one. |
+| `status` | The status the last request was answered with, or `null` when it was not, or when nothing was sent. |
 | `errorCode`, `detail`, `requestId` | As on the [error](errors.md) the call ended with. `errorCode` is `null` for a call that worked, and for a `404` where the operation answers `null` for it. It is `aborted` when your own `signal` ended the call. When the token could not be renewed, `detail` and `requestId` are `null`. |
-| `requests` | Each request the call took, as `{ host, startedAt, durationMs, status }`: the tries, the redirects it followed, and the repeat with a renewed token. Empty when nothing was sent. `durationMs` is the time until the answer began. |
+| `requests` | Each request the call took, as `{ method, host, startedAt, durationMs, status }`: the tries, the redirects it followed, and the repeat with a renewed token. Empty when nothing was sent. `durationMs` is the time until the answer began. |
 | `connectionId`, `tenantId`, `ownerId` | Whose call it was. Only from `integrations`. `connectionId` is `null` while a connection is being made. |
 | `purpose` | Only from `integrations`: `call` for your own calls, `sign_in` for those the library makes to exchange, renew or give back a token and to ask whose account it is. Each of those is one request, judged by its status alone, without `detail` or `requestId`. |
 

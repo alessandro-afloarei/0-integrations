@@ -15,6 +15,7 @@ const crm = defineProvider({ id: 'crm', name: 'CRM', fields: [{ name: 'apiKey', 
     'contacts.list': { path: '/contacts', paging: 'cursor', records: 'items', result: { items: [{ id: 'string' }], 'next?': 'string' } },
     'contacts.add': { method: 'POST', path: '/contacts', params: { email: { in: 'body', type: 'string', required: true } }, result: { id: 'string' } },
     'contacts.touch': { method: 'POST', path: '/touch' },
+    'files.export': { method: 'POST', kind: 'read', path: '/exports', result: 'bytes' },
     'files.get': { path: '/files/{id}', params: { id: { in: 'path', type: 'string', required: true } }, result: 'bytes' },
   } });
 
@@ -31,7 +32,7 @@ test('a call is told of once, with every request it took', async () => {
   const before = Date.now(), { api, calls } = opened([json({}, 429), lost, json({ id: 'c1' }, 200, { 'x-request-id': 'req_3' })]);
   await api.contacts.get({ id: 'ana@example.com' });
   expect(calls).toEqual([{ provider: 'crm', operation: 'contacts.get', method: 'GET', path: '/contacts/{id}', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number,
-    status: 200, errorCode: null, detail: null, requestId: 'req_3', requests: [429, null, 200].map(status => ({ host: 'api.crm.test', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number, status })) }]);
+    status: 200, errorCode: null, detail: null, requestId: 'req_3', requests: [429, null, 200].map(status => ({ method: 'GET', host: 'api.crm.test', startedAt: expect.any(Number) as number, durationMs: expect.any(Number) as number, status })) }]);
   const [call] = calls, times = [before, call?.startedAt ?? 0, ...call?.requests.map(({ startedAt }) => startedAt) ?? [], Date.now()];
   expect(times).toEqual([...times].sort((a, b) => a - b));
 });
@@ -66,6 +67,12 @@ test('what an app\'s own token function throws is not passed on, only its code',
   }
 });
 
+test('a renewal that failed says nothing of the call itself', async () => {
+  const { api, calls } = opened([json({}, 401)], { token: (rejected?: string) => (rejected === undefined ? Promise.resolve('old') : Promise.reject(new ProviderHttpError('unavailable', 503))) });
+  await expect(api.contacts.add({ email: 'a' })).rejects.toThrow('unavailable');
+  expect(calls.map(({ status, errorCode }) => [status, errorCode])).toEqual([[401, 'unavailable']]);
+});
+
 test('each page of a list is a call, and its bookmark is that of a list nobody watches', async () => {
   const bookmarks = async (watched: boolean) => {
     const answers = [json({ items: [{ id: 'c1' }], next: 'p2' }), json({ items: [{ id: 'c2' }] })], found: unknown[] = [];
@@ -86,6 +93,9 @@ test('neither what was sent nor what was answered is in it', async () => {
   await (await api.files.get({ id: 'payslip' })).text();
   expect(calls.map(({ operation, path, requests }) => [operation, path, requests.map(({ host }) => host)])).toEqual([['contacts.add', '/contacts', ['api.crm.test']],
     [null, null, ['api.crm.test']], ['files.get', '/files/{id}', ['api.crm.test', 'files.test']]]);
+  const redirected = opened([json({}, 302, { location: 'https://files.test/signed' }), () => new Response('bytes')]);
+  await redirected.api.files.export();
+  expect(redirected.calls.map(({ method, requests }) => [method, requests.map(request => `${request.method} ${request.host}`)])).toEqual([['POST', ['POST api.crm.test', 'GET files.test']]]);
   expect(JSON.stringify(calls)).not.toMatch(/secret-key|ana@|90000|555|note-to-self|signed|abc|payslip/u);
 });
 
