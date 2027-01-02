@@ -47,7 +47,7 @@ Apply [`postgres-010.sql`](postgres.md#migrations) first. It adds `integrations.
   await trail.add({ tenantId: owner.tenantId, ownerId: owner.ownerId, actor: `user:${userId}`, action: 'sync.enabled', connectionId, provider: 'hubspot', operation: 'contacts' });
   ```
 
-- **`flush()`** writes the reads counted so far. Call it before a process ends, and at the end of a serverless request, or give `holdMs: 0` to write each read at once. `holdMs` is how long reads are counted, in milliseconds, up to an hour.
+- **`flush()`** writes the reads counted so far, and waits for every entry that is being written. Call it before a process ends, and at the end of a serverless request, or give `holdMs: 0` to write each read at once. `holdMs` is how long reads are counted, in milliseconds, up to an hour.
 - **`onError(error, lost)`** gets the entries that could not be written, so that you can keep them elsewhere.
 
 ## Keep it from being changed

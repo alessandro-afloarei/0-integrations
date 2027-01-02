@@ -94,6 +94,23 @@ describe('who did what, on a real Postgres', { timeout: 30_000 }, () => {
     expect((await trail.list(owner.tenantId, { limit: 1 }))[0]?.operation).toBe('kind.999');
   });
 
+  test('a flush waits for what is being written already, whoever began it', async () => {
+    await settled();
+    const order: string[] = [], going: (() => void)[] = [];
+    const slow = trailOf({ holdMs: 0, query: async (text, params) => { await new Promise<void>(resolve => { going.push(resolve); }); const rows = await world.query(text, params); order.push('written'); return rows; } });
+    const all = [slow.onCall(callOf({ operation: 'slow.read' })), slow.onCall(callOf({ kind: 'write', operation: 'slow.write' })), slow.flush().then(() => { order.push('flushed'); })];
+    await expect.poll(() => going.length).toBe(2);
+    for (const go of going) go();
+    await Promise.all(all);
+    expect(order).toEqual(['written', 'written', 'flushed']);
+    // One that fails is no reason to fail a flush.
+    const broken = trailOf({ query: () => Promise.reject(new Error('connection lost')) });
+    void broken.onCall(callOf({ kind: 'write' }));
+    await expect(broken.flush()).resolves.toBeUndefined();
+    expect(errors).toHaveLength(1);
+    errors.length = 0;
+  });
+
   test('a page follows the one before, and a filter and a tenant leave out the rest', async () => {
     await settled();
     await world.sql`truncate integrations.audit`;
