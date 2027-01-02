@@ -9,6 +9,7 @@ create table if not exists integrations.problems (
   cause         text not null,
   streams       jsonb not null default '[]',  -- the synced streams that are in trouble for it
   operations    jsonb not null default '[]',  -- the calls of the app that failed for it
+  stored        boolean not null default false,  -- the connection was in integrations.connections, so the problem goes when it does
   times         integer not null default 0,
   detail        text,
   opened_at     timestamptz,

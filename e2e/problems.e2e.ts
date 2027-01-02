@@ -192,15 +192,60 @@ describe('what is broken right now, on a real Postgres', { timeout: 30_000 }, ()
   });
 
   test('a long outage does not write the same thing for every call', async () => {
-    let writes = 0;
-    const counting = listOf((text, params) => { writes += Number(text.includes('insert into')); return world.query(text, params); }), down = callOf({ status: 503, errorCode: 'unavailable' });
-    for (let n = 0; n < 50; n++) await counting.onCall(down);
-    expect(writes).toBe(5);
-    await counting.onCall({ ...down, operation: 'deals.get' });
-    expect([writes, (await problems.list(owner))[0]?.operations]).toEqual([6, ['deals.list', 'deals.get']]);
-    await counting.onCall(callOf({}));
-    await counting.onCall(down);
-    expect([writes, await problems.list(owner)]).toEqual([7, []]);
+    const down = callOf({ status: 503, errorCode: 'unavailable' }), written = async () => (await world.sql<{ times: number }[]>`select times from integrations.problems where closed_at is null`).map(({ times }) => times);
+    for (let n = 0; n < 50; n++) await problems.onCall(down);
+    expect(await written()).toEqual([5]);
+    await problems.onCall({ ...down, operation: 'deals.get' });
+    expect([await written(), (await problems.list(owner))[0]?.operations]).toEqual([[6], ['deals.list', 'deals.get']]);
+    await problems.onCall(callOf({}));
+    await problems.onCall(down);
+    expect([await written(), await problems.list(owner)]).toEqual([[1], []]);
+  });
+
+  test('a failure that comes after another process closed the problem opens it again', async () => {
+    const other = listOf(world.query), refused = callOf({ status: 403, errorCode: 'rejected' });
+    await problems.onCall(refused);
+    await other.onCall(callOf({}));
+    expect(await problems.list(owner)).toEqual([]);
+    await problems.onCall(refused);
+    expect(await problems.list(owner)).toMatchObject([{ cause: 'access_denied', operations: ['deals.list'] }]);
+  });
+
+  test('the fifth failure and a call that works, at the same moment, never leave a problem that nothing ends', async () => {
+    const down = callOf({ status: 503, errorCode: 'unavailable' });
+    for (let round = 0; round < 16; round++) {
+      const other = listOf(world.query);
+      await world.sql`truncate integrations.problems`;
+      told.length = 0;
+      for (let n = 0; n < 4; n++) await problems.onCall(down);
+      // Both wait for the row, and go on in the order they came.
+      const holding = await world.sql.reserve();
+      await holding`begin`;
+      await holding`select from integrations.problems for update`;
+      const waiting = (count: number) => expect.poll(async () => (await world.sql`select from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).length).toBe(count);
+      const [first, second] = round % 2 === 0 ? [() => problems.onCall(down), () => other.onCall(callOf({}))] : [() => other.onCall(callOf({})), () => problems.onCall(down)];
+      const both = [first()];
+      await waiting(1);
+      both.push(second());
+      await waiting(2);
+      await holding`commit`;
+      holding.release();
+      await Promise.all(both);
+      const [open] = await world.sql<{ opened: boolean; times: number }[]>`select opened_at is not null as opened, times from integrations.problems where closed_at is null`;
+      expect([undefined, { opened: false, times: 1 }]).toContainEqual(open);
+      expect(heard()).toEqual(open ? [] : ['problem.opened provider_unavailable', 'problem.closed provider_unavailable']);
+    }
+  });
+
+  test('a connection that went while nobody was told takes the problems of its calls with it', async () => {
+    await problems.onCall(callOf({ status: 403, errorCode: 'rejected' }));
+    // One of a store elsewhere has no row here, and stays until it is told of.
+    await problems.onCall(callOf({ connectionId: 'elsewhere', status: 403, errorCode: 'rejected' }));
+    expect(await problems.listAll()).toHaveLength(2);
+    await world.sql`delete from integrations.connections where id = ${connectionId}`;
+    expect((await problems.listAll()).map(problem => problem.connectionId)).toEqual(['elsewhere']);
+    await problems.onEvent({ type: 'connection.disconnected', provider: 'crm', connectionId: 'elsewhere', ...owner });
+    expect(await problems.listAll()).toEqual([]);
   });
 
   test('a database that fails is told of, and never throws into the call or the worker', async () => {

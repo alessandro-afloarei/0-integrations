@@ -57,5 +57,5 @@ const mine = (await problems.list({ tenantId, ownerId })).filter(({ actor }) => 
 - **It needs Postgres**, as the sync worker does. Connections kept in [a store of your own](handler.md#your-own-store) are not looked at: a sign-in that has ended then shows once a synced stream waits for it.
 - **Only a `403` counts as missing access.** Some providers say so with another status, and the call then fails with no problem opened.
 - **A refused argument is no problem** of the connection, and neither are webhooks that fail: those go to your own error reporting.
-- **Failed calls write to your database:** each one until the problem is open, then at most one every half minute for each operation and process, and the first that works again. Other calls cost no query, apart from one every half minute in each process.
+- **Each failed call that counts costs a query,** and so does the first that works after it. Once the problem is open, it is written at most once a minute. Other calls cost no query, apart from one every half minute in each process.
 - **Problems that are over stay** in the table with `closed_at`. Delete them when you like: `delete from integrations.problems where closed_at < now() - interval '90 days'`.

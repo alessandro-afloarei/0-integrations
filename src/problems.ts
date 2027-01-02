@@ -27,21 +27,21 @@ const ACTORS: Record<ProblemCause, ProblemActor> = { reconnect_needed: 'customer
 // A refusal of access is one at once: the next call will be refused too, and another that works says nothing of it.
 const IN_A_ROW = 5, PASSING: readonly ProblemCause[] = ['provider_unavailable', 'rate_limited'];
 const IS_PASSING = `cause in (${PASSING.map(cause => `'${cause}'`).join()})`;
-// How long a process goes by what it last read or wrote of the open problems. A call that works may end one that another process has found.
-const KNOWN_MS = 30_000;
+// How long a process goes by what it last read of the open problems. A call that works may end one that another process has found.
+const KNOWN_MS = 30_000, MAX_DETAILS = 1000;
 
 type Row = { connection_id: string; tenant_id: string; owner_id: string; provider: string; cause: ProblemCause; streams: string[]; operations: string[]; detail: string | null;
   opened_at: Time | null; last_seen_at: Time; closed_at: Time | null };
-type Known = { cause: ProblemCause; operations: readonly string[]; open: boolean; at: number };
+type Known = Pick<Row, 'cause' | 'operations'>;
 type Scope = { connectionId?: string | undefined; tenantId?: string | undefined; ownerId?: string | undefined };
 
 const problemOf = (row: Row): Problem => ({ connectionId: row.connection_id, tenantId: row.tenant_id, ownerId: row.owner_id, provider: row.provider, cause: row.cause, actor: ACTORS[row.cause],
   streams: row.streams, operations: row.operations, detail: row.detail, since: iso(row.opened_at ?? row.last_seen_at), lastSeenAt: iso(row.last_seen_at), closedAt: row.closed_at && iso(row.closed_at) });
-const knownOf = ({ cause, operations, opened_at }: Pick<Row, 'cause' | 'operations' | 'opened_at'>): Known => ({ cause, operations, open: opened_at !== null, at: performance.now() });
 
 const causeOf = ({ errorCode, status }: ConnectionCall): ProblemCause | null => (errorCode === 'rejected' && status === 403 ? 'access_denied'
   : errorCode === 'rate_limited' ? 'rate_limited' : errorCode === 'unavailable' ? 'provider_unavailable' : null);
 
+const GONE = 'p.stored and not exists (select from integrations.connections c where c.id = p.connection_id)';
 const IN_SCOPE = (of: string) => `($1::text is null or ${of}connection_id = $1) and ($2::text is null or ${of}tenant_id = $2) and ($3::text is null or ${of}owner_id = $3)`;
 
 /**
@@ -68,9 +68,9 @@ export function problemList(config: { query: Query;
   const knownFor = async (connectionId: string): Promise<readonly Known[]> => {
     if (performance.now() - readAt > KNOWN_MS) {
       await (reading ??= (async () => {
-        const rows = await ask('select connection_id, cause, operations, opened_at from integrations.problems where closed_at is null', []);
+        const rows = await ask('select connection_id, cause, operations from integrations.problems where closed_at is null', []);
         known = new Map();
-        for (const row of rows) known.set(row.connection_id, [...known.get(row.connection_id) ?? [], knownOf(row)]);
+        for (const row of rows) known.set(row.connection_id, [...known.get(row.connection_id) ?? [], row]);
         readAt = performance.now();
       })().finally(() => { reading = undefined; }));
     }
@@ -80,8 +80,13 @@ export function problemList(config: { query: Query;
     const now = change(known.get(connectionId) ?? []);
     if (now.length > 0) known.set(connectionId, now); else known.delete(connectionId);
   };
-  // What the provider last said to a failing sync, until it is written with the stream's trouble.
+  // What the provider last said to a failing sync, until it is written with the stream's trouble. The oldest goes first: a stream can be switched off before it is.
   const details = new Map<string, Partial<Record<ProblemCause, string>>>();
+  const noteDetail = (connectionId: string, cause: ProblemCause, detail: string) => {
+    details.set(connectionId, { ...details.get(connectionId), [cause]: detail });
+    const [oldest] = details.keys();
+    if (details.size > MAX_DETAILS && oldest !== undefined) details.delete(oldest);
+  };
 
   // One connection's reports are written in the order they came, or a call that works could be written before the failure it ends.
   const lines = new Map<string, Promise<void>>();
@@ -92,7 +97,7 @@ export function problemList(config: { query: Query;
   };
 
   // What the connections and the streams are in now, which no lost event can make wrong. A row opens at the statement's own time, which is how this tells that it did.
-  // One that is as it was is written once a minute, for when it was last seen.
+  // One that is as it was is written once a minute, for when it was last seen. A problem of calls alone goes when its connection does.
   const refresh = async ({ connectionId, tenantId, ownerId }: Scope): Promise<void> => {
     tell(await ask(`with trouble as (
         select id as connection_id, tenant_id, owner_id, provider, 'reconnect_needed' as cause, null as stream from integrations.connections where status = 'needs_reauth'
@@ -106,37 +111,38 @@ export function problemList(config: { query: Query;
         on conflict (connection_id, cause) where closed_at is null do update set streams = excluded.streams, detail = coalesce(excluded.detail, p.detail),
           opened_at = coalesce(p.opened_at, excluded.opened_at), last_seen_at = now()
         where p.opened_at is null or p.streams <> excluded.streams or p.detail is distinct from coalesce(excluded.detail, p.detail) or p.last_seen_at < now() - interval '1 minute' returning p.*),
-      closed as (update integrations.problems p set streams = '[]', closed_at = case when p.operations = '[]' then now() end
-        where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]')
+      closed as (update integrations.problems p set streams = '[]', closed_at = case when p.operations = '[]' or ${GONE} then now() end
+        where p.closed_at is null and ${IN_SCOPE('p.')} and (p.cause = 'reconnect_needed' or p.streams <> '[]' or ${GONE})
           and not exists (select from found f where f.connection_id = p.connection_id and f.cause = p.cause) returning p.*)
-      select * from opened where opened_at = now() union all select * from closed where closed_at is not null`,
+      select * from opened where opened_at = now() union all select * from closed where closed_at is not null and opened_at is not null`,
     [connectionId ?? null, tenantId ?? null, ownerId ?? null, JSON.stringify(connectionId === undefined ? {} : details.get(connectionId) ?? {})]));
+    if (connectionId !== undefined) details.delete(connectionId);
   };
 
   const failed = async ({ tenantId, ownerId, provider, detail }: ConnectionCall, connectionId: string, cause: ProblemCause, operation: string): Promise<void> => {
-    const same = known.get(connectionId)?.find(each => each.cause === cause);
-    // Nothing new: during an outage each call would else write the same row again.
-    if (same?.open && same.operations.includes(operation) && performance.now() - same.at < KNOWN_MS) return;
-    const rows = await query(`insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, operations, times, detail, opened_at)
-      values ($1, $2, $3, $4, $5, jsonb_build_array($6::text), 1, $7, case when $8::integer <= 1 then now() end)
+    // Once it is open and has the call, it is written once a minute: during an outage each call would else write the same row again. The database is asked each time,
+    // as another process may have closed it.
+    const rows = await query(`insert into integrations.problems as p (connection_id, tenant_id, owner_id, provider, cause, operations, times, detail, opened_at, stored)
+      values ($1, $2, $3, $4, $5, jsonb_build_array($6::text), 1, $7, case when $8::integer <= 1 then now() end, exists (select from integrations.connections where id = $1))
       on conflict (connection_id, cause) where closed_at is null do update set times = p.times + 1, detail = coalesce(excluded.detail, p.detail), last_seen_at = now(),
         operations = case when p.operations @> excluded.operations then p.operations else p.operations || excluded.operations end,
         opened_at = coalesce(p.opened_at, case when p.times + 1 >= $8::integer then now() end)
+      where p.opened_at is null or not p.operations @> excluded.operations or p.last_seen_at < now() - interval '1 minute'
       returning *, opened_at = now() as opened`, [connectionId, tenantId, ownerId, provider, cause, operation, detail, PASSING.includes(cause) ? IN_A_ROW : 1]) as readonly (Row & { opened: boolean | null })[];
-    learn(connectionId, before => [...before.filter(each => each.cause !== cause), ...rows.map(knownOf)]);
+    learn(connectionId, before => [...before.filter(each => each.cause !== cause), rows[0] ?? { cause, operations: [...new Set([...before.find(each => each.cause === cause)?.operations ?? [], operation])] }]);
     tell(rows.filter(row => row.opened));
   };
 
   const worked = async (connectionId: string, operation: string): Promise<void> => {
     const left = `case when ${IS_PASSING} then '[]' else operations - $2::text end`;
-    const rows = await ask(`with counted as (delete from integrations.problems where connection_id = $1 and closed_at is null and opened_at is null)
-      update integrations.problems set operations = ${left}, times = 0, closed_at = case when streams = '[]' and ${left} = '[]' then now() end
-      where connection_id = $1 and closed_at is null and opened_at is not null and operations <> '[]' and (${IS_PASSING} or operations @> to_jsonb($2::text))
+    // One that is only counted is closed in the same statement: read apart, one that another process opens meanwhile would be missed both as counted and as open.
+    const rows = await ask(`update integrations.problems set operations = ${left}, times = 0, closed_at = case when streams = '[]' and ${left} = '[]' then now() end
+      where connection_id = $1 and closed_at is null and operations <> '[]' and (${IS_PASSING} or operations @> to_jsonb($2::text))
       returning *`, [connectionId, operation]);
-    // What is left of each: a counted one is gone, and so is one that closed.
-    learn(connectionId, before => before.filter(({ cause, open }) => open && !rows.some(row => row.cause === cause && row.closed_at !== null))
-      .map(each => ({ ...each, operations: rows.find(row => row.cause === each.cause)?.operations ?? each.operations })));
-    tell(rows.filter(row => row.closed_at !== null));
+    learn(connectionId, before => [...before.filter(({ cause }) => !rows.some(row => row.cause === cause)), ...rows.filter(row => row.closed_at === null)]);
+    const ended = rows.filter(row => row.closed_at !== null), opened = ended.filter(row => row.opened_at !== null);
+    tell(opened);
+    if (opened.length < ended.length) await query('delete from integrations.problems where connection_id = $1 and closed_at is not null and opened_at is null', [connectionId]);
   };
 
   const close = async (connectionId: string, where: string, params: string[] = []): Promise<number> => {
@@ -176,7 +182,7 @@ export function problemList(config: { query: Query;
       if (connectionId === null || purpose === 'sign_in' || (cause === null && errorCode !== null)) return;
       await inLine(connectionId, async () => {
         // A stream's trouble is read from the stream, which also knows when it is over or was switched off.
-        if (cause !== null && purpose === 'sync') { if (detail !== null) details.set(connectionId, { ...details.get(connectionId), [cause]: detail }); return; }
+        if (cause !== null && purpose === 'sync') { if (detail !== null) noteDetail(connectionId, cause, detail); return; }
         if (cause !== null) { await failed(call, connectionId, cause, operation); return; }
         details.delete(connectionId);
         if ((await knownFor(connectionId)).some(each => (PASSING.includes(each.cause) ? each.operations.length > 0 : each.operations.includes(operation)))) await worked(connectionId, operation);
