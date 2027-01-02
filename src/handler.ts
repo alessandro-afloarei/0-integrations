@@ -92,6 +92,15 @@ export type KeepAliveOptions = {
   concurrency?: number };
 /** `renewed` sign-ins, `accepted` keys, `ended` ones that now wait for the customer, and `skipped` ones with nothing to do. When it stopped before the end, `done` is false and `next` is what to give as `after`. */
 export type KeptAlive = { renewed: number; accepted: number; ended: number; failed: number; skipped: number; done: boolean; next: string | null };
+export type RotateKeysOptions = {
+  /** Told of a tenant's key that could not be changed, or a connection whose secrets could not be sealed anew. Both stay as they were, and the next run tries again. */
+  onError: (error: unknown, at: { tenantId: string; connectionId?: string }) => void;
+  /** How old a tenant's key may get: 90 days unless you say. */
+  maxAgeMs?: number;
+  /** When to stop, in milliseconds since 1970: what is under way is finished. */
+  until?: number };
+/** `started` keys made anew, `resealed` secrets, and `ended` changes, whose old key is gone. `done` is false where it had to stop. */
+export type RotatedKeys = { started: number; resealed: number; ended: number; failed: number; done: boolean };
 export type Integrations = {
   handler: (request: Request) => Promise<Response>;
   open: <const E extends Entry>(entry: E, connectionId: string, owner: Owner, options?: OpenOptions) => Promise<Client<E> | null>;
@@ -110,6 +119,8 @@ export type Integrations = {
    */
   webhook: (connectionId: string, owner: Owner, options?: { secret?: WebhookSecret }) => Promise<{ url: string; secret: string } | null>;
   pruneKeys: () => Promise<number>;
+  /** Gives each tenant whose key has grown old a new one, and seals its secrets with it. For a job that runs every day: a change takes two runs. */
+  rotateTenantKeys: (options: RotateKeysOptions) => Promise<RotatedKeys>;
   rewrapTenantKey: (tenantId: string) => Promise<boolean>;
   rewrapAllTenantKeys: () => Promise<{ rotated: number; skipped: number; conflicts: number }>;
 };
@@ -123,6 +134,8 @@ const LEASE_SECONDS = 5 * 60;
 const WEBHOOK_BATCH = 16;
 const REVOKE_BUDGET_MS = 10_000;
 const IDLE_MS = WEEK_SECONDS * 1000, PAGE = 100;
+// A process goes by the key it has for five minutes, and a sign-in under way is sealed for ten. After this, nothing is sealed with the old one any more.
+const KEY_MAX_AGE_MS = 90 * 24 * 60 * 60_000, KEY_SETTLED_MS = 60 * 60_000;
 const REAUTH_REASONS = new Set<ReauthReason>(['grant_revoked', 'rejected', 'reauth_required']);
 type Pending = { provider: string; ownerId: string; codeVerifier: string | undefined; values: Record<string, string>; reconnectId?: string };
 type Kept = Partial<{ tenantId: string; sealed: Sealed }>;
@@ -602,6 +615,40 @@ export function integrations(config: IntegrationsConfig): Integrations {
     for await (const page of pagesAfter(null)) yield* page;
   }
 
+  async function rotateTenantKeys({ onError, maxAgeMs = KEY_MAX_AGE_MS, until = Infinity }: RotateKeysOptions): Promise<RotatedKeys> {
+    if (!(maxAgeMs >= 0)) throw new TypeError('max_age_invalid');
+    if (Number.isNaN(until)) throw new TypeError('until_invalid');
+    if (!connections.reseal) throw new TypeError('store_reseal_missing');
+    if (!store.tenantKeys.list) throw new TypeError('tenant_key_list_unsupported');
+    const began = Date.now(), counts: RotatedKeys = { started: 0, resealed: 0, ended: 0, failed: 0, done: false };
+    // The tenants that have two keys. One of whose secrets could not be looked at, or changed meanwhile, keeps both until the next run.
+    const changing = new Set<string>();
+    const failed = (error: unknown, at: { tenantId: string; connectionId?: string }) => { counts.failed++; changing.delete(at.tenantId); onError(error, at); };
+    for (const tenantId of await store.tenantKeys.list()) {
+      if (Date.now() >= until) return counts;
+      try {
+        const state = await vault.beginRotation(tenantId, began - maxAgeMs);
+        if (state === 'started') counts.started++;
+        if (state !== 'current') changing.add(tenantId);
+      } catch (error) { failed(error, { tenantId }); }
+    }
+    if (changing.size > 0) for await (const page of pagesAfter(null)) for (const { id, tenantId } of page) {
+      if (Date.now() >= until) return counts;
+      if (!changing.has(tenantId)) continue;
+      try {
+        for (const [name, sealed] of [[id, (await connections.read(id))?.sealed], [webhookName(id), await connections.webhook?.read(id)]] as const) {
+          const anew = sealed && await vault.renewed(tenantId, name, sealed);
+          if (!sealed || !anew) continue;
+          if (await connections.reseal(id, sealed, anew)) counts.resealed++; else changing.delete(tenantId);
+        }
+      } catch (error) { failed(error, { tenantId, connectionId: id }); }
+    }
+    for (const tenantId of changing) {
+      try { if (await vault.endRotation(tenantId, began - KEY_SETTLED_MS)) counts.ended++; } catch (error) { failed(error, { tenantId }); }
+    }
+    return { ...counts, done: true };
+  }
+
   // False where the customer has signed in anew meanwhile. What keeps it from being written is the run's to report.
   const markEnded: typeof flagReauth = async (...given) => await flagReauth(...given) || !connections.setStatus;
 
@@ -747,6 +794,7 @@ export function integrations(config: IntegrationsConfig): Integrations {
     keepAlive,
     webhook: webhookOf,
     pruneKeys: () => (keys.prune ? keys.prune() : Promise.resolve(0)),
+    rotateTenantKeys,
     rewrapTenantKey: tenantId => vault.rewrapTenantKey(tenantId),
     rewrapAllTenantKeys: () => vault.rewrapAllTenantKeys(),
   };

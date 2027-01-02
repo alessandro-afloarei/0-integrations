@@ -25,6 +25,10 @@
       "types": "./dist/vault.d.ts",
       "default": "./dist/vault.js"
     },
+    "./aws-kms": {
+      "types": "./dist/aws-kms.d.ts",
+      "default": "./dist/aws-kms.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"

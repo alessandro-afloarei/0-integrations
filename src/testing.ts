@@ -7,7 +7,7 @@ import { callBase, credentialOf, crlf, filledBase, filledHeaders, oauthHeaders }
 import { formBasic, requestToken, revokeGrant, type OAuthClient } from './oauth.js';
 import { callbackNames, echoable, fill, isLiteral, isRecord, namedHosts, oauthUrls, optionalRecords, parseJson, placeholders, readPath, secretFields, setOwn, textOf } from './rules.js';
 import { canonicalize, canonicalRequest, sha256, signatureOf, type Signing } from './sigv4.js';
-import type { Connection, ConnectionStatus, ConnectionStore, NewConnection, Sealed } from './vault.js';
+import type { Connection, ConnectionStatus, ConnectionStore, NewConnection, Sealed, TenantKey } from './vault.js';
 
 const shown = ({ id, tenantId, ownerId, provider, kind, account, values, unverified, status = 'active', lastError = null, lastRefreshedAt = null }: Connection): Connection =>
   structuredClone({ id, tenantId, ownerId, provider, kind, account, values, ...unverified && { unverified }, status, lastError, lastRefreshedAt });
@@ -16,7 +16,7 @@ export function memoryStore(): ConnectionStore {
   const rows = new Map<string, NewConnection & { version: number; authorizedAt: number; status: ConnectionStatus; lastError: string | null; lastRefreshedAt: string | null; webhook?: Sealed }>();
   const accounts = new Map<string, string>();
   const accountOf = (row: NewConnection) => (row.accountKey === null ? null : JSON.stringify([row.tenantId, row.ownerId, row.provider, row.accountKey]));
-  const tenantKeys = new Map<string, { wrapped: Sealed; version: number }>();
+  const tenantKeys = new Map<string, { wrapped: TenantKey; version: number }>();
   return {
     connections: {
       read(id) {
@@ -49,6 +49,12 @@ export function memoryStore(): ConnectionStore {
           rows.set(id, { ...row, webhook: structuredClone(sealed) });
           return Promise.resolve(true);
         },
+      },
+      reseal(id, from, to) {
+        const row = rows.get(id), [sealed, webhook] = [row?.sealed, row?.webhook].map(kept => isDeepStrictEqual(kept, from));
+        if (!row || (!sealed && !webhook)) return Promise.resolve(false);
+        rows.set(id, { ...row, ...sealed && { sealed: structuredClone(to) }, ...webhook && { webhook: structuredClone(to) } });
+        return Promise.resolve(true);
       },
       all: (after, limit) => Promise.resolve([...rows.values()].filter(({ id }) => after === null || id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map(shown)),
       remove(id, tenantId, ownerId, { expectedVersion, authorizedBy } = {}) {
@@ -875,6 +881,14 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
       ok(!await webhook.write(randomUUID(), sealed('four'), true) && await webhook.read(other) === null, 'a webhook secret was kept for no connection, or for another one');
       ok(hidden(await connections.get(first.id) as Connection) && !JSON.stringify(await connections.get(first.id)).includes(sealed('three').ciphertext), 'get answered the webhook secret');
     }
+    if (connections.reseal) {
+      const before = await connections.read(first.id), status = await connections.get(first.id), from = before?.sealed ?? sealed('none');
+      ok(!await connections.reseal(first.id, sealed('not there'), sealed('fifth')) && !await connections.reseal(randomUUID(), from, sealed('fifth')), 'reseal replaced a secret that was not the one it was given');
+      ok(await connections.reseal(first.id, from, sealed('fifth')) && isDeepStrictEqual(await connections.read(first.id), { ...before, sealed: sealed('fifth') }) && isDeepStrictEqual(await connections.get(first.id), status),
+        'reseal did not replace the secret, or changed more than that');
+      if (connections.webhook) ok(await connections.reseal(first.id, sealed('three'), sealed('sixth')) && isDeepStrictEqual(await connections.webhook.read(first.id), sealed('sixth'))
+        && isDeepStrictEqual((await connections.read(first.id))?.sealed, sealed('fifth')), 'reseal did not replace the webhook secret, or replaced the other one');
+    }
     if (connections.all) {
       const ids: string[] = [];
       for (let after: string | null = null; ;) {
@@ -917,5 +931,9 @@ export async function checkConnectionStore(store: ConnectionStore): Promise<void
   ok(isDeepStrictEqual(changed.wrapped, rewrapped), 'the replaced tenant-key round trip changed a field');
   ok(!await tenantKeys.replace(tenantId, sealed('key'), one.version), 'a tenant-key replace at an old version was accepted');
   ok(isDeepStrictEqual(await tenantKeys.read(tenantId), changed), 'a stale replace changed the tenant key');
+  if (connections.reseal) {
+    const whole = { ...rewrapped, dekVersion: 9, madeAt: new Date().toISOString(), previous: sealed('before') };
+    ok(await tenantKeys.replace(tenantId, whole, changed.version) && isDeepStrictEqual((await tenantKeys.read(tenantId))?.wrapped, whole), 'a tenant key lost `madeAt` or `previous`, without which its secrets could no longer be read after a change of keys');
+  }
   if (tenantKeys.list) ok((await tenantKeys.list()).includes(tenantId), 'tenantKeys.list did not include the inserted tenant');
 }

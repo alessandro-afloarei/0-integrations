@@ -1,5 +1,5 @@
 import { paceError, type Keys } from './credentials.js';
-import type { Connection, ConnectionStatus, ConnectionStore, Sealed } from './vault.js';
+import type { Connection, ConnectionStatus, ConnectionStore, Sealed, TenantKey } from './vault.js';
 
 export type Query = (text: string, params: Param[]) => Promise<readonly Record<string, unknown>[]>;
 type Param = string | number | null;
@@ -63,6 +63,10 @@ export function postgresStore(query: Query): ConnectionStore {
           return await first(`update integrations.connections set webhook = $2::text::jsonb where id = $1 and ($3::text::boolean or webhook is null) returning id`, [id, JSON.stringify(sealed), String(replace)]) !== undefined;
         },
       },
+      async reseal(id, from, to) {
+        return await first(`update integrations.connections set sealed = case when sealed = $2::text::jsonb then $3::text::jsonb else sealed end, webhook = case when webhook = $2::text::jsonb then $3::text::jsonb else webhook end
+          where id = $1 and (sealed = $2::text::jsonb or webhook = $2::text::jsonb) returning id`, [id, JSON.stringify(from), JSON.stringify(to)]) !== undefined;
+      },
       async all(after, limit) {
         return (await query(`select ${SHOWN} from integrations.connections where $1::text is null or id > $1 order by id limit $2::integer`, [after, limit])).map(shown);
       },
@@ -82,12 +86,12 @@ export function postgresStore(query: Query): ConnectionStore {
     tenantKeys: {
       async read(tenantId) {
         const row = await first('select wrapped, version from integrations.tenant_keys where tenant_id = $1', [tenantId]);
-        return row ? { wrapped: row.wrapped as Sealed, version: Number(row.version) } : null;
+        return row ? { wrapped: row.wrapped as TenantKey, version: Number(row.version) } : null;
       },
       async insert(tenantId, wrapped) {
         const row = await kept(`insert into integrations.tenant_keys (tenant_id, wrapped) values ($1, $2::text::jsonb)
           on conflict (tenant_id) do update set tenant_id = excluded.tenant_id returning wrapped, version`, [tenantId, JSON.stringify(wrapped)]);
-        return { wrapped: row.wrapped as Sealed, version: Number(row.version) };
+        return { wrapped: row.wrapped as TenantKey, version: Number(row.version) };
       },
       async replace(tenantId, wrapped, expected) {
         return await first(`update integrations.tenant_keys set wrapped = $2::text::jsonb, version = version + 1, updated_at = now()
